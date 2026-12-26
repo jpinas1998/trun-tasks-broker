@@ -1,0 +1,23 @@
+FAIL ./a.test.js
+  ● sumas › mal
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      2 |   test('bien', () => { expect(1 + 1).toBe(2) })
+      3 |   test('mal', () => {
+    > 4 |     expect(1 + 1).toBe(3)
+        |                   ^
+      5 |   })
+      6 |   test.skip('omitido', () => {})
+      7 | })
+
+      at Object.toBe (a.test.js:4:19)
+
+Test Suites: 1 failed, 1 passed, 2 total
+Tests:       1 failed, 1 skipped, 2 passed, 4 total
+Snapshots:   0 total
+Time:        0.444 s
+Ran all test suites.

@@ -1,0 +1,7 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /private/tmp/claude-501/s/590380232135/scratchpad/ref/py
+plugins: xdist-3.9.0
+collected 5 items / 5 deselected / 0 selected
+
+============================ 5 deselected in 0.00s =============================

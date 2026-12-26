@@ -1,0 +1,67 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.github/hooks/harness\" hook session-start"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.github/hooks/harness\" hook command-guard"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.github/hooks/harness\" hook file-guard"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.github/hooks/harness\" hook format"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 180,
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.github/hooks/harness\" hook stop"
+          }
+        ]
+      }
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "cosmas": {
+      "source": {
+        "source": "github",
+        "repo": "Cosmas-Tech/.github"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "cosmas-harness@cosmas": true
+  }
+}

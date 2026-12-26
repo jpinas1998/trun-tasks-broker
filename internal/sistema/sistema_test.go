@@ -1,0 +1,47 @@
+package sistema
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Con la mitad de los núcleos quemando, la medida no puede decir que la CPU está
+// libre, tampoco con dos lectores a la vez.
+func TestMedirCPUConCarga(t *testing.T) {
+	var fin atomic.Bool
+	defer fin.Store(true)
+	for range max(1, runtime.NumCPU()/2) {
+		go func() {
+			for n := 0; !fin.Load(); n++ {
+			}
+		}()
+	}
+	otro := CPU{Ventana: time.Second}
+	for range 5 {
+		c := CPU{Ventana: time.Second}
+		c.Medir()
+		otro.Medir()
+		time.Sleep(200 * time.Millisecond)
+		if v := c.Medir(); v < 30 {
+			t.Errorf("CPU al %.0f %% con la mitad de los núcleos ocupados", v)
+		}
+	}
+}
+
+func TestQuienEscucha(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	p := l.Addr().(*net.TCPAddr).Port
+	if q := QuienEscucha(p); !strings.Contains(q, fmt.Sprintf("(PID %d)", os.Getpid())) {
+		t.Errorf("%q", q)
+	}
+}

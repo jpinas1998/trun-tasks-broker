@@ -1,0 +1,3 @@
+# Los hooks son scripts de `sh`: siempre con fin de línea LF, también en Windows (con CRLF, el `sh` de Git for Windows
+# no los puede ejecutar). Lo escribe `harness sync`: no se edita aquí.
+* text eol=lf

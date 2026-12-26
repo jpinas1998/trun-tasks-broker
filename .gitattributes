@@ -1,0 +1,31 @@
+# Finales de línea: LF en git y en el disco, también en un clon de Windows (un script de `sh` con CRLF no se ejecuta).
+# Lo comprueba `harness check line-endings`. Un archivo que tenga que llevar CRLF se declara aquí con `-text` y su
+# motivo en un comentario.
+* text=auto eol=lf
+
+# Lo que Windows solo ejecuta bien con CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios: sin conversión y sin diff de texto.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.xlsx binary
+*.docx binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.mp3 binary
+*.mp4 binary
+*.webm binary
+*.sqlite3 binary
+*.mo binary

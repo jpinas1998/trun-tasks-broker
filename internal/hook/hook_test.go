@@ -1,0 +1,141 @@
+package hook
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"trun/internal/config"
+	"trun/internal/perfil"
+)
+
+// RF-58: el aviso dice que el equipo lo elige trun.
+func TestMensaje(t *testing.T) {
+	m := Mensaje("trun pytest")
+	for _, x := range []string{"    trun pytest\n", "No añadas --local ni --host", "En tus scripts, pon `trun`"} {
+		if !strings.Contains(m, x) {
+			t.Errorf("falta %q en\n%s", x, m)
+		}
+	}
+}
+
+// CA-09: "" en `a` significa que debe permitirse.
+var casos = []struct{ cmd, a string }{
+	{"pytest", "trun pytest"},
+	{"cd x && npm test", "cd x && trun npm test"},
+	{"cd api && pytest -n auto tests/", "cd api && trun pytest -n auto tests/"},
+	{"FOO=1 vitest run", "trun FOO=1 vitest run"},
+	{"pnpm build", "trun pnpm build"},
+	{"npx next build 2>&1 | tail -20", "trun npx next build 2>&1 | tail -20"},
+	{"pytest > out.txt 2>&1; echo $?", "trun pytest > out.txt 2>&1; echo $?"},
+	{"(cd web; yarn test)", "(cd web; trun yarn test)"},
+	{"if pytest; then echo ok; fi", "if trun pytest; then echo ok; fi"},
+	{"for d in a b; do (cd $d && pytest); done", "for d in a b; do (cd $d && trun pytest); done"},
+	{"! uv run pytest -q", "! trun uv run pytest -q"},
+	{"echo \"$(pytest -q | tail -1)\"", "echo \"$(trun pytest -q | tail -1)\""},
+	{"X=`pytest -q`", "X=`trun pytest -q`"},
+	{"trun pytest && npm run build", "trun pytest && trun npm run build"},
+	{"git add -A\npytest\n", "git add -A\ntrun pytest\n"},
+	{"cat > t.py <<'EOF'\npytest\nEOF\npytest t.py", "cat > t.py <<'EOF'\npytest\nEOF\ntrun pytest t.py"},
+	{"bash -c 'cd a && pytest'", "trun bash -c 'cd a && pytest'"},
+	{"pytest &", "trun pytest &"},
+	{"timeout 600 python -m pytest", "trun timeout 600 python -m pytest"},
+	{"flutter test --coverage || true", "trun flutter test --coverage || true"},
+	{"pytest \\\n  -n auto", "trun pytest \\\n  -n auto"},
+
+	{"trun pytest", ""},
+	{"cd api && trun FOO=1 pytest -n auto", ""},
+	{"~/.local/bin/trun pytest", ""},
+	{"git status", ""},
+	{"ls 2>&1 | grep test", ""},
+	{"cat tests.txt", ""},
+	{"git commit -m \"pytest && npm test\"", ""},
+	{"grep -rn 'npm test' docs; echo pytest", ""},
+	{"cat > run.sh <<EOF\npytest\nnpm test\nEOF", ""},
+	{"cat <<-EOF\n\tpytest\n\tEOF\nls", ""},
+	{"npm install && npm run dev", ""},
+	{"vitest --watch", ""},
+	{"which pytest; pytest --version", ""},
+	{"# pytest\nls", ""},
+	{"echo $((1+2)) && ls pytest", ""},
+	{"a=(pytest jest); echo ${a[0]}", ""},
+	{"rg pytest <<< 'pytest'", ""},
+	{"echo hola > pytest", ""},
+	{"python - <<'E'\nimport pytest\npytest.main()\nE", ""},
+}
+
+func TestRevisar(t *testing.T) {
+	if len(casos) < 30 {
+		t.Fatal("CA-09 pide al menos 30 comandos")
+	}
+	rs := perfil.Reglas(config.PorDefecto(), nil)
+	for _, c := range casos {
+		got, bloq := Revisar(c.cmd, rs, "/")
+		if bloq != (c.a != "") || bloq && got != c.a {
+			t.Errorf("%q\n  → bloquear=%v %q\n  esperado %q", c.cmd, bloq, got, c.a)
+		}
+	}
+}
+
+func TestEjecutar(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	for _, c := range []struct {
+		in  string
+		cod int
+	}{
+		{`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"cd api && pytest"}}`, 2},
+		{`{"tool_name":"Bash","tool_input":{"command":"ls"}}`, 0},
+		{`{"tool_name":"Read","tool_input":{"file_path":"pytest"}}`, 0},
+		{`esto no es json`, 0},
+		{``, 0},
+	} {
+		var e bytes.Buffer
+		if cod := Ejecutar(strings.NewReader(c.in), &e, func() bool { return false }); cod != c.cod {
+			t.Errorf("%s → %d", c.in, cod)
+		} else if cod == 2 && !strings.Contains(e.String(), "\n    cd api && trun pytest\n") {
+			t.Errorf("mensaje sin el comando corregido:\n%s", e.String())
+		}
+	}
+}
+
+// RF-08 y RF-58: un agente dice por qué usa --local.
+func TestSinMotivo(t *testing.T) {
+	for cmd, falta := range map[string]bool{
+		"trun --local pytest": true,
+		"cd api && X=1 ~/.local/bin/trun --cores 4 --local pytest": true,
+		"timeout 600 trun --local pytest | tail -3":                true,
+		"trun --local --reason '' pytest":                          true,
+		"trun --local --reason ' ' pytest":                         true,
+		"trun --host --local pytest":                               false, // es el nombre del equipo
+		"trun --local --reason 'usa localhost:3000' pytest":        false,
+		"trun --reason=servidor --local pytest":                    false,
+		"trun pytest --local":                                      false, // es del comando
+		"trun -- x --local":                                        false,
+		"otro --local pytest":                                      false,
+		"echo 'trun --local pytest'":                               false,
+		"cat > x.sh <<'E'\ntrun --local pytest\nE":                 false,
+		"trun pytest":                                              false,
+	} {
+		if SinMotivo(cmd) != falta {
+			t.Errorf("%q: tendría que ser %v", cmd, falta)
+		}
+	}
+}
+
+func TestEjecutarLocal(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	prueba := func(cmd string, otros bool) (int, string) {
+		var e bytes.Buffer
+		cod := Ejecutar(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return otros })
+		return cod, e.String()
+	}
+	if cod, s := prueba("trun --local pytest", true); cod != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "con el prefijo") {
+		t.Errorf("%d\n%s", cod, s)
+	}
+	if cod, s := prueba("trun --local pytest", false); cod != 0 || s != "" {
+		t.Errorf("con un solo equipo no hay nada que decir: %d\n%s", cod, s)
+	}
+	if cod, s := prueba("pytest && trun --local pytest", true); cod != 2 || !strings.Contains(s, "con el prefijo") || !strings.Contains(s, "--reason") {
+		t.Errorf("los dos avisos a la vez: %d\n%s", cod, s)
+	}
+}

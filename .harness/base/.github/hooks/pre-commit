@@ -1,0 +1,4 @@
+#!/bin/sh
+# Antes de cada commit, los chequeos rápidos de lo que se prepara (la lista: `harness gate pre-commit --list`). Se
+# activa con `harness install` (y solo al abrir el repo con Claude Code). Lo escribe `harness sync`.
+exec "$(dirname "$0")/harness" gate pre-commit

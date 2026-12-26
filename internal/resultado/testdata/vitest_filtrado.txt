@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 /private/tmp/claude-501/s/590380232135/scratchpad/ref/vt
+
+
+ Test Files  1 skipped (1)
+      Tests  3 skipped (3)
+   Start at  07:50:33
+   Duration  78ms (import 54%, transform 23%, worker 22%, environment 1%)
+

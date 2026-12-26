@@ -1,0 +1,78 @@
+#!/bin/sh
+# Lanzador del arnés común (Cosmas-Tech/.github › harness/). Lo usan los hooks de git de esta carpeta y los de
+# Claude Code (.claude/settings.json). Corre `harness` en la versión que fija harness.toml (`[harness] version`,
+# la primera clave del fichero) y, si la instalada es otra, la de esa etiqueta con `uvx`: funciona, pero cada hook
+# tarda 30–45 s hasta que instalas la buena. Lo escribe `harness sync`: no se edita aquí. Vale para Linux, macOS y
+# Windows (con el `sh` de Git for Windows, que es el que usan git y Claude Code allí).
+#
+#   .github/hooks/harness gate pre-commit
+#   HARNESS_DEV=/ruta/a/.github/harness .github/hooks/harness gate static   # el arnés de un clon de .github
+#
+# Los dos guardianes (`hook command-guard` y `hook file-guard`) cierran al fallar: Claude Code solo se detiene con un
+# 2, así que sin Python, sin arnés o con el arnés roto salen con 2 y dicen cómo se arregla. Los demás hooks avisan y
+# dejan seguir.
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+CONFIG="$ROOT/harness.toml"
+VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG" 2>/dev/null | head -n 1)"
+SOURCE="$(sed -n 's/^source[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG" 2>/dev/null | head -n 1)"
+# HARNESS_SOURCE pisa la de harness.toml en una máquina cuyo acceso SSH va por un alias (`git@github.com-<cuenta>`).
+SOURCE="${HARNESS_SOURCE:-${SOURCE:-git+ssh://git@github.com/Cosmas-Tech/.github}}"
+INSTALL="uv tool install \"$SOURCE@harness-v${VERSION:-<versión>}#subdirectory=harness\""
+GUARD=""
+[ "$1" = hook ] && case "$2" in command-guard | file-guard) GUARD="$2" ;; esac
+
+# block <qué pasa> <orden que lo arregla>: un guardián que no puede decidir no deja pasar nada.
+block() {
+  echo "✗ el guardián \`$GUARD\` no puede ejecutarse ($1): hasta que funcione, no se deja pasar nada." >&2
+  echo "  CÓMO: lo arregla la persona en su terminal (esta sesión está bloqueada), desde la raíz del repo:" >&2
+  echo "        $2" >&2
+  echo "        sh .github/hooks/harness --version   # tiene que responder ${VERSION:-con la versión}" >&2
+  echo "  DÓNDE: harness/README.md de Cosmas-Tech/.github" >&2
+  exit 2
+}
+
+# guard <arreglo> <orden del arnés…>: corre el guardián y exige una respuesta suya, 0 (pasa) o 2 (no).
+guard() {
+  FIX="$1"
+  shift
+  "$@" hook "$GUARD"
+  CODE=$?
+  [ "$CODE" -eq 0 ] && exit 0
+  # También sale con 2 un uv sin red o un Python que no arranca: el 2 solo es del guardián si el arnés responde.
+  if [ "$CODE" -eq 2 ] && "$@" --version >/dev/null 2>&1; then exit 2; fi
+  block "el arnés ha fallado con código $CODE" "$FIX"
+}
+
+if [ -n "$HARNESS_DEV" ]; then
+  # Windows (Git Bash): Python es `python` o `py`, y el PYTHONPATH se separa con `;` y lleva rutas de Windows.
+  SEP=":"
+  if command -v cygpath >/dev/null 2>&1; then SEP=";"; HARNESS_DEV="$(cygpath -w "$HARNESS_DEV")"; fi
+  for PYTHON in python3 python py; do
+    if "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1; then
+      export PYTHONPATH="$HARNESS_DEV${PYTHONPATH:+$SEP$PYTHONPATH}"
+      [ -n "$GUARD" ] && guard "unset HARNESS_DEV   # o corrige su ruta: $HARNESS_DEV" "$PYTHON" -m cosmas_harness
+      exec "$PYTHON" -m cosmas_harness "$@"
+    fi
+  done
+  [ -n "$GUARD" ] && block "HARNESS_DEV necesita Python 3.12 o más nuevo" "unset HARNESS_DEV   # o instala Python 3.12"
+  echo "✗ HARNESS_DEV necesita Python 3.12 o más nuevo (python3, python o py)" >&2
+  exit 127
+fi
+if command -v harness >/dev/null 2>&1; then
+  # Sin el `\r` que deja Windows al final de la línea.
+  INSTALLED="$(harness --version 2>/dev/null | tr -d '\r')"
+  if [ -z "$VERSION" ] || [ "$INSTALLED" = "$VERSION" ]; then
+    [ -n "$GUARD" ] && guard "$INSTALL --reinstall" harness
+    exec harness "$@"
+  fi
+fi
+if [ -n "$VERSION" ] && command -v uvx >/dev/null 2>&1; then
+  FROM="$SOURCE@harness-v$VERSION#subdirectory=harness"
+  [ -n "$GUARD" ] && guard "$INSTALL" uvx --quiet --from "$FROM" harness
+  exec uvx --quiet --from "$FROM" harness "$@"
+fi
+[ -n "$GUARD" ] && block "falta el arnés común ${VERSION:+$VERSION}" "$INSTALL   # antes, instala uv"
+echo "✗ falta el arnés común ${VERSION:+$VERSION }(harness): instala uv y ejecuta" >&2
+echo "  $INSTALL" >&2
+echo "  (harness/README.md de Cosmas-Tech/.github)" >&2
+exit 127

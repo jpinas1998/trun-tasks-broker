@@ -1,0 +1,31 @@
+# Arnés común de Cosmas-Tech (Cosmas-Tech/.github › harness/README.md).
+# `[harness] version` va la primera: la lee el lanzador `.github/hooks/harness`.
+
+[harness]
+version = "1.5.0"
+project = "trun"
+base_branch = "main"
+docs_dir = "docs"
+
+[product]
+name = "trun"
+languages = ["es"]
+
+[specs]
+reviewed_from = 1
+
+[timing]
+agent_stop_seconds = 120
+
+[budgets]
+# La especificación del producto va entera en un fichero a propósito: es la referencia única (docs/SPEC.md, 1).
+docs_file_exceptions = { "docs/SPEC.md" = 71208 }
+
+[doc_paths.ignored]
+"package-lock.json" = "lockfile de los repos de los usuarios de trun, no de este"
+"pnpm-lock.yaml" = "lockfile de los repos de los usuarios de trun, no de este"
+"npm-shrinkwrap.json" = "lockfile de los repos de los usuarios de trun, no de este"
+"package.json" = "de los proyectos de los usuarios de trun, no de este"
+"pubspec.yaml" = "de los proyectos de los usuarios de trun, no de este"
+"next-env.d.ts" = "fichero que genera Next.js en los proyectos de los usuarios de trun, no en este"
+"config.toml" = "`~/.trun/config.toml`, la configuración de cada máquina"

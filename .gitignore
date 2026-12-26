@@ -1,0 +1,12 @@
+.DS_Store
+/dist/
+/trun
+
+# Arnés común: métricas y estado local (no van a git)
+.claude/*.jsonl
+.claude/harness-sessions/
+.claude/quality-gate-test-costs.json
+.harness/incoming/
+
+# Python
+__pycache__/

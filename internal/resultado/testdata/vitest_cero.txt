@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 /private/tmp/claude-501/s/590380232135/scratchpad/ref/vt
+
+No test files found, exiting with code 1
+
+filter: nada
+include: **/*.{test,spec}.?(c|m)[jt]s?(x)
+exclude:  **/node_modules/**, **/.git/**
+

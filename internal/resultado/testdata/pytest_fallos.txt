@@ -1,0 +1,30 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /private/tmp/claude-501/s/590380232135/scratchpad/ref/py
+plugins: xdist-3.9.0
+collected 5 items
+
+test_a.py ..FFs                                                          [100%]
+
+=================================== FAILURES ===================================
+__________________________________ test_falla __________________________________
+
+    def test_falla():
+>       assert suma(1, 2) == 3
+E       assert -1 == 3
+E        +  where -1 = suma(1, 2)
+
+test_a.py:7: AssertionError
+___________________________ TestCosas.test_revienta ____________________________
+
+self = <test_a.TestCosas object at 0x105a23f20>
+
+    def test_revienta(self):
+>       raise ValueError("valor raro")
+E       ValueError: valor raro
+
+test_a.py:10: ValueError
+=========================== short test summary info ============================
+FAILED test_a.py::test_falla - assert -1 == 3
+FAILED test_a.py::TestCosas::test_revienta - ValueError: valor raro
+==================== 2 failed, 2 passed, 1 skipped in 0.02s ====================

@@ -1,0 +1,214 @@
+package perfil
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"trun/internal/shell"
+)
+
+func casa1(t *testing.T, fs map[string]string) string {
+	d, _ := filepath.EvalSymlinks(t.TempDir())
+	for n, c := range fs {
+		_ = os.MkdirAll(filepath.Dir(filepath.Join(d, n)), 0o755)
+		_ = os.WriteFile(filepath.Join(d, n), []byte(c), 0o644)
+	}
+	return d
+}
+
+// CA-16: lo que en otro equipo saldría mal se queda, y se dice por qué.
+func TestNoSale(t *testing.T) {
+	d := casa1(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","test:snap":"vitest run -u","test:rama":"jest --changedSince=main","test:mira":"jest --watch","test:ve":"vitest watch",
+		"pretest:pre":"eslint --fix .","test:pre":"jest","lint":"eslint src"}}`, "web/a.test.ts": ""})
+	casos := []struct{ cmd, porque string }{
+		{"vitest run", ""}, {"npm test", ""}, {"npm test -- src/a", ""}, {"npm run lint", ""},
+		{"vitest run -u", "reescribe"}, {"jest --updateSnapshot", "reescribe"}, {"npm test -- -u", "reescribe"}, {"pytest --snapshot-update", "reescribe"},
+		{"npx playwright test --update-snapshots=all", "reescribe"}, {"flutter test --update-goldens", "reescribe"},
+		{"npm run test:snap", "reescribe"}, {"pnpm test:snap", "reescribe"}, {"npm run test:pre", "reescribe"},
+		{"jest -o", "historial"}, {"jest --onlyChanged", "historial"}, {"vitest run --changed", "historial"}, {"vitest run --changed=HEAD~1", "historial"},
+		{"npx playwright test --only-changed", "historial"}, {"npm run test:rama", "historial"}, {"nx affected -t test", "historial"},
+		{"pytest -o log_cli=true", ""}, {"python -u -m pytest", ""},
+		{"pytest /usr/share/x", "fuera del proyecto"}, {"pytest --junitxml=/tmp/r.xml", "fuera del proyecto"}, {"pytest ../otro", "fuera del proyecto"},
+		{"pytest " + d + "/web", ""}, {"bash -c 'pytest /usr/share/x'", "fuera del proyecto"}, {"bash -c 'cd web && jest ../src'", ""},
+		{"vitest run -t '/api/usuarios devuelve 200'", ""}, {"jest --testNamePattern=/no-existe/x", ""}, {"/usr/bin/env pytest", ""}, {"/usr/bin/python3 -m pytest", "fuera del proyecto"},
+		{"npm run test:mira", "watch"}, {"npm run test:ve", "watch"}, {"npm test -- --watch", "watch"}, {"vitest run --update", "reescribe"}, {"flutter pub upgrade --update", ""},
+		{"pytest ./../otro", "fuera del proyecto"}, {"pytest web/../../otro", "fuera del proyecto"}, {"pytest -c ./../x.ini", "fuera del proyecto"}, {"pytest --rootdir=./../x", "fuera del proyecto"},
+		{"pytest -c../x.ini", "fuera del proyecto"}, {"pytest web/../web/a.py", ""}, {"go test ./...", ""}, {"bash -c 'cd .. && pytest'", "fuera del proyecto"}, {"bash -c 'cat ~/x'", "fuera del proyecto"},
+		{"pytest datos/a.csv", "fuera del proyecto"}, {"pytest " + d + "/datos/a.csv", "fuera del proyecto"}, {"pytest dentro/a.test.ts", ""}, {".venv/bin/python -m pytest", ""},
+		{"venv/bin/python manage.py test --noinput", ""}, {"/usr/x/venv/bin/python manage.py test", "fuera del proyecto"},
+		{"CONF=/etc/x pytest", "fuera del proyecto"}, {"URL=http://localhost:3000/a pytest", ""},
+	}
+	fuera := t.TempDir()
+	_ = os.WriteFile(filepath.Join(fuera, "a.csv"), nil, 0o644)
+	_ = os.MkdirAll(filepath.Join(d, ".venv/bin"), 0o755)
+	for n, a := range map[string]string{"datos": fuera, "dentro": "web", ".venv/bin/python": "/bin/sh"} {
+		if err := os.Symlink(a, filepath.Join(d, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range casos {
+		s := shell.Segmentos(c.cmd)
+		vars, argv := Asignaciones(s[0].Palabras)
+		if m := NoSale(argv, vars, d, d); (m == "") != (c.porque == "") || !strings.Contains(m, c.porque) {
+			t.Errorf("%-45s → %q, se esperaba %q", c.cmd, m, c.porque)
+		}
+	}
+	if m := NoSale([]string{"pytest", "../src"}, nil, d+"/web", d); m != "" {
+		t.Errorf("subir sin salir del proyecto: %q", m)
+	}
+}
+
+// CA-6: las rutas del proyecto escritas de otra forma se reconocen.
+func TestAlias(t *testing.T) {
+	d := casa1(t, map[string]string{"web/a.py": "", "package.json": `{"scripts":{"test":"jest /no/existe"}}`})
+	e := filepath.Join(t.TempDir(), "enlace")
+	if err := os.Symlink(d, e); err != nil {
+		t.Fatal(err)
+	}
+	if r := Alias([]string{"pytest", e + "/web/a.py", "--rootdir=" + e, d + "/web"}, []string{"X=" + e + "/web/no-esta"}, d, d); len(r) != 1 || r[e] != d {
+		t.Errorf("%v", r)
+	}
+	if r := Alias([]string{"bash", "-c", "pytest " + e + "/web"}, nil, d, d); r[e] != d {
+		t.Errorf("dentro de un sh -c: %v", r)
+	}
+	sub := filepath.Join(filepath.Dir(e), "sub")
+	_ = os.Symlink(d+"/web", sub)
+	if r := Alias([]string{"pytest", sub + "/a.py", "/etc/hosts", "/no/existe"}, nil, d, d); len(r) != 1 || r[sub] != d+"/web" {
+		t.Errorf("un enlace a una carpeta de dentro: %v", r)
+	}
+}
+
+func TestDependenciasYHerramientas(t *testing.T) {
+	d := casa1(t, map[string]string{"pnpm-lock.yaml": "", "apps/web/package.json": `{"scripts":{"test":"vitest run"}}`, "api/uv.lock": "", "api/a.py": "",
+		"viejo/requirements.txt": "", "viejo/requirements-dev.txt": "", "app/pubspec.yaml": "", "npm/package.json": `{"scripts":{"test":"jest"}}`})
+	pip := func(venv string) string {
+		return "/bin/sh -c python3 -m venv " + venv + " && " + venv + "/bin/python -m pip install -q --disable-pip-version-check -r requirements-dev.txt -r requirements.txt"
+	}
+	casos := []struct{ cmd, dir, instala, en, usa string }{
+		{"npm test", "apps/web", "pnpm install --frozen-lockfile", ".", "node npm pnpm"},
+		{"uv run pytest", "api", "uv sync --frozen", "api", "uv"},
+		{"pytest", "viejo", pip(".venv"), "viejo", "python"},
+		// El entorno se llama allí como lo llama el comando, y está donde él lo busca.
+		{"python manage.py test", "viejo", pip(".venv"), "viejo", "python"},
+		{"venv/bin/python manage.py test", "viejo", pip("venv"), "viejo", "python"},
+		{"venv/bin/pytest -n 2", "viejo", pip("venv"), "viejo", "python"},
+		{"viejo/venv/bin/python viejo/manage.py test", "", pip("venv"), "viejo", "python"},
+		{"../venv/bin/python -m pytest", "viejo/apps", pip("venv"), "viejo", "python"},
+		{"sub/.venv/bin/python -m pytest", "viejo", pip("sub/.venv"), "viejo", "python"},
+		{"env/bin/python manage.py test", "viejo", pip(".venv"), "viejo", "python"},
+		{"flutter test", "app", "flutter pub get", "app", "flutter"},
+		{"dart test", "app", "dart pub get", "app", "dart"},
+		{"npm test", "npm", "npm install --no-package-lock --no-audit --no-fund", "npm", "node npm"},
+		{"go test ./...", "", "", "", "go"}, {"make check", "", "", "", "make"}, {"bash x.sh", "", "", "", ""},
+	}
+	// Un package.json sin lockfile propio usa el de más arriba.
+	os.Remove(filepath.Join(d, "x"))
+	for _, c := range casos {
+		argv, cwd := strings.Fields(c.cmd), filepath.Join(d, c.dir)
+		raiz := d
+		if c.dir == "npm" {
+			raiz = cwd
+			c.en = "."
+		}
+		ds := Dependencias(argv, cwd, raiz)
+		in, en := "", ""
+		if len(ds) > 0 {
+			in, en = strings.Join(ds[0].Instalar, " "), ds[0].Dir
+		}
+		if in != c.instala || en != c.en {
+			t.Errorf("%s en %s instala %q en %q", c.cmd, c.dir, in, en)
+		}
+		if h := strings.Join(Herramientas(argv, cwd, ds), " "); h != c.usa {
+			t.Errorf("%s en %s usa %q, no %q", c.cmd, c.dir, h, c.usa)
+		}
+	}
+	for _, linea := range []string{"cd viejo && venv/bin/python manage.py test", "cd viejo && . venv/bin/activate && python manage.py test"} {
+		if ds := Dependencias([]string{"bash", "-c", linea}, d, d); len(ds) != 1 || strings.Join(ds[0].Instalar, " ") != pip("venv") || ds[0].Dir != "viejo" {
+			t.Errorf("%s instala %+v", linea, ds)
+		}
+	}
+	for cmd, q := range map[string]string{"xcodebuild -scheme x": "macos", "flutter build ipa --release": "macos", "flutter build apk": "", "flutter test": ""} {
+		if r := strings.Join(Exige(strings.Fields(cmd), d), " "); r != q {
+			t.Errorf("%s exige %q", cmd, r)
+		}
+	}
+}
+
+// R-14: npm instala con la versión que fija el proyecto, si es una y exacta.
+func TestVersionDeNpm(t *testing.T) {
+	ci := "ci --no-audit --no-fund"
+	for pkg, q := range map[string]string{
+		`{"packageManager":"npm@10.8.2"}`:                                  "npm exec --yes -- npm@10.8.2 " + ci,
+		`{"packageManager":"npm@10.8.2+sha512.abc"}`:                       "npm exec --yes -- npm@10.8.2 " + ci,
+		`{"packageManager":"npm@11.0.0-pre.1","engines":{"npm":"10.8.2"}}`: "npm exec --yes -- npm@11.0.0-pre.1 " + ci,
+		`{"engines":{"node":">=22","npm":"10.8.2"}}`:                       "npm exec --yes -- npm@10.8.2 " + ci,
+		`{"engines":{"npm":">=10"}}`:                                       "npm " + ci,
+		`{"engines":["node"]}`:                                             "npm " + ci,
+		`{"packageManager":"npm@file:../otro"}`:                            "npm " + ci,
+		`{"packageManager":"npm@latest"}`:                                  "npm " + ci,
+		`{"packageManager":"pnpm@9.0.0"}`:                                  "npm " + ci,
+		`{}`:                                                               "npm " + ci,
+		`no es json`:                                                       "npm " + ci,
+	} {
+		d := casa1(t, map[string]string{"package.json": pkg, "package-lock.json": ""})
+		ds := Dependencias([]string{"vitest", "run"}, d, d)
+		if len(ds) != 1 || strings.Join(ds[0].Instalar, " ") != q || ds[0].Herramienta != "npm" {
+			t.Errorf("%s: %+v", pkg, ds)
+		}
+	}
+	d := casa1(t, map[string]string{"package.json": `{"packageManager":"npm@10.8.2"}`})
+	if ds := Dependencias([]string{"vitest"}, d, d); strings.Join(ds[0].Instalar, " ") != "npm exec --yes -- npm@10.8.2 install --no-package-lock --no-audit --no-fund" {
+		t.Errorf("sin lockfile: %+v", ds)
+	}
+}
+
+// R-9: qué deja un build.
+func TestDeja(t *testing.T) {
+	d := casa1(t, map[string]string{"package.json": `{"scripts":{"build":"tsc && vite build","build:web":"cd apps/web && next build","build:raro":"node gen.js && next build",
+		"build:env":"cross-env NODE_ENV=production next build","prebuild:pre":"node antes.js","build:pre":"next build","types":"tsc -p web",
+		"limpia":"rm -rf dist","build:limpio":"rimraf dist && rm -rf dist/viejo && vite build","build:borra":"rm -rf dist coverage && vite build"}}`,
+		"tsconfig.json": `{"compilerOptions":{"noEmit": true}}`, "web/tsconfig.json": "{}"})
+	casos := []struct {
+		cmd, deja   string
+		sabe, tipos bool
+	}{
+		{"next build", ".next", true, false}, {"npx next build", ".next", true, false}, {"vite build", "dist", true, false}, {"vite build --outDir pub", "pub", true, false},
+		{"tsc", "", true, true}, {"tsc --noEmit", "", true, true}, {"tsc -p web", "", false, false}, {"tsc -b", "", false, false}, {"tsc -p web --noEmit", "", true, true},
+		{"npm run build", "dist", true, false}, {"npm run build:web", "apps/web/.next", true, false}, {"npm run build:raro", "", false, false},
+		{"npm run build:env", ".next", true, false}, {"npm run build:pre", "", false, false}, {"npm run types", "", false, false},
+		{"rm -rf dist", "", false, false}, {"npm run limpia", "", false, false}, {"npm run build:limpio", "dist", true, false}, {"npm run build:borra", "", false, false},
+		{"make", "", false, false}, {"flutter build apk", "", false, false}, {"python x.py", "", false, false},
+	}
+	for _, c := range casos {
+		s, sabe, tipos := Deja(strings.Fields(c.cmd), d, d)
+		if strings.Join(s, " ") != c.deja || sabe != c.sabe || tipos != c.tipos {
+			t.Errorf("%s: deja %q, sabe %v, tipos %v", c.cmd, s, sabe, tipos)
+		}
+	}
+}
+
+// CA-26: los ficheros que nombra el comando.
+func TestInformes(t *testing.T) {
+	d := casa1(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run --coverage"}}`})
+	for cmd, q := range map[string]string{
+		"pytest --junitxml=r.xml": "sub/r.xml", "pytest --junitxml ../r.xml": "r.xml", "pytest --cov=x --cov-report=xml --cov-report html:cob": "sub/.coverage sub/coverage.xml sub/cob/",
+		"pytest --cov-report=term": "", "vitest run --outputFile=o.json": "sub/o.json", "vitest run --reporter=junit --outputFile.junit=o.xml": "sub/o.xml",
+		"jest --coverage": "sub/coverage/", "jest --coverage=false": "", "vitest run --coverage --coverage.reportsDirectory=c": "sub/c/",
+		"npm test": "coverage/", "npm test -- --outputFile x.json": "coverage/ x.json", "flutter test --coverage": "sub/coverage/lcov.info", "pytest --junitxml=../../r.xml": "",
+	} {
+		cwd := filepath.Join(d, "sub")
+		if strings.HasPrefix(cmd, "npm") {
+			cwd = d
+		}
+		got := Informes(strings.Fields(cmd), cwd, d)
+		w := strings.Fields(q)
+		slices.Sort(w)
+		slices.Sort(got)
+		if !slices.Equal(got, w) {
+			t.Errorf("%s: %q, se esperaba %q", cmd, got, w)
+		}
+	}
+}
