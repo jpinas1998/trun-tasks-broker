@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -193,7 +194,7 @@ func summary(s *history.Summary) string {
 	for _, c := range n.LocalReasons {
 		fmt.Fprintf(b, "  %-10s   %9d  %s\n", "", c.N, cmp.Or(c.What, "no reason given"))
 	}
-	missing := false
+	late := slices.ContainsFunc(s.Machines, func(m history.MachineUse) bool { return len(m.MissingDays) > 0 })
 	for i, m := range s.Machines {
 		title := ""
 		if i == 0 {
@@ -204,18 +205,17 @@ func summary(s *history.Summary) string {
 			continue
 		}
 		pct := ""
-		if m.BeforePct != nil && s.Before != nil {
+		if m.BeforePct != nil && (s.Before != nil || late) { // if one is late, the others are compared all the same
 			pct = fmt.Sprintf("  (before: %.0f %%)", *m.BeforePct)
 		}
 		line(title, "%s: %.0f %% of its cores reserved in the %s it was on%s", m.Name, m.UsedPct, seconds(m.OnH*3600), pct)
 		if len(m.MissingDays) > 0 {
-			missing = true
 			line("", "  its data of %s has not arrived", strings.Join(m.MissingDays, ", "))
 		}
 	}
 	switch {
 	case s.Before != nil:
-	case missing:
+	case late:
 		b.WriteString("\n  It is not compared with the days before: some data has not arrived.\n")
 	case 2*s.Days > history.MeasuredDays:
 		fmt.Fprintf(b, "\n  It is not compared with the days before: measures are kept for %d days, so at most %d are compared.\n", history.MeasuredDays, history.MeasuredDays/2)
@@ -231,14 +231,14 @@ func summary(s *history.Summary) string {
 
 // goal says whether a target is met and, if not, what weighs the most.
 func goal(g history.Goal, names map[string]string) string {
-	what, now := g.ID, ""
+	what, now := g.ID, fmt.Sprintf("%.1f %%", math.Floor(g.Pct*10+1e-6)/10) // down: rounded up, 94.96 would read as the 95 it does not reach
 	switch g.ID {
 	case history.GoalWait:
-		what, now = fmt.Sprintf("%.0f %% of the jobs wait less than a minute", g.Limit), fmt.Sprintf("%.1f %%", g.Pct)
+		what = fmt.Sprintf("%.0f %% of the jobs wait less than a minute, without the time the queue was stopped", g.Limit)
 	case history.GoalRoom:
-		what, now = fmt.Sprintf("Less than %.0f %% of the wait is with free cores", g.Limit), fmt.Sprintf("%.1f %%", g.Pct)
+		what = fmt.Sprintf("Less than %.0f %% of the wait is with free cores, or less than 10 minutes in all", g.Limit)
 	case history.GoalAway:
-		what, now = fmt.Sprintf("Less than %.0f %% of the ones sent have to run elsewhere because of the machine", g.Limit), fmt.Sprintf("%.1f %%", g.Pct)
+		what = fmt.Sprintf("Less than %.0f %% of the ones sent have to run elsewhere because of the machine", g.Limit)
 	}
 	switch g.State {
 	case history.TooFew:

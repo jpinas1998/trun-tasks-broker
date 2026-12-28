@@ -28,6 +28,9 @@ func seed(t *testing.T, home string) {
 			x.State, x.End, x.CoresGranted = "abandoned", now.Add(-end-time.Duration(i)*time.Second), 2
 			if ran > 0 {
 				x.State, x.StartedAt = "ok", x.End.Add(-ran)
+				if repo == "late" { // it was going to be repeated
+					x.State = "abandoned"
+				}
 			}
 			if err := d.Save(&x); err != nil {
 				t.Fatal(err)
@@ -45,10 +48,11 @@ func seed(t *testing.T, home string) {
 	add(1, "shop", "pytest", 20*24*time.Hour, time.Minute, history.Measures{}) // #1: measured for long enough to compare
 	add(1, "shop", "pytest", 2*time.Hour, 25*time.Minute, history.Measures{})  // #2: the one they wait for
 	same := plan.Wait{Cause: plan.CauseResource, ID: 2, Project: "shop"}
-	add(24, "shop", "vitest", time.Hour, 30*time.Second, waits(20*time.Minute, same, "can only run here: uses localhost:3000"))
+	add(24, "shop", "vitest", time.Hour, 30*time.Second, waits(20*time.Minute, same, "can only run where it was launched: uses localhost:3000"))
 	add(1, "shop", "playwright", time.Hour, 0, waits(25*time.Minute, same, "uses the same as another job"))
 	add(8, "api", "go", 30*time.Minute, 30*time.Second, waits(3*time.Minute, plan.Wait{Cause: plan.CauseCPU}, ""))
 	add(70, "api", "go", 3*time.Hour, 30*time.Second, history.Measures{})
+	add(1, "late", "go", 5*time.Minute, 30*time.Second, waits(time.Hour, plan.Wait{Cause: plan.CauseStopped}, ""))
 	var us []history.Usage
 	for n := range 21 {
 		us = append(us, history.Usage{Day: now.AddDate(0, 0, -n).Format(history.Day), OnMS: 36e5, BudgetMS: 4 * 36e5, ReservedMS: int64(1+n/7) * 36e5})
@@ -75,15 +79,16 @@ func TestBrowserSplit(t *testing.T) {
 		name  string
 	}{{1280, false, "split-1280"}, {390, true, "split-390-light"}} {
 		p := ch.opens(n, "/history", x.width, x.light)
-		text(p, "[aria-labelledby=split] .note", "Last 7 days, 104 jobs. Half of them start at once, 95 % within 20 m 00 s, and the one that waited the most took 25 m 00 s.")
-		text(p, ".targets li", "68.3 % Not met of the jobs wait less than a minute. The target is 95 %. Above all, another job uses the same.")
-		text(p, ".targets li", "95.5 % Not met of the wait is with free cores somewhere. The target is less than 10 %. Above all, it can only run here: uses localhost:3000.")
+		text(p, "[aria-labelledby=split] .note", "Last 7 days, 105 jobs. Half of them start at once, 95 % within 20 m 00 s, and the one that waited the most took 1 h 00 m.")
+		text(p, ".targets li", "68.5 % Not met of the jobs wait less than a minute. The target is 95 %. The time the queue was stopped does not count. Above all, another job uses the same.")
+		text(p, ".targets li", "95.4 % Not met of the wait is with free cores somewhere. The target is less than 10 %, or less than 10 minutes in all. Above all, it can only run where it was launched: uses localhost:3000.")
 		text(p, ".targets li", "– Not enough jobs yet")
 		text(p, "[aria-labelledby=why] li", "Another job uses the same 8 h 25 m 25 jobs. Above all, because of shop pytest")
 		text(p, "[aria-labelledby=why] li", "The CPU is busy 24 m 00 s 8 jobs.")
 		text(p, "[aria-labelledby=used] .pair", "25 %, before 50 %")
 		text(p, "[aria-labelledby=went] .pair", "Left without starting 1")
 		text(p, "[aria-labelledby=room] li", "It uses the same as another job 25 m 00 s 1 job")
+		text(p, ".row", "late@main go a Left the queue")
 		p.capture(x.name)
 		p.reviews(x.name)
 		p.presses("Another job uses the same")
@@ -100,6 +105,10 @@ func TestBrowserSplit(t *testing.T) {
 		p.until("it comes back", "location.pathname === '/history' && document.querySelector('.targets')")
 		p.presses("shop pytest")
 		p.until("the job they waited for", "location.pathname.endsWith('/2')")
+		p.js("(history.back(), 0)", nil)
+		p.until("it comes back", "location.pathname === '/history' && document.querySelector('.targets')")
+		p.presses("late@main")
+		text(p, "h1", "It left the queue while it waited to be repeated. The first time it ran for 30 s.")
 	}
 	var r struct {
 		Jobs  []struct{ ID int }

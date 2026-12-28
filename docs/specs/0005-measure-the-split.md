@@ -92,7 +92,7 @@ Why a job waits:
 - **R-5** The time **waiting with room** is stored apart: the seconds in which some connected machine, also the one
   that launches, with "Use" switched on and not held back by CPU or by memory, had free the cores it would have given
   it: the ones the job asks for or its whole budget, whichever is less. It counts even if that machine could not do
-  it, and it is split by reason ("uses the same as another job", "can only run here: uses localhost:3000", "the
+  it, and it is split by reason ("uses the same as another job", "can only run where it was launched: uses localhost:3000", "the
   environment is missing"…); if there were several, that of the first of the list. The times of `pause`, `reply` and
   `stopped` do not count. It is the figure that says whether machines are being wasted.
 
@@ -387,3 +387,4 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 | 2026-12-28 | puerta | `harness gate feature`: the 16 checks in green |
 | 2026-12-28 | revisión 2 | One reviewer, only of what was corrected. 3 important and 5 minor, all real and corrected: the causes did not add up if the queue stopped while a machine was being asked, a job that waited to be repeated when `trund` died counted its queue as duration, and four tests passed with their rule broken |
 | 2026-12-28 | aprobación | Joaquín, on seeing the mock-up of the panel block (R-11): "it is perfect, go all the way. I love it" |
+| 2026-12-28 | revisión 3 | One reviewer, of the panel block and of what was corrected in the second one. No serious ones, 3 important and 7 minor, all real and corrected: a target that was met could contradict its own sentence, the time the queue was stopped was in one figure and not in the next, and "it can only run here" was said on a machine that was not the one that launched it |

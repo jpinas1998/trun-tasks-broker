@@ -21,13 +21,13 @@ func has(t *testing.T, s string, parts ...string) {
 // CA-12: a target that is not met says the cause and which job brought it about.
 func TestGoalsAsTheyAreRead(t *testing.T) {
 	s := &history.Summary{Days: 7, MeasuredSince: time.Now(), Machines: []history.MachineUse{{Key: "a", Name: "mac"}, {Key: "b", Name: "nuc"}}, Goals: []history.Goal{
-		{ID: history.GoalWait, State: history.Missed, Pct: 90, Limit: 95, Jobs: 100, Worst: &history.Share{Cause: plan.CauseResource, ID: 3, Project: "web", From: "b"}},
-		{ID: history.GoalRoom, State: history.Missed, Pct: 40, Limit: 10, Jobs: 100, Worst: &history.Share{Reason: "can only run here: --local"}},
+		{ID: history.GoalWait, State: history.Missed, Pct: 90.09, Limit: 95, Jobs: 100, Worst: &history.Share{Cause: plan.CauseResource, ID: 3, Project: "web", From: "b"}},
+		{ID: history.GoalRoom, State: history.Missed, Pct: 40, Limit: 10, Jobs: 100, Worst: &history.Share{Reason: "can only run where it was launched: --local"}},
 		{ID: history.GoalAway, State: history.TooFew, Limit: 5, Jobs: 12},
 	}}
 	has(t, summary(s),
-		"✗  95 % of the jobs wait less than a minute: 90.0 %\n     above all: another job uses the same (web, #3 of nuc)\n",
-		"✗  Less than 10 % of the wait is with free cores: 40.0 %\n     above all: can only run here: --local\n",
+		"✗  95 % of the jobs wait less than a minute, without the time the queue was stopped: 90.0 %\n     above all: another job uses the same (web, #3 of nuc)\n",
+		"✗  Less than 10 % of the wait is with free cores, or less than 10 minutes in all: 40.0 %\n     above all: can only run where it was launched: --local\n",
 		"–  Less than 5 % of the ones sent have to run elsewhere because of the machine: there are not enough jobs yet (12 of 50)\n")
 }
 
@@ -47,5 +47,5 @@ func TestSummaryAsItIsRead(t *testing.T) {
 	s.Days = 20
 	has(t, summary(s), "at most 15 are compared")
 	s.Machines[0].MissingDays = []string{"2026-12-19"}
-	has(t, summary(s), "its data of 2026-12-19 has not arrived", "some data has not arrived")
+	has(t, summary(s), "its data of 2026-12-19 has not arrived", "some data has not arrived", "(before: 20 %)")
 }

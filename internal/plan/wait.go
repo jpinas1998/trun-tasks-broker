@@ -148,9 +148,9 @@ func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 	case t.Host != "" && m.Key != t.Host:
 		return "asked for a machine with --host"
 	case t.Here == ByOrder && !m.Self:
-		return "can only run here: " + cmp.Or(t.LocalReason, "--local")
+		return "can only run where it was launched: " + cmp.Or(t.LocalReason, "--local")
 	case t.Here != "" && !m.Self:
-		return "can only run here: " + kind(t.Here)
+		return "can only run where it was launched: " + kind(t.Here)
 	case t.Forbid && m.Self:
 		return "cannot run where it was launched"
 	case t.Avoid[m.Key] != "":

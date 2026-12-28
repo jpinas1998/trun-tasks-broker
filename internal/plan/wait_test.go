@@ -141,7 +141,7 @@ func TestWaitWithRoom(t *testing.T) {
 		run(p, 5, 8)
 		return x
 	}
-	reason := Wait{Reason: "can only run here: uses localhost:3000", MS: 5000}
+	reason := Wait{Reason: "can only run where it was launched: uses localhost:3000", MS: 5000}
 	same(t, "the other one free", wait(4, "mac").WithRoom, reason)
 	same(t, "the other one, smaller than the request", wait(3, "mac").WithRoom, reason)
 	same(t, "both full", wait(4, "mac", "nuc").WithRoom)
@@ -152,9 +152,9 @@ func TestReasonsThatAddUp(t *testing.T) {
 	_, n, _, _ := group(4, 0, 0)
 	x := tr(1, "a", 2)
 	for here, want := range map[string]string{
-		"it names a path outside the project: /tmp/x1.py": "can only run here: it names a path outside the project",
-		"it rewrites files of the project (--fix)":        "can only run here: it rewrites files of the project",
-		"it receives data on standard input":              "can only run here: it receives data on standard input",
+		"it names a path outside the project: /tmp/x1.py": "can only run where it was launched: it names a path outside the project",
+		"it rewrites files of the project (--fix)":        "can only run where it was launched: it rewrites files of the project",
+		"it receives data on standard input":              "can only run where it was launched: it receives data on standard input",
 	} {
 		if x.Here = here; x.whyNot(n, false, t0) != want {
 			t.Errorf("%q", x.whyNot(n, false, t0))

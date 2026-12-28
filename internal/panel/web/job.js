@@ -29,6 +29,7 @@ export function ending(t) {
   if (t.state === 'cancelled') return 'Cancelled';
   if (t.state === 'timeout') return 'Ran out of time';
   if (t.state === 'cut_off') return 'Cut off';
+  if (t.state === 'abandoned') return 'Left the queue';
   if (r && r.passed + r.failed === 0) return 'No tests';
   if (r?.failed) return `${r.failed} of ${r.passed + r.failed} ${r.failed === 1 ? 'fails' : 'fail'}`;
   if (t.state !== 'ok') return `Code ${t.exit_code ?? '?'}`;
@@ -56,6 +57,7 @@ function ended(t) {
   }
   switch (t.state) {
     case 'cancelled': return [t.cancelled_from ? `Cancelled from ${t.cancelled_from}.` : 'Cancelled.', had()];
+    case 'abandoned': return ['It left the queue while it waited to be repeated.', `The first time it ran for ${lasts(lasted(t))}.`];
     case 'timeout': return [`It was stopped ${deadline(t.maximum || Math.max(1, Math.round(lasted(t) / 1000)))}.`, 'It is the maximum set by whoever launched it, with --timeout.'];
     case 'cut_off': return [`The connection with ${t.relaunched_from || where} was cut off.`, t.repeatable ? 'Twice, and it could not go on on another machine.' : 'It is not known whether it finished, and a script is not repeated by itself.'];
   }

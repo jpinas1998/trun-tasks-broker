@@ -52,6 +52,8 @@ type job struct {
 	warnedAt time.Time
 	reason   string // last reason recorded
 
+	ranUntil time.Time // when what it ran ended, if it waits to be repeated
+
 	savedAt    time.Time // when its wait was last stored, and what it was waiting for
 	savedCause plan.Wait
 }
@@ -535,10 +537,12 @@ func (d *Daemon) serve(c *connection) {
 	if myOne.reg.State == "queued" { // 0005, R-1
 		state = "abandoned"
 		if !myOne.reg.StartedAt.IsZero() { // it was going to be repeated
-			now := time.Now()
-			d.plan.Settle(myOne.plan, now)
-			myOne.waits()
-			myOne.reg.End = myOne.reg.RanUntil(now)
+			if now := time.Now(); myOne.ranUntil.IsZero() { // it came back from before a restart
+				d.plan.Settle(myOne.plan, now)
+				myOne.waits()
+				myOne.ranUntil = myOne.reg.RanUntil(now)
+			}
+			myOne.reg.End = myOne.ranUntil
 		}
 	}
 	d.shut(myOne, state)

@@ -2,7 +2,7 @@
 import { h, live, api, button, headline, section, square, color, who, whatItDoes, pathOf, lasts, thousands, date, when, count, list, upper, stop, repaint, wentWrong } from '/base.js';
 import { ending } from '/job.js';
 
-const DAYS = 7, PAGE = 20;
+const DAYS = 7, PAGE = 20, MOST = 500; // what the server gives at once
 
 const CAUSES = { // how it is named, and how it goes on after "because"
   resource: ['Another job uses the same', 'another job uses the same'],
@@ -20,13 +20,13 @@ const REPEATS = { worse_there: 'it comes out worse there', not_loaded: 'it does 
 // roomText makes a sentence of the reason why free cores were no good.
 export const roomText = r => r.startsWith('missing ') ? 'Something is missing there: ' + r.slice(8) : /^(uses|can|cannot|waits) /.test(r) ? 'It ' + r : upper(r);
 const lower = s => s && s[0].toLowerCase() + s.slice(1);
-const pct = x => `${x.toFixed(1).replace(/\.0$/, '')} %`;
+const pct = x => `${(Math.floor(x * 10 + 1e-6) / 10).toFixed(1).replace(/\.0$/, '')} %`; // down: rounded up, 94.96 would read as the 95 it does not reach
 const day = d => date(d + 'T12:00');
 
-function targets(gs) {
+function targets(gs, stopped) {
   const says = {
-    wait: g => `of the jobs wait less than a minute. The target is ${pct(g.limit)}.`,
-    room: g => `of the wait is with free cores somewhere. The target is less than ${pct(g.limit)}.`,
+    wait: g => `of the jobs wait less than a minute. The target is ${pct(g.limit)}.${stopped ? ' The time the queue was stopped does not count.' : ''}`,
+    room: g => `of the wait is with free cores somewhere. The target is less than ${pct(g.limit)}, or less than 10 minutes in all.`,
     away: g => `of the ones sent have to run elsewhere because of the machine. The target is less than ${pct(g.limit)}.`,
   };
   const why = w => w.cause ? lower((CAUSES[w.cause] || [w.cause])[0]) : REPEATS[w.reason] || lower(roomText(w.reason));
@@ -62,16 +62,17 @@ export function split(s, blamed) {
   if (!s) return null;
   if (!s.measured_since || s.measured_since.startsWith('0001')) return section('split', 'How the split is going', h('p', { class: 'note' }, 'Nothing has been measured yet. It starts with the next job.'));
   const n = s.now, causes = n.causes || [], room = n.with_room || [];
+  const compared = s.before || s.machines.some(m => m.missing_days?.length); // if one is late, the others are compared all the same
   const guilty = c => {
     const t = blamed[`${c.from}/${c.id}`];
     return t && [' Above all, because of ', square(color(t), 'small'), h('a', { href: pathOf(t) }, `${t.repo} ${whatItDoes(t)}`)];
   };
   return h('div', { class: 'stack split', key: 'split' },
-    section('split', 'How the split is going', [h('p', { class: 'note' }, reading(s)), targets(s.goals)]),
+    section('split', 'How the split is going', [h('p', { class: 'note' }, reading(s)), targets(s.goals, causes.some(c => c.cause === 'stopped'))]),
     h('div', { class: 'columns' },
       minor('why', 'Why they wait', causes.length ? bars(causes, c => (CAUSES[c.cause] || [upper(c.cause)])[0], c => ({ cause: c.cause }), c => [h('span', null, stop(count(c.jobs, 'job', 'jobs'))), guilty(c)]) : h('p', { class: 'note' }, 'None has waited.'), 'large'),
       h('div', { class: 'small stack' },
-        minor('used', 'Cores in use', facts(s.machines.map(m => [m.name, m.not_measured ? 'not measured' : pct(Math.round(m.used_pct)) + (m.before_pct !== undefined && s.before ? `, before ${pct(Math.round(m.before_pct))}` : '')]))),
+        minor('used', 'Cores in use', facts(s.machines.map(m => [m.name, m.not_measured ? 'not measured' : pct(Math.round(m.used_pct)) + (m.before_pct !== undefined && compared ? `, before ${pct(Math.round(m.before_pct))}` : '')]))),
         minor('went', 'Where they went', facts([['To another machine', n.away], ['Launched again', n.repeated], ['With --local', n.local], ['Left without starting', n.left]].map(([a, b]) => [a, thousands(b)]))))),
     room.length > 0 && minor('room', 'They waited with free cores somewhere', bars(room, c => roomText(c.reason), c => ({ room: c.reason }), c => count(c.jobs, 'job', 'jobs'))));
 }
@@ -80,7 +81,7 @@ export function split(s, blamed) {
 export function waits() {
   const q = new URLSearchParams(location.search), cause = q.get('cause') || '', room = q.get('room') || '';
   const s = { x: null, n: PAGE, error: '' };
-  let open = true, changes = -1;
+  let open = true, was = '';
   const ask = async () => {
     try {
       const x = await api('/waits?' + new URLSearchParams({ ...(cause ? { cause } : { room }), days: DAYS, n: s.n }));
@@ -90,12 +91,13 @@ export function waits() {
     repaint();
   };
   const look = () => {
-    if (!live.snapshot || live.snapshot.changes === changes) return;
-    changes = live.snapshot.changes;
+    const f = live.snapshot, is = f && `${f.changes} ${f.jobs.map(t => `${t.from}/${t.id}${t.state === 'queued'}`)}`; // also when one starts
+    if (!f || is === was) return;
+    was = is;
     ask();
   };
   look();
-  const title = cause ? `They waited because ${(CAUSES[cause] || [0, lower(cause)])[1]}.` : 'They waited with free cores somewhere.';
+  const title = cause ? `They waited because ${(CAUSES[cause] || [0, `of: ${lower(cause)}`])[1]}.` : 'They waited with free cores somewhere.';
   const row = t => h('li', { class: 'row', key: `${t.from}/${t.id}` },
     h('span', { class: 'what', title: t.cmd_original || null }, square(color(t)), h('span', null, h('a', { href: pathOf(t) }, who(t)), ' ', h('span', { class: 'faint' }, whatItDoes(t)))),
     h('span', { class: 'where' }, `waited ${lasts(t.waited_ms)}`),
@@ -105,7 +107,7 @@ export function waits() {
     title: () => 'Why they waited',
     closes() { open = false; },
     changes(ev) {
-      if (ev === 'connection') changes = -1; // what did not arrive is asked for again
+      if (ev === 'connection') was = ''; // what did not arrive is asked for again
       if (ev === 'state') look();
     },
     view() {
@@ -116,7 +118,7 @@ export function waits() {
         !cause && room && h('p', { class: 'note' }, stop(roomText(room))),
         wentWrong(s),
         x && x.jobs.length > 0 && h('section', { class: 'section', key: 'jobs', 'aria-label': 'Jobs' }, h('ul', { class: 'list' }, x.jobs.map(row)),
-          x.total > x.jobs.length && h('div', null, button('See more', () => { s.n += PAGE; return ask(); }))),
+          x.total > x.jobs.length && x.jobs.length < MOST && h('div', null, button('See more', () => { s.n += PAGE; return ask(); }))),
         x && !x.total && h('div', { class: 'foot' }, h('a', { href: '/history', class: 'button' }, 'Go to History')),
       ];
     },
