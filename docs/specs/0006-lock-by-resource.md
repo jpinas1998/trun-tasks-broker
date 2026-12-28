@@ -22,8 +22,8 @@ same project is running there (RF-18). It was decided on 15/11/2026 because work
 - Half of them share nothing: 1,146 are Vitest, `tsc`, pytest and the like. The tests of voltia, eco and caefy use
   SQLite in memory; they only touch PostgreSQL if asked to (`TEST_USE_POSTGRES`, `DATABASE_URL`).
 
-**What is gained.** Replaying those jobs with the planner as built, the wait goes down from 42.5 h to 11.8 (72 %), the
-waits of more than 10 minutes, from 93 to 7, and the longest one, from 35 minutes to 16. Not everyone gains: the
+**What is gained.** Replaying those jobs with the planner as built, the wait goes down from 41.2 h to 11.8 (71 %), the
+waits of more than 10 minutes, from 88 to 7, and the longest one, from 35 minutes to 16. Not everyone gains: the
 machines that a single project left half idle fill up at peak times, and there four projects with more than 25 jobs
 wait longer than before, 82 s more per job in the worst case. The simulator does not count memory, clashes or repeats:
 it is good for comparing rules, not as a promise.
@@ -104,12 +104,12 @@ If two clash:
   and the summary says "unchecked", what it overlapped with and the command to check it. It can be asked for with
   `trun --alone <command>`: by hand it waits as long as any other job, but after 5 minutes it no longer holds back the
   others of its project.
-- **R-9** If it goes better alone, or no longer has the sign, they clashed. With a sign, that pair stops overlapping on
-  that machine for a day, or for 30 if it clashes again within 30, or until "Try again"; if there were several, all of
-  them, because it is not known which one it was. Without a sign it may be a flaky test: they are not kept apart, but
-  the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs with the same `.trun.toml` and the same
-  section of the project in `config.toml`, and what is declared in `uses` overrides it. If the code changed between
-  the two runs, the second one counts and nothing is learned.
+- **R-9** If it goes better alone, or no longer has the sign, they clashed. With a sign, that pair stops overlapping
+  on that machine for a day, or for 30 if it clashes again within 30, or until "Try again"; if there were several, all
+  of them, because it is not known which one it was. Without a sign it may be a flaky test: they are not kept apart,
+  but the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs
+  with the same `.trun.toml` and the same section of the project in `config.toml`, and what is declared in `uses`
+  overrides it. If the code changed between the two runs, the second one counts and nothing is learned.
 - **R-10** What fails for the first time on another machine is repeated where it was launched, as until now (0003,
   R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. So is a repeat
   alone that fails on a machine where that command has never passed. If the same tests fail here and with no sign of a
@@ -119,9 +119,9 @@ If two clash:
   only one of the two is noted.
 - **R-11** What is repeated because of an overlap is decided by looking inside the command, as in R-2: only if all its
   parts are tests or builds that trun knows. With a script or something unknown inside, it is not repeated, whatever it
-  is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was cancelled, ran
-  out of time or received data on its standard input, which would no longer be there. With `--host` it is, because it
-  is on the same machine.
+  is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was cancelled (also
+  with Ctrl-C in its terminal), ran out of time, or received data on its standard input or somebody's answers in the
+  terminal, which would no longer be there. With `--host` it is, because it is on the same machine.
 - **R-12** The output that is read is a single one. Without a terminal, a test or a build holds its output from the
   start and at the end releases only the one that counts, as in 0003 R-31; if it is cut off, it releases what it has.
   On starting it says how to see it meanwhile: `trun logs <id> -f`. It is not held by those that are not repeated
@@ -264,12 +264,12 @@ Settings and what is seen:
 | CA-7 | `internal/plan/share_test.go` and `e2e/share_test.go` |
 | CA-8 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
 | CA-9 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
-| CA-10 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
+| CA-10 | `e2e/clash_test.go`, `e2e/clash_more_test.go` and `internal/daemon/overlaps_test.go` |
 | CA-11 | `e2e/clash_test.go` |
 | CA-12 | `e2e/clash_test.go` |
-| CA-13 | `e2e/clash_test.go` |
+| CA-13 | `e2e/clash_test.go` and `e2e/clash_more_test.go` |
 | CA-14 | `e2e/clash_test.go` |
-| CA-15 | `internal/plan/share_test.go`, `internal/daemon/overlaps_test.go` and `e2e/clash_test.go` |
+| CA-15 | `internal/plan/share_test.go`, `internal/daemon/overlaps_test.go`, `e2e/clash_test.go` and `e2e/clash_more_test.go` |
 | CA-16 | `internal/plan/share_test.go` and `e2e/share_test.go` |
 | CA-17 | `internal/plan/share_test.go` |
 | CA-18 | `internal/group/group_test.go`, `e2e/panel_test.go`, `e2e/old_test.go` and `e2e/browser_use_test.go` |
@@ -351,7 +351,7 @@ None.
   - Por qué: it costs one more repeat per machine and saves having to make them agree.
   - Otras opciones: B) a common piece of data of the group, as the first version said.
 - **D-18** (al programar) Does anyone wait longer than before? → Yes, and CA-20 said they would not. It was changed: the longest wait cannot grow, and per job a project waits at most 2 minutes more.
-  - Por qué: the history put all the jobs of the other machine in the same folder. Once corrected (0005), four projects of the twelve with more than 25 jobs wait longer at peak times, because the cores that a single project left idle are now in use: 82, 39, 6 and 1 s more per job. All together they wait 72 % less.
+  - Por qué: the history put all the jobs of the other machine in the same folder. Once corrected (0005), four projects of the twelve with more than 25 jobs wait longer at peak times, because the cores that a single project left idle are now in use: 82, 49, 6 and 1 s more per job. All together they wait 71 % less.
   - Otras opciones: B) let the project with least running go first: tried, it goes from 82 to 55 s and from 11.8 h to 11.6. It is not worth breaking the order of arrival (R-14). C) keep a core or two for a second project, as a reviewer proposed: it goes from 11.8 h to 8.1, but only if a job takes the same with fewer cores. If half of it depends on them, waiting plus running stays the same, and if almost all of it does, it goes from 79.5 h to 88.6.
 - **D-19** (al programar) What of a `. venv/bin/activate` or an `export` before the command? → They do not make it unknown: the first does not count, and the second sets a variable for what comes after it. And in `[uses]`, a script can be named by its program as well as by `script`.
   - Por qué: agents write almost everything that way, and all of it would have gone to `common`.
@@ -366,10 +366,23 @@ None.
   - Por qué: in another folder they would wait all the same.
   - Otras opciones: B) the folder, which is what is seen first.
 
+- **D-23** (al programar) The group goes back to "One per repo" with a machine that does not understand the new setting. Who can say so? → Only one that is connected to it (R-16).
+  - Por qué: with three machines, one said yes and another no from what each remembered of the third, and the setting changed 54 times in one test.
+  - Otras opciones: B) the first machine of the list decides: with it off, the others would be left with a setting that one of them does not apply.
+- **D-24** (al programar) What of a file that changes between the two runs and that the job itself writes? → It is not a change: what the second run writes again does not count (R-9). A file that is deleted does.
+  - Por qué: a test that leaves a result behind always "changed the code", and nothing was ever learned from it.
+  - Otras opciones: B) ignore only what it declares as output: almost nobody declares it.
+- **D-25** (al programar) What if `trund` stops answering when something is going to be repeated alone? → The first result counts, "unchecked" (R-8).
+  - Por qué: without it nobody knows whether it is alone, and a second red would prove nothing.
+  - Otras opciones: B) repeat it all the same, as it did.
+- **D-26** (al programar) What of the turn when the machine that keeps it restarts? → It is lost and asked for again: the one that waits asks every few seconds (R-6).
+  - Por qué: storing it would be one more thing on disk, for a wait of seconds.
+  - Otras opciones: B) store it.
+
 ## Solución
 
-- **Who waits for whom.** `internal/plan/share.go`, with no clock and no I/O: what two jobs share, their folder, the caps,
-  the pairs kept apart and the turns between machines. `internal/profile/uses.go` says what each command uses.
+- **Who waits for whom.** `internal/plan/share.go`, with no clock and no I/O: what two jobs share, their folder, the
+  caps, the pairs kept apart and the turns between machines. `internal/profile/uses.go` says what each command uses.
 - **Clashes.** `internal/daemon/overlaps.go` notes down who ran next to whom, on disk, and what is learned goes with the
   marks. `internal/client/alone.go` decides what is repeated alone, says it and tells what was learned. The signs are in
   `internal/outcome/clash.go`.

@@ -30,7 +30,7 @@ while.
 
 ## Consequences
 
-- With the same history, the wait goes from 42.5 h to 11.8 h. Four projects wait somewhat more at their busiest moment,
+- With the same history, the wait goes from 41.2 h to 11.8 h. Four projects wait somewhat more at their busiest moment,
   because the others no longer leave cores free (0006, D-18).
 - Some failures take twice as long to come out: the ones that are repeated alone.
 - An agent sees the output of a test or a build at the end, only the one that counts.
