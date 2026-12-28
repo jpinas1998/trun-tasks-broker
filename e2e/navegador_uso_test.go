@@ -10,15 +10,15 @@ import (
 	"time"
 )
 
-// enfocado dice dónde está el foco: la etiqueta, el id y lo que se lee.
+// focused says where the focus is: the tag, the id and what it reads.
 func (p *tab) focused(iWant string) {
 	p.t.Helper()
 	p.until("el foco en «"+iWant+"»", "(e => e.tagName + '#' + e.id + ' ' + (e.ariaLabel || e.innerText))(document.activeElement).includes("+quote(iWant)+")")
 }
 
-// R-5, R-19 y CA-14: la fila entera abre el trabajo; el foco no se pierde ni al cambiar de
-// pantalla ni al desaparecer lo que se ha pulsado; lo que tarda se dice; y «Atrás» deja el
-// historial como estaba.
+// R-5, R-19 and CA-14: the whole row opens the job; the focus is not lost either when changing
+// screen or when what was pressed disappears; what takes long is said; and "Back" leaves the
+// history as it was.
 func TestNavegadorUso(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -48,7 +48,7 @@ func TestNavegadorUso(t *testing.T) {
 		p.js("(history.back(), 0)", nil)
 		p.until("vuelve", "location.pathname === '/' && document.querySelector('.fila')")
 	}
-	// Preguntar y arrepentirse deja el foco donde estaba.
+	// Asking and changing one's mind leaves the focus where it was.
 	name := ""
 	p.js("document.querySelector('.fila .quitar button').ariaLabel", &name)
 	p.presses(name)
@@ -62,7 +62,8 @@ func TestNavegadorUso(t *testing.T) {
 	p.focused("Cancelar el trabajo")
 	p.presses("No")
 	p.focused("BUTTON#cancela Cancelar")
-	// Uno que tarda en parar: se dice, no se puede pedir dos veces, y el foco no se pierde.
+	// One that takes long to stop: it is said, it cannot be asked for twice, and the focus is
+	// not lost.
 	p.presses("Cancelar")
 	p.presses("Cancelar el trabajo")
 	p.focused("BUTTON#cancela Cancelando…")
@@ -75,7 +76,7 @@ func TestNavegadorUso(t *testing.T) {
 	_ = x.Wait()
 	p.says("Todo libre.")
 
-	// «Atrás» vuelve a lo que se había cargado y a la misma altura.
+	// "Back" returns to what had been loaded and to the same height.
 	p.ir("/historial")
 	p.presses("Ver más")
 	p.until("hay más", "document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
@@ -87,12 +88,12 @@ func TestNavegadorUso(t *testing.T) {
 	p.until("igual que estaba", "scrollY === 1500 && document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
 	p.focused("H1#")
 
-	// Cada ajuste dice en su fila que se ha guardado.
+	// Each setting says in its row that it has been saved.
 	p.ir("/ajustes")
 	p.js("(e => (e.value = 'discreto', e.dispatchEvent(new Event('change')), 0))(document.getElementById('pri'))", nil)
 	p.until("en su fila", "document.getElementById('pri').closest('.ajuste').innerText.includes('Guardado')")
 	p.capture("ajustes-guardado-1280")
-	// Bajar los días dice cuánto se borra y, con «Borrar», se borra.
+	// Lowering the days says how much is deleted and, with "Delete", it is deleted.
 	oldOne := filepath.Join(a.home, "logs", "1.log")
 	fiveDaysAgo := time.Now().AddDate(0, 0, -5)
 	if err := os.Chtimes(oldOne, fiveDaysAgo, fiveDaysAgo); err != nil {
@@ -108,7 +109,8 @@ func TestNavegadorUso(t *testing.T) {
 	p.until("en su fila", "document.getElementById('log').closest('.ajuste').innerText.includes('Guardado')")
 	a.until("se borra", 5*time.Second, func() bool { _, err := os.Stat(oldOne); return os.IsNotExist(err) })
 
-	// Subir los días de uno no confirma la bajada del otro que ha pedido un agente.
+	// Raising the days of one does not confirm the lowering of the other that an agent has asked
+	// for.
 	a.agent(".", "config", "set", "limpieza.log_ttl_days", "2").es(t, "agente", 0)
 	p.says("Se ha pedido guardar menos tiempo: las salidas 2 días.")
 	writes := func(id, v string) {
@@ -123,7 +125,7 @@ func TestNavegadorUso(t *testing.T) {
 	if l := n.snapshot().Peers[0].Cleanup; l.Uses != [2]int{3, 60} || l.Asks == nil {
 		t.Errorf("confirma de paso: %+v", l)
 	}
-	// Y al bajarlo, cada pregunta es de lo suyo.
+	// And on lowering it, each question is about its own.
 	writes("cop", "20")
 	p.until("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
 	p.says("Pedido: 2 días, sin confirmar.")
@@ -136,7 +138,7 @@ func TestNavegadorUso(t *testing.T) {
 	p.reviews("la limpieza pendiente")
 
 	var si bool
-	// Una pregunta que llega no se lleva el foco de la que se está contestando.
+	// A question that arrives does not take the focus from the one being answered.
 	p.presses("No")
 	p.until("ninguna", "!document.querySelector('[role=alertdialog]')")
 	writes("cop", "10")
@@ -147,14 +149,15 @@ func TestNavegadorUso(t *testing.T) {
 	if p.js("!!document.activeElement.closest('.ajuste')?.querySelector('#cop')", &si); !si {
 		t.Error("el foco se va a la otra pregunta")
 	}
-	// Ni un campo se queda con unos días que no se han guardado, al pasar a otro sin contestar.
+	// Nor does a field keep some days that have not been saved, on moving to another without
+	// answering.
 	writes("log", "1")
 	p.until("la de las salidas", "document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog]')")
 	p.until("copias, como estaba", "document.getElementById('cop').value === '20'")
 	p.js("(document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog] button:last-child').click(), 0)", nil)
 	p.until("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
 
-	// Lo que se abre con trun parado se ve en cuanto vuelve, sin recargar.
+	// What is opened with trun stopped is seen as soon as it comes back, without reloading.
 	a.project("web", map[string]string{"x": "1"})
 	a.launches("web", "--local", "true").es(t, "uno con proyecto", 0)
 	for _, x := range []struct{ path, before, later string }{
@@ -181,7 +184,7 @@ func TestNavegadorUso(t *testing.T) {
 		p.until("sin el aviso", "!document.body.innerText.includes('trun no responde')")
 	}
 
-	// Cambiar el nombre y arrepentirse.
+	// Changing the name and changing one's mind.
 	p.ir("/equipos/" + ka)
 	p.presses("Cambiar el nombre")
 	p.focused("INPUT")
@@ -189,8 +192,8 @@ func TestNavegadorUso(t *testing.T) {
 	p.focused("BUTTON#nombrar")
 }
 
-// CA-2 con el navegador de verdad: el código entra, y no queda ni en la dirección ni en el
-// historial.
+// CA-2 with the real browser: the code gets in, and stays neither in the address nor in the
+// history.
 func TestNavegadorEntrar(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -209,14 +212,15 @@ func TestNavegadorEntrar(t *testing.T) {
 	if strings.Contains(d+fmt.Sprint(h), code) {
 		t.Errorf("el código sigue en %s %v", d, h)
 	}
-	// El mismo enlace otra vez, en un navegador sin sesión.
+	// The same link again, in a browser without a session.
 	p.js("(localStorage.clear(), 0)", nil)
 	p.cdpConn("Page.navigate", mm{"url": "about:blank"}, nil)
 	enters()
 	p.says("Ese enlace ya se usó o ha caducado.")
 }
 
-// R-3 y R-9: un trabajo que ya está abierto se entera de que su equipo se va, y de que vuelve.
+// R-3 and R-9: a job that is already open finds out that its machine goes away, and that it
+// comes back.
 func TestNavegadorSinSuEquipo(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -240,7 +244,7 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 	})
 	p.says("No hay conexión con b.")
 	p.until("sin nada que pulsar", "!document.querySelector('.titular button') && !document.body.innerText.includes('en directo')")
-	p.mu.Lock() // lo que se pidió a b sin que esté da un error a propósito
+	p.mu.Lock() // what was asked of b while it is not there gives an error on purpose
 	p.complaints = nil
 	p.mu.Unlock()
 	p.capture("trabajo-sin-su-equipo-1280")
@@ -252,7 +256,7 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 	q.says("hola")
 }
 
-// Estados que no tienen lámina: se enseñan a la persona antes de cerrar.
+// States that have no mock-up: they are shown to the person before closing.
 func TestNavegadorMasEstados(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -286,7 +290,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	a.launches("nada", "--local", "pytest")
 	looks("trabajo-sin-tests", "/trabajos/"+ka+"/2", "No se ejecutó ningún test.")
 
-	// En pausa, con uno en marcha y otro que no llega a empezar.
+	// Paused, with one running and another that never gets to start.
 	x := a.en("lento", "--host", "b", "--cores", "1", "sh", "-c", "sleep 60")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
@@ -304,7 +308,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	looks("trabajo-no-empezo", "/trabajos/"+ka+"/4", "No llegó a empezar.")
 	n.fine("POST", "/queue/resume", nil, nil)
 
-	// Mientras se instalan las dependencias, la fila lo dice en lugar del equipo.
+	// While the dependencies are being installed, the row says so instead of the machine.
 	ready := filepath.Join(t.TempDir(), "listo")
 	a.project("web", map[string]string{"x.lock": "1", "pytest.sh": "echo '3 passed in 0.10s'\n", ".trun.toml": "[dependencias]\ninstalar = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
 		"i.sh": "while [ ! -f " + ready + " ]; do sleep 0.1; done\n"})
@@ -317,7 +321,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	a.write(ready, "")
 	_ = z.Wait()
 
-	// Desvincular con un trabajo en marcha avisa de que se corta.
+	// Unlinking with a job running warns that it is cut off.
 	p.ir("/equipos/" + kb)
 	p.presses("Desvincular")
 	looks("equipo-desvincular", "", "¿Desvincular b?", "Tiene 1 trabajo en marcha y se cortará: sh de lento.")
@@ -327,7 +331,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	_ = x.Wait()
 	looks("trabajo-cancelado", "/trabajos/"+ka+"/3", "Cancelado desde a.", "Corría en b y se paró a las")
 
-	// config.toml con una errata.
+	// config.toml with a typo.
 	cfg := filepath.Join(a.home, "config.toml")
 	good := reads(cfg)
 	a.write(cfg, strings.Replace(good, "cpu_high = ", "cpu_high = = ", 1))
@@ -336,9 +340,9 @@ func TestNavegadorMasEstados(t *testing.T) {
 	looks("aviso-config-rota", "/", "config.toml tiene un error", "Ver Ajustes")
 	a.write(cfg, good)
 
-	// A b le falta lo que pide el proyecto: se puede volver a mirar.
+	// b is missing what the project asks for: it can be looked at again.
 	a.program("flutter", "echo '00:01 +1: All tests passed!'")
-	a.trun("config", "set", "admision.admit_spacing_s", "0") // relee también el entorno
+	a.trun("config", "set", "admision.admit_spacing_s", "0") // it also rereads the environment
 	a.project("app", map[string]string{".trun.toml": "[proyecto]\nrequiere = [\"flutter\"]\n", "pubspec.yaml": "name: app\n"})
 	a.until("a lo tiene", 15*time.Second, func() bool { return a.launches("app", "flutter", "test").code == 0 })
 	looks("equipo-falta", "/equipos/"+kb, "Le falta flutter", "Volver a probar")
@@ -352,7 +356,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	p.capture("sin-trun-390")
 }
 
-// CA-10: vincular desde el panel, con lo que se ve en cada paso.
+// CA-10: linking from the panel, with what is seen at each step.
 func TestNavegadorVincular(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)

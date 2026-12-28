@@ -1,4 +1,4 @@
-// Package proc localiza y termina árboles de procesos (RNF-08).
+// Package proc finds and terminates process trees (RNF-08).
 package proc
 
 import (
@@ -9,11 +9,11 @@ import (
 
 type Proc struct {
 	PID, PPID, PGID int
-	StartedAt       int64 // para no confundir un PID reutilizado
+	StartedAt       int64 // so as not to mistake a reused PID
 	Zombie          bool
 }
 
-// Inicio devuelve la marca de arranque de un proceso, o 0 si no existe.
+// StartedAt returns the start mark of a process, or 0 if it does not exist.
 func StartedAt(pid int) int64 {
 	for _, p := range List() {
 		if p.PID == pid {
@@ -23,14 +23,14 @@ func StartedAt(pid int) int64 {
 	return 0
 }
 
-// Arbol devuelve el proceso, sus descendientes y los miembros de los grupos que
-// estos lideran (así entran los nietos que ya quedaron huérfanos).
+// Tree returns the process, its descendants and the members of the groups they lead (that is how
+// grandchildren that are already orphans get in).
 func Tree(root int) []Proc {
 	ps := List()
 	inside := map[int]bool{root: true}
 	groups := map[int]bool{}
 	if !slices.ContainsFunc(ps, func(p Proc) bool { return p.PID == root }) {
-		groups[root] = true // la raíz ya murió: quedan los de su grupo, si lo tenía
+		groups[root] = true // the root has died: those of its group remain, if it had one
 	}
 	for changedCh := true; changedCh; {
 		changedCh = false
@@ -47,15 +47,15 @@ func Tree(root int) []Proc {
 	return slices.DeleteFunc(ps, func(p Proc) bool { return !inside[p.PID] || p.Zombie })
 }
 
-// Senal envía sig a todo el árbol.
+// Signal sends sig to the whole tree.
 func Signal(root int, sig syscall.Signal) {
 	for _, p := range Tree(root) {
 		_ = syscall.Kill(p.PID, sig)
 	}
 }
 
-// Terminar manda SIGTERM al árbol y SIGKILL a lo que siga vivo tras el margen.
-// Bloquea hasta que no quede ninguno.
+// Terminate sends SIGTERM to the tree and SIGKILL to whatever is still alive after the grace
+// period. It blocks until none is left.
 func Terminate(root int, grace time.Duration) {
 	seenList := map[int]Proc{}
 	look := func() (aliveIDs []Proc) {
@@ -63,8 +63,8 @@ func Terminate(root int, grace time.Duration) {
 			seenList[p.PID] = p
 		}
 		for _, p := range List() {
-			// Un proceso ya visto cuenta aunque su padre haya muerto; si creó un
-			// grupo propio, también lo hacen sus miembros.
+			// A process already seen counts even if its parent has died; if it created a group
+			// of its own, so do its members.
 			if v, ok := seenList[p.PID]; ok && v.StartedAt == p.StartedAt && !p.Zombie {
 				aliveIDs = append(aliveIDs, p)
 			}

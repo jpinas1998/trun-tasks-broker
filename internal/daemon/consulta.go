@@ -19,10 +19,11 @@ import (
 	"trun/internal/vincular"
 )
 
-// Un trabajo es del equipo que lo lanzó, que guarda su salida (0004, R-3). Lo que el panel
-// pide sobre uno de otro equipo se le pregunta a él, y lo contesta este mismo código.
+// A job belongs to the machine that launched it, which keeps its output (0004, R-3). What the
+// panel asks about one from another machine is asked to that machine, and this same code
+// answers.
 
-// Consulta es una pregunta a un equipo del grupo.
+// Query is a question to a machine of the group.
 type Query struct {
 	What     string `json:"que"`
 	ID       int    `json:"id,omitempty"`
@@ -31,17 +32,17 @@ type Query struct {
 	TextLine string `json:"texto,omitempty"`
 	Si       bool   `json:"si,omitempty"`
 	Days     [2]int `json:"dias,omitzero"`
-	Who      string `json:"quien,omitempty"` // el equipo desde el que se pide
+	Who      string `json:"quien,omitempty"` // the machine it is asked from
 }
 
 type answers struct {
 	Error  string          `json:"error,omitempty"`
 	Code   string          `json:"codigo,omitempty"`
 	Body   json.RawMessage `json:"cuerpo,omitempty"`
-	Stream bool            `json:"flujo,omitempty"` // detrás van los bytes
+	Stream bool            `json:"flujo,omitempty"` // the bytes come after it
 }
 
-// Fallo que el panel sabe explicar.
+// Failure that the panel can explain.
 type Failure struct{ Code, TextLine string }
 
 func (f *Failure) Error() string { return f.TextLine }
@@ -54,8 +55,8 @@ const (
 
 const queryDeadline = 10 * time.Second
 
-// preguntar hace una consulta al equipo de esa clave, que puede ser este. Si la respuesta
-// son bytes, vienen en el segundo valor y hay que cerrarlos.
+// query asks the machine with that key, which may be this one. If the answer is bytes, they come
+// in the second value and have to be closed.
 func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
 	if key == d.local.Key || d.network == nil {
 		d.mu.Lock()
@@ -102,7 +103,7 @@ func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessag
 	return nil, v, nil
 }
 
-// recibirConsulta contesta a otro equipo del grupo.
+// receiveQuery answers another machine of the group.
 func (d *Daemon) receiveQuery(e *channel.Conn, head link.Header) {
 	defer e.Close()
 	var c Query
@@ -136,17 +137,17 @@ func (d *Daemon) receiveQuery(e *channel.Conn, head link.Header) {
 	defer f.Close()
 	t := e.Live()
 	defer t.Close()
-	go func() { // si el otro cuelga, se deja de leer
+	go func() { // if the other one hangs up, reading stops
 		_, _ = io.Copy(io.Discard, t)
 		end()
 	}()
 	if _, err := io.Copy(t, f); err == nil {
 		_ = t.EndWrite()
-		<-ctx.Done() // cierra el que pregunta, cuando lo ha leído todo
+		<-ctx.Done() // the one that asks closes, once it has read everything
 	}
 }
 
-// contestar responde a una consulta en este equipo.
+// answer replies to a query on this machine.
 func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error) {
 	switch c.What {
 	case "detalle":
@@ -200,7 +201,7 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		d.mu.Unlock()
 		s, k := surplusOnes(uses, c.Days)
 		return [2]int{s, k}, nil, nil
-	case "aviso": // el de Claude Code (R-16)
+	case "aviso": // Claude Code's (R-16)
 		if PutNotice == nil {
 			return nil, nil, errors.New("no se puede poner el aviso")
 		}
@@ -217,10 +218,10 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 	return nil, nil, fmt.Errorf("petición desconocida: %s", c.What)
 }
 
-// Lo que sabe el paquete que instala, sin depender aquí de él.
+// What the package that installs knows, without depending on it here.
 var (
-	// Instalacion dice cómo arranca trun, qué falta para que siga sin sesión y dónde está
-	// el aviso de Claude Code.
+	// Installation says how trun starts, what is missing for it to go on without a session and
+	// where Claude Code's notice is.
 	Installation func(env []string) (startup, noSession string, c Claude)
 	PutNotice    func(env []string, si bool) error
 )
@@ -245,7 +246,7 @@ func (d *Daemon) lookInstallation() {
 	}
 }
 
-// ponerNucleos cambia los que este equipo deja para trun.
+// setCores changes how many cores this machine leaves for trun.
 func (d *Daemon) setCores(n int) error {
 	if n < 1 || n > config.Logical() {
 		return fmt.Errorf("pueden ser de 1 a %d núcleos", config.Logical())
@@ -265,18 +266,18 @@ func (d *Daemon) setCores(n int) error {
 
 func itoa(n int) string { return fmt.Sprint(n) }
 
-// Detalle es todo lo que se enseña de un trabajo.
+// Detail is everything that is shown about a job.
 type Detail struct {
 	history.Job
 	Position   int    `json:"posicion,omitempty"`
 	Reason     string `json:"motivo,omitempty"`
-	NoOutput   string `json:"sin_salida,omitempty"`   // borrada, o nunca hubo
-	NoRelaunch string `json:"sin_relanzar,omitempty"` // por qué no se puede
-	Live       bool   `json:"vivo,omitempty"`         // en cola o en marcha
-	Maximum    string `json:"maximo,omitempty"`       // los segundos de `--timeout`, si se lanzó con él
+	NoOutput   string `json:"sin_salida,omitempty"`   // deleted, or there never was one
+	NoRelaunch string `json:"sin_relanzar,omitempty"` // why it cannot
+	Live       bool   `json:"vivo,omitempty"`         // queued or running
+	Maximum    string `json:"maximo,omitempty"`       // the seconds of `--timeout`, if it was launched with it
 }
 
-// maximo busca `--timeout` entre las opciones, que van antes del comando.
+// maximum looks for `--timeout` among the options, which go before the command.
 func maximum(r *history.Relaunch) string {
 	if r != nil {
 		for i, a := range r.Args {
@@ -315,7 +316,7 @@ func (d *Daemon) detail(id int) (*Detail, error) {
 			return nil, &Failure{NotThere, fmt.Sprintf("no existe el trabajo #%d", id)}
 		}
 		x.Job = *t
-		x.Live = t.End.IsZero() // trund acaba de arrancar y aún no se sabe si sigue
+		x.Live = t.End.IsZero() // trund has just started and it is not yet known whether it goes on
 	}
 	if _, err := os.Stat(outputPath(id)); err != nil {
 		x.NoOutput = Deleted
@@ -330,8 +331,8 @@ func (d *Daemon) detail(id int) (*Detail, error) {
 	return x, nil
 }
 
-// sigueVivo dice si un trabajo de aquí no ha acabado. Al arrancar trund, los que había en
-// marcha tardan un segundo en volver: mientras, no tienen final en el historial.
+// stillAlive says whether a job from here has not finished. When trund starts, the ones that
+// were running take a second to come back: in the meantime they have no end in the history.
 func (d *Daemon) stillAlive(id int) bool {
 	d.mu.Lock()
 	this := d.jobs[id] != nil
@@ -343,7 +344,7 @@ func (d *Daemon) stillAlive(id int) bool {
 	return err == nil && t != nil && t.End.IsZero()
 }
 
-// sinRelanzar dice por qué un trabajo no se puede lanzar otra vez; vacío si se puede (R-9).
+// noRelaunch says why a job cannot be launched again; empty if it can (R-9).
 func noRelaunch(r *history.Relaunch) string {
 	switch {
 	case r == nil:
@@ -375,8 +376,8 @@ func (d *Daemon) outputOf(id int) (string, error) {
 	return r, nil
 }
 
-// relanzar lanza un trabajo otra vez, en su carpeta y con el entorno del terminal de la
-// persona (R-9). Devuelve el número del nuevo.
+// relaunchJob launches a job again, in its folder and with the environment of the person's
+// terminal (R-9). It returns the number of the new one.
 func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
 	x, err := d.detail(id)
 	if err != nil {
@@ -408,7 +409,7 @@ func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
 	c := exec.Command(exe, x.Relaunch.Args...)
 	c.Dir = x.Relaunch.Cwd
 	c.Env = append(env[:len(env):len(env)], "TRUN_HOME="+config.Dir(), "TRUN_FICHA="+card, "TRUN_ORIGEN=panel", "PWD="+x.Relaunch.Cwd)
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // sigue si trund se reinicia
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // it goes on if trund restarts
 	var says strings.Builder
 	c.Stderr = &firstOnes{w: &says}
 	if err := c.Start(); err != nil {

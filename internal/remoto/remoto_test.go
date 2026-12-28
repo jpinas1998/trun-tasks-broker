@@ -28,9 +28,9 @@ type bench struct {
 	bad     bytes.Buffer
 	phases  []Phase
 	secrets []string
-	ent     []string // entorno del equipo que ejecuta
+	ent     []string // environment of the machine that runs it
 	limit   system.Limit
-	cut     func() // cierra la conexión
+	cut     func() // closes the connection
 	pipe    *Pipe
 	ready   chan struct{}
 }
@@ -66,7 +66,7 @@ func (b *bench) runs(argv ...string) (End, Collected, error) {
 	b.stdout.Reset()
 	b.bad.Reset()
 	b.phases = nil
-	r1, w1 := io.Pipe() // de quien lanza al ejecutor
+	r1, w1 := io.Pipe() // from whoever launches to the executor
 	r2, w2 := io.Pipe()
 	doneCh := make(chan struct{})
 	go func() {
@@ -99,7 +99,7 @@ func (b *bench) runs(argv ...string) (End, Collected, error) {
 	return end, collected, err
 }
 
-// CA-5 y CA-6: las dos salidas byte a byte, el código y las rutas de aquí.
+// CA-5 and CA-6: both outputs byte by byte, the code and the paths from here.
 func TestCorrer(t *testing.T) {
 	b := newOne(t, map[string]string{"sub/x.sh": "#!/bin/sh\nprintf 'uno\\033[1m\\r\\n'; printf 'mal\\n' >&2; pwd; echo \"$TRUN_CORES $OMP_NUM_THREADS $DE_ALLI $MIA $FORCE_COLOR\"; printf fin; exit 3\n"})
 	b.o.Cwd, b.o.Vars, b.o.Environ = "sub", []string{"MIA=" + b.o.Root + "/a"}, []string{"FORCE_COLOR=1"}
@@ -115,7 +115,7 @@ func TestCorrer(t *testing.T) {
 	}
 }
 
-// RF-37: allí git da la lista de ficheros, y no hay historial.
+// RF-37: there git gives the list of files, and there is no history.
 func TestGitDeLaCopia(t *testing.T) {
 	b := newOne(t, map[string]string{"a.js": "a", "sub/b.js": "b", ".gitignore": "dist\n", "dist/x": "x"})
 	end, _, err := b.runs("/bin/sh", "-c", "cd sub; git ls-files --full-name :/; git rev-parse -q --verify HEAD || echo sin commits; git rev-parse --show-toplevel")
@@ -124,7 +124,7 @@ func TestGitDeLaCopia(t *testing.T) {
 	}
 }
 
-// Con un terminal, el comando ve un terminal del mismo tamaño y recibe lo que se teclea.
+// With a terminal, the command sees a terminal of the same size and receives what is typed.
 func TestTerminal(t *testing.T) {
 	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\n[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && stty size; read x; echo \"leído $x\"\n"})
 	b.o.Terminal = process.Terminal{Input: true, Output: true, Error: true, Together: true, Rows: 31, Columns: 97}
@@ -135,7 +135,7 @@ func TestTerminal(t *testing.T) {
 	}
 }
 
-// CA-7: se instala cuando cambia el lockfile, y solo entonces; con sus programas delante.
+// CA-7: it installs when the lockfile changes, and only then; with its programs in front.
 func TestDependencias(t *testing.T) {
 	b := newOne(t, map[string]string{"cerrojo.lock": "1", ".gitignore": "node_modules\ngenerado\n",
 		"instala.sh": "#!/bin/sh\necho instalando\nmkdir -p node_modules/.bin generado; echo g > generado/g; printf '#!/bin/sh\\necho soy $(cat cerrojo.lock)\\n' > node_modules/.bin/mio; chmod +x node_modules/.bin/mio; [ \"$(cat cerrojo.lock)\" != malo ]\n"})
@@ -157,7 +157,7 @@ func TestDependencias(t *testing.T) {
 	}
 }
 
-// Dos lockfiles en la misma carpeta no se reinstalan uno al otro sin fin.
+// Two lockfiles in the same folder do not reinstall each other for ever.
 func TestDosInstalaciones(t *testing.T) {
 	b := newOne(t, map[string]string{"uv.lock": "1", "pnpm-lock.yaml": "1", "i.sh": "#!/bin/sh\nexit 0\n"})
 	py := []profile.Dependency{{Dir: ".", Lockfiles: []string{"uv.lock"}, Install: []string{"./i.sh", "py"}}}
@@ -170,7 +170,8 @@ func TestDosInstalaciones(t *testing.T) {
 	}
 }
 
-// RNF-14: quien lanza sabe qué secretos del otro equipo no puede guardar, antes de verlos.
+// RNF-14: whoever launches knows which secrets of the other machine cannot be stored, before
+// seeing them.
 func TestSecretosDeAlli(t *testing.T) {
 	b := newOne(t, map[string]string{"a": "a"})
 	b.ent = append(b.ent, "API_TOKEN=muy-secreto-1", "NOMBRE=corriente-largo")
@@ -182,7 +183,7 @@ func TestSecretosDeAlli(t *testing.T) {
 	}
 }
 
-// CA-10: lo que falta se dice por su nombre, se sepa antes o al ejecutar.
+// CA-10: what is missing is said by its name, whether known before or when running.
 func TestFalta(t *testing.T) {
 	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\nno-existe-tampoco --version\n"})
 	b.o.Repeats = true
@@ -198,7 +199,7 @@ func TestFalta(t *testing.T) {
 	}
 }
 
-// CA-26, CA-13 y CA-36: qué vuelve, qué se respeta y qué se cuenta.
+// CA-26, CA-13 and CA-36: what comes back, what is respected and what is told.
 func TestVuelve(t *testing.T) {
 	b := newOne(t, map[string]string{".gitignore": "dist\n.next\nr.xml\nextra\n", "a.txt": "a", "seguido.xml": "mío", "dist/viejo.js": "v", ".next/viejo": "v", ".next/cache/mia": "c",
 		"x.sh": "#!/bin/sh\nmkdir -p dist/sub .next/cache extra; echo n > dist/sub/n.js; ln -s sub/n.js dist/l; echo b > .next/BUILD_ID; echo c > .next/cache/suya\n" +
@@ -234,23 +235,23 @@ func TestVuelve(t *testing.T) {
 	if m, _ := filepath.Glob(filepath.Join(b.o.Root, ".trun-*")); len(m) > 0 {
 		t.Errorf("queda %q", m)
 	}
-	// La siguiente vez empieza limpio: allí no queda nada de lo anterior.
+	// The next time it starts clean: nothing from the previous one is left there.
 	if _, _, err = b.runs("/bin/sh", "-c", "ls; ls dist extra; cat a.txt"); err != nil || strings.Contains(b.stdout.String(), "nuevo.snap") || strings.Contains(b.stdout.String(), "n.js") {
 		t.Errorf("%q %v", b.stdout.String(), err)
 	}
 }
 
-// R-18 y CA-37: de una carpeta que declara la persona solo vuelve lo que el trabajo creó o
-// cambió. Lo suyo no se borra, ni se pisa si lo toca mientras tanto.
+// R-18 and CA-37: from a folder the person declares only what the job created or changed comes
+// back. What is theirs is not deleted, nor overwritten if they touch it in the meantime.
 func TestVuelveSinPisar(t *testing.T) {
 	b := newOne(t, map[string]string{".gitignore": "informes/hist\n", "informes/notas.md": "mías", "informes/datos.csv": "1", "informes/seguido.md": "s", "informes/hist/ayer.html": "ayer", "otro.csv": "o",
 		"x.sh": "#!/bin/sh\nmkdir -p informes/hist; echo \"$PWD\" > informes/r.xml; echo 2 >> informes/datos.csv; echo x > informes/seguido.md; echo hoy > informes/hist/hoy.html; echo suya > informes/luego.md; touch informes/ya\n" +
 			"while [ ! -e \"$1\" ]; do sleep 0.05; done; exit 1\n"})
-	b.o.ComesBack, b.o.Reports = []string{"informes", "*.csv"}, []string{"informes/r.xml"} // el informe está dentro: viaja una vez
+	b.o.ComesBack, b.o.Reports = []string{"informes", "*.csv"}, []string{"informes/r.xml"} // the report is inside: it travels once
 	reads := func(n string) string { x, _ := os.ReadFile(filepath.Join(b.o.Root, n)); return string(x) }
 	goOn := filepath.Join(t.TempDir(), "sigue")
 	go func() {
-		time.Sleep(300 * time.Millisecond) // la copia ya ha salido
+		time.Sleep(300 * time.Millisecond) // the copy has already gone out
 		writes(t, b.o.Root, map[string]string{"informes/notas.md": "cambiadas", "informes/luego.md": "mía", "informes/nuevo.md": "n"})
 		_ = os.WriteFile(goOn, nil, 0o600)
 	}()
@@ -270,7 +271,7 @@ func TestVuelveSinPisar(t *testing.T) {
 	if !slices.Equal(collected.Touched, []string{"informes/luego.md"}) || !slices.Equal(collected.LeftAlone, []string{"informes/seguido.md"}) {
 		t.Errorf("%+v", collected)
 	}
-	// Lo que se tira no deja rastro.
+	// What is discarded leaves no trace.
 	if _, collected, err = b.runs("./x.sh", goOn); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +283,7 @@ func TestVuelveSinPisar(t *testing.T) {
 	}
 }
 
-// R-25: un script que acaba en 127 pudo hacer cosas antes: vale su código.
+// R-25: a script that ends in 127 may have done things before: its code counts.
 func TestFalta127(t *testing.T) {
 	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\necho envía\nno-existe-este\n"})
 	if end, _, err := b.runs("./x.sh"); err != nil || end.Code != 127 || end.Stage != "" {
@@ -294,7 +295,7 @@ func TestFalta127(t *testing.T) {
 	}
 }
 
-// CA-29: si lo que hay allí está roto, la copia va entera y el trabajo sale igual.
+// CA-29: if what is there is broken, the copy goes whole and the job comes out the same.
 func TestCopiaRota(t *testing.T) {
 	b := newOne(t, map[string]string{"a.txt": strings.Repeat("uno\n", 500), "b.txt": "b"})
 	if _, _, err := b.runs("/bin/cat", "b.txt"); err != nil {
@@ -312,7 +313,7 @@ func TestCopiaRota(t *testing.T) {
 	if err != nil || end.Stage != "" || b.stdout.String() != "dos" {
 		t.Errorf("%+v %v %q", end, err, b.stdout.String())
 	}
-	os.Chmod(filepath.Join(os.Getenv("TRUN_HOME"), "mirrors", "mac-1a"), 0o500) // y si no hay manera, se dice
+	os.Chmod(filepath.Join(os.Getenv("TRUN_HOME"), "mirrors", "mac-1a"), 0o500) // and if there is no way, it is said
 	defer os.Chmod(filepath.Join(os.Getenv("TRUN_HOME"), "mirrors", "mac-1a"), 0o700)
 	os.RemoveAll(filepath.Join(os.Getenv("TRUN_HOME"), "work"))
 	b.o.Copy = "otra@principal-2b"
@@ -326,9 +327,9 @@ func aliveIDs(mark string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// CA-11 y CA-14: al cortar o al terminar, allí no queda ningún proceso.
+// CA-11 and CA-14: when cut off or when it ends, no process is left there.
 func TestSinRestos(t *testing.T) {
-	mark := strconv.Itoa(870000000 + os.Getpid()) // cabe en `sleep`, y distinta en cada copia de la prueba
+	mark := strconv.Itoa(870000000 + os.Getpid()) // it fits in `sleep`, and is different in each copy of the test
 	b := newOne(t, map[string]string{"x.sh": "#!/bin/bash\ntrap '' TERM\n(trap '' TERM; exec sleep " + mark + ") &\nsleep " + mark + "\n"})
 	go func() { <-b.ready; time.Sleep(300 * time.Millisecond); b.cut() }()
 	t0 := time.Now()
@@ -338,7 +339,7 @@ func TestSinRestos(t *testing.T) {
 	if d := time.Since(t0); d > 8*time.Second || aliveIDs("sleep "+mark) != "" {
 		t.Errorf("tras el corte, a los %s quedan: %s", d, aliveIDs("sleep "+mark))
 	}
-	placed := filepath.Join(t.TempDir(), "puesto") // sin el trap puesto, el Ctrl-C lo mata sin decir nada
+	placed := filepath.Join(t.TempDir(), "puesto") // without the trap set, Ctrl-C kills it without a word
 	go func() {
 		<-b.ready
 		for i := 0; i < 500; i++ {
@@ -361,7 +362,7 @@ func TestSinRestos(t *testing.T) {
 	}
 }
 
-// CA-31: los permisos por defecto son los de quien lanza.
+// CA-31: the default permissions are those of whoever launches.
 func TestUmask(t *testing.T) {
 	b := newOne(t, map[string]string{"a": "a"})
 	b.o.Umask = 0o027
@@ -370,7 +371,8 @@ func TestUmask(t *testing.T) {
 	}
 }
 
-// R-14: cada instalación cuenta por sí sola, y si un trabajo borra lo instalado se repite.
+// R-14: each installation counts on its own, and if a job deletes what was installed it is
+// repeated.
 func TestInstalacionesQueSePierden(t *testing.T) {
 	b := newOne(t, map[string]string{"uno.lock": "1", "dos.lock": "malo", ".gitignore": "generado\nnode_modules\n",
 		"uno.sh": "#!/bin/sh\nmkdir -p generado node_modules/.bin; echo g > generado/cliente.py\nprintf '#!/bin/sh\\necho 1 passed\\n' > node_modules/.bin/mitest; chmod +x node_modules/.bin/mitest\n",
@@ -395,8 +397,8 @@ func TestInstalacionesQueSePierden(t *testing.T) {
 	}
 }
 
-// R-18: de una salida declarada no vuelven las dependencias instaladas allí; las que haya
-// puesto el propio build, sí.
+// R-18: from a declared output the dependencies installed there do not come back; those the
+// build itself has put do.
 func TestDependenciasEnUnaSalida(t *testing.T) {
 	b := newOne(t, map[string]string{".gitignore": "node_modules\nlib\n", "p.lock": "1", "functions/index.ts": "x", "functions/node_modules/nativo/a.node": "de aquí",
 		"i.sh": "#!/bin/sh\nmkdir -p functions/node_modules/nativo; printf '\\177ELFalli' > functions/node_modules/nativo/a.node\n",
@@ -414,7 +416,8 @@ func TestDependenciasEnUnaSalida(t *testing.T) {
 	}
 }
 
-// `next build` no toca lo del servidor de desarrollo, y un repositorio nunca se sustituye.
+// `next build` does not touch what belongs to the development server, and a repository is never
+// replaced.
 func TestLoQueNoSeSustituye(t *testing.T) {
 	b := newOne(t, map[string]string{".gitignore": ".next\ndist\n", ".next/dev/lock": "en marcha", ".next/viejo": "v", ".next/lock": "mío", "dist/viejo": "v",
 		"x.sh": "#!/bin/sh\nmkdir -p .next/dev dist; echo b > .next/BUILD_ID; echo l > .next/lock; echo d > .next/dev/lock; echo n > dist/nuevo\n"})
@@ -439,7 +442,8 @@ func TestLoQueNoSeSustituye(t *testing.T) {
 	}
 }
 
-// Miles de salidas por un patrón: vuelven, y no parece que se haya cortado la conexión.
+// Thousands of outputs from one pattern: they come back, and it does not look as if the
+// connection had been cut.
 func TestMuchasSalidas(t *testing.T) {
 	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\nmkdir -p datos; cd datos; i=0; while [ $i -lt 6000 ]; do : > " + strings.Repeat("n", 200) + "$i.json; i=$((i+1)); done\n"})
 	b.o.ComesBack = []string{"datos/*.json"}

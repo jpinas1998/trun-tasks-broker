@@ -8,8 +8,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// entrada dice qué hay en la entrada estándar: si ya trae datos, o si es una tubería que
-// todavía no ha mandado nada ni se ha cerrado (R-8).
+// input says what there is on standard input: whether it already brings data, or whether it is a
+// pipe that has not sent anything yet and has not been closed (R-8).
 func input() (data, quiet bool) {
 	st, err := os.Stdin.Stat()
 	switch {
@@ -19,7 +19,7 @@ func input() (data, quiet bool) {
 		n, err := os.Stdin.Seek(0, io.SeekCurrent)
 		return err == nil && st.Size() > n, false
 	}
-	// Lo que hay a la izquierda de la tubería puede tardar un instante en escribir.
+	// What is to the left of the pipe may take an instant to write.
 	return hasData(50 * time.Millisecond)
 }
 
@@ -34,11 +34,11 @@ func hasData(waits time.Duration) (data, quiet bool) {
 		return false, false
 	}
 	k, err := unix.IoctlGetInt(fd, fionread)
-	return err == nil && k > 0, false // sin datos y con aviso: se ha cerrado
+	return err == nil && k > 0, false // no data and a notice: it was closed
 }
 
-// vigilarEntrada avisa cuando una tubería callada trae datos, o cuando se cierra sin
-// haberlos traído.
+// watchInput says when a silent pipe brings data, or when it is closed without having brought
+// any.
 func watchInput() <-chan bool {
 	ch := make(chan bool, 1)
 	go func() {

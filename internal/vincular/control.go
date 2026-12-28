@@ -14,12 +14,12 @@ import (
 	"trun/internal/red"
 )
 
-// Msj es un mensaje de la conexión de control o del primer contacto.
+// Msj is a message of the control connection or of the first contact.
 type Msj struct {
 	T         string           `json:"t"`
 	Doc       *group.Doc       `json:"doc,omitempty"`
 	Rejection *group.Rejection `json:"rechazo,omitempty"`
-	Card      string           `json:"ficha,omitempty"` // para reconocer la conexión que marca el otro
+	Card      string           `json:"ficha,omitempty"` // to recognise the connection the other one dials
 	Version   string           `json:"version,omitempty"`
 	Local     *network.Local   `json:"local,omitempty"`
 	N         int64            `json:"n,omitempty"`
@@ -30,7 +30,7 @@ type Msj struct {
 	Reason    string           `json:"motivo,omitempty"`
 }
 
-// Cabecera dice para qué se abre una conexión entre equipos del grupo.
+// Header says what a connection between machines of the group is opened for.
 type Header struct {
 	Kind string          `json:"tipo"`
 	Card string          `json:"ficha,omitempty"`
@@ -42,7 +42,7 @@ const (
 	inverseKind = "inversa"
 )
 
-// control es la conexión abierta con un equipo del grupo.
+// control is the open connection with a machine of the group.
 type control struct {
 	e        *channel.Conn
 	dialedMe bool
@@ -52,10 +52,10 @@ type control struct {
 	latency  time.Duration
 	sent     map[int64]time.Time
 	n        int64
-	end      chan struct{} // se cierra al acabar
+	end      chan struct{} // it is closed at the end
 }
 
-// Situacion es cómo está la conexión con un equipo del grupo.
+// Situation is how the connection with a machine of the group is.
 type Situation struct {
 	Connected bool          `json:"conectado"`
 	Network   string        `json:"red,omitempty"`
@@ -63,15 +63,15 @@ type Situation struct {
 	Version   string        `json:"version,omitempty"`
 	SameWifi  bool          `json:"misma_wifi,omitempty"`
 	Direct    bool          `json:"directo,omitempty"`   // Tailscale va directo
-	Repeater  string        `json:"repetidor,omitempty"` // o por internet, por este
-	Guest     bool          `json:"ajeno,omitempty"`     // responde, pero no sabe que este es de su grupo
+	Repeater  string        `json:"repetidor,omitempty"` // or over the internet, through this one
+	Guest     bool          `json:"ajeno,omitempty"`     // it answers, but does not know that this one belongs to its group
 }
 
 func (g *Manager) Situation(key string) Situation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	c := g.controls[key]
-	if c == nil || c.version == "" { // hasta su primer latido no se sabe nada de él
+	if c == nil || c.version == "" { // until its first heartbeat nothing is known about it
 		return Situation{Guest: g.guests[key]}
 	}
 	s := Situation{Connected: true, Network: c.e.Network, Latency: c.latency, Version: c.version, SameWifi: g.local.SameNetwork(c.local)}
@@ -85,7 +85,7 @@ func (g *Manager) Situation(key string) Situation {
 	return s
 }
 
-// perseguir mantiene la conexión con un equipo mientras esté en el grupo.
+// chase keeps the connection with a machine as long as it is in the group.
 func (g *Manager) chase(key string, ya chan struct{}) {
 	defer func() {
 		g.mu.Lock()
@@ -114,7 +114,7 @@ func (g *Manager) chase(key string, ya chan struct{}) {
 		pause := waits
 		switch {
 		case c == nil:
-			// Marcar bien no dice que lo acepten: el rechazo llega después.
+			// Dialling fine does not mean it is accepted: the refusal comes later.
 			waits = min(waits*2, retryAt)
 			g.connect(key, dirs)
 			if failures++; failures > 1 && time.Since(looked) > tryWifi {
@@ -122,7 +122,7 @@ func (g *Manager) chase(key string, ya chan struct{}) {
 				g.knowsMe(key, dirs)
 			}
 		case c.e.Network == network.Tailscale && time.Since(c.since) > time.Second:
-			// Yendo por Tailscale se vuelve a probar la wifi (R-21).
+			// When going over Tailscale the Wi-Fi is tried again (R-21).
 			pause = tryWifi
 			dirs = slices.DeleteFunc(dirs, network.OfTailscale)
 			if len(dirs) > 0 {
@@ -142,8 +142,8 @@ func (g *Manager) chase(key string, ya chan struct{}) {
 	}
 }
 
-// meConoce distingue a un equipo apagado de uno que contesta pero no conoce a este:
-// pasa si quien los presentó dejó el grupo antes de que se vieran.
+// knowsMe tells a machine that is off from one that answers but does not know this one: it
+// happens if whoever introduced them left the group before they met.
 func (g *Manager) knowsMe(key string, dirs []string) {
 	i := slices.IndexFunc(dirs, network.OfTailscale)
 	if i < 0 {
@@ -171,7 +171,7 @@ func (g *Manager) connect(key string, dirs []string) {
 	go g.speak(e, true)
 }
 
-// llega recibe una conexión ya comprobada.
+// arrives receives a connection that is already checked.
 func (g *Manager) arrives(e *channel.Conn) {
 	if e.New {
 		g.first(e)
@@ -214,8 +214,8 @@ func (g *Manager) arrives(e *channel.Conn) {
 	}
 }
 
-// apuntar lleva la cuenta de lo que se abre para un trabajo o una copia, para cortarlo
-// si se desvincula al otro. Falso si ya no está en el grupo.
+// note keeps count of what is opened for a job or a copy, to cut it off if the other one is
+// unlinked. False if it is no longer in the group.
 func (g *Manager) note(e *channel.Conn) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -231,7 +231,7 @@ func (g *Manager) note(e *channel.Conn) bool {
 	return true
 }
 
-// baja es lo que se le manda a quien ya no está.
+// removal is what is sent to one that no longer belongs.
 func (g *Manager) removal(r group.Rejection) *Msj {
 	m := &Msj{T: "baja", Rejection: &r}
 	if r.Reason == group.Output {
@@ -248,9 +248,9 @@ func (g *Manager) opens(e *channel.Conn, c Header) {
 	g.Serve(e, c)
 }
 
-// mejor decide cuál se queda cuando hay dos conexiones con el mismo equipo. Los dos
-// lados llegan a lo mismo: la wifi antes que Tailscale; si no, la que marcó el de
-// clave menor; y si no, la última.
+// better decides which one stays when there are two connections with the same machine. Both
+// sides reach the same answer: the Wi-Fi before Tailscale; if not, the one dialled by the lower
+// key; and if not, the last one.
 func (g *Manager) better(newer, oldOne *control) bool {
 	if newer.e.Network != oldOne.e.Network {
 		return newer.e.Network == network.Wifi
@@ -262,10 +262,10 @@ func (g *Manager) better(newer, oldOne *control) bool {
 	return true
 }
 
-// hablar atiende la conexión de control hasta que se corta.
+// speak serves the control connection until it is cut off.
 func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 	c := &control{e: e, dialedMe: dialedMe, since: time.Now(), sent: map[int64]time.Time{}, end: make(chan struct{})}
-	if dialedMe { // el primer mensaje dice si sigue en el grupo
+	if dialedMe { // the first message says whether it is still in the group
 		if e.Send(g.heartbeat(c)) != nil {
 			e.Close()
 			return
@@ -303,7 +303,7 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 				return false
 			}
 			defer v.e.Close()
-			c.version, c.local = v.version, v.local // es el mismo equipo, por otra red
+			c.version, c.local = v.version, v.local // it is the same machine, over another network
 		}
 		g.controls[e.Key] = c
 		delete(g.guests, e.Key)
@@ -351,7 +351,7 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 				return
 			}
 		}
-		// Quien ha dejado el grupo ya no cuenta nada: solo que se ha enterado.
+		// One that has left the group no longer tells anything: only that it has found out.
 		g.mu.Lock()
 		goOn := g.goOn(c)
 		g.mu.Unlock()
@@ -410,7 +410,7 @@ func (g *Manager) heartbeat(c *control) Msj {
 	return Msj{T: "latido", N: c.n, Version: g.Version, Local: &l, Body: b}
 }
 
-// Latir manda ahora el estado a todos, sin esperar al siguiente latido.
+// Beat sends the state to everyone now, without waiting for the next heartbeat.
 func (g *Manager) Beat() {
 	g.mu.Lock()
 	cs := make([]*control, 0, len(g.controls))
@@ -423,7 +423,7 @@ func (g *Manager) Beat() {
 	}
 }
 
-// Enviar manda un mensaje propio de quien usa el gestor.
+// Send sends a message belonging to whoever uses the manager.
 func (g *Manager) Send(key, kind string, body any) error {
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -438,10 +438,10 @@ func (g *Manager) Send(key, kind string, body any) error {
 	return c.e.Send(Msj{T: "mensaje", Kind: kind, Body: b})
 }
 
-// ErrSinConexion: el equipo está en el grupo, pero ahora no responde.
+// ErrOffline: the machine is in the group, but does not answer now.
 var ErrOffline = errors.New("no está conectado")
 
-// sigue dice si una conexión es la que vale de un equipo del grupo. Con g.mu tomado.
+// goOn says whether a connection is the valid one of a machine of the group. With g.mu held.
 func (g *Manager) goOn(c *control) bool {
 	return g.controls[c.e.Key] == c && g.m.Doc.Member(g.yo, c.e.Key) != nil
 }
@@ -465,7 +465,7 @@ func (g *Manager) merge(c *control, own *group.Doc) {
 	}
 	goOn := false
 	g.replace(func(m *memory) {
-		if goOn = g.goOn(c); goOn { // pudo dejar el grupo mientras se leía esto
+		if goOn = g.goOn(c); goOn { // it may have left the group while this was being read
 			g.adopt(own)
 			m.Doc.SplitColours(g.yo)
 		}
@@ -475,7 +475,7 @@ func (g *Manager) merge(c *control, own *group.Doc) {
 	}
 }
 
-// rechazado: el otro dice que este equipo ya no está con él (R-27).
+// rejected: the other one says that this machine is no longer with it (R-27).
 func (g *Manager) rejected(key string, r group.Rejection, doc *group.Doc) {
 	switch r.Reason {
 	case group.Output:
@@ -504,8 +504,8 @@ func (g *Manager) rejected(key string, r group.Rejection, doc *group.Doc) {
 	}
 }
 
-// Abrir abre una conexión nueva con un equipo del grupo, por la mejor red. Si este no
-// puede marcar, pide al otro que marque él (R-22).
+// Open opens a new connection with a machine of the group, over the best network. If this one
+// cannot dial, it asks the other one to do so (R-22).
 func (g *Manager) Open(ctx context.Context, key string, c Header) (*channel.Conn, error) {
 	g.mu.Lock()
 	m := g.m.Doc.Member(g.yo, key)
@@ -539,8 +539,8 @@ func (g *Manager) Open(ctx context.Context, key string, c Header) (*channel.Conn
 	return e, nil
 }
 
-// Medir dice cuánto tarda en abrirse una conexión con un equipo por cada red. La que no
-// contesta no está (0004, R-13).
+// Measure says how long it takes to open a connection with a machine over each network. The one
+// that does not answer is not there (0004, R-13).
 func (g *Manager) Measure(ctx context.Context, key string) map[string]time.Duration {
 	g.mu.Lock()
 	m := g.m.Doc.Member(g.yo, key)
@@ -558,7 +558,7 @@ func (g *Manager) Measure(ctx context.Context, key string) map[string]time.Durat
 	for _, d := range m.Card.V.Addresses {
 		go func() {
 			x := measured{}
-			for range 3 { // la mejor de tres: la primera puede pillar dormida la wifi de un portátil
+			for range 3 { // the best of three: the first one may catch a laptop's Wi-Fi asleep
 				t0 := time.Now()
 				c, err := (&net.Dialer{}).DialContext(ctx, "tcp", d)
 				if err != nil {
@@ -628,7 +628,7 @@ func (g *Manager) dialBack(key, card string) {
 	g.opens(e, c)
 }
 
-// despedirse avisa de que este equipo salió a los que entonces no contestaban.
+// sayGoodbye tells the ones that did not answer at the time that this machine left.
 func (g *Manager) sayGoodbye() {
 	for {
 		g.mu.Lock()
@@ -671,13 +671,13 @@ func (g *Manager) dismissedPeer(key string) {
 	}
 }
 
-// enterado espera la respuesta a una despedida, y pasa por alto lo demás que llegue.
+// told waits for the answer to a goodbye, and ignores whatever else arrives.
 func told(e *channel.Conn, m *Msj) bool {
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
 		if e.Receive(m, 5*time.Second) != nil {
 			return false
 		}
-		if m.T == "enterado" || m.T == "baja" { // «baja»: ya sabía que no estaban juntos
+		if m.T == "enterado" || m.T == "baja" { // "baja": it already knew they were not together
 			return true
 		}
 	}

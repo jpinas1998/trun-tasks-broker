@@ -13,23 +13,23 @@ import (
 	"time"
 )
 
-// Casos de la 0003 en los que un resultado de otro equipo podría engañar, o perder algo de
-// la persona.
+// Cases of 0003 in which a result from another machine could be misleading, or lose something of
+// the person's.
 
 func reads(f string) string { b, _ := os.ReadFile(f); return string(b) }
 
-// aprende relee en cada equipo qué programas hay, y espera a que a lo sepa.
+// learns rereads on each machine which programs there are, and waits for a to know.
 func (e *pc) learns(other *pc, what string) {
 	e.t.Helper()
 	other.trun("config", "set", "limpieza.log_ttl_days", "15")
 	e.until("sabe que hay "+what, 15*time.Second, func() bool { return strings.Contains(e.trun("status", "--json").out, `"`+what) })
 }
 
-// CA-9 y D-23: «queda por bueno» solo si se sabe que falla por lo mismo.
+// CA-9 and D-23: it is only taken as good if it is known to fail for the same reason.
 func TestRemotoPorBueno(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
-	// b no puede ni cargar los tests; aquí hay uno rojo de verdad. Después se arregla.
+	// b cannot even load the tests; here there is a really red one. Afterwards it is fixed.
 	d := a.project("api", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"
 [ $EQUIPO = b ] && { echo "ImportError while loading conftest: no module psycopg"; exit 4; }
 [ -f arreglado ] || { echo "FAILED t.py::t_x - no"; echo "1 failed, 3 passed in 0.01s"; exit 1; }
@@ -39,7 +39,7 @@ func TestRemotoPorBueno(t *testing.T) {
 	a.agent("api", "pytest").es(t, "arreglado", 0, "corre en a", "!se repite")
 	a.agent("api", "pytest", "-q").es(t, "otro comando se prueba allí", 0, "corre en a", "!psycopg", "se repite aquí")
 
-	// Los dos fallan sin decir cuántos tests, y por cosas distintas: no se apunta nada.
+	// Both fail without saying how many tests, and for different things: nothing is recorded.
 	a.project("raro", map[string]string{"pytest.sh": `[ $EQUIPO = b ] && { echo "sin base de datos"; exit 3; }; echo "error de sintaxis"; exit 3` + "\n"})
 	a.agent("raro", "pytest").es(t, "por otra cosa", 3, "error de sintaxis", "no se sabe si es por lo mismo")
 	a.agent("raro", "pytest").es(t, "otra vez", 3, "error de sintaxis", "se repite aquí")
@@ -47,7 +47,7 @@ func TestRemotoPorBueno(t *testing.T) {
 	a.agent("igual", "pytest").es(t, "por lo mismo", 3, "por bueno")
 	a.agent("igual", "pytest").es(t, "ya no se repite", 3, "!se repite", "por wifi")
 
-	// Que pase la batería no dice nada de los tests que deja fuera.
+	// The suite passing says nothing about the tests it leaves out.
 	a.project("fuera", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"
 [ $# = 0 ] || [ $EQUIPO = a ] || { echo "FAILED t.py::t_bd - sin base"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
@@ -55,7 +55,8 @@ func TestRemotoPorBueno(t *testing.T) {
 	a.agent("fuera", "pytest", "-m", "integration").es(t, "los de integración", 0, "corre en a", "!corre en b", "deja de recibir pytest")
 }
 
-// R-18 y CA-37: nada de la persona se borra ni se pisa, y si se repite aquí no se toca nada.
+// R-18 and CA-37: nothing of the person's is deleted or overwritten, and if it is repeated here
+// nothing is touched.
 func TestRemotoNoPisa(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -82,13 +83,13 @@ mkdir -p informes; echo $EQUIPO > informes/r.html; echo $EQUIPO > salida.csv; sl
 		t.Errorf("queda %q", m)
 	}
 
-	// Un informe que git no ignora no es «el código cambió» (CA-26).
+	// A report that git does not ignore is not "the code changed" (CA-26).
 	a.project("inf", map[string]string{"pytest.sh": `for x; do case $x in --junitxml=*) echo "$EQUIPO" > "${x#*=}";; esac; done
 [ $EQUIPO = a ] || { echo "FAILED t.py::t_bd - sin base"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
 	a.agent("inf", "pytest", "--junitxml=r.xml").es(t, "informe", 0, "!El código cambió", "deja de recibir pytest")
 
-	// Un informe dentro de una salida declarada vuelve una vez.
+	// A report inside a declared output comes back once.
 	d = a.project("cob", map[string]string{".gitignore": "coverage\n", ".trun.toml": "[perfil.test]\nsalidas = [\"coverage\"]\n",
 		"pytest.sh": "mkdir -p coverage; echo $PWD > coverage/coverage.xml; echo y > coverage/otro\n" + passes})
 	a.launches("cob", "--host", "b", "pytest", "--cov-report=xml:coverage/coverage.xml").es(t, "se solapan", 0, "!SYNC_FAILED")
@@ -98,7 +99,7 @@ mkdir -p informes; echo $EQUIPO > informes/r.html; echo $EQUIPO > salida.csv; sl
 	}
 }
 
-// R-25: un script no se ejecuta dos veces, acabe como acabe.
+// R-25: a script is not run twice, however it ends.
 func TestRemotoUnaVez(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b", "c")
@@ -113,12 +114,12 @@ func TestRemotoUnaVez(t *testing.T) {
 	}
 }
 
-// R-20 y R-21: cuándo deja de valer una marca, y que no cuenta donde se lanza.
+// R-20 and R-21: when a mark stops holding, and that it does not count where it is launched.
 func TestRemotoMarcas(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	b := c.eq["b"]
-	// Un programa que los equipos no anuncian.
+	// A program that machines do not announce.
 	for _, n := range []string{"a", "c"} {
 		c.eq[n].program("revisa", `echo "revisa en $EQUIPO"`)
 	}
@@ -130,7 +131,8 @@ func TestRemotoMarcas(t *testing.T) {
 	a.until("b deja de estar marcado", 5*time.Second, func() bool { return !strings.Contains(a.trun("status").out, "no recibe") })
 	a.launches("lint", "revisa").es(t, "vuelve a b", 0, "revisa en b")
 
-	// b lanza algo que falla en a y pasa en b: a queda marcado para los demás, no para él.
+	// b launches something that fails on a and passes on b: a is marked for the others, not for
+	// itself.
 	fs := map[string]string{".trun.toml": "[proyecto]\nnombre = \"api\"\n", ".gitignore": "base\n", "pytest.sh": `echo "corre en $EQUIPO"
 [ -f base ] || { echo "FAILED t.py::t_bd - sin base"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes}
@@ -142,7 +144,7 @@ func TestRemotoMarcas(t *testing.T) {
 	a.agent("api", "pytest").es(t, "a lanza lo suyo", 0, "corre en a", "!se repite")
 }
 
-// R-7: lo que aquí falta puede estar en otro, aunque los equipos no lo anuncien.
+// R-7: what is missing here may be on another, even if the machines do not announce it.
 func TestRemotoFaltaAqui(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -161,7 +163,8 @@ func TestRemotoFaltaAqui(t *testing.T) {
 	}
 }
 
-// R-7 y CA-22: lo que este equipo no puede hacer sale aunque trun no sepa qué deja.
+// R-7 and CA-22: what this machine cannot do leaves even if trun does not know what it leaves
+// behind.
 func TestRemotoRequiere(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -182,7 +185,7 @@ func TestRemotoRequiere(t *testing.T) {
 	}
 }
 
-// CA-6 y R-8: el proyecto abierto por un enlace, y rutas que salen de él dando un rodeo.
+// CA-6 and R-8: the project opened through a link, and paths that leave it in a roundabout way.
 func TestRemotoRutas(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -200,7 +203,7 @@ for x; do case $x in --junitxml=*) echo $EQUIPO > "${x#*=}";; esac; done
 	for _, f := range []string{"./../fuera.py", "tests/../../fuera.py", "--rootdir=./../x"} {
 		a.launches("real", "--dry-run", "pytest", f).es(t, f, 0, "fuera del proyecto")
 	}
-	h := filepath.Join(a.ts, "casa") // la carpeta personal, también si es un repositorio
+	h := filepath.Join(a.ts, "casa") // the home folder, also if it is a repository
 	a.write(filepath.Join(h, "guiones", "pytest.sh"), "echo \"corre en $EQUIPO\"\n"+passes)
 	a.git(h, "init", "-q", "-b", "main")
 	x := a.cmd("pytest")
@@ -210,7 +213,7 @@ for x; do case $x in --junitxml=*) echo $EQUIPO > "${x#*=}";; esac; done
 	r.es(t, "carpeta personal", 0, "!corre en b")
 }
 
-// RF-56: `trun unlock` no suelta lo que se está pidiendo en ese momento.
+// RF-56: `trun unlock` does not release what is being asked for at that moment.
 func TestRemotoDesatascar(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -232,7 +235,7 @@ func TestRemotoDesatascar(t *testing.T) {
 	}
 }
 
-// RNF-14: un secreto del otro equipo tampoco se guarda en este.
+// RNF-14: a secret of the other machine is not stored on this one either.
 func TestRemotoSecretos(t *testing.T) {
 	t.Parallel()
 	const value = "no-es-de-verdad-123"
@@ -242,10 +245,10 @@ func TestRemotoSecretos(t *testing.T) {
 		p := filepath.Join(b.ts, "casa", f)
 		b.write(p, reads(p)+"export GITLAB_TOKEN="+value+"\n")
 	}
-	b.program("deno", "true") // para saber cuándo ha releído su entorno
+	b.program("deno", "true") // to know when it has reread its environment
 	a.learns(b, "deno")
 	a.project("api", map[string]string{"pytest.sh": "echo \"Authorization: Bearer $GITLAB_TOKEN\"\n" + passes})
-	a.launches("api", "--host", "b", "pytest").es(t, "imprime", 0, "Bearer "+value) // la salida no se toca
+	a.launches("api", "--host", "b", "pytest").es(t, "imprime", 0, "Bearer "+value) // the output is not touched
 	o, _ := exec.Command("grep", "-rls", value, a.home, b.home).Output()
 	if len(o) > 0 {
 		t.Errorf("guardado en %s", o)
@@ -255,7 +258,7 @@ func TestRemotoSecretos(t *testing.T) {
 	}
 }
 
-// CA-14: un comando que no hace caso a Ctrl-C tampoco dura más de 12 s.
+// CA-14: a command that ignores Ctrl-C does not last more than 12 s either.
 func TestRemotoSordo(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -273,7 +276,7 @@ func TestRemotoSordo(t *testing.T) {
 	}
 }
 
-// CA-13, CA-26, CA-36 y R-9: lo que dejan los builds.
+// CA-13, CA-26, CA-36 and R-9: what builds leave.
 func TestRemotoBuilds(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -297,7 +300,8 @@ func TestRemotoBuilds(t *testing.T) {
 	a.project("sigue", map[string]string{".next/quien": "x\n", "next.sh": "echo $EQUIPO > .next/quien; echo corre en $EQUIPO\n"})
 	a.launches("sigue", "next", "build").es(t, "git sigue la salida", 0, "corre en a", "No salió de este equipo: git sigue lo que deja (.next)")
 
-	// La línea que se propone se pega y vale: con más de una salida, y desde una subcarpeta.
+	// The line proposed can be pasted and works: with more than one output, and from a
+	// subfolder.
 	paste := func(r output, where string) string {
 		_, l, _ := strings.Cut(r.err, "`"+where+" = ")
 		l, _, _ = strings.Cut(l, "`")
@@ -319,7 +323,7 @@ func TestRemotoBuilds(t *testing.T) {
 	a.launches("mono/apps/web", "next", "build").es(t, "declarado", 0, "ve X=1", "por wifi")
 }
 
-// CA-16: cada caso que se queda aquí, con --dry-run.
+// CA-16: each case that stays here, with --dry-run.
 func TestRemotoSeQuedan(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -337,7 +341,7 @@ func TestRemotoSeQuedan(t *testing.T) {
 	m := a.project("con", map[string]string{"pytest.sh": passes})
 	a.git(m, "-c", "protocol.file.allow=always", "-c", "user.name=x", "-c", "user.email=x@x", "submodule", "add", "-q", s, "lib")
 	a.launches("con", "--dry-run", "pytest").es(t, "submódulo", 0, "otro repositorio dentro (lib)")
-	g := filepath.Join(a.dir, "gorda") // más de 500 MB sin git
+	g := filepath.Join(a.dir, "gorda") // more than 500 MB without git
 	_ = os.MkdirAll(g, 0o755)
 	f, err := os.Create(filepath.Join(g, "f"))
 	if err != nil {
@@ -349,7 +353,7 @@ func TestRemotoSeQuedan(t *testing.T) {
 	a.project("env", map[string]string{".gitignore": "config/\n.next\n", "next.sh": "mkdir -p .next\n"})
 	a.write(filepath.Join(a.dir, "env", "config", ".env"), "X=1")
 	a.launches("env", "--dry-run", "next", "build").es(t, ".env en una carpeta ignorada", 0, "config/.env")
-	v := filepath.Join(a.dir, "suelta") // sin git, vendor puede ser código
+	v := filepath.Join(a.dir, "suelta") // without git, vendor may be code
 	a.write(filepath.Join(v, "vendor", "lib.py"), "x")
 	a.write(filepath.Join(v, "pytest.sh"), "echo corre en $EQUIPO; [ -f vendor/lib.py ] || exit 1\n"+passes)
 	a.launches("suelta", "pytest").es(t, "sin git", 0, "corre en b")
@@ -359,7 +363,7 @@ func TestRemotoSeQuedan(t *testing.T) {
 	a.launches("pro", "pytest", "--snapshot-update").es(t, "prohibir y no puede salir", 75, "FALLBACK_FORBIDDEN")
 }
 
-// CA-28 y CA-34: `avisar` y `prohibir`, y comprobar aquí con «Usar» apagado.
+// CA-28 and CA-34: `avisar` and `prohibir`, and checking here with "Use" switched off.
 func TestRemotoVuelta(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -381,7 +385,8 @@ func TestRemotoVuelta(t *testing.T) {
 	a.launches("avi", "pytest").es(t, "avisar, nadie más", 0, "corre en a", "No equivalente")
 }
 
-// CA-29 y CA-30: la copia falla en un equipo; uno sin disco; y la copia de una carpeta borrada.
+// CA-29 and CA-30: the copy fails on a machine; one without disk; and the copy of a deleted
+// folder.
 func TestRemotoCopias(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -417,7 +422,7 @@ func TestRemotoCopias(t *testing.T) {
 	a.launches("q", "pytest").es(t, "poco disco", 0, "corre en c")
 }
 
-// CA-8: dos clones del mismo proyecto lanzados desde dos equipos.
+// CA-8: two clones of the same project launched from two machines.
 func TestRemotoClones(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -438,7 +443,7 @@ func TestRemotoClones(t *testing.T) {
 	}
 }
 
-// CA-1 con la pausa por defecto: tres a la vez que caben en el primero van los tres a él.
+// CA-1 with the default pause: three at once that fit on the first one all go to it.
 func TestRemotoPausa(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -454,8 +459,8 @@ func TestRemotoPausa(t *testing.T) {
 	w.Wait()
 }
 
-// R-31: si lo cortan mientras se comprueba aquí, se ve lo de allí; y una salida enorme se
-// suelta, y se dice.
+// R-31: if it is cut off while being checked here, what came out there is shown; and a huge
+// output is let go, and it is said.
 func TestRemotoRepeticion(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -483,7 +488,7 @@ func TestRemotoRepeticion(t *testing.T) {
 	}
 }
 
-// R-4 y R-11: leer el proyecto es parte de la copia, no de lo que tarda el test.
+// R-4 and R-11: reading the project is part of the copy, not of what the test takes.
 func TestRemotoHabitual(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -499,7 +504,7 @@ func TestRemotoHabitual(t *testing.T) {
 	a.launches("p", "pytest").es(t, "suele durar milisegundos", 0, "corre en a")
 }
 
-// R-8 y R-18: un build conocido no sale si su carpeta es un repositorio: se perdería.
+// R-8 and R-18: a known build does not leave if its folder is a repository: it would be lost.
 func TestRemotoSalidaConRepo(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -519,7 +524,7 @@ func TestRemotoSalidaConRepo(t *testing.T) {
 	}
 }
 
-// R-9: lo que solo borra se queda, o aquí no borraría nada.
+// R-9: what only deletes stays, or it would delete nothing here.
 func TestRemotoSoloBorra(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -537,7 +542,7 @@ func TestRemotoSoloBorra(t *testing.T) {
 	}
 }
 
-// D-20: una tubería que se cierra sin datos antes de que el trabajo salga no es un corte.
+// D-20: a pipe that closes without data before the job leaves is not a cut.
 func TestRemotoTuberiaQueSeCierra(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -550,7 +555,7 @@ func TestRemotoTuberiaQueSeCierra(t *testing.T) {
 	}
 }
 
-// R-21: cuando la instalación que falló va bien, el equipo vuelve a recibir ese proyecto.
+// R-21: when the installation that failed goes well, the machine takes that project again.
 func TestRemotoMarcaDeInstalarSeQuita(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -565,8 +570,8 @@ func TestRemotoMarcaDeInstalarSeQuita(t *testing.T) {
 	a.launches("p", "pytest").es(t, "vuelve a recibir", 0, "corre en b")
 }
 
-// R-14: las pruebas de Django van a otro equipo, y allí el entorno se llama como en el comando.
-// Aquí es un enlace a otra carpeta, como en un worktree.
+// R-14: Django's tests go to another machine, and there the environment has the name it has in
+// the command. Here it is a link to another folder, as in a worktree.
 func TestRemotoDjango(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -591,7 +596,7 @@ printf 'Ran 3 tests in 0.1s\n\nOK\n' >&2` + "\n"})
 	a.agent("dj/backend", "venv/bin/python", "manage.py", "test", "otra", "--parallel").es(t, "otra vez", 0, "corre en b", "!corre en a", "!con :")
 	a.agent("dj/backend", "venv/bin/python", "manage.py", "test", "roto").es(t, "falla lo mismo", 1, "corre en a", "sale lo mismo")
 	a.agent("dj/backend", "venv/bin/python", "manage.py", "migrate").es(t, "lo demás se queda", 0, "corre en a", "!corre en b")
-	// Las variables exportadas, si config.toml lo dice: unas viajan y otras dejan el trabajo aquí.
+	// Exported variables, if config.toml says so: some travel and others leave the job here.
 	con := func(vars ...string) output {
 		x := a.en("dj/backend", "venv/bin/python", "manage.py", "test", "con")
 		x.Env = append(x.Env, append(vars, "CLAUDECODE=1")...)
@@ -608,7 +613,7 @@ printf 'Ran 3 tests in 0.1s\n\nOK\n' >&2` + "\n"})
 	}
 }
 
-// RNF-14: un secreto de allí no acaba en disco como el nombre de lo que falta.
+// RNF-14: a secret from there does not end up on disk as the name of what is missing.
 func TestRemotoSecretoQueFalta(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -634,7 +639,7 @@ func TestRemotoSecretoQueFalta(t *testing.T) {
 	}
 }
 
-// CA-16: `--dry-run` también dice que se queda por recibir datos.
+// CA-16: `--dry-run` also says that it stays because it receives data.
 func TestRemotoSimulaConDatos(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")

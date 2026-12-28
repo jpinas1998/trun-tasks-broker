@@ -1,6 +1,6 @@
-// Package canal es la conexión propia entre equipos (ADR 0001): TLS 1.3 con un
-// certificado por equipo y la clave del otro fijada. No hay autoridades, ni nombres,
-// ni contraseñas.
+// Package channel is our own connection between machines (ADR 0001): TLS 1.3 with one
+// certificate per machine and the other one's key pinned. There are no authorities, names or
+// passwords.
 package channel
 
 import (
@@ -18,18 +18,18 @@ import (
 	"time"
 )
 
-// Identidad es la clave propia del equipo. La privada no sale de él (R-8).
+// Identity is the machine's own key. The private one never leaves it (R-8).
 type Identity struct {
-	Key  string // la pública, que es como lo conocen los demás
+	Key  string // the public one, which is how the others know it
 	cert tls.Certificate
 }
 
-// Identificar lee la clave de ruta o la crea la primera vez.
+// Identify reads the key from path or creates it the first time.
 func Identify(path string) (*Identity, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if b, err = create(path); errors.Is(err, os.ErrExist) {
-			b, err = os.ReadFile(path) // otro proceso la acaba de crear
+			b, err = os.ReadFile(path) // another process has just created it
 		}
 	}
 	if err != nil {
@@ -47,8 +47,8 @@ func Identify(path string) (*Identity, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s no es una clave Ed25519", path)
 	}
-	// Sin nombre ni fechas con sentido: quien no esté vinculado no debe aprender nada
-	// de él, y dos relojes distintos no pueden impedir la conexión.
+	// Without a name or meaningful dates: whoever is not linked must not learn anything from it,
+	// and two clocks that differ must not prevent the connection.
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Unix(0, 0), NotAfter: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, priv.Public(), priv)
 	if err != nil {
@@ -70,7 +70,8 @@ func create(path string) ([]byte, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	// Se escribe aparte y se enlaza: o existe entera o no existe, y nunca se pisa otra.
+	// It is written apart and linked: either it exists whole or it does not exist, and it never
+	// overwrites another.
 	t, err := os.CreateTemp(filepath.Dir(path), ".clave.*")
 	if err != nil {
 		return nil, err
@@ -91,7 +92,7 @@ func create(path string) ([]byte, error) {
 
 func giveName(k ed25519.PublicKey) string { return base64.RawURLEncoding.EncodeToString(k) }
 
-// claveDe saca la clave del otro del saludo. TLS ya ha comprobado que la tiene.
+// keyOf gets the other one's key from the handshake. TLS has already checked that it has it.
 func keyOf(cs tls.ConnectionState) (string, error) {
 	if len(cs.PeerCertificates) == 0 {
 		return "", errors.New("no presenta ninguna clave")

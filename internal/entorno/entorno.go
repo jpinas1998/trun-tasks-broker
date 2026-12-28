@@ -1,6 +1,6 @@
-// Package entorno lee las variables del terminal de la persona, para que un trabajo que
-// llega de otro equipo encuentre lo mismo que ella: node, uv, flutter… (0003, R-17). Un
-// servicio no las hereda.
+// Package environ reads the variables of the person's terminal, so that a job that comes from
+// another machine finds the same as they do: node, uv, flutter… (0003, R-17). A service does not
+// inherit them.
 package environ
 
 import (
@@ -24,8 +24,8 @@ import (
 
 const deadline = 5 * time.Second
 
-// Escribir es `trun entorno <marca>`: lo que ve el terminal, entre dos marcas por si el
-// arranque del shell escribe algo más.
+// WriteFile is `trun entorno <mark>`: what the terminal sees, between two marks in case the
+// shell's start-up writes something else.
 func WriteFile(mark string) error {
 	b, err := json.Marshal(os.Environ())
 	if err != nil {
@@ -35,7 +35,7 @@ func WriteFile(mark string) error {
 	return err
 }
 
-// Leer abre un shell como el del terminal y devuelve sus variables.
+// Load opens a shell like the terminal's and returns its variables.
 func Load(ctx context.Context, trun string) ([]string, error) {
 	ctx, end := context.WithTimeout(ctx, deadline)
 	defer end()
@@ -50,7 +50,7 @@ func Load(ctx context.Context, trun string) ([]string, error) {
 	c.Env = cleaned(os.Environ())
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = 200 * time.Millisecond // algo que quede en segundo plano no lo retiene
+	c.WaitDelay = 200 * time.Millisecond // something left in the background does not hold it
 	err := c.Run()
 	p := bytes.Split(stdout.Bytes(), []byte(mark))
 	var env []string
@@ -66,7 +66,7 @@ func Load(ctx context.Context, trun string) ([]string, error) {
 	return cleaned(env), nil
 }
 
-// limpio quita lo que es de un proceso concreto, no del terminal.
+// cleaned removes what belongs to a specific process, not to the terminal.
 func cleaned(env []string) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(v string) bool {
 		n, _, _ := strings.Cut(v, "=")
@@ -75,7 +75,7 @@ func cleaned(env []string) []string {
 	})
 }
 
-// Shell es el de la persona; un servicio no siempre lo tiene en su entorno.
+// Shell is the person's; a service does not always have it in its environment.
 func Shell() string {
 	if s := os.Getenv("SHELL"); s != "" {
 		return s

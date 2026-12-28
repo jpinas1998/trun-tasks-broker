@@ -17,11 +17,11 @@ import (
 	"time"
 )
 
-// Trabajos que corren en otro equipo (docs/specs/0003-ejecutar-en-tus-equipos.md). Cada equipo tiene
-// su HOME, su PATH y su variable EQUIPO. Los programas son de mentira: `pytest` ejecuta el
-// pytest.sh del proyecto, y así cada prueba decide qué pasa en cada equipo.
+// Jobs that run on another machine (docs/specs/0003-trabajos-en-otros-equipos.md). Each machine
+// has its HOME, its PATH and its EQUIPO variable. The programs are fake: `pytest` runs the
+// project's pytest.sh, and that way each test decides what happens on each machine.
 
-// reparto vincula los equipos. El primero es el que lanza y va el último en el orden.
+// sharing links the machines. The first one is the one that launches and goes last in the order.
 func sharing(t *testing.T, names ...string) (*homeDir, *pc) {
 	t.Helper()
 	c := freshHome(t, names...)
@@ -38,7 +38,7 @@ func sharing(t *testing.T, names ...string) (*homeDir, *pc) {
 			t.Fatal(err)
 		}
 		path := bin + ":/usr/bin:/bin:/usr/sbin:/sbin"
-		for _, f := range []string{".profile", ".zshrc"} { // trund lee el shell de la cuenta, no $SHELL
+		for _, f := range []string{".profile", ".zshrc"} { // trund reads the account's shell, not $SHELL
 			e.write(filepath.Join(homeDir, f), "export EQUIPO="+n+" PATH="+path+"\n")
 		}
 		e.env = append(e.env, "HOME="+homeDir, "EQUIPO="+n, "PATH="+path, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
@@ -65,7 +65,7 @@ func (e *pc) order(ns ...string) {
 	}
 }
 
-// proyecto crea un repositorio con un commit.
+// project creates a repository with one commit.
 func (e *pc) project(name string, files map[string]string) string {
 	e.t.Helper()
 	d := filepath.Join(e.dir, name)
@@ -73,7 +73,7 @@ func (e *pc) project(name string, files map[string]string) string {
 		e.write(filepath.Join(d, f), s)
 	}
 	e.git(d, "init", "-q", "-b", "main")
-	e.git(d, "config", "maintenance.auto", "false") // si no, git toca .git por detrás un rato después
+	e.git(d, "config", "maintenance.auto", "false") // otherwise git touches .git behind our back a while later
 	e.git(d, "add", "-A")
 	e.git(d, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "uno")
 	return d
@@ -90,7 +90,7 @@ func (e *pc) git(d string, args ...string) string {
 	return string(o)
 }
 
-// lanza trun en un proyecto de este equipo.
+// launches trun in a project of this machine.
 func (e *pc) launches(dir string, args ...string) output { return runCmd(e.en(dir, args...)) }
 
 func (e *pc) agent(dir string, args ...string) output {
@@ -112,7 +112,8 @@ func (r output) es(t *testing.T, what string, code int, parts ...string) {
 	}
 }
 
-// huella de una carpeta entera, con fechas y permisos: para saber que no se ha tocado.
+// fingerprint of a whole folder, with dates and permissions: to know that it has not been
+// touched.
 func fingerprint(t *testing.T, d string) string {
 	t.Helper()
 	h := sha256.New()
@@ -135,7 +136,8 @@ func fingerprint(t *testing.T, d string) string {
 
 const passes = "echo '1 passed in 0.01s'\n"
 
-// CA-3, CA-5, CA-6, CA-15 y CA-31: allí ve lo mismo que aquí, y aquí se ve lo mismo que sin trun.
+// CA-3, CA-5, CA-6, CA-15 and CA-31: it sees there the same as here, and here the same is seen
+// as without trun.
 func TestRemotoCopia(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -167,7 +169,7 @@ umask 2>&1; touch t; ls -l t | cut -c1-10; rm t
 	o, _ := more.Output()
 	contains(t, r.out, string(o))
 
-	// CA-5: byte a byte, por separado y con el código.
+	// CA-5: byte by byte, separately and with the code.
 	script := "printf '\\033[31mrojo\\033[0m %s %s %s' \"$FORCE_COLOR\" \"$TZ\" \"$LANG\"; printf 'mal\\r\\nsin fin' >&2; printf 'ñ\\0fin'\nexit 3\n"
 	a.project("dos", map[string]string{"pytest.sh": script})
 	several := []string{"FORCE_COLOR=1", "TZ=Asia/Tokyo", "LANG=es_ES.UTF-8"}
@@ -180,14 +182,14 @@ umask 2>&1; touch t; ls -l t | cut -c1-10; rm t
 		t.Errorf("no sale lo mismo:\n%q\n%q\n%q\n%q\n%d", con.out, without.out, con.err, without.err, con.code)
 	}
 
-	// CA-6: las rutas del fallo son las de aquí, también en el resumen.
+	// CA-6: the paths of the failure are the ones here, also in the summary.
 	d = a.project("tres", map[string]string{"pytest.sh": `echo "$(pwd)/tests/test_a.py:4: AssertionError"
 echo "FAILED tests/test_a.py::test_uno - $(pwd)/x"; echo "1 failed in 0.01s"; exit 1` + "\n"})
 	d, _ = filepath.EvalSymlinks(d)
 	a.launches("tres", "--host", "B", "pytest").es(t, "rutas", 1, d+"/tests/test_a.py:4", "test_uno", "sin comprobar", "trun --local pytest", "!/work/", "!"+c.eq["b"].home)
 }
 
-// CA-9, CA-25, CA-27, CA-33 y CA-37: qué resultado vale cuando un equipo no se conoce.
+// CA-9, CA-25, CA-27, CA-33 and CA-37: which result counts when a machine is not known.
 func TestRemotoComprobar(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -197,7 +199,7 @@ func TestRemotoComprobar(t *testing.T) {
 	}
 	marked := func() bool { return strings.Contains(a.trun("status").out, "no recibe pytest de") }
 
-	// Los unitarios pasan en b; los de integración, solo aquí.
+	// The unit ones pass on b; the integration ones, only here.
 	a.project("base", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"
 [ "$1" = unit ] || [ $EQUIPO = a ] || { echo "FAILED t.py::t_bd - sin base"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
@@ -209,20 +211,20 @@ func TestRemotoComprobar(t *testing.T) {
 	}
 	a.agent("base", "pytest", "unit").es(t, "marcado", 0, "corre en a", "!corre en b")
 
-	// RF-93: si allí no llega a cargar ningún test, solo deja de recibir ese comando.
+	// RF-93: if no test gets to load there, it only stops taking that command.
 	a.project("carga", map[string]string{"vitest.sh": `echo "corre en $EQUIPO"
 [ "$2" != zz ] || [ $EQUIPO = a ] || { printf ' Test Files  1 failed (1)\n      Tests  no tests\n'; exit 1; }
 printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n'` + "\n"})
 	a.agent("carga", "vitest", "run", "zz").es(t, "no carga", 0, "corre en a", "!corre en b", "deja de recibir este comando")
 	a.agent("carga", "vitest", "run", "zz").es(t, "ese ya no va", 0, "corre en a", "!se repite")
 	a.agent("carga", "vitest", "run", "otro").es(t, "los demás sí", 0, "corre en b", "!corre en a")
-	// Ni si el runner no llega a arrancar y no da resumen.
+	// Nor if the runner does not get to start and gives no summary.
 	a.project("arranca", map[string]string{"vitest.sh": `echo "corre en $EQUIPO"
 [ "$2" != zz ] || [ $EQUIPO = a ] || { echo "Error [ERR_MODULE_NOT_FOUND]: no está /casa/de/a"; exit 1; }
 printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n'` + "\n"})
 	a.agent("arranca", "vitest", "run", "zz").es(t, "no arranca", 0, "corre en a", "!corre en b", "deja de recibir este comando")
 	a.agent("arranca", "vitest", "run", "otro").es(t, "los demás también", 0, "corre en b", "!corre en a")
-	// Ni si falla una página de Playwright, aunque las demás de esa orden pasen.
+	// Nor if a Playwright page fails, even if the others of that command pass.
 	a.project("paginas", map[string]string{"playwright.sh": `echo "corre en $EQUIPO"
 [ "$2" != letras ] || [ $EQUIPO = a ] || { echo "  1 failed"; echo "  9 passed (3s)"; exit 1; }
 echo "  9 passed (3s)"` + "\n"})
@@ -233,20 +235,20 @@ echo "  9 passed (3s)"` + "\n"})
 		t.Errorf("no es para todo el proyecto:\n%s", s)
 	}
 
-	// Un test roto de verdad: rojo, una sola salida, y b queda por bueno.
+	// A really broken test: red, a single output, and b is taken as good.
 	a.project("roto", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; echo "FAILED t.py::t_roto - no"; echo "1 failed in 0.01s"; exit 1` + "\n"})
 	a.agent("roto", "pytest").es(t, "roto", 1, "corre en a", "!corre en b", "sale lo mismo")
 	a.agent("roto", "pytest").es(t, "roto otra vez", 1, "corre en b", "!corre en a")
 
-	// Con 200 fallos allí y uno aquí, el de aquí.
+	// With 200 failures there and one here, the one here.
 	a.project("doscientos", map[string]string{"pytest.sh": `n=200; [ $EQUIPO = a ] && n=1; echo "$n failed in 0.01s"; exit 1` + "\n"})
 	a.agent("doscientos", "pytest").es(t, "200 y 1", 1, "aquí falla 1 test", "!200 failed", "deja de recibir pytest")
 
-	// Un verde en el que no corrió nada.
+	// A green in which nothing ran.
 	a.project("nada", map[string]string{"pytest.sh": `if [ $EQUIPO = b ]; then echo "3 skipped in 0.01s"; else echo "3 passed in 0.01s"; fi` + "\n"})
 	a.agent("nada", "pytest").es(t, "todos omitidos", 0, "3 passed", "!3 skipped", "deja de recibir pytest")
 
-	// Omitidos: se comprueba una vez por número.
+	// Skipped ones: checked once per number.
 	d := a.project("omite", map[string]string{"n": "33", "pytest.sh": `echo "corre en $EQUIPO"; n=$(cat n); [ -f no ] && [ $EQUIPO = a ] && { echo "50 passed in 0.01s"; exit; }
 echo "5 passed, $n skipped in 0.01s"` + "\n"})
 	a.agent("omite", "pytest").es(t, "33 la primera", 0, "corre en a", "sale lo mismo")
@@ -258,7 +260,8 @@ echo "5 passed, $n skipped in 0.01s"` + "\n"})
 	a.agent("omite", "pytest").es(t, "aquí ninguno", 0, "en b se han omitido 41 tests", "50 passed", "deja de recibir pytest")
 	a.agent("omite", "pytest").es(t, "el siguiente", 0, "corre en a", "!corre en b")
 
-	// Si se corrige entre las dos, no se marca. Y una marca se va al cambiar .trun.toml.
+	// If it is fixed between the two, it is not marked. And a mark goes away when .trun.toml
+	// changes.
 	d = filepath.Join(a.dir, "arregla")
 	a.project("arregla", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; [ -f arreglado ] || { echo si > ` + d + `/arreglado; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
@@ -267,13 +270,13 @@ echo "5 passed, $n skipped in 0.01s"` + "\n"})
 	a.write(filepath.Join(a.dir, "base", ".trun.toml"), "[proyecto]\nconcurrencia = 1\n")
 	a.agent("base", "pytest", "unit").es(t, "sin marca", 0, "corre en b", "!corre en a")
 
-	// Lo que no se comprueba: --host y prohibir.
+	// What is not checked: --host and prohibir.
 	a.project("manda", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; [ $EQUIPO = a ] || { echo "1 failed in 0.01s"; exit 1; }` + "\n"})
 	a.agent("manda", "--host", "b", "pytest").es(t, "--host", 1, "corre en b", "!corre en a", "sin comprobar")
 	a.project("prohibe", map[string]string{".trun.toml": "[perfil.test]\nvuelta_a_local = \"prohibir\"\n", "pytest.sh": `echo "corre en $EQUIPO"; echo "1 failed in 0.01s"; exit 1` + "\n"})
 	a.agent("prohibe", "pytest").es(t, "prohibir", 1, "corre en b", "!corre en a", "sin comprobar")
 
-	// CA-34: con «Usar» apagado aquí, se comprueba igual.
+	// CA-34: with "Use" switched off here, it is checked all the same.
 	if r := a.trun("drain", "a"); r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
@@ -282,7 +285,8 @@ echo "5 passed, $n skipped in 0.01s"` + "\n"})
 	a.agent("apagado", "pytest").es(t, "sin usar", 0, "corre en a", "!corre en b")
 }
 
-// RF-08: a un agente se le dice que `--local` lo deja aquí sin necesidad, y corre aquí igual.
+// RF-08: an agent is told that `--local` keeps it here for no reason, and it runs here all the
+// same.
 func TestRemotoLocalDeAgente(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -306,7 +310,7 @@ func TestRemotoLocalDeAgente(t *testing.T) {
 	a.agent("uno", "--local", "make", "build").es(t, "no podría salir", 0, "hecho en a", "!LOCAL_FORCED")
 }
 
-// CA-13, CA-24, CA-26, CA-32 y CA-36: los ficheros que deja un trabajo.
+// CA-13, CA-24, CA-26, CA-32 and CA-36: the files a job leaves.
 func TestRemotoFicheros(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -322,7 +326,7 @@ func TestRemotoFicheros(t *testing.T) {
 	if reads("web", ".next", "quien") != "b" || reads("web", ".next", "resto") != "" {
 		t.Errorf("en .next hay %q y %q", reads("web", ".next", "quien"), reads("web", ".next", "resto"))
 	}
-	// Con un .env sin declarar se queda, y lo dice.
+	// With an undeclared .env it stays, and says so.
 	a.write(filepath.Join(a.dir, "web", ".env.local"), "X=1")
 	a.launches("web", "next", "build").es(t, "con .env", 0, "!por wifi", ".env.local", "incluir")
 	if reads("web", ".next", "quien") != "a" {
@@ -332,11 +336,11 @@ func TestRemotoFicheros(t *testing.T) {
 	a.write(filepath.Join(a.dir, "web", ".trun.toml"), "[copia]\nincluir = [\".env.local\"]\n")
 	a.launches("web", "next", "build").es(t, "declarado", 0, "b por wifi local")
 
-	// Uno que trun no conoce.
+	// One that trun does not know.
 	a.project("raro", map[string]string{"Makefile": "build:\n\techo hecho en $$EQUIPO\n"})
 	a.launches("raro", "make", "build").es(t, "sin conocer", 0, "hecho en a", "no sabe qué ficheros deja", "salidas")
 
-	// Deja más de lo que trun conoce: se repite aquí y desde entonces se queda.
+	// It leaves more than trun knows about: it is repeated here and stays from then on.
 	web["next.sh"] += "mkdir -p fuera; echo $EQUIPO > fuera/quien\n"
 	a.project("mas", web)
 	a.launches("mas", "next", "build").es(t, "de más", 0, "se repite aquí", `salidas = [".next", "fuera"]`)
@@ -345,12 +349,13 @@ func TestRemotoFicheros(t *testing.T) {
 	}
 	a.launches("mas", "next", "build").es(t, "después", 0, "!por wifi", "dejó más ficheros")
 
-	// tsc que falla allí por un tipo generado que git ignora.
+	// tsc failing there because of a generated type that git ignores.
 	a.project("tipos", map[string]string{".gitignore": "gen.d.ts\n", "tsc.sh": "[ -f gen.d.ts ] || { echo 'error TS2307'; exit 2; }\n"})
 	a.write(filepath.Join(a.dir, "tipos", "gen.d.ts"), "x")
 	a.launches("tipos", "tsc", "--noEmit").es(t, "tsc", 0, "!TS2307", "deja de recibir tsc")
 
-	// Un informe vuelve, pase o falle; un snapshot nuevo se nombra; lo que git sigue no se toca.
+	// A report comes back, whether it passes or fails; a new snapshot is named; what git tracks
+	// is not touched.
 	a.project("informe", map[string]string{"sigue.xml": "mío", "pytest.sh": `for x; do case $x in --junitxml=*) echo "$EQUIPO" > "${x#*=}";; esac; done
 mkdir -p snap; echo x > snap/nuevo; echo "1 failed in 0.01s"; exit 1` + "\n"})
 	a.launches("informe", "--host", "b", "pytest", "--junitxml=r.xml").es(t, "informe", 1, "FILES_LEFT", "snap")
@@ -363,7 +368,7 @@ mkdir -p snap; echo x > snap/nuevo; echo "1 failed in 0.01s"; exit 1` + "\n"})
 	}
 }
 
-// lento es un pytest que apunta sus procesos y espera; en los equipos que diga rápido, no.
+// slow is a pytest that records its processes and waits; on the machines named in fast, not.
 func slow(notebook, fast string) string {
 	return `echo "corre en $EQUIPO"
 [ $EQUIPO = "` + fast + `" ] && { echo '1 passed in 0.01s'; exit 0; }
@@ -371,7 +376,7 @@ sleep 300 & echo $! >> ` + notebook + `/$EQUIPO; echo $$ >> ` + notebook + `/$EQ
 `
 }
 
-// apuntados espera a que un equipo apunte sus dos procesos.
+// notedOnes waits for a machine to record its two processes.
 func notedOnes(b *bench, f string) (ps []int) {
 	b.t.Helper()
 	b.until("arranque en "+f, 15*time.Second, func() bool {
@@ -391,7 +396,7 @@ func dead(b *bench, max time.Duration, ps []int) {
 	b.until("no queda ningún proceso", max, func() bool { return !slices.ContainsFunc(ps, alive) })
 }
 
-// CA-14: Ctrl-C, --timeout y cancelar desde otro equipo no dejan nada allí.
+// CA-14: Ctrl-C, --timeout and cancelling from another machine leave nothing there.
 func TestRemotoParar(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -428,7 +433,7 @@ func TestRemotoParar(t *testing.T) {
 	x.Wait()
 	y.Wait()
 	w.Wait()
-	if n := x.ProcessState.ExitCode(); n != 130 && n != 129 { // el sh de macOS sale 129
+	if n := x.ProcessState.ExitCode(); n != 130 && n != 129 { // macOS's sh exits with 129
 		t.Errorf("Ctrl-C sale %d", n)
 	}
 	if n := y.ProcessState.ExitCode(); n != 143 {
@@ -440,7 +445,7 @@ func TestRemotoParar(t *testing.T) {
 	})
 }
 
-// CA-11 y CA-12: se corta a mitad.
+// CA-11 and CA-12: it is cut off halfway.
 func TestRemotoCorte(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -470,7 +475,7 @@ func TestRemotoCorte(t *testing.T) {
 		t.Errorf("tarda %s en relanzarse", d)
 	}
 	dead(a.bench, 20*time.Second-time.Since(t0)+2*time.Second, ps)
-	// El segundo corte, de golpe: termina aquí.
+	// The second cut, all of a sudden: it ends here.
 	c.eq["c"].wifi.cut()
 	h := <-test
 	h.r.es(t, "test", 0, "corre en a", "!corre en b", "!corre en c", "relanzado")
@@ -480,7 +485,7 @@ func TestRemotoCorte(t *testing.T) {
 	}
 }
 
-// CA-1, CA-4, CA-8, CA-18 y CA-20: a quién le toca.
+// CA-1, CA-4, CA-8, CA-18 and CA-20: whose turn it is.
 func TestRemotoOrden(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -508,7 +513,7 @@ func TestRemotoOrden(t *testing.T) {
 		w.Go(func() { *r = e.launches(dir, append(op, "pytest", n)...) })
 		return r
 	}
-	// Caben los tres en b; después, uno en cada uno.
+	// All three fit on b; afterwards, one on each.
 	for i := range 3 {
 		launches(a, fmt.Sprintf("p%d", i+1), fmt.Sprintf("j%d", i), "--cores", "1")
 	}
@@ -530,14 +535,14 @@ func TestRemotoOrden(t *testing.T) {
 	for _, r := range rs {
 		r.es(t, "k", 0, "1 passed")
 	}
-	// El orden cambiado desde otro equipo vale enseguida.
+	// The order changed from another machine holds right away.
 	z.order("c", "b", "a")
 	a.until("llega el orden", 5*time.Second, func() bool { return a.ve() == "c b a" })
 	launches(a, "p1", "l")
 	if s := where("l"); s != "c" {
 		t.Errorf("con el orden nuevo va a %s", s)
 	}
-	// En cola por el mismo proyecto: corre con lo que haya en el disco al empezar.
+	// Queued because of the same project: it runs with whatever is on disk when it starts.
 	r := launches(a, "p1", "m", "--host", "c")
 	a.until("en cola", 5*time.Second, func() bool { return len(a.state().Queue) == 1 })
 	contains(t, a.state().Queue[0].Reason, "otro trabajo del mismo proyecto en c")
@@ -545,7 +550,7 @@ func TestRemotoOrden(t *testing.T) {
 	goOn("l", "m")
 	w.Wait()
 	r.es(t, "edición en cola", 0, "corre en c", "despues", "!antes")
-	// Dos equipos piden a la vez los últimos núcleos de b.
+	// Two machines ask at once for b's last cores.
 	a.order("b", "c", "a")
 	z.until("llega el orden", 5*time.Second, func() bool { return z.ve() == "b c a" })
 	launches(a, "p4", "n1", "--cores", "3")
@@ -555,7 +560,7 @@ func TestRemotoOrden(t *testing.T) {
 	}
 	goOn("n1", "n2")
 	w.Wait()
-	// Con los demás apagados, aquí y sin esperar.
+	// With the others off, here and without waiting.
 	b.shutDown()
 	z.shutDown()
 	a.until("caen", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" && a.relaunched("c").State == "caida" })
@@ -567,20 +572,20 @@ func TestRemotoOrden(t *testing.T) {
 	}
 }
 
-// CA-10 y CA-40: allí falta algo.
+// CA-10 and CA-40: something is missing there.
 func TestRemotoFalta(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
-	// Un programa que falta se descubre al ejecutar: pasa al siguiente y queda marcado.
+	// A missing program is found out when running: it moves on to the next one and is marked.
 	for _, n := range []string{"a", "c"} {
 		c.eq[n].program("revisa", `echo "revisa en $EQUIPO"`)
 	}
 	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
 	a.launches("lint", "revisa").es(t, "sin el programa", 0, "revisa en c", "REMOTE_PATH_MISSING")
 	contains(t, a.trun("status").out, "no tiene revisa")
-	// El único con flutter no puede instalar: salida y código de esa instalación.
+	// The only one with flutter cannot install: output and code of that installation.
 	c.eq["b"].program("flutter", `[ "$1" = pub ] && { echo "pub no encuentra x" >&2; exit 69; }; echo no`)
-	c.eq["b"].trun("config", "set", "limpieza.log_ttl_days", "15") // relee también el entorno
+	c.eq["b"].trun("config", "set", "limpieza.log_ttl_days", "15") // it also rereads the environment
 	a.until("a sabe que b tiene flutter", 10*time.Second, func() bool { return strings.Contains(a.trun("status", "--json").out, `"flutter`) })
 	a.project("app", map[string]string{"pubspec.yaml": "name: app\n", "pubspec.lock": "x\n"})
 	for _, what := range []string{"la primera", "la segunda"} {
@@ -592,8 +597,8 @@ func TestRemotoFalta(t *testing.T) {
 	}
 }
 
-// R-16: en un terminal, lo de allí es un terminal: tamaño, teclas y Ctrl-C. Y una tubería
-// que parecía vacía y luego trae datos (R-8).
+// R-16: on a terminal, what is there is a terminal: size, keys and Ctrl-C. And a pipe that
+// looked empty and then brings data (R-8).
 func TestRemotoTerminal(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")

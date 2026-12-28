@@ -20,7 +20,7 @@ import (
 	"trun/internal/red"
 )
 
-// Aquí Tailscale es 127.0.0.1 y la wifi, [::1]; cada equipo tiene su puerto.
+// Here Tailscale is 127.0.0.1 and the Wi-Fi, [::1]; each machine has its port.
 func TestMain(m *testing.M) {
 	d, _ := os.MkdirTemp("", "trun-vincular")
 	ts := filepath.Join(d, "tailscale")
@@ -36,24 +36,24 @@ type homeDir struct {
 	t       *testing.T
 	eq      map[string]*peer
 	name    []string
-	foreign atomic.Bool // las conexiones que llegan son de otra cuenta
+	foreign atomic.Bool // the connections that arrive are from another account
 	missing string
-	odd     string // el equipo que venía con otros ajustes
+	odd     string // the machine that came with other settings
 }
 
 type peer struct {
 	*Manager
 	n       network.PeerNode
 	stop    context.CancelFunc
-	away    atomic.Bool // no sale como en línea
+	away    atomic.Bool // it does not show up as online
 	deleted atomic.Bool
 }
 
 var lastPort atomic.Int32
 
 func unusedPort(t *testing.T) int {
-	// Fuera del rango que el sistema reparte: una conexión de otra prueba podría quedárselo
-	// entre que se elige y que se abre.
+	// Outside the range the system hands out: a connection from another test could take it
+	// between choosing it and opening it.
 	for range 2000 {
 		p := 8000 + (os.Getpid()%24*500+int(lastPort.Add(1)))%12000
 		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
@@ -68,7 +68,7 @@ func unusedPort(t *testing.T) int {
 
 func newer(t *testing.T, names ...string) *homeDir { return oddNew(t, "", names...) }
 
-// nuevaRara: el equipo raro venía con los ajustes cambiados.
+// oddNew: the odd machine came with its settings changed.
 func oddNew(t *testing.T, odd string, names ...string) *homeDir {
 	c := &homeDir{t: t, eq: map[string]*peer{}, name: names, odd: odd}
 	for _, n := range names {
@@ -80,7 +80,8 @@ func oddNew(t *testing.T, odd string, names ...string) *homeDir {
 	return c
 }
 
-// carpeta se borra al acabar, aunque a un equipo ya parado le quede algo por guardar.
+// folder is deleted at the end, even if a machine that has already stopped still has something
+// to store.
 func folder(t *testing.T) string {
 	d, err := os.MkdirTemp("", "trun-vincular")
 	if err != nil {
@@ -127,7 +128,7 @@ func (c *homeDir) start(n, dir string) *peer {
 	myOnes := map[string]string{}
 	maps.Copy(myOnes, factory)
 	if n == c.odd {
-		myOnes["cpu"] = "[60,50]" // lo que ponía su config.toml la primera vez que arrancó
+		myOnes["cpu"] = "[60,50]" // what its config.toml said the first time it started
 	}
 	if err := e.Prepare(ctx, e.n.Port, myOnes, nil); err != nil {
 		c.t.Fatal(err)
@@ -146,7 +147,7 @@ func (c *homeDir) until(what string, max time.Duration, f func() bool) {
 	}
 }
 
-// vincula desde a los equipos que se digan y acepta en ellos.
+// linkTo links from a the machines that are named and accepts on them.
 func (c *homeDir) linkTo(a string, others ...string) []Step {
 	c.t.Helper()
 	end := make(chan struct{})
@@ -223,7 +224,7 @@ func TestVincularYConocerse(t *testing.T) {
 	if len(vs) != 2 || vs[0].State != Linked {
 		t.Errorf("%+v", vs)
 	}
-	// Todos los que no la iniciaron lo saben; quien la inició, no.
+	// All those that did not start it know; the one that started it, no.
 	if n := len(c.eq["b"].Notices()); n != 1 || len(c.eq["a"].Notices()) != 0 || len(c.eq["c"].Notices()) != 1 {
 		t.Errorf("avisos: b=%d", n)
 	}
@@ -232,14 +233,14 @@ func TestVincularYConocerse(t *testing.T) {
 	if len(c.eq["b"].Notices()) != 0 {
 		t.Error("el aviso cerrado vuelve")
 	}
-	// El orden puesto en uno llega a todos.
+	// The order set on one reaches everyone.
 	c.eq["c"].Sort([]string{c.eq["c"].Yo(), c.eq["a"].Yo(), c.eq["b"].Yo()}, "")
 	for _, n := range []string{"a", "b", "c"} {
 		c.waits(n, "c a b")
 	}
 }
 
-// CA-5: de otra cuenta, o por la wifi, no entra ni deja rastro.
+// CA-5: from another account, or over the Wi-Fi, it neither gets in nor leaves a trace.
 func TestDeOtraCuenta(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
@@ -254,7 +255,7 @@ func TestDeOtraCuenta(t *testing.T) {
 	}
 }
 
-// CA-9: el que falla no arrastra a los demás y dice qué hacer.
+// CA-9: the one that fails does not drag the others down and says what to do.
 func TestUnoNoContesta(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c", "d")
@@ -302,7 +303,7 @@ func TestSinTailscale(t *testing.T) {
 	}
 }
 
-// CA-20: al equipo que lo instaló se le acepta sin preguntar; a otro, no.
+// CA-20: the machine that installed it is accepted without asking; another one, not.
 func TestAceptar(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
@@ -336,7 +337,7 @@ func TestAceptar(t *testing.T) {
 	if r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
-	// Ya estrenado: aunque vuelva a quedar solo, tiene que aceptarlo una persona.
+	// Already used: even if it ends up alone again, a person has to accept it.
 	c.eq["a"].Remove(c.eq["b"].Yo(), false)
 	c.waits("b", "b")
 	r = c.linkTo("a", "b")
@@ -344,7 +345,7 @@ func TestAceptar(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	c.waits("b", "a b")
-	// Rechazado por la persona.
+	// Refused by the person.
 	go func() {
 		for len(c.eq["a"].Notices()) == 0 {
 			time.Sleep(20 * time.Millisecond)
@@ -365,7 +366,8 @@ func threeOf(t *testing.T) *homeDir {
 	return c
 }
 
-// CA-14: b, apagado, se entera al volver, y borra las copias porque se pidió.
+// CA-14: b, switched off, finds out on coming back, and deletes the copies because it was asked
+// to.
 func TestDesvincularApagado(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
@@ -386,7 +388,7 @@ func TestDesvincularApagado(t *testing.T) {
 	c.waits("c", "a c b")
 }
 
-// CA-8: desaparece de todos y no acepta más hasta que se vincule desde él.
+// CA-8: it disappears from all of them and accepts no more until linking from it.
 func TestNoHeSidoYo(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
@@ -410,7 +412,7 @@ func TestNoHeSidoYo(t *testing.T) {
 	c.waits("c", c.ve("a"))
 }
 
-// CA-26: a sale con los demás apagados; al volver lo quitan y siguen juntos.
+// CA-26: a leaves with the others switched off; on coming back they remove it and stay together.
 func TestSalirDelGrupo(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
@@ -434,7 +436,8 @@ func TestSalirDelGrupo(t *testing.T) {
 	})
 }
 
-// 0004, R-18: recién conectado, y al pasar de una red a otra, no parece de otra versión.
+// 0004, R-18: freshly connected, and when going from one network to another, it does not look
+// like another version.
 func TestVersionAlConectar(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)

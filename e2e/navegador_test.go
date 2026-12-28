@@ -15,9 +15,9 @@ import (
 	"time"
 )
 
-// Las pantallas de la 0004 en un Chrome de verdad, que se conduce por su protocolo de
-// depuración a través de dos tuberías. Sin ninguno instalado, se saltan. TRUN_CHROME dice
-// cuál usar, y TRUN_CAPTURAS, una carpeta donde dejar una imagen de cada pantalla.
+// The screens of 0004 in a real Chrome, driven by its debugging protocol through two pipes.
+// Without one installed, they are skipped. TRUN_CHROME says which one to use, and TRUN_CAPTURAS,
+// a folder to leave a picture of each screen in.
 
 func findChrome() string {
 	if c := os.Getenv("TRUN_CHROME"); c != "" {
@@ -106,7 +106,7 @@ func openChrome(t *testing.T) *chromePath {
 		x.Process.Kill()
 		x.Wait()
 		<-end
-		for range 20 { // sus procesos aún pueden estar escribiendo
+		for range 20 { // its processes may still be writing
 			if os.RemoveAll(profile) == nil {
 				break
 			}
@@ -150,8 +150,8 @@ type tab struct {
 	s, id      string
 	root       string
 	mu         sync.Mutex
-	complaints []string // errores de la consola
-	asks       []string // direcciones que ha pedido
+	complaints []string // console errors
+	asks       []string // addresses it has asked for
 }
 
 func (p *tab) passes(m cdpMessage) {
@@ -187,7 +187,7 @@ func (p *tab) cdpConn(method string, params, v any) {
 
 type mm = map[string]any
 
-// abre una pestaña del panel, ya con la sesión de n.
+// opens a tab of the panel, already with n's session.
 func (c *chromePath) opens(n *browser, path string, width int, light bool) *tab {
 	c.t.Helper()
 	p := c.newer(n.root, width, light)
@@ -196,7 +196,7 @@ func (c *chromePath) opens(n *browser, path string, width int, light bool) *tab 
 	return p
 }
 
-// nueva abre una pestaña en blanco.
+// newer opens a blank tab.
 func (c *chromePath) newer(root string, width int, light bool) *tab {
 	c.t.Helper()
 	var x struct{ TargetID, SessionID string }
@@ -236,7 +236,7 @@ func (p *tab) ir(path string) {
 
 func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
 
-// js da el valor de una expresión.
+// js gives the value of an expression.
 func (p *tab) js(what string, v any) {
 	p.t.Helper()
 	var r struct {
@@ -293,7 +293,7 @@ func (p *tab) keyCode(k string) {
 	p.cdpConn("Input.dispatchKeyEvent", x, nil)
 }
 
-// pulsa con el ratón lo que se llame así.
+// presses with the mouse whatever has that name.
 func (p *tab) presses(name string) {
 	p.t.Helper()
 	what := "[...document.querySelectorAll('button, a, label')].find(b => (b.ariaLabel || b.textContent).trim() === " + quote(name) + ")"
@@ -305,8 +305,8 @@ func (p *tab) presses(name string) {
 	}
 }
 
-// revisa lo que ninguna pantalla puede tener: algo que se sale, un texto que apenas se lee,
-// algo que no se alcanza con el teclado o un error (CA-14).
+// reviews what no screen may have: something that overflows, a text that can hardly be read,
+// something that cannot be reached with the keyboard or an error (CA-14).
 func (p *tab) reviews(what string) {
 	p.t.Helper()
 	var bad []string
@@ -332,7 +332,7 @@ func (p *tab) reviews(what string) {
 		if (document.querySelectorAll('h1').length !== 1) m.push('hay ' + document.querySelectorAll('h1').length + ' títulos');
 		return [...new Set(m)];
 	})()`, &bad)
-	// Con el tabulador se pasa por todo lo que se puede usar.
+	// With the tab key it goes through everything that can be used.
 	var n int
 	p.js(`(() => { document.activeElement?.blur(); window.pasa = new Set(); const v = [...document.querySelectorAll('a[href], button, input, select, summary, [tabindex="0"]')].filter(e => e.tabIndex >= 0 && !e.disabled && e.getClientRects().length); window.faltan = new Set(v); return v.length; })()`, &n)
 	for range n + 3 {
@@ -369,7 +369,7 @@ func (p *tab) capture(name string) {
 	}
 }
 
-// CA-3, CA-4, CA-14 y CA-17: cada pantalla, ancha y estrecha, en claro y en oscuro.
+// CA-3, CA-4, CA-14 and CA-17: each screen, wide and narrow, light and dark.
 func TestNavegadorPantallas(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -399,7 +399,7 @@ func TestNavegadorPantallas(t *testing.T) {
 	a.until("el de c corre", 10*time.Second, func() bool {
 		return slices.ContainsFunc(n.snapshot().Jobs, func(t panelJob) bool { return t.Repo == "api" && t.State == "ejecutando" })
 	})
-	z := a.en("cosas", "--host", "c", "--cores", "3", "true") // espera a que c quede libre
+	z := a.en("cosas", "--host", "c", "--cores", "3", "true") // it waits for c to become free
 	z.Start()
 	c.eq["d"].shutDown()
 	a.until("dos en marcha, uno en cola y d sin conexión", 25*time.Second, func() bool {
@@ -454,8 +454,8 @@ func TestNavegadorPantallas(t *testing.T) {
 			p.mu.Unlock()
 		}
 	}
-	// CA-4: las barritas suman los núcleos, el color es el de la fila, y lo libre es la suma
-	// de los grises de los que reciben.
+	// CA-4: the little bars add up to the cores, the colour is that of the row, and what is free
+	// is the sum of the greys of the ones that are taking jobs.
 	p := ch.opens(n, "/", 1280, false)
 	p.says("En cola")
 	var v struct {
@@ -493,7 +493,7 @@ func TestNavegadorPantallas(t *testing.T) {
 		case m.State != "caida" && (len(e.Colours) != theyUse || e.Greys != m.Budget-theyUse):
 			t.Errorf("%s usa %d de %d y pinta %+v", e.Name, theyUse, m.Budget, e)
 		}
-		var iWant []string // el color de cada barrita es el del proyecto que la usa
+		var iWant []string // the colour of each little bar is that of the project that uses it
 		for _, r := range m.RunningJobs {
 			for _, t := range f.Jobs {
 				if t.Project == r.Project && t.Peer == m.Key && t.State == "ejecutando" {
@@ -510,7 +510,7 @@ func TestNavegadorPantallas(t *testing.T) {
 	if len(v.Peers) != 4 || !strings.Contains(v.Title, fmt.Sprintf("Quedan %d núcleos libres", free)) {
 		t.Errorf("%q con %d grises: %+v", v.Title, free, v.Peers)
 	}
-	// Un equipo frenado por la CPU lo dice, y lo que tiene sin usar no cuenta como libre.
+	// A machine held back by the CPU says so, and what it has unused does not count as free.
 	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[1, 1]"}}, nil)
 	p.until("frenados", "[...document.querySelectorAll('.equipos > li')].filter(l => /CPU al \\d+ %/.test(l.innerText)).length === 3")
 	p.until("sin núcleos libres", "!/Quedan? \\d+ núcleo/.test(document.querySelector('h1').innerText)")
@@ -522,8 +522,8 @@ func TestNavegadorPantallas(t *testing.T) {
 	}
 }
 
-// CA-1, CA-9 y CA-13: ocho pestañas a la vez, cancelar y relanzar con sus dos clics, y lo
-// que se ve cuando trund se para y vuelve.
+// CA-1, CA-9 and CA-13: eight tabs at once, cancelling and relaunching with their two clicks,
+// and what is seen when trund stops and comes back.
 func TestNavegadorEnVivo(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -555,7 +555,7 @@ func TestNavegadorEnVivo(t *testing.T) {
 			t.Errorf("la pestaña %d tarda %s", i, d)
 		}
 	}
-	p.presses("Relanzar") // es un script: pide otro clic
+	p.presses("Relanzar") // it is a script: it asks for another click
 	p.says("Es un script: relanzarlo repite lo que haga.")
 	if len(n.snapshot().Jobs) != 0 {
 		t.Error("se relanza con un solo clic")
@@ -563,7 +563,7 @@ func TestNavegadorEnVivo(t *testing.T) {
 	p.presses("Relanzarlo")
 	p.until("lleva al nuevo", "location.pathname.endsWith('/2')")
 	p.says("en directo")
-	// Ahora se ve en menos de un segundo lo que se lanza en el otro.
+	// Now what is launched on the other one is seen in less than a second.
 	p.ir("/")
 	p.says("1 trabajo en marcha.")
 	y := c.eq["b"].en("otras", "--local", "sleep", "60")
@@ -572,7 +572,7 @@ func TestNavegadorEnVivo(t *testing.T) {
 	if d := p.until("se ve aquí", "document.querySelector('h1').innerText.includes('2 trabajos')"); d > time.Second {
 		t.Errorf("tarda %s", d)
 	}
-	// Se cancela desde la fila, con dos clics y sin salir de ella.
+	// It is cancelled from the row, with two clicks and without leaving it.
 	n.fine("POST", "/jobs/"+ka+"/2/cancel", nil, nil)
 	p.says("1 trabajo en marcha.")
 	p.presses("Cancelar otras sleep, sin proyecto")
@@ -593,8 +593,8 @@ func TestNavegadorEnVivo(t *testing.T) {
 	p.reviews("tras volver")
 }
 
-// CA-15, CA-20 y CA-23: sin nada, cada pantalla dice qué hacer; un fallo se encuentra con el
-// teclado; y escribir 14 pasando por el 1 no pregunta nada.
+// CA-15, CA-20 and CA-23: with nothing there, each screen says what to do; a failure is found
+// with the keyboard; and typing 14 going through 1 asks nothing.
 func TestNavegadorTeclado(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -613,7 +613,7 @@ func TestNavegadorTeclado(t *testing.T) {
 	}
 	p.sizeOf(1280, 900)
 	a.trun("sh", "-c", "echo Copiando build/; echo cp: build/: No existe el fichero; exit 4")
-	for range 30 { // los demás van bien
+	for range 30 { // the others go fine
 		a.trun("true")
 	}
 	p.ir("/historial?ver=mal")
@@ -632,13 +632,13 @@ func TestNavegadorTeclado(t *testing.T) {
 		}
 		t.Fatalf("no se llega a %s", until)
 	}
-	steps("[aria-labelledby=te] .selector button:not([aria-pressed=true])") // 1: el selector
-	p.keyCode(" ")                                                          // 2: «Solo los que fallan»
+	steps("[aria-labelledby=te] .selector button:not([aria-pressed=true])") // 1: the selector
+	p.keyCode(" ")                                                          // 2: "Only the ones that fail"
 	p.until("solo los que fallan", "document.querySelectorAll('[aria-labelledby=te] .fila').length === 1")
-	steps("[aria-labelledby=te] .fila a") // 3: el trabajo
-	p.keyCode("Enter")                    // 4: se abre
+	steps("[aria-labelledby=te] .fila a") // 3: the job
+	p.keyCode("Enter")                    // 4: it opens
 	p.says("Falló con el código 4.")
-	p.says("No existe el fichero") // ya entera: los botones llegan con la salida
+	p.says("No existe el fichero") // whole by now: the buttons arrive with the output
 	two := func(name string) {
 		t.Helper()
 		for _, width := range []int{1280, 390} {
@@ -686,7 +686,7 @@ func TestNavegadorTeclado(t *testing.T) {
 	writes("9", "9", "9", "Enter")
 	p.says("Escribe de 1 a 365 días. No se ha guardado.")
 	p.reviews("un valor imposible")
-	// Sin sesión.
+	// Without a session.
 	p.presses("Cerrar la sesión")
 	p.says("Abre el panel desde trun.")
 	two("sin-llave")
@@ -695,7 +695,7 @@ func TestNavegadorTeclado(t *testing.T) {
 	}
 }
 
-// CA-14: los estados que no salen todos los días, cada uno con lo que se puede hacer.
+// CA-14: the states that do not come up every day, each with what can be done.
 func TestNavegadorEstados(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -718,19 +718,19 @@ func TestNavegadorEstados(t *testing.T) {
 			q.reviews(fmt.Sprintf("%s-%d", name, width))
 		}
 	}
-	// A b le falta el programa: queda marcado, y se puede volver a probar.
+	// b is missing the program: it is marked, and can be tried again.
 	a.program("revisa", "echo revisado")
 	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
 	a.launches("lint", "revisa").es(t, "falta en b", 0, "revisado")
 	looks(p, "equipo-marcado", "/equipos/"+kb, "revisa", "Volver a probar")
 	p.presses("Volver a probar lint")
 	p.until("queda listo", "!document.body.innerText.includes('Volver a probar')")
-	// La salida ya no está.
+	// The output is no longer there.
 	if err := os.Remove(filepath.Join(a.home, "logs", "1.log")); err != nil {
 		t.Fatal(err)
 	}
 	looks(p, "trabajo-sin-salida", "/trabajos/"+ka+"/1", "La salida se borró por la limpieza.", "En b: no tiene revisa.")
-	// Un agente guarda menos días: se pide confirmarlo.
+	// An agent keeps fewer days: confirmation is asked for.
 	a.launches("cosas", "true").es(t, "otro", 0)
 	fiveDaysAgo := time.Now().AddDate(0, 0, -5)
 	if err := os.Chtimes(filepath.Join(a.home, "logs", "2.log"), fiveDaysAgo, fiveDaysAgo); err != nil {
@@ -743,7 +743,7 @@ func TestNavegadorEstados(t *testing.T) {
 	looks(p, "ajustes-limpieza-pendiente", "/ajustes", "1 salida")
 	p.presses("No")
 	p.until("vuelve a 7", "document.getElementById('log').value === '7' && !document.querySelector('[role=alertdialog]')")
-	// b se cae con un test y un script en marcha.
+	// b goes down with a test and a script running.
 	q := t.TempDir()
 	for _, d := range []string{"uno", "guion"} {
 		os.Mkdir(filepath.Join(q, d), 0o755)
@@ -764,12 +764,12 @@ func TestNavegadorEstados(t *testing.T) {
 	looks(p, "trabajo-relanzado", "/trabajos/"+ka+"/3", "Se cortó la conexión con b y trun lo relanzó en a.")
 	looks(p, "trabajo-cortado", "/trabajos/"+ka+"/4", "Se cortó la conexión con b")
 
-	// Sin Tailscale en este equipo.
+	// Without Tailscale on this machine.
 	only := freshHome(t, "solo").eq["solo"]
 	only.env = append(only.env, "TRUN_TAILSCALE=/no/existe")
 	looks(ch.opens(only.panel(), "/", 1280, true), "vincular-sin-tailscale", "/vincular", "Tailscale")
 
-	// Con otra versión de trun, se ofrece ponerlos al día.
+	// With another version of trun, it offers to update them.
 	d := freshHome(t, "nuevo", "viejo")
 	d.eq["nuevo"].version("200")
 	d.eq["viejo"].version("100")

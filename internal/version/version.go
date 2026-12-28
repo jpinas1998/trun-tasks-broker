@@ -1,4 +1,4 @@
-// Package version dice qué trun es este y cuál de dos es más nuevo (0002, R-13).
+// Package version says which trun this is and which of two is newer (0002, R-13).
 package version
 
 import (
@@ -6,16 +6,16 @@ import (
 	"strings"
 )
 
-// Los pone la compilación (Makefile).
+// Set by the build (Makefile).
 var (
 	Number = "0.2.0"
-	Date   = "0" // segundos desde 1970 del commit, o de la compilación si hay cambios sin commitear
+	Date   = "0" // seconds since 1970 of the commit, or of the build if there are uncommitted changes
 )
 
-// Completa es lo que se dicen los equipos: si no coincide, no se mandan trabajos.
+// Full is what machines tell each other: if it does not match, no jobs are sent.
 func Full() string { return Number + "+" + Date }
 
-// Corta es la que se enseña.
+// Short is the one that is shown.
 func Cuts(v string) string { n, _, _ := strings.Cut(v, "+"); return n }
 
 func parts(v string) (r [4]int64) {
@@ -27,7 +27,7 @@ func parts(v string) (r [4]int64) {
 	return r
 }
 
-// Comparar da -1 si a es más vieja que b, 1 si es más nueva y 0 si son la misma.
+// Compare gives -1 if a is older than b, 1 if it is newer and 0 if they are the same.
 func Compare(a, b string) int {
 	x, y := parts(a), parts(b)
 	for i := range x {

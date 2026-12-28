@@ -2,5 +2,5 @@
 
 package client
 
-// Con el detector de carreras, trund también dice dónde apunta lo que encuentra.
+// With the race detector, trund also says where it writes what it finds.
 func init() { forTrund = append(forTrund, "GORACE") }

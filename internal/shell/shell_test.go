@@ -34,7 +34,7 @@ func FuzzSegments(f *testing.F) {
 	for _, s := range []string{"a && b", "$(`\"'", "<<", "<<X\n", "a=(", "${", "$((", "\\"} {
 		f.Add(s)
 	}
-	f.Fuzz(func(t *testing.T, s string) { // no se cuelga, no falla y las posiciones existen
+	f.Fuzz(func(t *testing.T, s string) { // it does not hang, it does not fail and the positions exist
 		for _, x := range Segments(s) {
 			if x.StartedAt < 0 || x.StartedAt >= len(s) {
 				t.Fatalf("%q: inicio %d", s, x.StartedAt)

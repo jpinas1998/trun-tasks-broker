@@ -1,6 +1,6 @@
-// Package copia lleva una carpeta a otro equipo tal como está en el disco (0003, R-10 a
-// R-12). Usa un repositorio git propio, fuera del proyecto, solo como almacén: del
-// repositorio de la persona únicamente se lee.
+// Package mirror takes a folder to another machine just as it is on disk (0003, R-10 to R-12).
+// It uses a git repository of its own, outside the project, only as a store: the person's
+// repository is only read.
 package mirror
 
 import (
@@ -24,11 +24,11 @@ import (
 	"time"
 )
 
-// git es un repositorio propio con una carpeta como árbol de trabajo.
+// git is a repository of our own with a folder as its work tree.
 type git struct{ dir, tree string }
 
-// Lo que se pone en cada llamada manda sobre la configuración de la persona: los
-// ficheros viajan byte a byte, sin ganchos y sin que nada quede en segundo plano.
+// What is set on each call overrides the person's configuration: files travel byte by byte,
+// without hooks and without leaving anything in the background.
 var fixed = []string{"-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.ignorecase=false", "-c", "core.precomposeunicode=false",
 	"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.splitIndex=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsync=none", "-c", "core.compression=1",
 	"-c", "core.fileMode=true", "-c", "core.sparseCheckout=false", "-c", "core.quotePath=false", "-c", "gc.auto=0", "-c", "pack.threads=2",
@@ -46,7 +46,7 @@ func (g git) order(ctx context.Context, args ...string) *exec.Cmd {
 	return c
 }
 
-// sinGit quita lo que git deja en el entorno de sus ganchos: trun puede correr en uno.
+// noGit removes what git leaves in the environment of its hooks: trun may be running in one.
 func noGit(env []string) []string {
 	env = slices.DeleteFunc(slices.Clone(env), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 	return append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
@@ -98,7 +98,7 @@ func zeros(b []byte) []string {
 
 func toZeros(ns []string) io.Reader { return strings.NewReader(strings.Join(ns, "\x00") + "\x00") }
 
-// preparar crea el repositorio si falta y fija qué se ignora.
+// prepare creates the repository if it is missing and sets what is ignored.
 func (g git) prepare(ctx context.Context, excludes string) error {
 	if _, err := os.Stat(filepath.Join(g.dir, "HEAD")); err != nil {
 		if err := os.MkdirAll(g.dir, 0o700); err != nil {
@@ -117,7 +117,7 @@ func (g git) prepare(ctx context.Context, excludes string) error {
 	return os.WriteFile(filepath.Join(g.dir, "info", "exclude"), []byte(excludes), 0o600)
 }
 
-// cerrojo evita que dos trabajos de la misma carpeta la lean a la vez.
+// lockFile prevents two jobs of the same folder from reading it at once.
 func (g git) lockFile(ctx context.Context) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(g.dir), 0o700); err != nil {
 		return nil, err
@@ -126,7 +126,7 @@ func (g git) lockFile(ctx context.Context) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	for { // con LOCK_EX a secas no se atendería a Ctrl-C mientras lo tiene otro
+	for { // with plain LOCK_EX, Ctrl-C would not be heeded while another one holds it
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			break
@@ -142,35 +142,35 @@ func (g git) lockFile(ctx context.Context) (func(), error) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	// Con el cerrojo en la mano, un index.lock solo puede ser de alguien que murió.
+	// With the lock in hand, an index.lock can only belong to someone who died.
 	_ = os.Remove(filepath.Join(g.dir, "index.lock"))
 	return func() { f.Close() }, nil
 }
 
-// Huella identifica una ruta con letras que valen en cualquier sistema de ficheros.
+// Fingerprint identifies a path with letters that are valid in any file system.
 func Fingerprint(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:6])
 }
 
-// Origen es la carpeta que se copia.
+// Origin is the folder that is copied.
 type Origin struct {
 	Root    string
-	Common  string   // la carpeta .git que comparten sus worktrees; vacía sin git
-	Include []string // ignorados por git que el proyecto pide copiar
-	Store   string   // dónde se guarda el repositorio propio
+	Common  string   // the .git folder its worktrees share; empty without git
+	Include []string // ignored by git, but the project asks to copy them
+	Store   string   // where our own repository is stored
 }
 
 func (o Origin) git() git { return git{o.Store, o.Root} }
 
-// Foto es una copia lista para mandar.
+// Snapshot is a copy ready to send.
 type Snapshot struct {
 	Commit   string
-	Excludes string // lo que aquí se ignora por fuera de los .gitignore
-	Branch   string // la de aquí, `refs/heads/…`; vacía si la carpeta no usa git
+	Excludes string // what is ignored here from outside the .gitignore files
+	Branch   string // the one here, `refs/heads/…`; empty if the folder does not use git
 }
 
-const noBranch = "refs/heads/trun" // la de una carpeta con git que no está en ninguna
+const noBranch = "refs/heads/trun" // that of a folder with git that is not on any
 
 func (o Origin) own(ctx context.Context, args ...string) ([]byte, error) {
 	return o.ownWith(ctx, nil, args...)
@@ -182,9 +182,9 @@ func (o Origin) ownWith(ctx context.Context, input io.Reader, args ...string) ([
 	return runCmd(c, input)
 }
 
-// Dentro busca otros repositorios en la carpeta: los ajenos impiden que salga, y los
-// worktrees propios simplemente no se copian (R-8). También mira en lo que git ignora: no
-// viaja, y si dentro hay tests, allí faltarían sin que nada fallara.
+// Inside looks for other repositories in the folder: foreign ones prevent it from leaving, and
+// our own worktrees are simply not copied (R-8). It also looks at what git ignores: it does not
+// travel, and if there are tests inside, they would be missing there without anything failing.
 func (o Origin) Inside(ctx context.Context) (guests, ownFiles []string, err error) {
 	add := func(n string) {
 		if o.Common != "" && o.isMine(filepath.Join(o.Root, n)) {
@@ -220,7 +220,7 @@ func (o Origin) Inside(ctx context.Context) (guests, ownFiles []string, err erro
 			guests = append(guests, n)
 		}
 	}
-	for _, n := range zeros(newOnes.b) { // git no entra en otro repositorio: lo da con barra final
+	for _, n := range zeros(newOnes.b) { // git does not go into another repository: it gives it with a trailing slash
 		if n = strings.TrimSuffix(n, "/"); isFolder(filepath.Join(o.Root, n)) {
 			add(n)
 		}
@@ -233,7 +233,7 @@ func (o Origin) Inside(ctx context.Context) (guests, ownFiles []string, err erro
 	return guests, ownFiles, nil
 }
 
-// repositorios busca carpetas con su propio .git, sin entrar en dependencias ni cachés.
+// repositories looks for folders with their own .git, without going into dependencies or caches.
 func (o Origin) repositories(dir string, add func(string)) {
 	remain := maxLook
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -256,8 +256,8 @@ func (o Origin) repositories(dir string, add func(string)) {
 	})
 }
 
-// ConRepo dice si en una carpeta del proyecto, o dentro de ella, hay un repositorio: el de
-// gh-pages en `dist`, por ejemplo. Sustituirla lo borraría.
+// WithRepo says whether a folder of the project is, or contains, a repository: the gh-pages one
+// in `dist`, for example. Replacing it would delete it.
 func (o Origin) WithRepo(folder string) (present bool) {
 	o.repositories(filepath.Join(o.Root, filepath.FromSlash(folder)), func(string) { present = true })
 	return present
@@ -283,7 +283,7 @@ func (o Origin) isMine(dir string) bool {
 	return filepath.Dir(gd) == filepath.Join(o.Common, "worktrees")
 }
 
-// excluye junta lo que aquí se ignora por fuera de los .gitignore de la carpeta.
+// excludes gathers what is ignored here from outside the folder's .gitignore files.
 func (o Origin) excludes(ctx context.Context) string {
 	if o.Common == "" {
 		return strings.Join(o.noGitIgnore(), "\n") + "\n"
@@ -308,15 +308,15 @@ func (o Origin) excludes(ctx context.Context) string {
 	return s.String()
 }
 
-// sinGitIgnora es lo que no se copia de una carpeta sin git: dependencias, cachés y, por
-// si llevan contraseñas, los .env (R-13).
+// noGitIgnore is what is not copied from a folder without git: dependencies, caches and, in case
+// they hold passwords, the .env files (R-13).
 func (o Origin) noGitIgnore() []string {
 	r := slices.DeleteFunc(slices.Clone(caches), o.travelsWithoutGit)
 	return append(r, ".env", ".env.*", "!.env.example", ".DS_Store")
 }
 
-// viajaSinGit: una carpeta que con git se sabría si es del proyecto. `target` solo es una
-// caché si lo compila Cargo o Maven.
+// travelsWithoutGit: a folder that with git we would know whether it belongs to the project.
+// `target` is only a cache if Cargo or Maven builds it.
 func (o Origin) travelsWithoutGit(n string) bool {
 	if o.Common != "" || !slices.Contains(doubtful, n) {
 		return false
@@ -326,8 +326,7 @@ func (o Origin) travelsWithoutGit(n string) bool {
 
 func lacks(dir, n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
 
-// Fotografiar guarda la carpeta tal como está ahora. No escribe nada en ella ni en su
-// repositorio.
+// TakeSnapshot stores the folder as it is now. It writes nothing in it or in its repository.
 func (o Origin) TakeSnapshot(ctx context.Context) (Snapshot, error) {
 	g := o.git()
 	release, err := g.lockFile(ctx)
@@ -344,7 +343,7 @@ func (o Origin) TakeSnapshot(ctx context.Context) (Snapshot, error) {
 	}
 	f := Snapshot{Excludes: o.excludes(ctx)}
 	if o.Common != "" {
-		b, _ := o.own(ctx, "symbolic-ref", "-q", "HEAD") // falla si no está en ninguna rama
+		b, _ := o.own(ctx, "symbolic-ref", "-q", "HEAD") // it fails if it is not on any branch
 		f.Branch = cmp.Or(strings.TrimSpace(string(b)), noBranch)
 	}
 	ex := f.Excludes
@@ -358,7 +357,7 @@ func (o Origin) TakeSnapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	// Lo que se copió otra vez y ahora se ignora deja de viajar.
+	// What was copied another time and is now ignored stops travelling.
 	surplusOnes, err := g.list(ctx, "ls-files", "-c", "-i", "--exclude-standard")
 	if err != nil {
 		return Snapshot{}, err
@@ -404,7 +403,7 @@ func (g git) takeOff(ctx context.Context, ns []string) error {
 	return err
 }
 
-// aLaFuerza es lo que viaja aunque se ignore: lo que git ya sigue y lo declarado.
+// byForce is what travels even if ignored: what git already tracks and what is declared.
 func (o Origin) byForce(ctx context.Context) (map[string]bool, error) {
 	r := map[string]bool{}
 	if o.Common != "" {
@@ -420,7 +419,7 @@ func (o Origin) byForce(ctx context.Context) (map[string]bool, error) {
 	}
 	for _, p := range o.Include {
 		if p = filepath.FromSlash(p); !filepath.IsLocal(p) || slices.Contains(strings.Split(p, string(filepath.Separator)), ".git") {
-			continue // de fuera del proyecto, o del repositorio: nunca
+			continue // from outside the project, or from the repository: never
 		}
 		present, err := filepath.Glob(filepath.Join(literalGlob(o.Root), p))
 		if err != nil {
@@ -443,8 +442,8 @@ func (o Origin) byForce(ctx context.Context) (map[string]bool, error) {
 	return r, nil
 }
 
-// soloExactos quita del índice los nombres que no salen tal cual al listar la carpeta:
-// en un disco que no distingue mayúsculas, el nombre viejo sigue respondiendo.
+// onlyExact removes from the index the names that do not come out as they are when listing the
+// folder: on a disk that does not tell letter case apart, the old name still answers.
 func (g git) onlyExact(ctx context.Context) error {
 	ns, err := g.list(ctx, "ls-files")
 	if err != nil {
@@ -478,8 +477,8 @@ func (l listed) en(dir string) map[string]bool {
 	return m
 }
 
-// nombreReal devuelve la ruta con los nombres del disco, o vacío si no está o pasa por
-// un enlace.
+// realName returns the path with the names on disk, or empty if it is not there or goes through
+// a link.
 func realName(root, n string) string {
 	parts := strings.Split(n, "/")
 	dir := root
@@ -495,7 +494,7 @@ func realName(root, n string) string {
 					o, err := e.Info()
 					return err == nil && strings.EqualFold(e.Name(), p) && os.SameFile(o, st)
 				})
-				if i2 < 0 { // otra forma de escribir los acentos
+				if i2 < 0 { // another way of writing accents
 					i2 = slices.IndexFunc(es, func(e fs.DirEntry) bool { o, err := e.Info(); return err == nil && os.SameFile(o, st) })
 				}
 				if i2 < 0 {
@@ -509,7 +508,7 @@ func realName(root, n string) string {
 	return strings.Join(parts, "/")
 }
 
-// literal escribe un nombre como patrón de .gitignore que solo casa con él.
+// literal writes a name as a .gitignore pattern that only matches it.
 func literal(n string) string {
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `).Replace(n)
 }
@@ -518,7 +517,7 @@ func literalGlob(n string) string {
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(n)
 }
 
-// Tiene dice si aquí se conserva una copia anterior, para mandar solo lo que cambia.
+// Has says whether a previous copy is kept here, to send only what changes.
 func (o Origin) Has(ctx context.Context, commit string) bool {
 	if commit == "" || strings.HasPrefix(commit, "-") {
 		return false
@@ -527,14 +526,15 @@ func (o Origin) Has(ctx context.Context, commit string) bool {
 	return err == nil
 }
 
-// Empaquetar escribe lo que le falta a quien ya tiene base; sin base, todo.
+// Pack writes what whoever already has base is missing; without base, everything.
 func (o Origin) Pack(ctx context.Context, commit, base string, w io.Writer) error {
 	args, asks := []string{"pack-objects", "--revs", "--stdout", "-q", "--delta-base-offset"}, commit+"\n"
 	if base != "" {
-		// --shallow: las copias no tienen padre, y sin esto git no compara con la anterior.
+		// --shallow: copies have no parent, and without this git does not compare with the
+		// previous one.
 		args, asks = append(args, "--thin", "--shallow"), asks+"^"+base+"\n"
 	} else {
-		args = append(args, "--window=0") // entera: comparar ficheros entre sí tarda más de lo que ahorra
+		args = append(args, "--window=0") // whole: comparing files with each other takes longer than it saves
 	}
 	c := git{dir: o.Store}.order(ctx, args...)
 	var bad bytes.Buffer
@@ -545,14 +545,14 @@ func (o Origin) Pack(ctx context.Context, commit, base string, w io.Writer) erro
 	return nil
 }
 
-// Entregada apunta qué copia tiene un equipo, para que la limpieza no la borre.
+// Delivered records which copy a machine has, so that the clean-up does not delete it.
 func (o Origin) Delivered(ctx context.Context, peer, commit string) error {
 	_, err := git{dir: o.Store}.do(ctx, "update-ref", "refs/trun/"+Fingerprint(peer), commit)
 	return err
 }
 
-// Pesa suma lo que ocupa una carpeta sin git, sin lo que no se copia, y para en cuanto
-// pasa del máximo.
+// Weighs adds up what a folder without git takes, without what is not copied, and stops as soon
+// as it goes over the maximum.
 func (o Origin) Weighs(maximum int64) (total int64) {
 	_ = filepath.WalkDir(o.Root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

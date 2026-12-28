@@ -18,7 +18,7 @@ func TestDuracion(t *testing.T) {
 }
 
 func TestCensor(t *testing.T) { // RNF-14
-	v := strings.Repeat("ab", 6) // un valor inventado que gitleaks no confunda con uno real
+	v := strings.Repeat("ab", 6) // a made-up value that gitleaks does not mistake for a real one
 	c := NewCensor([]string{"MI_TOKEN=" + v, "HOME=/Users/x", "CORTO_KEY=1"})
 	var b bytes.Buffer
 	r := &LogFile{W: &b, C: c}

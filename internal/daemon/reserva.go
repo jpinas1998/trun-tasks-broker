@@ -13,24 +13,25 @@ import (
 )
 
 const (
-	roomDeadline = 5 * time.Second // lo que se tarda como mucho en llegar al otro equipo
-	roomWait     = 5 * time.Second // lo que el otro puede retener la petición si solo falta la separación
-	noAsk        = 3 * time.Second // a uno que ha dicho que no
+	roomDeadline = 5 * time.Second // how long it takes at most to reach the other machine
+	roomWait     = 5 * time.Second // how long the other one may hold the request if only the spacing is missing
+	noAsk        = 3 * time.Second // to one that has said no
 	noCall       = 10 * time.Second
 )
 
-// pideSitio y daSitio son la petición de núcleos a otro equipo (R-6). La conexión en la
-// que se hace es la reserva: dura lo que dure, y por ella va después el trabajo.
+// asksRoom and givesRoom are the request for cores to another machine (R-6). The connection it
+// is made on is the reservation: it lasts as long as that does, and the job goes over it
+// afterwards.
 type asksRoom struct {
 	Request    *Request   `json:"pedido"`
 	RunningJob RunningJob `json:"corre"`
-	Alive      []int      `json:"vivos,omitempty"` // los que ya tiene allí; los demás están terminando
+	Alive      []int      `json:"vivos,omitempty"` // the ones it already has there; the rest are ending
 }
 
 type givesRoom struct {
 	Cores    int       `json:"nucleos"`
 	Reason   string    `json:"motivo,omitempty"`
-	Waits    bool      `json:"espera,omitempty"` // solo falta la pausa entre dos trabajos
+	Waits    bool      `json:"espera,omitempty"` // only the pause between two jobs is missing
 	Limit    string    `json:"limite,omitempty"`
 	FirstRun *FirstRun `json:"estreno,omitempty"`
 
@@ -51,11 +52,11 @@ func seenFrom(yo, other string, w plan.Wait) plan.Wait {
 	return w
 }
 
-// reservar pide sitio al equipo que ha elegido el planificador. Sin d.mu.
+// reserve asks the machine the planner has chosen for room. Without d.mu.
 func (d *Daemon) reserve(t *job, key string) {
 	d.mu.Lock()
 	p, id := *t.request, t.reg.ID
-	p.Folder = d.network.Yo() + ":" + p.Folder // la misma ruta en dos equipos son dos carpetas
+	p.Folder = d.network.Yo() + ":" + p.Folder // the same path on two machines is two folders
 	x := asksRoom{Request: &p, RunningJob: RunningJob{ID: id, Project: p.Project, Folder: p.Folder, Repo: t.reg.Repo, Worktree: t.reg.Worktree,
 		Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal}}
 	for n, o := range d.jobs {
@@ -87,7 +88,7 @@ func (d *Daemon) reserve(t *job, key string) {
 			e.Close()
 		}
 		if d.jobs[id] != t || !t.plan.Reserving || t.plan.Machine != key {
-			return // se canceló mientras
+			return // it was cancelled in the meantime
 		}
 		name := key
 		if m != nil {
@@ -99,7 +100,7 @@ func (d *Daemon) reserve(t *job, key string) {
 			until, reason = now.Add(noCall), name+" no contesta"
 			d.reg.Printf("#%d: %s no contesta: %v", id, name, err)
 		case r.Waits:
-			until = now // se le espera: el orden no cambia por la pausa entre dos trabajos (R-2)
+			until = now // it is waited for: the order does not change because of the pause between two jobs (R-2)
 		}
 		d.plan.Refuse(t.plan, plan.Refusal{Reason: reason, Cause: r.Cause, Held: r.Held, Until: until}, now)
 		d.evaluate()
@@ -111,7 +112,7 @@ func (d *Daemon) reserve(t *job, key string) {
 	d.evaluate()
 }
 
-// admitir se lo dice a quien lo lanzó. Con d.mu tomado.
+// admit tells whoever launched it. With d.mu held.
 func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string, firstRun *FirstRun) {
 	p, now := t.plan, time.Now()
 	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, lim.TextLine
@@ -123,7 +124,8 @@ func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string
 	d.tellOthers()
 }
 
-// tunel lleva los bytes entre el cliente y el equipo que ejecuta. No los mira.
+// tunnel carries the bytes between the client and the machine that runs it. It does not look at
+// them.
 func (d *Daemon) tunnel(c *connection, id int) {
 	d.mu.Lock()
 	t := d.jobs[id]
@@ -135,14 +137,14 @@ func (d *Daemon) tunnel(c *connection, id int) {
 	v := t.alive
 	d.mu.Unlock()
 	c.send(Msg{T: "ok"})
-	_ = c.SetWriteDeadline(time.Time{}) // un cliente parado solo se retrasa a sí mismo
+	_ = c.SetWriteDeadline(time.Time{}) // a stopped client only holds itself up
 	go func() {
 		_, _ = io.Copy(v, c.Conn)
 		_ = v.EndWrite()
 	}()
 	_, err := io.Copy(c.Conn, v)
 	d.mu.Lock()
-	cutOff := err != nil && t.alive == v // si no, la cerró este equipo al acabar
+	cutOff := err != nil && t.alive == v // if not, this machine closed it at the end
 	d.mu.Unlock()
 	if cutOff {
 		d.reg.Printf("#%d: se cortó con %s: %v", id, t.reg.Machine, err)
@@ -150,7 +152,7 @@ func (d *Daemon) tunnel(c *connection, id int) {
 	v.Close()
 }
 
-// soltar cierra la reserva que tenga en otro equipo. Con d.mu tomado.
+// release closes the reservation it has on another machine. With d.mu held.
 func (t *job) release() {
 	if t.alive != nil {
 		go t.alive.Close()
@@ -158,8 +160,8 @@ func (t *job) release() {
 	}
 }
 
-// otraVez devuelve a la cola un trabajo que ya salió: se cortó, allí faltaba algo o hay
-// que comprobarlo aquí. Con d.mu tomado.
+// again gives back to the queue a job that had already left: it was cut off, something was
+// missing there or it has to be checked here. With d.mu held.
 func (d *Daemon) again(t *job, p *Request) {
 	t.release()
 	t.request, t.pid = p, 0
@@ -170,8 +172,8 @@ func (d *Daemon) again(t *job, p *Request) {
 	d.evaluate()
 }
 
-// ponerMaquinas pasa al planificador lo último que se sabe de cada equipo, en el orden
-// del grupo. Con d.mu tomado.
+// setMachines passes the planner the last thing known about each machine, in the group's order.
+// With d.mu held.
 func (d *Daemon) setMachines() {
 	d.local.Marks = d.knowledge.Marks
 	d.plan.Waits = time.Duration(d.cfg.Admission.MachineWaitS * float64(time.Second))
@@ -201,7 +203,7 @@ func (d *Daemon) setMachines() {
 		}
 		m.Guests = nil
 		for _, c := range e.RunningJobs {
-			if c.Origin != d.local.Key { // los de aquí ya se cuentan
+			if c.Origin != d.local.Key { // the ones from here are already counted
 				m.Guests = append(m.Guests, &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores})
 			}
 		}
@@ -209,7 +211,8 @@ func (d *Daemon) setMachines() {
 	d.plan.Machines = ms
 }
 
-// contar avisa a los demás de que algo ha cambiado aquí, sin esperar al latido.
+// tellOthers tells the others that something has changed here, without waiting for the
+// heartbeat.
 func (d *Daemon) tellOthers() {
 	select {
 	case d.changedCh <- struct{}{}:
@@ -223,7 +226,7 @@ func (d *Daemon) counting(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-d.changedCh:
-			time.Sleep(50 * time.Millisecond) // lo que cambia a la vez va junto
+			time.Sleep(50 * time.Millisecond) // what changes at once goes together
 			d.network.Beat()
 		}
 	}

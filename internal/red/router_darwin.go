@@ -14,8 +14,8 @@ var (
 	interfaceOf    = regexp.MustCompile(`(?m)^  InterfaceName : (\S+)`)
 )
 
-// router se lo pregunta a la configuración de red del sistema. `arp -n` no sirve:
-// macOS oculta esa tabla a los programas sin el permiso «Red local».
+// router asks the system's network configuration. `arp -n` is no good: macOS hides that table
+// from programs without the "Local Network" permission.
 func router() string {
 	ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
 	defer end()

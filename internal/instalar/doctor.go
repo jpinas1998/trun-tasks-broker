@@ -21,7 +21,7 @@ import (
 	"trun/internal/version"
 )
 
-// Doctor revisa la instalación. Devuelve 1 solo si algo impide ejecutar.
+// Doctor checks the installation. It returns 1 only if something prevents running.
 func Doctor([]string, bool) int {
 	serious := false
 	fine := func(what, f string, a ...any) { fmt.Printf("✔ %-14s %s\n", what, fmt.Sprintf(f, a...)) }
@@ -71,7 +71,7 @@ func Doctor([]string, bool) int {
 	if env, err := environ.Load(context.Background(), exe); err != nil {
 		notice("Entorno", "%v. Los trabajos de otros equipos no encontrarán aquí tus herramientas", err)
 	} else {
-		var stillMissing []string // lo que tú ves en este terminal y un trabajo de otro equipo no vería
+		var stillMissing []string // what you see in this terminal and a job from another machine would not
 		present := system.PresentOnes(process.ValueOf(env, "PATH"))
 		for _, c := range system.PresentOnes(os.Getenv("PATH")) {
 			if !slices.Contains(present, c) {
@@ -127,7 +127,7 @@ func cores() string {
 	return fmt.Sprintf("%d núcleos (%d P y %d E)", config.Logical(), p, e)
 }
 
-// equipos dice cómo está el puerto y la conexión con cada uno.
+// peers says how the port and the connection with each one are.
 func peers(e *daemon.State, port int, hasNetwork bool, fine, notice func(string, string, ...any)) {
 	linked := len(e.Machines) > 1
 	switch {

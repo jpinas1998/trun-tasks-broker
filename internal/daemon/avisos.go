@@ -14,19 +14,19 @@ import (
 	"trun/internal/vincular"
 )
 
-// AvisoPanel es lo que sale arriba del panel, de uno en uno (0004, R-18).
+// PanelNotice is what comes up at the top of the panel, one at a time (0004, R-18).
 type PanelNotice struct {
 	ID       string `json:"id"`
 	Kind     string `json:"tipo"`
 	TextLine string `json:"texto"`
 	Detail   string `json:"detalle,omitempty"`
 	Peer     string `json:"equipo,omitempty"`  // clave
-	Job      string `json:"trabajo,omitempty"` // equipo/número
-	Order    string `json:"orden,omitempty"`   // para copiarla
+	Job      string `json:"trabajo,omitempty"` // machine/number
+	Order    string `json:"orden,omitempty"`   // to copy it
 	Union    string `json:"union,omitempty"`
 }
 
-// caida es un equipo que se perdió con trabajos de otros a medias.
+// drop is a machine that was lost with other people's jobs halfway.
 type drop struct {
 	since time.Time
 	de    string
@@ -46,7 +46,7 @@ func (d *Daemon) readDismissed() {
 	}
 }
 
-// guardarCerrados con d.mu tomado.
+// saveDismissed with d.mu held.
 func (d *Daemon) saveDismissed() {
 	b, _ := json.Marshal(slices.Sorted(maps.Keys(d.dismissed)))
 	if err := config.WriteAtomic(dismissedPath(), b, 0o600); err != nil {
@@ -54,13 +54,13 @@ func (d *Daemon) saveDismissed() {
 	}
 }
 
-// seCae apunta lo que estaba haciendo un equipo para los demás. Con d.mu tomado.
+// itDrops records what a machine was doing for the others. With d.mu held.
 func (d *Daemon) itDrops(key string) {
 	delete(d.updating, key)
 	c := drop{since: time.Now()}
 	for _, x := range d.remotePeers[key].state.RunningJobs {
 		if x.Origin == key {
-			continue // lo lanzó él: no se sabe si sigue
+			continue // it launched it: it is not known whether it goes on
 		}
 		if c.id == 0 || x.Origin == d.local.Key && c.de != d.local.Key {
 			c.de, c.id = x.Origin, x.ID
@@ -74,8 +74,9 @@ func (d *Daemon) itDrops(key string) {
 
 func (d *Daemon) comesBack(key string) { delete(d.downPeers, key) }
 
-// avisosPanel son los que no ha cerrado nadie, el más grave primero. Cerrado, uno no vuelve
-// por el mismo hecho: si depende de un estado, se olvida al verlo arreglado. Con d.mu tomado.
+// panelNotices are the ones nobody has closed, the most serious first. Once closed, one does not
+// come back for the same fact: if it depends on a state, it is forgotten when seen fixed. With
+// d.mu held.
 func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 	r := []PanelNotice{}
 	before := len(d.dismissed)
@@ -141,7 +142,7 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 		}
 		dependingOn(m.State == OtherVersion, v)
 	}
-	if time.Since(d.startup) > 20*time.Second || respond > 0 { // al arrancar aún no ha dado tiempo a conectar
+	if time.Since(d.startup) > 20*time.Second || respond > 0 { // on starting there has been no time to connect yet
 		dependingOn(others > 0 && respond == 0, PanelNotice{ID: "nadie", Kind: "nadie", TextLine: "Ningún otro equipo responde", Detail: "Todo corre en este hasta que vuelvan."})
 	}
 	for _, m := range ms {
@@ -166,7 +167,7 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 	return r
 }
 
-// queFue cuenta en qué ha quedado el trabajo que se cortó.
+// whatWas tells what became of the job that was cut off.
 func (d *Daemon) whatWas(c drop, ms []MachineState) string {
 	for _, m := range ms {
 		ls := m.LaunchedJobs
@@ -200,7 +201,7 @@ func (d *Daemon) dismissNotice(id string) {
 
 func random() string { return rand.Text() }
 
-// primeras guarda solo el principio de lo que se escribe.
+// firstOnes keeps only the beginning of what is written.
 type firstOnes struct {
 	w interface{ WriteString(string) (int, error) }
 }

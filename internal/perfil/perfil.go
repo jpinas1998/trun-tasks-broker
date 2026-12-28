@@ -1,5 +1,5 @@
-// Package perfil reconoce qué tipo de trabajo es un comando (RF-29 a RF-32) y
-// ajusta sus workers a los núcleos concedidos (RF-26 a RF-28).
+// Package profile recognises what kind of job a command is (RF-29 to RF-32) and adjusts its
+// workers to the granted cores (RF-26 to RF-28).
 package profile
 
 import (
@@ -21,28 +21,28 @@ const (
 	Interactive = "interactivo"
 )
 
-// Regla es un perfil ya combinado: base + global + repo.
+// Rule is a profile already combined: base + global + repo.
 type Rule struct {
 	Name          string
-	Patterns      []string // propios del usuario
+	Patterns      []string // the user's own
 	base          []string
 	Cores         int
 	Remote        bool
 	Requires      []string
 	LocalFallback string
-	Outputs       []string // lo que deja en el proyecto; nil si no lo dice
-	Repeat        bool     // un script que se puede lanzar dos veces
+	Outputs       []string // what it leaves in the project; nil if it does not say
+	Repeat        bool     // a script that can be launched twice
 }
 
-// Clase es el resultado de clasificar un comando.
+// Class is the result of classifying a command.
 type Class struct {
 	Rule
-	Heavy    bool   // coincide con un perfil test, build, script o propio
-	Runner   string // pytest, vitest, jest, playwright, flutter, dart… o el binario
-	idx      int    // posición del runner en argv
-	inNPM    int    // posición tras la que se añaden flags en `npm test`; 0 si no aplica
-	manager  string // npm, pnpm o yarn cuando el runner sale de package.json
-	ownFiles bool   // el script de package.json ya fija sus workers
+	Heavy    bool   // it matches a test, build, script or own profile
+	Runner   string // pytest, vitest, jest, playwright, flutter, dart… or the binary
+	idx      int    // position of the runner in argv
+	inNPM    int    // position after which flags are added in `npm test`; 0 if it does not apply
+	manager  string // npm, pnpm or yarn when the runner comes from package.json
+	ownFiles bool   // the package.json script already sets its workers
 }
 
 var order = []string{Interactive, Test, Build, Script}
@@ -65,7 +65,7 @@ func baseRules() map[string]*Rule {
 	}
 }
 
-// Reglas combina los perfiles base con los globales y los del repo.
+// Rules combines the base profiles with the global ones and those of the repo.
 func Rules(g config.Global, p *config.Project) []Rule {
 	m := baseRules()
 	names := slices.Clone(order)
@@ -82,7 +82,7 @@ func Rules(g config.Global, p *config.Project) []Rule {
 			if c.Cores != nil {
 				r.Cores = *c.Cores
 			}
-			if c.Remote != nil && n != Interactive { // el interactivo nunca va a remoto
+			if c.Remote != nil && n != Interactive { // interactive never goes to another machine
 				r.Remote = *c.Remote
 			}
 			if c.Requires != nil {
@@ -121,9 +121,9 @@ func Find(rs []Rule, name string) (Rule, bool) {
 	return Rule{}, false
 }
 
-// Clasificar reconoce el comando. Si no coincide con ningún perfil devuelve
-// `script` con Pesado=false: quien escribe `trun algo` ya ha decidido que pesa,
-// pero el hook no debe bloquearlo.
+// Classify recognises the command. If it matches no profile it returns `script` with
+// Heavy=false: whoever writes `trun something` has already decided that it is heavy, but the
+// hook must not block it.
 func Classify(rs []Rule, argv []string, cwd string) Class {
 	argv, removedOnes := withoutAssignments(argv)
 	c := classify(rs, argv, cwd, 0)
@@ -151,7 +151,7 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 	internal := argv[lastIdx:]
 	c.Runner = base(internal[0])
 
-	// sh -c "…": el trabajo está dentro del texto.
+	// sh -c "…": the work is inside the text.
 	if t, ok := shellText(internal); ok && prof < 3 {
 		better := c
 		for _, s := range shell.Segments(t) {
@@ -186,8 +186,8 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 		}
 		return false
 	}
-	// Los patrones del usuario mandan sobre los base; dentro de cada nivel, el
-	// interactivo se mira primero para no encolar servidores ni modos watch.
+	// The user's patterns take precedence over the base ones; within each level, interactive is
+	// looked at first so as not to queue servers or watch modes.
 	for _, r := range rs {
 		if matches(r.Patterns) {
 			c.Rule, c.Heavy = r, r.Name != Interactive
@@ -242,14 +242,14 @@ func withoutAssignments(argv []string) ([]string, int) {
 	return argv[n:], n
 }
 
-// Asignaciones separa los VAR=valor iniciales del comando.
+// Assignments separates the initial VAR=value of the command.
 func Assignments(argv []string) (vars, cmd []string) {
 	cmd, n := withoutAssignments(argv)
 	return argv[:n], cmd
 }
 
-// saltarOpciones avanza por las opciones de un envoltorio. conValor lista las
-// que llevan su valor en la palabra siguiente.
+// skipOptions moves past the options of a wrapper. withValue lists the ones that take their
+// value in the next word.
 func skipOptions(a []string, i int, withValue ...string) int {
 	for i < len(a) && strings.HasPrefix(a[i], "-") {
 		if a[i] == "--" {
@@ -265,12 +265,12 @@ func skipOptions(a []string, i int, withValue ...string) int {
 
 var npmValue = []string{"--prefix", "-C", "--dir", "--cwd", "--filter", "-F", "--workspace", "-w", "--loglevel"}
 
-// Envoltorios da las posiciones de argv donde empieza un comando: la primera y lo que va
-// detrás de `env`, `timeout` y similares.
+// Wrappers gives the positions of argv where a command starts: the first one and what comes
+// after `env`, `timeout` and the like.
 func Wrappers(argv []string) []int { return unwrap(argv) }
 
-// desenvolver devuelve las posiciones de argv donde empieza un comando, desde
-// el envoltorio más externo hasta el runner real (RF-29).
+// unwrap returns the positions of argv where a command starts, from the outermost wrapper to the
+// real runner (RF-29).
 func unwrap(a []string) []int {
 	levels := []int{0}
 	i := 0
@@ -350,9 +350,8 @@ func shellText(a []string) (string, bool) {
 	return "", false
 }
 
-// normalizar deja las palabras listas para comparar con un patrón: nombre base
-// del ejecutable y, en los gestores de paquetes y Flutter, sin las opciones que
-// van antes del subcomando.
+// normalize leaves the words ready to be compared with a pattern: base name of the executable
+// and, for package managers and Flutter, without the options that go before the subcommand.
 func normalize(a []string) []string {
 	w := append([]string{base(a[0])}, a[1:]...)
 	switch w[0] {
@@ -393,7 +392,7 @@ func homeDir(pattern, w []string) bool {
 	return true
 }
 
-// glob compara con `*` como comodín de cualquier texto, barras incluidas.
+// glob compares with `*` as a wildcard for any text, slashes included.
 func glob(p, s string) bool {
 	parts := strings.Split(p, "*")
 	if len(parts) == 1 {
@@ -435,7 +434,7 @@ func watches(a []string) bool {
 	return false
 }
 
-// soloInforma: `pytest --version` o `tsc --help` no pesan nada.
+// onlyReports: `pytest --version` or `tsc --help` weigh nothing.
 func onlyReports(a []string) bool {
 	for _, x := range beforeDashes(a)[1:] {
 		if x == "--version" || x == "--help" || x == "-h" {
@@ -445,8 +444,8 @@ func onlyReports(a []string) bool {
 	return false
 }
 
-// guion dice qué script de package.json lanza un comando de npm, pnpm o yarn, y desde
-// qué carpeta. k es la posición de su nombre; 0 si no lanza ninguno.
+// script says which package.json script an npm, pnpm or yarn command launches, and from which
+// folder. k is the position of its name; 0 if it launches none.
 func script(a []string, cwd string) (dir, name string, k int) {
 	if g := base(a[0]); g != "npm" && g != "pnpm" && g != "yarn" {
 		return cwd, "", 0
@@ -473,7 +472,7 @@ func script(a []string, cwd string) (dir, name string, k int) {
 	return dir, name, k
 }
 
-// resolverNPM averigua qué runner hay detrás de `npm test` leyendo package.json.
+// resolveNPM finds out which runner is behind `npm test` by reading package.json.
 func (c *Class) resolveNPM(a []string, ini int, cwd string) {
 	dir, name, k := script(a, cwd)
 	line := ""
@@ -487,7 +486,7 @@ func (c *Class) resolveNPM(a []string, ini int, cwd string) {
 	if len(segs) == 0 {
 		return
 	}
-	// Los argumentos extra de `npm test` llegan al último comando del script.
+	// The extra arguments of `npm test` reach the last command of the script.
 	ps, _ := withoutAssignments(segs[len(segs)-1].Words)
 	if len(ps) == 0 {
 		return
@@ -519,10 +518,10 @@ func scriptOf(dir, name string) string {
 }
 
 type workerFlags struct {
-	flag     string   // el que se añade si no hay ninguno; "" = no añadir
-	longOnes []string // `--x=N` o `--x N`
-	short    string   // `-n N` o `-nN`
-	excludes []string // si aparecen, no se añade nada
+	flag     string   // the one added if there is none; "" = do not add
+	longOnes []string // `--x=N` or `--x N`
+	short    string   // `-n N` or `-nN`
+	excludes []string // if they appear, nothing is added
 	sub      string   // subcomando exigido
 }
 
@@ -546,15 +545,14 @@ func hasWorkers(runner string, a []string) bool {
 	return false
 }
 
-// leer reconoce el flag de workers en a[i]. junto indica que el valor va en la
-// misma palabra.
+// read recognises the workers flag in a[i]. together says that the value is in the same word.
 func (f workerFlags) read(a []string, i int) (value string, together, ok bool) {
 	x := a[i]
 	for _, l := range f.longOnes {
 		if v, si := strings.CutPrefix(x, l+"="); si {
 			return v, true, true
 		}
-		if x == l && i+1 < len(a) && !strings.HasPrefix(a[i+1], "-") { // Django admite --parallel sin número
+		if x == l && i+1 < len(a) && !strings.HasPrefix(a[i+1], "-") { // Django accepts --parallel without a number
 			return a[i+1], false, true
 		}
 	}
@@ -573,8 +571,8 @@ func (f workerFlags) read(a []string, i int) (value string, together, ok bool) {
 	return "", false, false
 }
 
-// acotar nunca sube un número escrito a mano: `-n 1` o `-n 0` suelen querer
-// decir que esos tests no se pueden paralelizar.
+// bound never raises a number written by hand: `-n 1` or `-n 0` usually mean that those tests
+// cannot be run in parallel.
 func bound(v string, n int) string {
 	if k, err := strconv.Atoi(v); err == nil && k < n {
 		return v
@@ -582,8 +580,8 @@ func bound(v string, n int) string {
 	return strconv.Itoa(n)
 }
 
-// Ajustar devuelve el comando con los workers limitados a n (RF-26). Lo que va
-// detrás de `--` no se toca (RF-28).
+// Adjust returns the command with its workers limited to n (RF-26). What comes after `--` is not
+// touched (RF-28).
 func (c Class) Adjust(argv []string, n int) []string {
 	f, ok := workers[c.Runner]
 	if !ok || c.idx < 0 {

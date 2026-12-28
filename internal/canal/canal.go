@@ -20,32 +20,32 @@ import (
 
 const (
 	protocol      = "trun/1"          // entre equipos vinculados
-	newProto      = "trun-vincular/1" // primer contacto: solo por Tailscale y de la misma cuenta
+	newProto      = "trun-vincular/1" // first contact: only over Tailscale and from the same account
 	helloDeadline = 5 * time.Second
 
 	Heartbeat = 5 * time.Second  // RF-50
-	Silence   = 15 * time.Second // sin nada en este tiempo, se da por perdida
+	Silence   = 15 * time.Second // with nothing in this time, it is taken as lost
 
 	maxLine = 16 << 20
 )
 
-// Trato es lo que se hace con una clave que llama.
+// Treatment is what is done with a key that calls.
 type Treatment int
 
 const (
-	Unknown   Treatment = iota // se corta sin decirle nada
-	OfRemoval                  // solo se le dice que ya no está
+	Unknown   Treatment = iota // it is cut off without a word
+	OfRemoval                  // it is only told that it no longer belongs
 	Member
 )
 
-// Enlace es una conexión con otro equipo, ya con su clave comprobada.
+// Conn is a connection with another machine, its key already checked.
 type Conn struct {
 	net.Conn
 	Key       string
-	Network   string // red.Wifi o red.Tailscale
+	Network   string // network.Wifi or network.Tailscale
 	Treatment Treatment
 	New       bool             // primer contacto
-	PeerNode  network.PeerNode // quién es según Tailscale, en el primer contacto
+	PeerNode  network.PeerNode // who it is according to Tailscale, on the first contact
 
 	OnClose func()
 	r       *bufio.Reader
@@ -65,7 +65,7 @@ func (e *Conn) Close() error {
 	return e.Conn.Close()
 }
 
-// Enviar manda un mensaje: una línea JSON.
+// Send sends a message: one JSON line.
 func (e *Conn) Send(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -79,7 +79,7 @@ func (e *Conn) Send(v any) error {
 	return err
 }
 
-// Recibir lee un mensaje, con un plazo si plazo > 0.
+// Receive reads a message, with a deadline if it is > 0.
 func (e *Conn) Receive(v any, deadline time.Duration) error {
 	if deadline > 0 {
 		_ = e.SetReadDeadline(time.Now().Add(deadline))
@@ -105,11 +105,11 @@ func (id *Identity) config() *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{id.cert}, SessionTicketsDisabled: true}
 }
 
-// saludar hace de cliente. esperada es la clave que tiene que tener el otro; vacía,
-// la que tenga (primer contacto, por Tailscale).
+// greet acts as the client. expected is the key the other one has to have; empty, whichever it
+// has (first contact, over Tailscale).
 func (id *Identity) greet(ctx context.Context, c net.Conn, expected, proto string) (*Conn, error) {
 	cfg := id.config()
-	cfg.InsecureSkipVerify = true // no hay autoridades: se compara la clave, justo debajo
+	cfg.InsecureSkipVerify = true // there are no authorities: the key is compared, right below
 	cfg.NextProtos = []string{proto}
 	key := ""
 	cfg.VerifyConnection = func(cs tls.ConnectionState) (err error) {
@@ -130,7 +130,7 @@ func (id *Identity) greet(ctx context.Context, c net.Conn, expected, proto strin
 	return newConn(t, key), nil
 }
 
-// Marcar conecta con un equipo del grupo por la mejor red que responda.
+// MarkIt connects to a machine of the group over the best network that answers.
 func (id *Identity) MarkIt(ctx context.Context, dirs []string, key string) (*Conn, error) {
 	var mu sync.Mutex
 	es := map[net.Conn]*Conn{}
@@ -152,7 +152,7 @@ func (id *Identity) MarkIt(ctx context.Context, dirs []string, key string) (*Con
 	return es[c], nil
 }
 
-// MarcarNuevo hace el primer contacto con un equipo que no está en el grupo.
+// DialNew makes the first contact with a machine that is not in the group.
 func (id *Identity) DialNew(ctx context.Context, dir string) (*Conn, error) {
 	if !network.OfTailscale(dir) {
 		return nil, errors.New("el primer contacto es solo por Tailscale")
@@ -172,10 +172,10 @@ func (id *Identity) DialNew(ctx context.Context, dir string) (*Conn, error) {
 	return e, err
 }
 
-// ErrRechazo: hay alguien en esa dirección, pero no acepta la conexión.
+// ErrRefused: there is someone at that address, but it does not accept the connection.
 var ErrRefused = errors.New("no acepta la conexión")
 
-// Servidor atiende el puerto de trun. El primer byte dice si es TLS o el instalador.
+// Server serves trun's port. The first byte says whether it is TLS or the installer.
 type Server struct {
 	ID         *Identity
 	Recognizes func(key string) Treatment
@@ -188,7 +188,7 @@ type Server struct {
 	webServir  sync.Once
 }
 
-// Escuchar abre las direcciones de dirs y cierra las demás.
+// Listen opens the addresses of dirs and closes the rest.
 func (s *Server) Listen(dirs []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -231,7 +231,7 @@ func (s *Server) accept(l net.Listener) {
 	}
 }
 
-// conPrimero devuelve a la conexión el byte que ya se leyó.
+// withFirst gives the connection back the byte that was already read.
 type withFirst struct {
 	net.Conn
 	first []byte
@@ -255,7 +255,7 @@ func (s *Server) receive(c net.Conn) {
 		return
 	}
 	p := &withFirst{c, b}
-	if b[0] != 0x16 { // no es un saludo TLS: el instalador, si es de la cuenta
+	if b[0] != 0x16 { // not a TLS hello: the installer, if it is from the account
 		if s.Install == nil || !network.OfTailscale(remoteOne) {
 			c.Close()
 			return
@@ -271,7 +271,8 @@ func (s *Server) receive(c net.Conn) {
 	e := &Conn{}
 	cfg := s.ID.config()
 	cfg.ClientAuth = tls.RequireAnyClientCert
-	// Antes de contestar nada: qué viene a hacer y, si es un primer contacto, si es tuyo.
+	// Before answering anything: what it comes to do and, if it is a first contact, whether it
+	// is yours.
 	cfg.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
 		x := cfg.Clone()
 		x.GetConfigForClient = nil
@@ -329,12 +330,12 @@ func (s *Server) serveWeb(c net.Conn) {
 	s.web <- c
 }
 
-// Vivo lleva un flujo de bytes por un enlace sin dejar que muera en silencio: cada
-// lado manda un latido, y quien lleva Silencio sin recibir nada lo da por cortado.
+// Live carries a stream of bytes over a connection without letting it die in silence: each side
+// sends a heartbeat, and whoever goes Silence without receiving anything takes it as cut off.
 type Live struct {
 	e    *Conn
 	mu   sync.Mutex
-	rest int // lo que falta por leer del trozo en curso
+	rest int // what is left to read of the current chunk
 	end  chan struct{}
 	once sync.Once
 }
@@ -414,12 +415,12 @@ func (v *Live) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// ErrCortado: la conexión se perdió sin despedirse.
+// ErrCut: the connection was lost without a goodbye.
 var ErrCut = errors.New("se cortó la conexión")
 
 func cutOff(err error) error { return fmt.Errorf("%w (%v)", ErrCut, err) }
 
-// CerrarEscritura avisa de que no hay más datos en este sentido.
+// EndWrite says that there is no more data in this direction.
 func (v *Live) EndWrite() error { return v.stretch(frameEnd, nil) }
 
 func (v *Live) Close() error {

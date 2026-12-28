@@ -1,5 +1,5 @@
-// Package panel es el panel web: la API de 7.3 y las pantallas, que van dentro del programa
-// (docs/specs/0004-panel.md). Lo sirve trund, solo en 127.0.0.1.
+// Package panel is the web panel: the API of 7.3 and the screens, which are inside the program
+// (docs/specs/0004-panel.md). It is served by trund, only on 127.0.0.1.
 package panel
 
 import (
@@ -36,13 +36,13 @@ type panel struct {
 	v   linkMsg
 
 	mu        sync.Mutex
-	port      int    // en el que se escucha; 0 si no se puede
-	busy      string // por qué no
+	port      int    // the one it listens on; 0 if it cannot
+	busy      string // why not
 	downloads map[string]download
 }
 
-// Servir atiende hasta que acaba ctx. Si el puerto está ocupado, sigue intentándolo: trun
-// funciona igual sin panel.
+// ServeAll serves until ctx ends. If the port is taken, it keeps trying: trun works just the
+// same without a panel.
 func ServeAll(ctx context.Context, d *daemon.Daemon) func() (string, error) {
 	l, err := openKeys()
 	if err != nil {
@@ -67,7 +67,7 @@ func ServeAll(ctx context.Context, d *daemon.Daemon) func() (string, error) {
 	}
 }
 
-// escuchar abre el puerto que diga la configuración, y lo cambia si cambia.
+// listen opens the port the configuration says, and changes it if it changes.
 func (p *panel) listen(ready chan struct{}) {
 	s := &http.Server{Handler: p.paths(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return p.ctx }}
 	defer s.Close()
@@ -117,8 +117,8 @@ func (p *panel) listen(ready chan struct{}) {
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-// rutas pone delante de todo lo que protege el panel: que la petición venga de este equipo,
-// con su dirección, y de una página suya.
+// paths puts in front of everything what protects the panel: that the request comes from this
+// machine, with its address, and from a page of its own.
 func (p *panel) paths() http.Handler {
 	api := p.api()
 	staying := http.NewServeMux()
@@ -148,8 +148,8 @@ func (p *panel) paths() http.Handler {
 	})
 }
 
-// deAqui descarta las webs que apuntan un nombre suyo a 127.0.0.1 y las peticiones que
-// hace otra página, también de otro puerto.
+// fromHere rules out websites that point a name of theirs to 127.0.0.1 and requests made by
+// another page, also from another port.
 func (p *panel) fromHere(r *http.Request) bool {
 	n, port, err := net.SplitHostPort(r.Host)
 	if err != nil || n != "127.0.0.1" && n != "localhost" {
@@ -162,7 +162,7 @@ func (p *panel) fromHere(r *http.Request) bool {
 	return fine && (o == "" || o == "http://"+r.Host)
 }
 
-// estaticos sirve las pantallas. No llevan ningún dato: por eso no piden la sesión.
+// static serves the screens. They carry no data: that is why they do not ask for the session.
 func (p *panel) static(m *http.ServeMux) {
 	root, _ := fs.Sub(web, "web")
 	mark := `"` + version.Full() + `"`
@@ -172,7 +172,7 @@ func (p *panel) static(m *http.ServeMux) {
 		http.ServeFileFS(w, r, root, n)
 	}
 	html, _ := fs.ReadFile(root, "panel.html")
-	html = bytes.Replace(html, []byte("VERSION"), []byte(version.Full()), 1) // para saber si se ha quedado vieja
+	html = bytes.Replace(html, []byte("VERSION"), []byte(version.Full()), 1) // to know whether it has become old
 	began := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -209,7 +209,7 @@ func failWith(w http.ResponseWriter, state int, code, text string) {
 
 var states = map[string]int{daemon.NotThere: http.StatusNotFound, daemon.Deleted: http.StatusGone, daemon.SinConexion: http.StatusServiceUnavailable}
 
-// falla traduce un error del servicio a HTTP.
+// fails translates an error of the service to HTTP.
 func fails(w http.ResponseWriter, err error) {
 	var f *daemon.Failure
 	switch {

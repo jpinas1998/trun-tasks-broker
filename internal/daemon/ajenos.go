@@ -27,14 +27,14 @@ import (
 	"trun/internal/vincular"
 )
 
-// ajeno es un trabajo de otro equipo que corre en este.
+// guest is a job from another machine that runs on this one.
 type guest struct {
 	runs RunningJob
 	e    *channel.Conn
 }
 
-// recibirTrabajo decide si hay sitio para un trabajo de otro equipo y, si lo hay, lo
-// ejecuta. Vuelve cuando no queda nada suyo.
+// receiveJob decides whether there is room for a job from another machine and, if there is, runs
+// it. It returns when nothing of it is left.
 func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	defer e.Close()
 	var x asksRoom
@@ -75,7 +75,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 			r.Cores, r.Reason, r.Waits, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
 		}
 		if r.Cores > 0 {
-			d.serial++ // el nombre de la unidad de systemd no puede chocar con el de uno propio
+			d.serial++ // the name of the systemd unit must not clash with that of one of our own
 			lim := system.Limiting(d.cfg.SO, d.local.CPU, r.Cores, 1_000_000+d.serial)
 			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
 			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
@@ -138,8 +138,9 @@ func ifErr(err error) string {
 	return ": " + err.Error()
 }
 
-// ejecutar corre `trun ejecutor` con la conexión como entrada y salida (0003, Diseño). Si
-// se corta, el ejecutor termina lo que lanzó; si no lo hace en 8 s, se le termina a él.
+// execute runs `trun ejecutor` with the connection as input and output (0003, Design). If it is
+// cut off, the executor terminates what it launched; if it does not do so in 8 s, it is
+// terminated itself.
 func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -174,7 +175,7 @@ func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
 	go func() {
 		defer close(readDone)
 		if _, err := io.Copy(v, leavesTo); err != nil {
-			_, _ = io.Copy(io.Discard, leavesTo) // sin quien lo lea, el ejecutor tiene que poder acabar
+			_, _ = io.Copy(io.Discard, leavesTo) // with nobody to read it, the executor has to be able to end
 		}
 		_ = v.EndWrite()
 	}()
@@ -200,8 +201,8 @@ func joinEnd(cutting, end error) error {
 
 var notName = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
 
-// carpetaDe es donde se guardan las copias de un equipo: con su nombre a la vista, pero
-// la misma aunque se lo cambien.
+// folderOf is where a machine's copies are kept: with its name in sight, but the same one even
+// if it is renamed.
 func folderOf(name, key string) string {
 	h := "-" + mirror.Fingerprint(key)
 	es, _ := os.ReadDir(config.Path("work"))
@@ -213,8 +214,8 @@ func folderOf(name, key string) string {
 	return strings.Trim(notName.ReplaceAllString(name, "-"), ".-") + h
 }
 
-// leyendoEntorno tiene al día lo que ve el terminal de la persona (R-17) y, con ello, qué
-// herramientas hay.
+// readingEnviron keeps up to date what the person's terminal sees (R-17) and, with it, which
+// tools there are.
 func (d *Daemon) readingEnviron(ctx context.Context) {
 	exe, _ := os.Executable()
 	for {
@@ -242,7 +243,7 @@ func (d *Daemon) readingEnviron(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Hour):
-		case <-d.reread: // se acaba de instalar algo
+		case <-d.reread: // something has just been installed
 		}
 	}
 }
@@ -258,7 +259,7 @@ func (d *Daemon) setCapabilities(caps []string) {
 	d.caps, d.local.Capabilities = caps, capabilities(caps)
 }
 
-// capacidades separa el nombre de la versión: «python 3.12.4».
+// capabilities separates the name from the version: "python 3.12.4".
 func capabilities(caps []string) map[string]string {
 	r := make(map[string]string, len(caps))
 	for _, c := range caps {
@@ -268,7 +269,7 @@ func capabilities(caps []string) map[string]string {
 	return r
 }
 
-// pocoDisco con d.mu tomado (R-15).
+// lowDisk with d.mu held (R-15).
 func (d *Daemon) lowDisk() bool {
 	return d.disk >= 0 && float64(d.disk) < d.cfg.Cleanup.MinFreeGB*(1<<30)
 }
@@ -287,7 +288,7 @@ func (d *Daemon) lookDisk() {
 	d.mu.Unlock()
 }
 
-// borrarCopias quita el código de los demás equipos, cuando ya no lo usa ningún trabajo.
+// deleteCopies removes the other machines' code, once no job uses it any more.
 func (d *Daemon) deleteCopies() {
 	for limit := time.Now().Add(time.Minute); time.Now().Before(limit); time.Sleep(200 * time.Millisecond) {
 		d.mu.Lock()
@@ -306,7 +307,7 @@ func (d *Daemon) deleteCopies() {
 	d.reg.Printf("copias de los demás equipos borradas")
 }
 
-// cancelarAjeno pide a quien lanzó un trabajo que lo cancele.
+// cancelGuest asks whoever launched a job to cancel it.
 func (d *Daemon) cancelGuest(peer string, id int) error {
 	k, err := d.peer(peer)
 	if err != nil {
@@ -323,7 +324,7 @@ func (d *Daemon) cancelGuest(peer string, id int) error {
 	return nil
 }
 
-// cancelar con d.mu tomado. desde es el equipo donde se pide.
+// cancelJob with d.mu held. since is the machine it is asked from.
 func (d *Daemon) cancelJob(id int, since string) error {
 	t := d.jobs[id]
 	if t == nil {
@@ -335,7 +336,7 @@ func (d *Daemon) cancelJob(id int, since string) error {
 	return nil
 }
 
-// enUso son las copias que está usando un trabajo ahora. Con d.mu tomado.
+// inUse are the copies a job is using now. With d.mu held.
 func (d *Daemon) inUse(folder string) bool {
 	for _, a := range d.guests {
 		_, root, _ := strings.Cut(a.runs.Folder, ":")
@@ -346,7 +347,7 @@ func (d *Daemon) inUse(folder string) bool {
 	return false
 }
 
-// apuntar guarda lo aprendido de un trabajo, aquí o en el equipo que lo ejecutó.
+// note stores what was learnt from a job, here or on the machine that ran it.
 func (d *Daemon) note(a Learned) {
 	d.mu.Lock()
 	if a.Stays != "" {
@@ -355,7 +356,7 @@ func (d *Daemon) note(a Learned) {
 	if a.Stays != "" || a.Peer == d.local.Key {
 		d.saveKnown()
 	}
-	if l := d.remotePeers[a.Peer]; l != nil && a.Mark != nil { // sin esperar a su próximo latido
+	if l := d.remotePeers[a.Peer]; l != nil && a.Mark != nil { // without waiting for its next heartbeat
 		m := *a.Mark
 		m.When = time.Now()
 		l.state.Marks = append(l.state.Marks, m)
@@ -369,7 +370,7 @@ func (d *Daemon) note(a Learned) {
 	}
 }
 
-// aprender: otro equipo cuenta cómo fue un trabajo suyo que corrió aquí.
+// learn: another machine tells how a job of its own that ran here went.
 func (d *Daemon) learn(a Learned) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -396,9 +397,9 @@ func (d *Daemon) saveKnown() {
 	}
 }
 
-// desatascar suelta las reservas con un equipo que no tienen ya un trabajo detrás (las que
-// se están pidiendo ahora sí lo tienen), y le
-// dice cuáles siguen vivas (RF-56). Devuelve cuántas había aquí.
+// unstick releases the reservations with a machine that no longer have a job behind them (those
+// being asked for now do), and tells it which ones are still alive (RF-56). It returns how many
+// there were here.
 func (d *Daemon) unstick(key string) (n int) {
 	d.mu.Lock()
 	aliveIDs := []int{}
@@ -420,7 +421,7 @@ func (d *Daemon) unstick(key string) (n int) {
 	return n
 }
 
-// soltarAtascados corta los trabajos de un equipo que él ya no reconoce.
+// releaseStuck cuts off the jobs of a machine that it no longer recognises.
 func (d *Daemon) releaseStuck(key string, aliveIDs []int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

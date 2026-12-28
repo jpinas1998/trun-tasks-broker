@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// adoptar hace lo que Gestor.adoptar.
+// adopt does what Manager.adopt does.
 func adopt(myOne, own *Doc) *Doc { d := own.Clone(); d.Merge(myOne); return d }
 
 type eq struct {
@@ -68,7 +68,7 @@ func (m *world) removed(k, por string, r Rejection) {
 	m.only(k, r.Removal)
 }
 
-// adios: b le dice a k que ha salido del grupo, y lo que sabía de él.
+// bye: b tells k that it has left the group, and what it knew about it.
 func (m *world) bye(k, b string) {
 	e := m.e[k]
 	if e.d.Member(k, b) == nil {
@@ -94,7 +94,7 @@ func (m *world) receives(k, por string, own *Doc) {
 	m.recover(k)
 }
 
-func (m *world) rejects(a, b string) bool { // a llama a b, que ya no lo tiene
+func (m *world) rejects(a, b string) bool { // a calls b, which no longer has it
 	eb := m.e[b]
 	var r Rejection
 	ok := false
@@ -136,7 +136,7 @@ func (m *world) calls(a, b string) {
 		m.rejects(a, b)
 		return
 	}
-	// Los dos mandan su documento al conectar, a la vez.
+	// Both send their document on connecting, at once.
 	da, db := ea.d.Clone(), eb.d.Clone()
 	m.receives(a, b, db)
 	m.receives(b, a, da)
@@ -159,8 +159,9 @@ func (m *world) keys() []string {
 	return ks
 }
 
-// limpia comprueba que nadie borre por una bajada que no se confirmó para él: lleva la
-// cuenta, en la ficha, de cada vez que un equipo empieza de nuevo, y de lo que ve quien confirma.
+// cleans checks that nobody deletes because of a lowering that was not confirmed for them: it
+// keeps count, on the card, of each time a machine starts over, and of what whoever confirms
+// sees.
 type cleans struct {
 	n        int64
 	seenList []seenOne
@@ -192,7 +193,7 @@ func (l *cleans) bad(d *Doc, k string) bool {
 	})
 }
 
-// pierde: a k se le estropea grupo.json y empieza otra vez, con otros días.
+// loses: k's grupo.json gets damaged and it starts again, with other days.
 func (m *world) loses(k, days string) {
 	d := only(k)
 	m.cleans.begins(d, k)
@@ -201,8 +202,9 @@ func (m *world) loses(k, days string) {
 	m.e[k] = &eq{d: d, before: map[string]Before{}, farewell: map[string]bool{}, off: m.e[k].off}
 }
 
-// Historias al azar en las que se bajan días, se confirma, y hay quien sale, vuelve o pierde
-// su grupo.json: nadie borra sin que se confirmara para él, tal como estaba (0004, R-25).
+// Random histories in which days are lowered and confirmed, and some leave, come back or lose
+// their grupo.json: nobody deletes without it having been confirmed for them, just as it was
+// (0004, R-25).
 func TestAzarLimpieza(t *testing.T) {
 	n := int64(6000)
 	if s := os.Getenv("TRUN_AZAR"); s != "" {
@@ -295,7 +297,7 @@ func runCmd(seed int64, differentOnes bool) (string, []string) {
 		}
 		m.e[k] = &eq{d: d, before: map[string]Before{}, farewell: map[string]bool{}}
 	}
-	away := map[string]bool{} // echados y no vueltos a vincular desde entonces
+	away := map[string]bool{} // expelled and not linked again since then
 	for range 4 + r.Intn(14) {
 		a, b := ks[r.Intn(5)], ks[r.Intn(5)]
 		ea, eb := m.e[a], m.e[b]
@@ -420,9 +422,9 @@ func runCmd(seed int64, differentOnes bool) (string, []string) {
 	return "", nil
 }
 
-// Historias al azar con cinco equipos: al hablar todos con todos, los que se ven tienen
-// que acabar sabiendo lo mismo. Lo único que se admite es que uno no conozca al otro,
-// porque quien los presentó dejó el grupo antes: entonces se dice (R-28).
+// Random histories with five machines: once they have all talked to each other, the ones that
+// can see each other have to end up knowing the same. The only thing allowed is for one not to
+// know another, because whoever introduced them left the group first: then it is said (R-28).
 func TestAzar(t *testing.T) {
 	n := int64(600)
 	if s := os.Getenv("TRUN_AZAR"); s != "" {

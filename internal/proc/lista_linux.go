@@ -19,7 +19,7 @@ func List() []Proc {
 			continue
 		}
 		s := string(b)
-		f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:]) // el nombre puede llevar espacios
+		f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:]) // the name may contain spaces
 		if len(f) < 20 {
 			continue
 		}

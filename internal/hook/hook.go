@@ -1,4 +1,4 @@
-// Package hook implementa el hook PreToolUse de Claude Code (RF-58, RF-59).
+// Package hook implements the PreToolUse hook of Claude Code (RF-58, RF-59).
 package hook
 
 import (
@@ -14,8 +14,8 @@ import (
 	"trun/internal/shell"
 )
 
-// Revisar devuelve el comando corregido si contiene algún segmento pesado que
-// no pasa por trun.
+// Review returns the corrected command if it contains a heavy segment that does not go through
+// trun.
 func Review(cmd string, rs []profile.Rule, cwd string) (corrected string, block bool) {
 	var points []int
 	for _, s := range shell.Segments(cmd) {
@@ -30,7 +30,7 @@ func Review(cmd string, rs []profile.Rule, cwd string) (corrected string, block 
 	if len(points) == 0 {
 		return cmd, false
 	}
-	// Los segmentos anidados se registran antes que el que los contiene.
+	// Nested segments are recorded before the one that contains them.
 	var b strings.Builder
 	for i := 0; i < len(cmd); i++ {
 		for _, p := range points {
@@ -43,10 +43,11 @@ func Review(cmd string, rs []profile.Rule, cwd string) (corrected string, block 
 	return b.String(), true
 }
 
-// conValor son las opciones de trun que llevan su valor en la palabra siguiente.
+// withValue are the trun options that take their value in the next word.
 var withValue = []string{"--cores", "--timeout", "--max-wait", "--host", "--reason"}
 
-// SinMotivo dice si el comando lanza algún trabajo con --local y no explica por qué (RF-08).
+// NoReason says whether the command launches a job with --local and does not explain why
+// (RF-08).
 func NoReason(cmd string) bool {
 	for _, s := range shell.Segments(cmd) {
 		_, w := profile.Assignments(s.Words)
@@ -94,9 +95,9 @@ cada comando pesado, no del script entero.
 `, strings.ReplaceAll(corrected, "\n", "\n    "))
 }
 
-// Ejecutar lee el evento por stdin y devuelve el exit code. Cualquier fallo
-// propio deja pasar el comando: trun nunca debe impedir trabajar (7.2). hayOtros dice si hay
-// más equipos vinculados: sin ellos, --local no quita nada.
+// Execute reads the event from stdin and returns the exit code. Any failure of its own lets the
+// command through: trun must never get in the way of work (7.2). hasOthers says whether there
+// are other linked machines: without them, --local takes nothing away.
 func Execute(input io.Reader, stderr io.Writer, hasOthers func() bool) (code int) {
 	defer func() {
 		if recover() != nil {

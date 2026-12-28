@@ -1,6 +1,6 @@
-// Package daemon es trund: un proceso por máquina que decide cuándo arranca
-// cada trabajo. Los clientes hablan con él por un socket Unix y ejecutan ellos
-// mismos el comando; la concesión de núcleos dura lo que dure su conexión.
+// Package daemon is trund: one process per machine that decides when each job starts. Clients
+// talk to it over a Unix socket and run the command themselves; the grant of cores lasts as long
+// as their connection.
 package daemon
 
 import (
@@ -31,8 +31,8 @@ import (
 )
 
 const (
-	tick           = 500 * time.Millisecond // RF-13 a RF-16: cada cuánto se reevalúa
-	comeBack       = 10                     // tics que se espera a lo que estaba en marcha
+	tick           = 500 * time.Millisecond // RF-13 to RF-16: how often it is re-evaluated
+	comeBack       = 10                     // ticks that what was running is waited for
 	warnQueueEvery = 15 * time.Second       // RF-03
 )
 
@@ -41,13 +41,13 @@ type job struct {
 	request   *Request
 	plan      *plan.Job
 	cx        *connection
-	alive     *channel.Live // la reserva en el equipo que lo ejecuta, si no es este
+	alive     *channel.Live // the reservation on the machine that runs it, if it is not this one
 	pid       int
-	startMark int64 // marca de inicio de pid, por si el sistema lo reutiliza
+	startMark int64 // start mark of pid, in case the system reuses it
 
-	position int // la última que se dijo; -1, ninguna
+	position int // the last one that was said; -1, none
 	warnedAt time.Time
-	reason   string // último motivo registrado
+	reason   string // last reason recorded
 }
 
 type connection struct {
@@ -62,7 +62,7 @@ func (c *connection) send(m Msg) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Un cliente parado (Ctrl-Z) no puede bloquear al daemon.
+	// A stopped client (Ctrl-Z) must not block the daemon.
 	_ = c.SetWriteDeadline(time.Now().Add(time.Second))
 	_, _ = c.Write(append(b, '\n'))
 }
@@ -75,49 +75,49 @@ type Daemon struct {
 	caps    []string
 	jobs    map[int]*job
 	hist    *history.DB
-	lastID  int // solo si no hay historial
+	lastID  int // only if there is no history
 	reg     *registry
 	cpu     system.CPU
 	end     chan struct{}
 	startup time.Time
 
-	network        *link.Manager // nil si la conexión entre equipos no pudo prepararse
+	network        *link.Manager // nil if the connection between machines could not be prepared
 	remotePeers    map[string]*remotePeer
-	updateFailures map[string]string // por qué no se pudo actualizar con cada equipo
-	updating       map[string]bool   // con cuáles se está actualizando
+	updateFailures map[string]string // why each machine could not be updated
+	updating       map[string]bool   // which ones are being updated
 	guests         map[plan.Key]*guest
 	serial         int
 	knowledge      *knowledge
-	environ        []string // lo que ve el terminal de la persona; nil hasta que se lee
+	environ        []string // what the person's terminal sees; nil until it is read
 	disk           int64
 	changedCh      chan struct{}
-	reread         chan struct{} // el entorno del terminal, sin esperar a la hora
+	reread         chan struct{} // the terminal's environment, without waiting for the hour
 	cleaning       sync.Mutex
-	seenList       []link.Neighbour // la última lista de equipos que se pueden vincular
-	renewing       string           // con cuál, si se está cambiando este programa
-	settings       sync.Mutex       // antes que mu: un cambio del panel no se cruza con la lectura de config.toml
-	configMark     string           // cómo estaba config.toml la última vez que se leyó
+	seenList       []link.Neighbour // the last list of machines that can be linked
+	renewing       string           // with which one, if this program is being changed
+	settings       sync.Mutex       // before mu: a change from the panel does not cross with the reading of config.toml
+	configMark     string           // how config.toml was the last time it was read
 	configError    string
-	seen           map[string]string // los ajustes comunes que dice config.toml
+	seen           map[string]string // the common settings that config.toml says
 
-	days         [2]int // los que se usan para limpiar salidas y copias (0004, R-25)
+	days         [2]int // the ones used to clean outputs and copies (0004, R-25)
 	cleanup      *Cleanup
 	hour         cpuHour
 	ram          [2]int64
 	claude       Claude
 	starts       string
 	noSession    string
-	finishedJobs int // cambia cuando hay algo nuevo en el historial
+	finishedJobs int // it changes when there is something new in the history
 	cards        map[string]chan int
-	stillMissing []int           // en marcha al arrancar, y aún no han vuelto (RF-99)
-	dismissed    map[string]bool // avisos que alguien ha cerrado
+	stillMissing []int           // running at start-up, and not back yet (RF-99)
+	dismissed    map[string]bool // notices somebody has closed
 	downPeers    map[string]drop
 	openPanel    func() (string, error)
 }
 
 func Socket() string { return config.Path("trun.sock") }
 
-// Servir arranca trund y no vuelve hasta que se le pide parar.
+// ServeAll starts trund and does not return until it is asked to stop.
 func ServeAll() error {
 	syscall.Umask(0o077)
 	if err := os.MkdirAll(config.Path("logs"), 0o700); err != nil {
@@ -129,22 +129,22 @@ func ServeAll() error {
 	}
 	defer lockFile.Close()
 	if syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		return nil // ya hay otro trund en marcha
+		return nil // there is another trund running already
 	}
 
 	d := &Daemon{cards: map[string]chan int{}, downPeers: map[string]drop{}, jobs: map[int]*job{}, plan: &plan.Plan{}, end: make(chan struct{}), startup: time.Now(), remotePeers: map[string]*remotePeer{},
 		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
 		reg: &registry{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
 	d.local = &plan.Machine{Name: system.Name(), Yo: true}
-	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // hasta que se lea el entorno del terminal
+	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // until the terminal's environment is read
 	d.plan.Add(d.local)
 	d.lookDisk()
 	d.reload()
 	d.readDays()
 	d.readSeen()
 	d.readDismissed()
-	// Dos medidas antes de aceptar nada: sin ellas el primer trabajo se admitiría
-	// creyendo que la CPU está libre.
+	// Two measures before accepting anything: without them the first job would be admitted
+	// believing that the CPU is free.
 	d.cpu.Measure()
 	for i := 0; i < 10 && !d.measure(); i++ {
 		time.Sleep(150 * time.Millisecond)
@@ -172,7 +172,7 @@ func ServeAll() error {
 		d.mu.Unlock()
 	}
 	go d.readingEnviron(ctx)
-	go func() { // al arrancar hay cosas más urgentes
+	go func() { // on starting there are more urgent things
 		for waits := time.Minute; ; waits = 24 * time.Hour {
 			select {
 			case <-ctx.Done():
@@ -231,7 +231,7 @@ func ServeAll() error {
 			d.evaluate()
 			edited := n%4 == 0 && markOf(config.Path("config.toml")) != d.configMark
 			if n%4 == 0 && len(d.dismissed) > 0 {
-				d.panelNotices(d.machines()) // olvida los cerrados que ya se han arreglado
+				d.panelNotices(d.machines()) // it forgets the closed ones that have been fixed
 			}
 			pending := n%120 == 0 && d.cleanup != nil && d.cleanup.Asks != nil
 			d.mu.Unlock()
@@ -239,7 +239,7 @@ func ServeAll() error {
 				d.reload()
 			}
 			if pending {
-				go d.countCleanup() // cada día hay más
+				go d.countCleanup() // there are more every day
 			}
 			if n == comeBack {
 				d.mu.Lock()
@@ -265,9 +265,9 @@ func ServeAll() error {
 	}
 }
 
-// cerrarHuerfanos da por terminados los que estaban en marcha cuando trund se paró y no han
-// vuelto. Los que siguen se dan de alta otra vez en un segundo: cerrarlos antes contaría a
-// los demás equipos un final que no es (0004, R-3).
+// closeOrphans takes as finished the ones that were running when trund stopped and have not come
+// back. The ones that go on register again within a second: closing them earlier would tell the
+// other machines an end that is not true (0004, R-3).
 func (d *Daemon) closeOrphans() {
 	if d.hist == nil {
 		return
@@ -288,14 +288,14 @@ func (d *Daemon) closeOrphans() {
 	}
 }
 
-// alParar guarda lo último que se sabe de los demás.
+// onStop stores the last thing known about the others.
 func (d *Daemon) onStop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.saveSeen()
 }
 
-// medir dice si hubo una medida nueva; si no, se queda la anterior.
+// measure says whether there was a new measure; if not, the previous one stays.
 func (d *Daemon) measure() bool {
 	c := d.cpu.Measure()
 	if c >= 0 {
@@ -309,7 +309,7 @@ func (d *Daemon) measure() bool {
 	return c >= 0
 }
 
-// usar pone en marcha una configuración. Con d.mu tomado, o antes de servir.
+// use puts a configuration to work. With d.mu held, or before serving.
 func (d *Daemon) use(g config.Global) {
 	d.cfg = g
 	d.local.Budget = g.CoresBudget(config.Logical())
@@ -317,7 +317,7 @@ func (d *Daemon) use(g config.Global) {
 		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second))}
 }
 
-// evaluar admite lo que quepa y avisa a los que esperan. Con d.mu tomado.
+// evaluate admits whatever fits and tells the ones that wait. With d.mu held.
 func (d *Daemon) evaluate() {
 	now := time.Now()
 	d.setMachines()
@@ -337,7 +337,7 @@ func (d *Daemon) evaluate() {
 		t := d.jobs[p.ID]
 		pos := i + 1
 		if p.Reserving {
-			// Pedir sitio tarda milisegundos: solo se dice que se ha recibido el encargo.
+			// Asking for room takes milliseconds: it is only said that the request was received.
 			if pos = 0; t.position >= 0 && now.Sub(t.warnedAt) < warnQueueEvery {
 				continue
 			}
@@ -359,7 +359,7 @@ func (d *Daemon) notices() []link.Notice {
 	return d.network.Notices()
 }
 
-// enCurso son los trabajos lanzados desde aquí que ya corren, donde sea.
+// runningJobs are the jobs launched from here that are already running, wherever it is.
 func (d *Daemon) runningJobs() (r []history.Job) {
 	for _, t := range d.jobs {
 		if t.plan.Granted > 0 && !t.plan.Reserving {
@@ -422,7 +422,7 @@ func (d *Daemon) serve(c *connection) {
 			m.Record(&myOne.reg)
 			r := Msg{T: "noted"}
 			if err := d.shut(myOne, m.State); err != nil {
-				r.Error = err.Error() // se está parando: lo apuntará el cliente
+				r.Error = err.Error() // it is stopping: the client will record it
 			}
 			myOne = nil
 			c.send(r)
@@ -434,8 +434,8 @@ func (d *Daemon) serve(c *connection) {
 	if myOne == nil {
 		return
 	}
-	// El cliente murió sin despedirse: se termina lo que lanzó y se liberan sus
-	// núcleos (RF-20). Como mucho 1 s de cortesía, para cumplir los 2 s.
+	// The client died without a goodbye: what it launched is terminated and its cores are freed
+	// (RF-20). At most 1 s of courtesy, to meet the 2 s.
 	d.mu.Lock()
 	pid, startMark := myOne.pid, myOne.startMark
 	d.mu.Unlock()
@@ -448,7 +448,7 @@ func (d *Daemon) serve(c *connection) {
 	d.mu.Unlock()
 }
 
-// Anotar pone en un trabajo lo que cuenta su «done».
+// Record puts in a job what its "done" says.
 func (m Msg) Record(r *history.Job) {
 	r.State, r.ExitCode, r.Tests = m.State, &m.Exit, m.Tests
 	if m.Tests != nil {
@@ -459,13 +459,13 @@ func (m Msg) Record(r *history.Job) {
 		return
 	}
 	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
-	if x.Key != "" && x.Key != r.Key { // vale lo de otro equipo, no la última ejecución
+	if x.Key != "" && x.Key != r.Key { // what the other machine says counts, not the last execution
 		r.Key, r.Machine, r.Network, r.StartedAt, r.End, r.CoresGranted, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.StartedAt, x.End, x.CoresGranted, x.OSLimit, x.CmdFinal
 	}
 }
 
-// sinCerrojo atiende lo que habla con otros equipos o cambia el grupo: puede tardar y
-// no debe parar la cola.
+// withoutLock serves what talks to other machines or changes the group: it may take a while and
+// must not stop the queue.
 func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 	switch m.T {
 	case "accion":
@@ -523,7 +523,7 @@ func (c *connection) reply(v any, err error) {
 	c.send(r)
 }
 
-// planear pasa un pedido al planificador, con lo que suele durar (R-4).
+// planFor passes a request to the planner, with how long it usually takes (R-4).
 func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 	t := p.plan(id)
 	if d.hist != nil && d.cfg.Admission.LocalPreference > 0 && len(d.plan.Machines) > 1 {
@@ -551,14 +551,14 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 			d.plan.StillMissing = false
 			d.evaluate()
 		}
-		d.save(t) // si ya se había dado por terminado, vuelve a estar abierto
+		d.save(t) // if it had already been taken as finished, it is open again
 		d.tellOthers()
 		return t
 	}
 	t.reg.State, t.reg.QueuedAt = "en_cola", time.Now()
 	if d.hist == nil || d.hist.Create(&t.reg) != nil {
 		d.lastID--
-		t.reg.ID = d.lastID // negativo: no choca con los del historial
+		t.reg.ID = d.lastID // negative: it does not clash with those of the history
 	}
 	t.plan = d.planFor(t.reg.ID, m.Request)
 	d.jobs[t.reg.ID] = t
@@ -603,7 +603,7 @@ func (d *Daemon) shut(t *job, state string) error {
 	d.finishedJobs++
 	d.evaluate()
 	d.tellOthers()
-	if !t.reg.StartedAt.IsZero() { // lo que no llegó a empezar no se cuenta (R-10)
+	if !t.reg.StartedAt.IsZero() { // what never got to start does not count (R-10)
 		go d.announce()
 	}
 	return err
@@ -630,7 +630,7 @@ func (d *Daemon) reply(m Msg) Msg {
 		}
 		return r
 	case "hello":
-		// --host acepta el nombre sin distinguir mayúsculas (0002, R-14).
+		// --host accepts the name ignoring letter case (0002, R-14).
 		r := Msg{T: "ok", Machine: d.local.Name, Key: d.local.Key}
 		if m.Host != "" {
 			k, err := d.peer(m.Host)
@@ -687,7 +687,7 @@ func (d *Daemon) reply(m Msg) Msg {
 		select {
 		case <-d.end:
 		default:
-			d.saveSeen() // antes de contestar: después ya no escribe nada
+			d.saveSeen() // before answering: afterwards it no longer writes anything
 			close(d.end)
 		}
 		return Msg{T: "ok"}
@@ -713,7 +713,7 @@ func (d *Daemon) state() *State {
 	return e
 }
 
-// registro es daemon.log: 5 ficheros de 10 MB como máximo (RNF-24).
+// registry is daemon.log: 5 files of 10 MB at most (RNF-24).
 type registry struct {
 	mu   sync.Mutex
 	path string
@@ -726,7 +726,7 @@ const (
 	files  = 5
 )
 
-// Write apunta lo que escriba un ejecutor.
+// Write records what an executor writes.
 func (r *registry) Write(b []byte) (int, error) {
 	if s := strings.TrimSpace(string(b)); s != "" {
 		r.Printf("ejecutor: %s", s)

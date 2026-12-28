@@ -22,7 +22,7 @@ const patience = 3 * time.Second // RF-11
 type Connection struct {
 	net.Conn
 	s     *bufio.Scanner
-	noted chan bool // trund ha guardado el final del trabajo; falso si se fue antes
+	noted chan bool // trund has stored the end of the job; false if it left before
 }
 
 func (c *Connection) Send(m daemon.Msg) error {
@@ -57,8 +57,9 @@ func (c *Connection) sayNoted(si bool) {
 	}
 }
 
-// Terminar cuenta el final de un trabajo y dice si trund lo ha guardado: uno que se está
-// cerrando aún acepta el mensaje, y ya no lo lee. Otro lee de la conexión mientras tanto.
+// Terminate tells the end of a job and says whether trund has stored it: one that is closing
+// still accepts the message, and no longer reads it. Someone else reads from the connection in
+// the meantime.
 func (c *Connection) Terminate(end daemon.Msg) bool {
 	_ = c.SetWriteDeadline(time.Now().Add(time.Second))
 	if c.Send(end) != nil {
@@ -68,7 +69,7 @@ func (c *Connection) Terminate(end daemon.Msg) bool {
 	case si := <-c.noted:
 		return si
 	case <-time.After(time.Second):
-		return true // va despacio, pero está
+		return true // it is slow, but it is there
 	}
 }
 
@@ -82,8 +83,8 @@ func dial() (*Connection, error) {
 	return &Connection{n, s, make(chan bool, 1)}, nil
 }
 
-// preguntar envía el primer mensaje y exige respuesta en 3 s: un daemon colgado
-// acepta conexiones pero no contesta.
+// query sends the first message and demands an answer in 3 s: a hung daemon accepts connections
+// but does not answer.
 func query(m daemon.Msg) (*Connection, daemon.Msg, error) {
 	c, err := dial()
 	if err != nil {
@@ -101,7 +102,7 @@ func query(m daemon.Msg) (*Connection, daemon.Msg, error) {
 	return nil, m, err
 }
 
-// Pedir habla con trund y lo arranca si hace falta (RF-11).
+// AskFor talks to trund and starts it if needed (RF-11).
 func AskFor(m daemon.Msg) (*Connection, daemon.Msg, error) {
 	c, r, err := query(m)
 	if err == nil {
@@ -124,7 +125,7 @@ func AskFor(m daemon.Msg) (*Connection, daemon.Msg, error) {
 	return nil, r, err
 }
 
-// Consultar hace una petición suelta.
+// Ask makes a single request.
 func Ask(m daemon.Msg) (daemon.Msg, error) {
 	c, r, err := AskFor(m)
 	if err != nil {
@@ -137,7 +138,7 @@ func Ask(m daemon.Msg) (daemon.Msg, error) {
 	return r, nil
 }
 
-// deTrund son las variables con las que arranca trund.
+// forTrund are the variables trund is started with.
 var forTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_RED_PRUEBA", "TRUN_SIN_SERVICIO"}
 
 const Service = "com.trun.trund"
@@ -171,7 +172,7 @@ func start() error {
 	}
 	c := exec.Command(exe, "daemon")
 	c.Dir = "/"
-	// El daemon no necesita el entorno del agente, que puede llevar secretos.
+	// The daemon does not need the agent's environment, which may hold secrets.
 	for _, k := range forTrund {
 		if v, ok := os.LookupEnv(k); ok {
 			c.Env = append(c.Env, k+"="+v)

@@ -10,7 +10,7 @@ import (
 	"trun/internal/shell"
 )
 
-// El mapa que lee la gente dice lo mismo que decide trun (docs/casos.md, tabla 1).
+// The map people read says the same as what trun decides (docs/casos.md, table 1).
 func TestMapaDeCasos(t *testing.T) {
 	b, err := os.ReadFile("../../docs/casos.md")
 	if err != nil {
@@ -45,7 +45,7 @@ func TestMapaDeCasos(t *testing.T) {
 	}
 }
 
-// decide junta lo que mira el cliente antes de mandar un trabajo (internal/cliente/salir.go).
+// decide joins what the client looks at before sending a job (internal/cliente/salir.go).
 func decide(argv []string, dir string) (kind, reason, comesBack string) {
 	kind = Classify(Rules(config.Default(), nil), argv, dir).Name
 	reason = StaysHere(argv, nil, dir, dir)

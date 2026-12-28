@@ -65,7 +65,7 @@ func TestConfigRotaNoImpideTrabajar(t *testing.T) {
 	}
 }
 
-// Un error dice dónde está, sin repetir lo que hay escrito: podría ser un secreto.
+// An error says where it is, without repeating what is written: it could be a secret.
 func TestErrorEnClaro(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range [][2]string{
@@ -97,8 +97,8 @@ func TestProject(t *testing.T) {
 	}
 }
 
-// 0004, CA-11: con una errata, vacío o borrado siguen los ajustes que había, también
-// al volver a arrancar.
+// 0004, CA-11: with a typo, empty or deleted, the settings there were stay, also when starting
+// again.
 func TestUltimaValida(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	write := func(s string) { os.WriteFile(Path("config.toml"), []byte(s), 0o600) }
@@ -117,7 +117,7 @@ func TestUltimaValida(t *testing.T) {
 	if g, err := Load(); err == nil || g.Cleanup.LogTTLDays != 90 {
 		t.Errorf("borrado: %v %+v", err, g.Cleanup)
 	}
-	// Al cambiar uno, el fichero se rehace con los que había, no con los de fábrica.
+	// When one changes, the file is rebuilt with the ones there were, not with the factory ones.
 	for _, s := range []string{"", "-"} {
 		if write(s); s == "-" {
 			os.Remove(Path("config.toml"))
@@ -130,14 +130,14 @@ func TestUltimaValida(t *testing.T) {
 			t.Errorf("rehecho: %v\n%s", err, b)
 		}
 	}
-	// Un ajuste que falta no es un cambio; un perfil que falta sí se ha quitado.
+	// A missing setting is not a change; a missing profile has indeed been removed.
 	write("[admision]\ncpu_low = 40\n")
 	if g, err := Load(); err != nil || g.Cleanup.LogTTLDays != 90 || g.Admission.CPUHigh != 60 || g.Admission.CPULow != 40 || len(g.Profiles) != 0 {
 		t.Errorf("%v %+v", err, g)
 	}
 }
 
-// Las variables de config.toml valen para todos los proyectos, y al borrarlas dejan de viajar.
+// The variables of config.toml hold for every project, and once deleted they stop travelling.
 func TestVariables(t *testing.T) {
 	g, err := Interpret("[copia]\nvariables = [\"A\"]\nse_quedan = [\"B\"]\n")
 	if err != nil || !slices.Equal(g.Copy.Travel, []string{"A"}) || !slices.Equal(g.Copy.StayHere, []string{"B"}) {
@@ -176,7 +176,8 @@ func TestCompartidos(t *testing.T) {
 	if b, _ := os.ReadFile(Path("config.toml")); string(b) != string(before) {
 		t.Errorf("probar escribe:\n%s", b)
 	}
-	// Con una errata, o de una forma que no se sabe cambiar, vale igual y el fichero no se toca.
+	// With a typo, or in a way it cannot change, it holds all the same and the file is not
+	// touched.
 	for _, x := range []string{"[esto no\n", "limpieza = { log_ttl_days = 7 }\n[admision]\ncpu_high = = 85\n", "admision = { cpu_high = 85, cpu_low = 65 }\n"} {
 		os.WriteFile(Path("config.toml"), []byte(x), 0o600)
 		if m, err := n.Apply(map[string]string{SettingCPU: "[70,65]", SettingOutputs: "21"}); err == nil || m.Admission.CPUHigh != 70 || m.Cleanup.LogTTLDays != 21 {

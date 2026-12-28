@@ -31,7 +31,7 @@ func newer(t *testing.T, ks ...string) *network {
 	return r
 }
 
-// vincula une a y b, y solo ellos se enteran.
+// linkTo joins a and b, and only they find out.
 func (r *network) linkTo(a, b string) (string, Previous) {
 	r.n++
 	id := fmt.Sprintf("u%d", r.n)
@@ -40,8 +40,8 @@ func (r *network) linkTo(a, b string) (string, Previous) {
 	return id, p
 }
 
-// habla hace que cada pareja que se reconoce se cuente lo que sabe, hasta que no
-// cambie nada. Los de fuera (apagados) no participan.
+// speaks makes each pair that recognises each other tell what it knows, until nothing changes.
+// The ones that are off do not take part.
 func (r *network) speaks(offOnes ...string) {
 	for range 6 {
 		for a := range r.d {
@@ -55,7 +55,7 @@ func (r *network) speaks(offOnes ...string) {
 	}
 }
 
-// llama hace lo que haría a al conectar con b.
+// calls does what a would do on connecting to b.
 func (r *network) calls(a, b string) {
 	da, db := r.d[a], r.d[b]
 	if da.Member(a, b) == nil {
@@ -111,13 +111,13 @@ func TestSeConocenTodos(t *testing.T) {
 	}
 }
 
-// CA-7: dos grupos de dos con ajustes distintos y un nombre repetido.
+// CA-7: two groups of two with different settings and a repeated name.
 func TestJuntarDosGrupos(t *testing.T) {
 	r := newer(t, "a", "b", "c", "d")
 	r.linkTo("a", "b")
 	r.linkTo("c", "d")
 	r.d["c"].Sort("c", []string{"d", "c"})
-	for i := range 5 { // el otro grupo ha cambiado más veces: su contador es mayor
+	for i := range 5 { // the other group has changed more times: its counter is higher
 		r.d["c"].Adjust("c", "admision.cpu", fmt.Sprintf("[%d, 60]", 70+i))
 	}
 	r.d["a"].Adjust("a", "admision.cpu", "[90, 80]")
@@ -136,7 +136,7 @@ func TestJuntarDosGrupos(t *testing.T) {
 	}
 }
 
-// CA-8: deshacer la vinculación separa los dos lados, con sus ajustes de antes.
+// CA-8: undoing the link separates the two sides, with their settings from before.
 func TestNoHeSidoYo(t *testing.T) {
 	r := newer(t, "a", "b", "c", "d", "x")
 	r.linkTo("a", "b")
@@ -146,8 +146,8 @@ func TestNoHeSidoYo(t *testing.T) {
 	u, _ := r.linkTo("a", "c")
 	r.speaks()
 	r.d["a"].Remove("d", Unlinked, false) // desvinculado entretanto: no vuelve
-	r.linkTo("c", "x")                    // vinculado después desde ese lado: se queda
-	r.speaks("b", "d")                    // b y d, apagados
+	r.linkTo("c", "x")                    // linked later from that side: it stays
+	r.speaks("b", "d")                    // b and d, switched off
 	r.d["c"].Undo(u)
 	r.d["c"].Recover("c", before)
 	r.speaks("b", "d")
@@ -163,8 +163,8 @@ func TestNoHeSidoYo(t *testing.T) {
 	}
 }
 
-// Con otra vinculación antes: A–B, B–D; al deshacer A–B, B y D siguen juntos y A
-// conserva a los que ya tenía.
+// With another link before: A–B, B–D; on undoing A–B, B and D stay together and A keeps the ones
+// it already had.
 func TestDeshacerConservaLosLados(t *testing.T) {
 	r := newer(t, "a", "b", "d", "z")
 	r.linkTo("a", "z")
@@ -180,8 +180,8 @@ func TestDeshacerConservaLosLados(t *testing.T) {
 	r.waits("z", "a z")
 }
 
-// Volver a vincular a uno que se echó, y deshacerlo, lo deja fuera: su unión antigua
-// no lo retiene.
+// Linking again one that was expelled, and undoing it, leaves it out: its old union does not
+// hold it.
 func TestDeshacerTrasVolver(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
@@ -189,7 +189,7 @@ func TestDeshacerTrasVolver(t *testing.T) {
 	r.speaks()
 	r.d["a"].Remove("b", Unlinked, false)
 	r.speaks()
-	r.waits("a", "a c") // los que él unía siguen unidos
+	r.waits("a", "a c") // the ones it joined stay joined
 	r.waits("c", "a c")
 	r.waits("b", "b")
 	u, _ := r.linkTo("a", "b")
@@ -201,7 +201,7 @@ func TestDeshacerTrasVolver(t *testing.T) {
 	r.waits("c", "a c")
 }
 
-// CA-17: reinstalado, con otra clave y el mismo nodo de Tailscale.
+// CA-17: reinstalled, with another key and the same Tailscale node.
 func TestReinstalado(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
@@ -217,17 +217,17 @@ func TestReinstalado(t *testing.T) {
 	if n := r.d["c"].Names("c")["b2"]; n != "Mesa" {
 		t.Errorf("nombre %q", n)
 	}
-	// Y sin haber ordenado nada a mano, conserva el sitio igual.
+	// And without having ordered anything by hand, it keeps its place all the same.
 	r = newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("a", "c")
 	r.speaks()
 	r.d["b2"] = New("b2", "b", Card{PeerNode: "nodo-b"})
-	r.linkTo("b2", "a") // y también si se vincula desde el reinstalado
+	r.linkTo("b2", "a") // and also if it is linked from the reinstalled one
 	r.waits("a", "a b2 c")
 }
 
-// CA-21: dos cambios sin conexión entre ellos se conservan, sin mirar el reloj.
+// CA-21: two changes with no connection between them are kept, without looking at the clock.
 func TestCambiosSinConexion(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
@@ -240,7 +240,8 @@ func TestCambiosSinConexion(t *testing.T) {
 	}
 }
 
-// CA-25: la baja gana a cualquier otro cambio, y una antigua no echa al que vuelve.
+// CA-25: a removal beats any other change, and an old one does not expel the one that comes
+// back.
 func TestLaBajaGana(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
@@ -261,7 +262,7 @@ func TestLaBajaGana(t *testing.T) {
 	r.waits("c", "a b c")
 }
 
-// CA-26: el que sale se despide; los demás siguen juntos.
+// CA-26: the one that leaves says goodbye; the rest stay together.
 func TestSalir(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
@@ -273,7 +274,7 @@ func TestSalir(t *testing.T) {
 	r.waits("c", "b c")
 }
 
-// CA-27: mandan los ajustes de quien los tenía cambiados.
+// CA-27: the settings of whoever had changed them lead.
 func TestAjustesDelQueLosCambio(t *testing.T) {
 	r := newer(t, "nuevo", "viejo")
 	r.d["viejo"].Adjust("viejo", "admision.cpu", "[60, 50]")
@@ -319,11 +320,11 @@ func TestColores(t *testing.T) {
 	r.d["c"].Colour("c", "a-antes", 1)
 	r.d["c"].Colour("c", "x", 1)
 	r.d["b"].Adjust("b", "admision.cpu", "[60, 50]")
-	r.linkTo("c", "b") // manda b: x conserva su color y el otro toma uno libre
+	r.linkTo("c", "b") // b leads: x keeps its colour and the other one takes a free one
 	if x, y := r.d["c"].Colours["x"].V.C, r.d["c"].Colours["a-antes"].V.C; x != 0 || y == 0 || y == NoColour {
 		t.Errorf("x=%d a-antes=%d", x, y)
 	}
-	// Repartidos a la vez en dos equipos sin conexión.
+	// Handed out at once on two machines with no connection.
 	r.d["b"].Colour("b", "uno", 5)
 	r.d["c"].Colour("c", "dos", 5)
 	r.speaks()
@@ -335,8 +336,8 @@ func TestColores(t *testing.T) {
 	}
 }
 
-// 0004, CA-23: lo confirmado vale para esa bajada en todos los del grupo, y no para la que
-// venga después ni para quien entre.
+// 0004, CA-23: what was confirmed holds for that lowering on all those in the group, and not for
+// a later one or for whoever joins.
 func TestConfirmar(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
@@ -371,8 +372,8 @@ func TestConfirmar(t *testing.T) {
 	}
 }
 
-// 0004, R-25: quien pierde su grupo.json empieza con la misma alta de antes, y otro lo vuelve a
-// traer a un grupo que aún contaba con él.
+// 0004, R-25: whoever loses their grupo.json starts with the same joining as before, and another
+// one brings it back to a group that still counted on it.
 func TestConfirmarGrupoPerdido(t *testing.T) {
 	r := newer(t, "a", "b", "d", "z")
 	r.linkTo("a", "b")
@@ -402,8 +403,8 @@ func TestConfirmarGrupoPerdido(t *testing.T) {
 	}
 }
 
-// 0004, R-25: lo que se confirma en un equipo sin conexión no vale para quien haya entrado
-// mientras, ni para quien haya salido y vuelto.
+// 0004, R-25: what is confirmed on a machine without a connection does not hold for whoever has
+// joined in the meantime, nor for whoever has left and come back.
 func TestConfirmarSinConexion(t *testing.T) {
 	for _, attempts := range []int{1, 2} {
 		for _, ks := range [][2]string{{"a", "b"}, {"b", "a"}} {
@@ -415,7 +416,7 @@ func TestConfirmarSinConexion(t *testing.T) {
 			r.d["c"].Adjust("c", "dias", "90")
 			r.d[one].Adjust(one, "dias", "7")
 			r.speaks("c")
-			// Con dos sin conexión, entra c, y d sale, cambia lo suyo y vuelve.
+			// With two offline, c joins, and d leaves, changes its own and comes back.
 			r.d["d"].Remove("d", Output, false)
 			r.d[one].Merge(r.d["d"])
 			r.d["d"] = r.d["d"].Drain("d")

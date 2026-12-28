@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// casaNueva es un equipo sin trun: una carpeta personal vacía.
+// newHomeDir is a machine without trun: an empty home folder.
 func newHomeDir(t *testing.T, fakes map[string]string) (home string, runScript func(url string) output) {
 	home = t.TempDir()
 	bin := t.TempDir()
@@ -38,7 +38,7 @@ func files(d string) (r []string) {
 	return r
 }
 
-// CA-1 (la parte de la línea) y CA-16.
+// CA-1 (the part about the line) and CA-16.
 func TestInstalarConUnaLinea(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
@@ -74,7 +74,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
 		t.Error("tocó los ajustes del agente")
 	}
-	// Otra vez, con configuración propia y un trun más nuevo: no se toca nada.
+	// Again, with a configuration of its own and a newer trun: nothing is touched.
 	os.WriteFile(filepath.Join(home, ".trun", "config.toml"), []byte("# mía\n"), 0o600)
 	os.WriteFile(filepath.Join(home, ".local/bin/trun"), []byte("#!/bin/sh\necho trun 9.0.0+1\n"), 0o755)
 	if r = install(url); r.code != 0 || !strings.Contains(r.out, "más nuevo") {
@@ -85,7 +85,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 		t.Errorf("cambió lo que ya había: %q", b)
 	}
 
-	// Lo que no puede ser, lo dice y no deja nada.
+	// What cannot be is said, and nothing is left behind.
 	for what, x := range map[string]struct {
 		fakes map[string]string
 		text  string
@@ -100,7 +100,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 		}
 	}
 
-	// Cortada a la mitad: el guion, y el programa.
+	// Cut halfway: the script, and the program.
 	for _, cuts := range []string{"/instalar", "/trun-"} {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 			o, err := http.Get(url + q.URL.Path)
@@ -125,12 +125,12 @@ func TestInstalarConUnaLinea(t *testing.T) {
 		s.Close()
 	}
 
-	// De otra cuenta, no se sirve.
+	// From another account, it is not served.
 	a.write(filepath.Join(a.ts, "quien"), `{"Node":{"StableID":"z","Name":"ajeno.y.","User":2},"UserProfile":{"ID":2}}`)
 	if r, err := http.Get(url + "/instalar"); err == nil {
 		t.Errorf("servida a otra cuenta: %d", r.StatusCode)
 	}
-	// Ni por la wifi, aunque el puerto esté abierto en todas las redes.
+	// Nor over the Wi-Fi, even if the port is open on every network.
 	d := freshHome(t, "x", "y")
 	d.linkTo("x", "y")
 	x, err := net.Dial("tcp", fmt.Sprintf("[::1]:%d", d.eq["x"].port))

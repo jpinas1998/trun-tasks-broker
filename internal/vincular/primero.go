@@ -17,8 +17,8 @@ import (
 	"trun/internal/red"
 )
 
-// Presentacion es lo que un equipo de tu cuenta dice de sí mismo en el primer
-// contacto, antes del «sí».
+// Introduction is what a machine of your account says of itself on the first contact, before the
+// "yes".
 type Introduction struct {
 	Protocol int           `json:"protocolo"`
 	Version  string        `json:"version"`
@@ -28,7 +28,7 @@ type Introduction struct {
 	Closed   bool          `json:"cerrado,omitempty"`
 }
 
-// Situación de un equipo de la cuenta (R-4).
+// Situation of a machine of the account (R-4).
 const (
 	InWifi      = "wifi"
 	InTailscale = "tailscale"
@@ -40,23 +40,23 @@ const (
 	Closed      = "cerrado"
 )
 
-// Vecino es un equipo de tu cuenta que se puede vincular.
+// Neighbour is a machine of your account that can be linked.
 type Neighbour struct {
-	ID           string   `json:"id"` // en Tailscale
+	ID           string   `json:"id"` // in Tailscale
 	Name         string   `json:"nombre"`
 	System       string   `json:"sistema"`
 	State        string   `json:"estado"`
 	Key          string   `json:"clave,omitempty"`
 	Version      string   `json:"version,omitempty"`
-	WithNotice   []string `json:"con,omitempty"` // los que ya tiene vinculados: entrarían también
+	WithNotice   []string `json:"con,omitempty"` // the ones it already has linked: they would join too
 	introduction *Introduction
 	peerNode     network.PeerNode
 }
 
 func (v Neighbour) CanBe() bool { return v.State == InWifi || v.State == InTailscale }
 
-// Vecinos mira qué equipos tienes y cómo está cada uno. falta dice el paso que hay que
-// dar antes, si lo hay (R-5).
+// Neighbours looks at which machines you have and how each one is. missing says the step to be
+// taken first, if there is one (R-5).
 func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing string) {
 	c := g.Account(ctx)
 	if c.Missing != "" {
@@ -71,7 +71,7 @@ func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing strin
 		vs[i] = Neighbour{ID: n.ID, Name: n.Name, System: n.System, State: Off, peerNode: n}
 		v := &vs[i]
 		for _, e := range doc.Members(g.yo) {
-			// Uno reinstalado contesta con otra clave: entonces se puede volver a vincular.
+			// A reinstalled one answers with another key: then it can be linked again.
 			if n.ID != "" && e.Card.V.PeerNode == n.ID {
 				v.State, v.Key, v.Name = Linked, e.Key, names[e.Key]
 			}
@@ -93,8 +93,8 @@ func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing strin
 				v.State = Off
 				return
 			}
-			// O ya no lo tiene, y este equipo aún no se había enterado: también se puede
-			// volver a vincular.
+			// Or it no longer has it, and this machine had not found out yet: it can be linked
+			// again too.
 			v.Key, v.Version, v.introduction = key, p.Version, p
 			if v.State != Linked {
 				v.Name = p.Name
@@ -179,15 +179,15 @@ func (g *Manager) introduceItself() *Introduction {
 	return &Introduction{Protocol: Protocol, Version: g.Version, Name: g.m.Doc.Names(g.yo)[g.yo], Doc: g.m.Doc.Clone(), Local: g.local, Closed: g.m.Closed}
 }
 
-// Previo dice quiénes quedarán juntos y de quién serán los ajustes, sin cambiar nada
-// (R-9).
+// Previous says which ones will end up together and whose the settings will be, without changing
+// anything (R-9).
 func (g *Manager) Previous(vs []Neighbour) group.Previous {
 	d := g.Doc()
 	p, _ := g.previous(d, vs)
 	return p
 }
 
-// manda dice de quién quedarán el orden y los ajustes.
+// leads says whose order and settings will stay.
 func (g *Manager) leads(d *group.Doc, vs []Neighbour) string {
 	cs := []group.Candidate{{Key: g.yo, Doc: d}}
 	for _, v := range vs {
@@ -224,31 +224,31 @@ func (g *Manager) previous(d *group.Doc, vs []Neighbour) (group.Previous, []stri
 	return r, order
 }
 
-// Fases por las que pasa cada equipo al vincularlo.
+// Phases each machine goes through when it is being linked.
 const (
 	PhaseConnecting = "conectando"
-	PhaseWaiting    = "espera" // alguien tiene que aceptarlo allí
+	PhaseWaiting    = "espera" // somebody has to accept it there
 	PhaseLinking    = "vinculando"
 	PhaseTrying     = "probando"
 	PhaseDone       = "hecho"
 	PhaseFailed     = "fallo"
 )
 
-// Paso es el progreso de un equipo.
+// Step is the progress of one machine.
 type Step struct {
 	ID        string `json:"id"`
 	Name      string `json:"nombre"`
 	Phase     string `json:"fase"`
-	Detail    string `json:"detalle,omitempty"` // por qué falló y qué hacer
+	Detail    string `json:"detalle,omitempty"` // why it failed and what to do
 	Network   string `json:"red,omitempty"`
 	MS        int64  `json:"ms,omitempty"`
 	Notice    string `json:"aviso,omitempty"`
 	Key       string `json:"clave,omitempty"`
-	Different bool   `json:"distinta,omitempty"` // otra versión de trun
+	Different bool   `json:"distinta,omitempty"` // another version of trun
 }
 
-// Vincular une los equipos elegidos, cada uno por su cuenta (R-11). Vuelve cuando
-// todos han terminado; cancelar ctx deja los que ya lo hicieron.
+// Link links the chosen machines, each one on its own (R-11). It returns when all of them have
+// finished; cancelling ctx leaves the ones that were already done.
 func (g *Manager) Link(ctx context.Context, vs []Neighbour, progress func(Step)) []Step {
 	r := make([]Step, len(vs))
 	d := g.Doc()
@@ -273,7 +273,7 @@ func (g *Manager) Link(ctx context.Context, vs []Neighbour, progress func(Step))
 	return r
 }
 
-// eleccion es lo que se confirmó con el «sí».
+// choice is what was confirmed with the "yes".
 type choice struct {
 	doc   *group.Doc
 	vs    []Neighbour
@@ -310,7 +310,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 	defer e.Close()
 	defer context.AfterFunc(ctx, func() { e.Close() })()
 	p.Key = e.Key
-	if g.togetherOnes(ctx, e.Key, v) { // ya entró con otro de los marcados, o se repite para probar
+	if g.togetherOnes(ctx, e.Key, v) { // it already came in with another of the ticked ones, or it is repeated to try
 		return g.tryIt(ctx, e.Key, p, progress)
 	}
 	pr := g.introduceItself()
@@ -363,7 +363,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 		return err
 	}
 	phase(PhaseLinking)
-	select { // de una en una: cada una parte del grupo que dejó la anterior
+	select { // one at a time: each one starts from the group the previous one left
 	case g.one <- struct{}{}:
 	case <-ctx.Done():
 		return errCancelled
@@ -376,7 +376,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 		g.mu.Lock()
 		joinedTo, _ = group.Join(g.m.Doc, own, g.yo, e.Key, id, time.Now().UnixMilli(), said.leads)
 		g.adopt(joinedTo)
-		g.m.Closed = false // vincular desde aquí vuelve a abrirlo (R-10)
+		g.m.Closed = false // linking from here opens it again (R-10)
 		g.save()
 		g.mu.Unlock()
 		var m Msj
@@ -385,8 +385,9 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 			err = e.Receive(&m, channel.Silence)
 		}
 		if err != nil {
-			// No se sabe si el otro llegó a guardarlo: se deshace, y si lo hizo se
-			// enterará al hablar (R-11: el que falla no deja nada a medias).
+			// It is not known whether the other one got to store it: it is undone, and if it did
+			// it will find out when they talk (R-11: the one that fails leaves nothing half
+			// done).
 			g.replace(func(m *memory) { m.Doc.Undo(id) })
 			return explain(ctx, err, v.Name)
 		}
@@ -397,8 +398,9 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 	return g.tryIt(ctx, e.Key, p, progress)
 }
 
-// juntos dice si los dos se tienen ya en su grupo. Si solo lo cree este, hay que volver
-// a vincularlo; antes se da un momento a que le llegue lo que se acaba de vincular.
+// togetherOnes says whether both already have each other in their group. If only this one
+// believes so, it has to be linked again; first it is given a moment for what has just been
+// linked to reach it.
 func (g *Manager) togetherOnes(ctx context.Context, key string, v Neighbour) bool {
 	for i := 0; g.Doc().Member(g.yo, key) != nil; i++ {
 		if g.Situation(key).Connected {
@@ -416,9 +418,9 @@ func (g *Manager) togetherOnes(ctx context.Context, key string, v Neighbour) boo
 	return false
 }
 
-// entraConOtro vigila si el equipo al que se espera entra mientras tanto con otro de los
-// elegidos: entonces ya no hay que aceptarlo allí. La función que devuelve deja de
-// vigilar y dice si ha pasado.
+// entersWithAnother watches whether the awaited machine comes in meanwhile with another of the
+// chosen ones: then it no longer has to be accepted there. The function it returns stops
+// watching and says whether that happened.
 func (g *Manager) entersWithAnother(e *channel.Conn) func() bool {
 	end, this, ends := make(chan struct{}), false, make(chan struct{})
 	go func() {
@@ -432,7 +434,7 @@ func (g *Manager) entersWithAnother(e *channel.Conn) func() bool {
 			case <-t.C:
 				if g.Doc().Member(g.yo, e.Key) != nil && g.Situation(e.Key).Connected {
 					this = true
-					e.Close() // al cortar, allí se retira la pregunta
+					e.Close() // when it is cut off, the question is withdrawn there
 					return
 				}
 			}
@@ -442,8 +444,8 @@ func (g *Manager) entersWithAnother(e *channel.Conn) func() bool {
 	return func() bool { once(); <-ends; return this }
 }
 
-// loDicho comprueba que lo que va a entrar es lo que se enseñó antes del «sí» (R-9): el
-// otro pudo vincularse o cambiar mientras tanto.
+// whatWasSaid checks that what is about to join is what was shown before the "yes" (R-9): the
+// other one may have been linked or changed in the meantime.
 func (g *Manager) whatWasSaid(v Neighbour, said choice, own *group.Doc) error {
 	if v.introduction == nil {
 		return nil
@@ -487,14 +489,16 @@ func follow(e *channel.Conn, end chan struct{}) {
 	}
 }
 
-// probar espera a la conexión de verdad, la del servicio, y dice por qué red va (R-12).
+// tryIt waits for the real connection, the service's, and says which network it goes over
+// (R-12).
 func (g *Manager) tryIt(ctx context.Context, key string, p *Step, progress func(Step)) error {
 	p.Phase, p.Name = PhaseTrying, g.Doc().Names(g.yo)[key]
 	progress(*p)
 	limit := time.Now().Add(12 * time.Second)
 	for {
 		s := g.Situation(key)
-		// Si sale por Tailscale, se da un momento a que el otro lado abra por la wifi.
+		// If it comes out over Tailscale, the other side is given a moment to open over the
+		// Wi-Fi.
 		if s.Connected && s.Latency > 0 && (s.Network == network.Wifi || time.Until(limit) < 8*time.Second) {
 			p.Phase, p.Network, p.MS, p.Notice, p.Different = PhaseDone, s.Network, max(1, s.Latency.Milliseconds()), TailscaleCause(s), s.Version != g.Version
 			return nil
@@ -504,7 +508,7 @@ func (g *Manager) tryIt(ctx context.Context, key string, p *Step, progress func(
 			return nil
 		}
 		select {
-		case <-ctx.Done(): // ya está vinculado: cancelar solo deja de esperar
+		case <-ctx.Done(): // it is already linked: cancelling only stops waiting
 			p.Phase = PhaseDone
 			return nil
 		case <-time.After(100 * time.Millisecond):
@@ -512,7 +516,7 @@ func (g *Manager) tryIt(ctx context.Context, key string, p *Step, progress func(
 	}
 }
 
-// CausaTailscale explica por qué no se va por la wifi estando los dos en ella.
+// TailscaleCause explains why it does not go over the Wi-Fi when both are on it.
 func TailscaleCause(s Situation) string {
 	if s.Network != network.Tailscale || !s.SameWifi {
 		return ""
@@ -523,7 +527,7 @@ func TailscaleCause(s Situation) string {
 	return "Los dos están en la misma wifi y aun así va por Tailscale. Mira el cortafuegos de los dos equipos, el permiso «Red local» si uno es un Mac, o si la wifi aísla a sus equipos."
 }
 
-// primero atiende el primer contacto de un equipo de la misma cuenta, por Tailscale.
+// first serves the first contact of a machine of the same account, over Tailscale.
 func (g *Manager) first(e *channel.Conn) {
 	defer e.Close()
 	var m Msj
@@ -556,7 +560,7 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 	end := make(chan struct{})
 	defer close(end)
 	go follow(e, end)
-	name := e.PeerNode.Name // el de Tailscale: no se puede fingir
+	name := e.PeerNode.Name // Tailscale's: it cannot be faked
 	if name == "" {
 		name = p.Name
 	}
@@ -598,11 +602,11 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 	g.share(true)
 }
 
-// preguntar espera a que una persona lo acepte en este equipo.
+// query waits for a person to accept it on this machine.
 func (g *Manager) query(e *channel.Conn, name string) bool {
 	id, s := random(6), &LinkRequest{Key: e.Key, Name: name, since: time.Now(), response: make(chan bool, 1)}
 	g.mu.Lock()
-	for k, v := range g.askedOnes { // la misma, repetida: vale la última
+	for k, v := range g.askedOnes { // the same one, repeated: the last one counts
 		if v.Key == e.Key {
 			delete(g.askedOnes, k)
 			v.response <- false
@@ -622,7 +626,8 @@ func (g *Manager) query(e *channel.Conn, name string) bool {
 	if e.Send(Msj{T: "espera"}) != nil {
 		return false
 	}
-	// Mientras tanto el otro manda señales de vida: si cancela, se retira la pregunta.
+	// In the meantime the other one sends signs of life: if it cancels, the question is
+	// withdrawn.
 	se := make(chan struct{})
 	go func() {
 		defer close(se)
@@ -638,7 +643,7 @@ func (g *Manager) query(e *channel.Conn, name string) bool {
 	}()
 	select {
 	case si := <-s.response:
-		_ = e.SetReadDeadline(time.Now()) // que el lector suelte la conexión
+		_ = e.SetReadDeadline(time.Now()) // let the reader release the connection
 		<-se
 		_ = e.SetReadDeadline(time.Time{})
 		return si

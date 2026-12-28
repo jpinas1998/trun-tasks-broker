@@ -1,5 +1,5 @@
-// Package cliente es el comando `trun`: pide turno a trund, ejecuta el trabajo
-// y devuelve su salida y su exit code sin alterarlos (4.1).
+// Package client is the `trun` command: it asks trund for a turn, runs the job and returns its
+// output and its exit code without altering them (4.1).
 package client
 
 import (
@@ -51,15 +51,15 @@ const (
 type Options struct {
 	Cores       int
 	Timeout     time.Duration
-	MaxWait     time.Duration // <0 = sin límite
+	MaxWait     time.Duration // <0 = no limit
 	Local       bool
-	Reason      string // por qué --local (RF-08)
+	Reason      string // why --local (RF-08)
 	Host        string
 	NoRewrite   bool
 	DryRun      bool
 	JSON        bool
 	Quiet       bool
-	CommandLine bool // `trun -- x`: no buscar una tarea con ese nombre
+	CommandLine bool // `trun -- x`: do not look for a task with that name
 }
 
 type execution struct {
@@ -68,10 +68,10 @@ type execution struct {
 	cfg        config.Global
 	projConfig *config.Project
 	cwd        string
-	vars       []string // VAR=valor delante del comando
+	vars       []string // VAR=value before the command
 	argv       []string
 	original   string
-	relaunched history.Relaunch // para lanzarlo otra vez desde el panel
+	relaunched history.Relaunch // to launch it again from the panel
 	class      profile.Class
 	requires   []string
 	censor     *text.Censor
@@ -80,40 +80,40 @@ type execution struct {
 	agent      bool
 	keystrokes keyboard
 
-	// Para poder correr en otro equipo (salir.go)
+	// To be able to run on another machine (salir.go)
 	repo     repo.Repo
 	root     string
 	origin   mirror.Origin
 	taskName string
-	repeats  bool // se puede lanzar dos veces: un test, un build, o un script que lo dice (R-25)
-	others   int  // cuántos equipos más hay
+	repeats  bool // it can be launched twice: a test, a build, or a script that says so (R-25)
+	others   int  // how many other machines there are
 	ped      daemon.Request
 	staying  staying
-	quiet    bool // la entrada es una tubería que aún no ha dicho nada
+	quiet    bool // the input is a pipe that has not said anything yet
 	deps     []profile.Dependency
-	outputs  []string // relativas a la raíz
-	known    bool     // las salidas las sabe trun; no las declara el proyecto
+	outputs  []string // relative to the root
+	known    bool     // trun knows the outputs; the project does not declare them
 	reports  []string
-	blindly  bool              // sale sin saber qué ficheros deja: se cuentan todos
-	alias    map[string]string // otras formas de nombrar el proyecto en el comando
+	blindly  bool              // it leaves without knowing which files it leaves behind: all of them are listed
+	alias    map[string]string // other ways of naming the project in the command
 
-	// Lo que va pasando (vueltas.go)
+	// What goes on happening (vueltas.go)
 	id             int
 	noTrund        error
-	lost           bool // se perdió trund
+	lost           bool // trund was lost
 	waited         time.Duration
 	cuttings       int
-	notHere        bool   // aquí no se podría repetir: falta algo
-	earlier        *round // la de otro equipo que se está comprobando aquí
-	pending        *round // la última que no pudo correr, por si no hay otra
+	notHere        bool   // it could not be repeated here: something is missing
+	earlier        *round // the one from another machine that is being checked here
+	pending        *round // the last one that could not run, in case there is no other
 	relaunchedFrom string
 	repeatedFrom   string
-	fallback       string // por qué corrió aquí si debía salir
+	fallback       string // why it ran here if it was meant to leave
 	remarks        []string
 	journey        []history.Stage
 }
 
-// Ejecutar lanza un comando o una tarea y devuelve el exit code.
+// Execute launches a command or a task and returns the exit code.
 func Execute(o Options, args []string) int {
 	e := &execution{o: o, s: NewOutput(o.JSON, o.Quiet), agent: strings.HasPrefix(origin(), "agente"), terminal: process.MyTerminal()}
 	e.cwd, _ = os.Getwd()
@@ -152,7 +152,7 @@ func Execute(o Options, args []string) int {
 
 	e.signalsOf = make(chan os.Signal, 8)
 	signal.Notify(e.signalsOf, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) // que un `| head` no nos mate a medias
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) // a `| head` must not kill us halfway
 	switch {
 	case o.DryRun:
 		signal.Reset()
@@ -165,7 +165,7 @@ func Execute(o Options, args []string) int {
 	return e.enqueue()
 }
 
-// situar dice de qué proyecto es el comando y qué carpeta habría que copiar.
+// locate says which project the command belongs to and which folder would have to be copied.
 func (e *execution) locate() {
 	e.repo = repo.De(e.cwd)
 	if !e.repo.HasGit() && e.projConfig != nil {
@@ -173,14 +173,14 @@ func (e *execution) locate() {
 	}
 	e.root = e.repo.Root
 	if r, err := filepath.EvalSymlinks(e.cwd); err == nil {
-		e.cwd = r // la raíz ya viene sin enlaces: las rutas tienen que casar
+		e.cwd = r // the root already comes without links: the paths have to match
 	}
 	e.origin = mirror.Origin{Root: e.root, Store: config.Path("objetos", mirror.Fingerprint(e.root)+".git")}
 	if e.repo.HasGit() {
 		e.origin.Common = e.repo.Common
 	}
 	if e.projConfig != nil {
-		for _, i := range e.projConfig.Copy.Include { // en .trun.toml son relativos a su carpeta
+		for _, i := range e.projConfig.Copy.Include { // in .trun.toml they are relative to its folder
 			if rel, err := filepath.Rel(e.root, filepath.Join(resolvedDir(e.projConfig.Root), i)); err == nil && filepath.IsLocal(rel) {
 				e.origin.Include = append(e.origin.Include, filepath.ToSlash(rel))
 			}
@@ -196,7 +196,7 @@ func resolvedDir(d string) string {
 	return d
 }
 
-// tarea sustituye el nombre por su comando de .trun.toml (RF-33).
+// task replaces the name with its command from .trun.toml (RF-33).
 func (e *execution) task(t config.Task, rules []profile.Rule) int {
 	name, args := e.argv[0], e.argv[1:]
 	if i := slices.Index(args, "--"); i >= 0 {
@@ -262,7 +262,7 @@ func (e *execution) requested() int {
 	if e.o.Cores > 0 {
 		n = e.o.Cores
 	}
-	return max(1, n) // cada equipo lo recorta a lo que tiene
+	return max(1, n) // each machine trims it to what it has
 }
 
 func (e *execution) petitionMsg(t string) daemon.Msg {
@@ -275,7 +275,8 @@ func (e *execution) petitionMsg(t string) daemon.Msg {
 		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
 }
 
-// Lo que pone el panel al relanzar: no es del trabajo, así que no pasa a su entorno.
+// What the panel sets when relaunching: it does not belong to the job, so it does not go into
+// its environment.
 const (
 	envOrigin = "TRUN_ORIGEN"
 	envCard   = "TRUN_FICHA"
@@ -283,8 +284,8 @@ const (
 
 var card, launcher = unsetVar(envCard), unsetVar(envOrigin)
 
-// callar: a uno relanzado desde el panel nadie lo lee por stderr en cuanto está en la cola, y
-// quien se lo dio es trund: si se reinicia, escribir ahí lo mataría (0004, R-9).
+// hush: nobody reads the stderr of a job relaunched from the panel once it is in the queue, and
+// whoever gave it is trund: if it restarts, writing there would kill it (0004, R-9).
 func hush() {
 	if card == "" {
 		return
@@ -302,8 +303,8 @@ func unsetVar(n string) string {
 	return v
 }
 
-// args son las opciones como se escribieron, menos el motivo de --local: son para lanzarlo
-// otra vez desde el panel, y eso lo hace una persona.
+// args are the options as they were written, minus the reason for --local: they are for
+// launching it again from the panel, and a person does that.
 func (o Options) args() (r []string) {
 	seg := func(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) }
 	if o.Cores > 0 {
@@ -349,8 +350,8 @@ func (e *execution) final(n int) []string {
 	return e.class.Adjust(e.argv, n)
 }
 
-// entorno prepara las variables del trabajo (RF-27). Lo que el usuario escribió
-// delante del comando manda sobre lo de trun.
+// environ prepares the job's variables (RF-27). What the user wrote before the command takes
+// precedence over trun's.
 func (e *execution) environ(id, n int) []string {
 	v := []string{envJob + "=" + strconv.Itoa(id), envCores + "=" + strconv.Itoa(n), "PYTEST_XDIST_AUTO_NUM_WORKERS=" + strconv.Itoa(n),
 		"DJANGO_TEST_PROCESSES=" + strconv.Itoa(n)}
@@ -405,7 +406,7 @@ func (e *execution) dryRun() int {
 	return 0
 }
 
-// anidado: ya estamos dentro de un trabajo admitido (RF-12).
+// nested: we are already inside an admitted job (RF-12).
 func (e *execution) nested() int {
 	n, err := strconv.Atoi(os.Getenv(envCores))
 	if err != nil || n < 1 {
@@ -427,8 +428,8 @@ func (e *execution) nested() int {
 	return code
 }
 
-// interactivo: servidores de desarrollo y modos watch no ocupan turno, porque
-// no terminan nunca. Solo se les baja la prioridad.
+// interactive: development servers and watch modes take no turn, because they never end. Only
+// their priority is lowered.
 func (e *execution) interactive() int {
 	if e.o.Host != "" && !strings.EqualFold(e.o.Host, system.Name()) {
 		if r, err := Ask(daemon.Msg{T: "hello", Host: e.o.Host}); err != nil || r.Away {
@@ -440,7 +441,7 @@ func (e *execution) interactive() int {
 		return code
 	}
 	l := system.Limiting(e.cfg.SO, 0, 1, os.Getpid())
-	if runtime.GOOS != "darwin" { // un cgroup de 1 núcleo ahogaría al servidor
+	if runtime.GOOS != "darwin" { // a cgroup of 1 core would choke the server
 		l = system.Limit{TextLine: fmt.Sprintf("nice %d", e.cfg.SO.Nice), Prefix: []string{"nice", "-n", strconv.Itoa(e.cfg.SO.Nice)}}
 	}
 	e.s.phase("ejecucion", fields{"perfil": e.class.Name, "limite_so": l.TextLine}, "▶ interactivo · sin cola · %s", l.TextLine)
@@ -474,7 +475,7 @@ func listen(c *Connection) <-chan response {
 	return ch
 }
 
-// correrAqui ejecuta en este equipo un trabajo que ya tiene sitio.
+// runHere runs on this machine a job that already has room.
 func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) *round {
 	argv := e.final(m.Cores)
 	p := &round{adm: m, began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
@@ -506,7 +507,7 @@ func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, wai
 	return p
 }
 
-// deAlta es con lo que se vuelve a contar a trund un trabajo que ya tenía sitio, si se reinicia.
+// reRegister is what a job that already had room is told to trund again with, if it restarts.
 func (e *execution) reRegister(p *round, path string, waits time.Duration) *daemon.Msg {
 	sol, m := e.petitionMsg("run"), p.adm
 	t := sol.Job
@@ -516,14 +517,14 @@ func (e *execution) reRegister(p *round, path string, waits time.Duration) *daem
 	return &sol
 }
 
-// enlace mantiene informado a trund mientras corre el comando. Si trund se
-// reinicia, el trabajo sigue y se vuelve a dar de alta.
+// conn keeps trund informed while the command runs. If trund restarts, the job goes on and
+// registers again.
 type conn struct {
 	c         *Connection
 	sol       *daemon.Msg
 	cancelJob chan struct{}
-	end       chan struct{} // el comando terminó
-	released  chan struct{} // vigilar ya no usa c
+	end       chan struct{} // the command ended
+	released  chan struct{} // watch no longer uses c
 }
 
 func (l *conn) watch(ch <-chan response) {
@@ -555,7 +556,7 @@ func (l *conn) watch(ch <-chan response) {
 			}
 			l.sol.Adopt = true
 			if c.Send(*l.sol) == nil {
-				*l.c, ch = *c, listen(c) // quien lo lanzó sigue con la misma conexión
+				*l.c, ch = *c, listen(c) // whoever launched it goes on with the same connection
 				break
 			}
 			c.Close()
@@ -563,7 +564,7 @@ func (l *conn) watch(ch <-chan response) {
 	}
 }
 
-// cerrar deja la conexión para quien lanzó el trabajo.
+// shut leaves the connection to whoever launched the job.
 func (l *conn) shut() {
 	close(l.end)
 	if l.sol.PID > 0 {
@@ -571,8 +572,8 @@ func (l *conn) shut() {
 	}
 }
 
-// correr lanza el comando y espera a que acabe, atendiendo señales, timeout y
-// cancelación.
+// runCmd launches the command and waits for it to end, attending to signals, timeout and
+// cancellation.
 func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan struct{}, onStart func(int)) (code int, state string) {
 	restore := func() {}
 	defer func() { restore() }()
@@ -602,7 +603,7 @@ func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan s
 			code = p.Code()
 			switch {
 			case state == "timeout":
-				proc.Terminate(p.Cmd.Process.Pid, 0) // nietos que sobrevivieran a su padre
+				proc.Terminate(p.Cmd.Process.Pid, 0) // grandchildren that outlived their parent
 				return ExitTimeout, state
 			case state != "":
 				proc.Terminate(p.Cmd.Process.Pid, 0)
@@ -636,8 +637,8 @@ func (e *execution) registry(path string) (io.Writer, func()) {
 
 var numbers = regexp.MustCompile(`[0-9]+`)
 
-// analizar lee el final del registro: los resúmenes siempre van al final. La huella es la
-// de la salida sin colores ni números, que cambian de una vez a otra.
+// parse reads the end of the log: summaries always come at the end. The fingerprint is that of
+// the output without colours or numbers, which change from one time to another.
 func (e *execution) parse(id int) (r *outcome.Digest, fingerprint string) {
 	f, err := os.Open(config.Path("logs", fmt.Sprintf("%d.log", id)))
 	if err != nil {
@@ -714,8 +715,8 @@ func (e *execution) digest(p *round) {
 	}
 }
 
-// sinDaemon ejecuta en local con prioridad baja cuando trund no responde: trun
-// nunca debe dejar bloqueado a un agente (RF-11, RNF-06).
+// noDaemon runs locally with low priority when trund does not answer: trun must never leave an
+// agent blocked (RF-11, RNF-06).
 func (e *execution) noDaemon() int {
 	switch {
 	case e.o.Host != "" && e.ped.Here == "":
@@ -761,14 +762,14 @@ func (e *execution) noDaemon() int {
 	return code
 }
 
-// teclado reparte lo que se escribe en el terminal: un solo lector para toda la vida del
-// proceso, porque una lectura a medias se quedaría con la primera tecla de la siguiente.
+// keyboard hands out what is typed in the terminal: a single reader for the whole life of the
+// process, because a read left halfway would keep the first key of the next one.
 type keyboard struct {
 	once sync.Once
 	a    atomic.Pointer[func([]byte)]
 }
 
-// crudo pasa cada tecla al comando, Ctrl-C incluido, hasta que se restaura.
+// raw passes every key to the command, Ctrl-C included, until it is restored.
 func (e *execution) raw(a func([]byte)) (restore func()) {
 	comesBack := process.RawMode()
 	e.keystrokes.a.Store(&a)

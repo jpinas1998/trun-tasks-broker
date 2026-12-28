@@ -9,12 +9,12 @@ import (
 
 	"trun/internal/cliente"
 	"trun/internal/daemon"
-	_ "trun/internal/panel" // las pantallas que sirve trund
+	_ "trun/internal/panel" // the screens trund serves
 	"trun/internal/texto"
 )
 
-// abrirPanel es `trun panel` (0004, R-1): solo para una persona, con un código que vale una
-// vez y durante medio minuto.
+// openPanel is `trun panel` (0004, R-1): only for a person, with a code that is good once and
+// for half a minute.
 func openPanel(a []string, _ bool) int {
 	if len(a) > 0 {
 		return usage("`trun panel` no lleva argumentos")
@@ -36,7 +36,7 @@ func openPanel(a []string, _ bool) int {
 		go func() { end <- c.Wait() }()
 		select {
 		case err = <-end:
-		case <-time.After(2 * time.Second): // sigue abriéndolo
+		case <-time.After(2 * time.Second): // it keeps opening it
 		}
 		if err == nil {
 			fmt.Println("Panel abierto en el navegador.")
@@ -49,8 +49,8 @@ func openPanel(a []string, _ bool) int {
 	return 0
 }
 
-// trasLimpieza: guardar menos días borra, así que lo confirma una persona (0004, R-25).
-// Hasta entonces se sigue limpiando como antes.
+// afterCleanup: keeping fewer days deletes, so a person confirms it (0004, R-25). Until then it
+// goes on cleaning as before.
 func afterCleanup() int {
 	var s daemon.SurplusOnes
 	if err := client.Action("sobran", nil, &s); err != nil || !s.Removal {

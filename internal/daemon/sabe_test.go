@@ -23,19 +23,20 @@ func TestSabe(t *testing.T) {
 	if s.trial(other).Past {
 		t.Error("otro comando del mismo runner no está estrenado")
 	}
-	// Que pasen otros no dice nada de este, ni la batería entera.
+	// Others passing says nothing about this one, nor does the whole suite.
 	s.note(Learned{Project: "web", Fingerprint: "h3", Runner: "pytest", Good: true}, now)
 	if s.trial(other).Past || s.trial(&Request{Project: "api", Fingerprint: "h1", Runner: "pytest"}).Past {
 		t.Error("solo cuenta ese comando en ese proyecto")
 	}
-	// La de un solo comando no toca lo que se sabe de los demás, y caben varias.
+	// The one for a single command does not touch what is known about the others, and several
+	// fit.
 	for _, h := range []string{"x1", "x2", "x1"} {
 		s.note(Learned{Project: "web", Fingerprint: h, Runner: "pytest", Mark: &plan.Mark{Project: "web", Fingerprint: h, Only: true, Runner: "pytest"}}, now)
 	}
 	if !s.trial(p).Past || len(s.Marks) != 2 {
 		t.Errorf("%+v", s.Marks)
 	}
-	// Una marca borra lo que se sabía de ese runner, caduca en un día y se guarda en disco.
+	// A mark deletes what was known about that runner, expires in a day and is stored on disk.
 	s.note(Learned{Project: "web", Runner: "pytest", Mark: &plan.Mark{Project: "web", Runner: "pytest", Reason: "falla"}}, now)
 	s.note(Learned{Project: "web", Mark: &plan.Mark{Project: "web", Missing: "flutter", Reason: "no tiene flutter"}}, now)
 	if s.trial(p).Past {
@@ -62,8 +63,8 @@ func TestSabe(t *testing.T) {
 	if len(s.Marks) != 0 {
 		t.Error("«Volver a probar» quita las marcas del proyecto")
 	}
-	// Lo que los equipos no anuncian nadie sabe cuándo aparece: la marca dura un día, o hasta
-	// que un comando que lo usa pasa allí.
+	// Nobody knows when something machines do not announce shows up: the mark lasts a day, or
+	// until a command that uses it passes there.
 	add := func() {
 		s.note(Learned{Project: "web", Mark: &plan.Mark{Project: "web", Missing: "cargo-nextest"}}, now)
 	}
@@ -78,7 +79,7 @@ func TestSabe(t *testing.T) {
 	if len(s.Marks) != 0 {
 		t.Error("si allí ya va, la marca sobra")
 	}
-	// La de unos tests se va si ese mismo comando pasa, aunque sea con otro lockfile.
+	// The one for some tests goes away if that same command passes, even with another lockfile.
 	s.note(Learned{Project: "web", Runner: "pytest", Mark: &plan.Mark{Project: "web", Runner: "pytest", Fingerprint: "h1"}}, now)
 	if s.note(Learned{Project: "web", Runner: "pytest", Fingerprint: "h2", Good: true}, now); len(s.Marks) != 1 {
 		t.Error("que pase otro comando no la quita")
@@ -86,14 +87,14 @@ func TestSabe(t *testing.T) {
 	if s.note(Learned{Project: "web", Runner: "pytest", Fingerprint: "h1", Good: true}, now); len(s.Marks) != 0 {
 		t.Error("ese comando ya pasa")
 	}
-	// Repetir la misma marca no la duplica.
+	// Repeating the same mark does not duplicate it.
 	for range 3 {
 		s.note(Learned{Project: "web", Runner: "pytest", Mark: &plan.Mark{Project: "web", Runner: "pytest"}}, now)
 	}
 	if len(s.Marks) != 1 {
 		t.Errorf("%d marcas iguales", len(s.Marks))
 	}
-	// No crece sin fin.
+	// It does not grow for ever.
 	for i := range maxPast + 50 {
 		s.note(Learned{Project: "p", Runner: "x", Fingerprint: time.Duration(i).String(), Good: true}, now.Add(time.Duration(i)))
 	}

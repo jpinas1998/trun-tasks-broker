@@ -17,7 +17,7 @@ func newOne(budget int) (*Plan, *Machine) {
 	return p, m
 }
 
-// grupo: nuc, pc y este (mac), en ese orden.
+// group: nuc, pc and this one (mac), in that order.
 func group(nuc, pc, mac int) (p *Plan, n, c, m *Machine) {
 	p = &Plan{U: Thresholds{High: 85, Low: 70}, Waits: 10 * time.Minute}
 	n = &Machine{Key: "nuc", Name: "nuc", Budget: nuc, Capabilities: map[string]string{"linux": "", "node": "20.9.0"}}
@@ -47,7 +47,7 @@ func waits(t *testing.T, got []*Job, want ...int) {
 	}
 }
 
-// va encola y dice a qué equipo se manda; los de fuera contestan que sí.
+// queues a job and says which machine it is sent to; the others always accept.
 func va(t *testing.T, p *Plan, x *Job) string {
 	t.Helper()
 	p.Enqueue(x)
@@ -82,7 +82,7 @@ func TestCores(t *testing.T) { // RF-14
 	waits(t, p.Evaluate(t0), 3)
 }
 
-func TestHysteresis(t *testing.T) { // RF-15 y RF-17
+func TestHysteresis(t *testing.T) { // RF-15 and RF-17
 	p, m := newOne(6)
 	p.Enqueue(tr(1, "a", 2))
 	waits(t, p.Evaluate(t0), 1)
@@ -103,7 +103,7 @@ func TestHysteresis(t *testing.T) { // RF-15 y RF-17
 	c := tr(3, "c", 4)
 	p.Enqueue(c)
 	p.Enqueue(tr(4, "d", 4))
-	waits(t, p.Evaluate(t0), 3) // sin nada en marcha entra uno, con 1 núcleo
+	waits(t, p.Evaluate(t0), 3) // with nothing running one gets in, with 1 core
 	if c.Granted != 1 {
 		t.Errorf("concedidos %d", c.Granted)
 	}
@@ -119,7 +119,7 @@ func TestSpacing(t *testing.T) { // RF-16
 	waits(t, p.Evaluate(t0.Add(1500*time.Millisecond)), 2)
 }
 
-func TestProject(t *testing.T) { // RF-18 y RF-19
+func TestProject(t *testing.T) { // RF-18 and RF-19
 	p, _ := newOne(6)
 	a, b := tr(1, "a", 2), tr(2, "a", 2)
 	b.Folder = "a-2"
@@ -155,7 +155,7 @@ func TestNobodyOvertakesByCapacity(t *testing.T) {
 	if e := p.Evaluate(t0); len(e) != 2 || e[0].ID != 3 {
 		t.Errorf("subir no adelantó: %v", ids(e))
 	}
-	p, _ = newOne(2) // el primero espera a que pase la separación: el segundo, detrás
+	p, _ = newOne(2) // the first one waits for the spacing to pass: the second, behind it
 	p.U.Spacing = time.Second
 	p.Enqueue(tr(1, "a", 1))
 	p.Evaluate(t0)
@@ -178,10 +178,10 @@ func TestPause(t *testing.T) { // RF-21
 	waits(t, p.Evaluate(t0), 2)
 }
 
-// CA-1: en mi orden, el primero que puede dárselo todo.
+// CA-1: in my order, the first one that can give it everything.
 func TestInMyOrder(t *testing.T) {
 	p, _, _, _ := group(12, 6, 6)
-	p.U.Spacing = 1500 * time.Millisecond // la pausa no cambia el orden
+	p.U.Spacing = 1500 * time.Millisecond // the pause does not change the order
 	for i, q := range []string{"nuc", "nuc", "nuc", "pc", "mac"} {
 		if m := va(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
 			t.Errorf("el %d va a %s, no a %s", i+1, m, q)
@@ -193,12 +193,12 @@ func TestInMyOrder(t *testing.T) {
 			t.Errorf("el %d va a %s, no a %s", i+1, m, q)
 		}
 	}
-	// Si ninguno puede con todo, el primero con algo libre.
+	// If none can give it everything, the first one with something free.
 	p, _, _, _ = group(2, 3, 3)
 	if m := va(t, p, tr(1, "a", 4)); m != "nuc" {
 		t.Error(m)
 	}
-	// El primero está ocupado con cosas suyas: va al segundo.
+	// The first one is busy with its own work: it goes to the second.
 	p, n, _, _ := group(4, 4, 4)
 	n.Guests = []*Job{{Origin: "pc", ID: 9, Project: "z", Folder: "pc:z", Granted: 3}}
 	if m := va(t, p, tr(1, "a", 4)); m != "pc" {
@@ -223,7 +223,7 @@ func TestToFreest(t *testing.T) {
 	}
 }
 
-// CA-8: en otro equipo, una copia no se comparte aunque el proyecto admita varios.
+// CA-8: on another machine a copy is not shared, even if the project allows several at once.
 func TestOneAtATimePerCopy(t *testing.T) {
 	p, n, _, _ := group(8, 0, 8)
 	a, b, c := tr(1, "a", 1), tr(2, "a", 1), tr(3, "a", 1)
@@ -239,7 +239,7 @@ func TestOneAtATimePerCopy(t *testing.T) {
 	}
 }
 
-// CA-10, CA-40: herramientas, marcas y qué pasa si todos están marcados.
+// CA-10, CA-40: tools, marks and what happens when every machine is marked.
 func TestToolsAndMarks(t *testing.T) {
 	p, n, c, _ := group(8, 8, 8)
 	f := tr(1, "app", 2)
@@ -247,7 +247,7 @@ func TestToolsAndMarks(t *testing.T) {
 	if m := va(t, p, f); m != "pc" {
 		t.Error(m)
 	}
-	x := tr(2, "otra", 2) // nadie la tiene: corre aquí y falla como sin trun
+	x := tr(2, "otra", 2) // nobody has it: it runs here and fails as it would without trun
 	x.Tools = []string{"ruby"}
 	if m := va(t, p, x); m != "mac" {
 		t.Error(m)
@@ -271,7 +271,7 @@ func TestToolsAndMarks(t *testing.T) {
 	if n.Marks[0].holds(web(5), nil, t0.Add(2*time.Hour)) {
 		t.Error("la marca no caduca")
 	}
-	// Todos los que pueden están marcados: al primero, no aquí ni a esperar.
+	// Every machine that can is marked: to the first one, not here and not waiting.
 	c.Marks = []Mark{{Project: "app", Reason: "flutter pub get falla", Lock: ""}}
 	p.Remove(Key{"", 1})
 	g := tr(6, "app", 2)
@@ -279,7 +279,7 @@ func TestToolsAndMarks(t *testing.T) {
 	if m := va(t, p, g); m != "pc" {
 		t.Error(m)
 	}
-	// La herramienta que faltaba aparece: la marca se va sola.
+	// The missing tool shows up: the mark goes away on its own.
 	mk := Mark{Project: "a", Missing: "uv"}
 	if y := tr(7, "a", 1); !mk.holds(y, nil, t0) || mk.holds(y, map[string]string{"uv": ""}, t0) {
 		t.Error("marca de herramienta")
@@ -302,7 +302,7 @@ func TestVersions(t *testing.T) { // RF-46
 	}
 }
 
-// CA-17 y CA-35: «Usar» apagado.
+// CA-17 and CA-35: "Use" switched off.
 func TestUse(t *testing.T) {
 	p, n, c, m := group(4, 4, 4)
 	m.SwitchedOff, n.SwitchedOff = true, true
@@ -314,7 +314,7 @@ func TestUse(t *testing.T) {
 	if q := va(t, p, x); q != "mac" || x.Notice == "" || !x.Last {
 		t.Errorf("%s %q", q, x.Notice)
 	}
-	// El único que puede tiene «Usar» apagado y no es este: se espera y se dice.
+	// The only one that can has "Use" switched off and is not this one: it waits and says so.
 	p, _, c, _ = group(4, 4, 4)
 	c.SwitchedOff = true
 	y := tr(3, "c", 1)
@@ -322,14 +322,14 @@ func TestUse(t *testing.T) {
 	if q := va(t, p, y); q != "espera" || !strings.Contains(y.Reason, "pc («Usar» está apagado)") {
 		t.Errorf("%s %q", q, y.Reason)
 	}
-	p.Enqueue(tr(4, "d", 1)) // los demás avanzan
+	p.Enqueue(tr(4, "d", 1)) // the others move on
 	if s := p.Evaluate(t0.Add(time.Minute)); !slices.Equal(ids(s), []int{4}) {
 		t.Error(ids(s))
 	}
 	if s := p.Evaluate(t0.Add(11 * time.Minute)); len(s) != 1 || s[0].End != NoReply {
 		t.Errorf("%+v", s)
 	}
-	// Pero con --host va igual.
+	// But with --host it goes anyway.
 	z := tr(5, "e", 1)
 	z.Host = "pc"
 	if q := va(t, p, z); q != "pc" {
@@ -337,7 +337,7 @@ func TestUse(t *testing.T) {
 	}
 }
 
-// CA-18 y CA-22: los demás sin conexión.
+// CA-18 and CA-22: the others offline.
 func TestOffline(t *testing.T) {
 	p, n, c, _ := group(4, 4, 4)
 	n.NotTaking, c.NotTaking = "sin conexión", "otra versión de trun"
@@ -368,7 +368,7 @@ func TestShortStays(t *testing.T) {
 	if q := va(t, p, a); q != "mac" {
 		t.Error(q)
 	}
-	if q := va(t, p, b); q != "nuc" { // aquí ya no hay sitio
+	if q := va(t, p, b); q != "nuc" { // no room left here
 		t.Error(q)
 	}
 }
@@ -406,7 +406,7 @@ func TestForbidAndWarn(t *testing.T) {
 	}
 }
 
-// CA-20: cada equipo decide sobre sí mismo; el que recibe un no pasa al siguiente.
+// CA-20: each machine decides about itself; the job that gets a no moves on to the next one.
 func TestCede(t *testing.T) {
 	p, m := newOne(4)
 	m.Key = "nuc"
@@ -430,7 +430,7 @@ func TestCede(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	p.Remove(Key{"a", 1})
-	p.Enqueue(tr(1, "mío", 4)) // lo suyo, que ya esperaba, va antes
+	p.Enqueue(tr(1, "mío", 4)) // its own job, which was already waiting, goes first
 	p.Evaluate(t0.Add(1500 * time.Millisecond))
 	if c := p.Cede(de("c", 1, 1), t0.Add(1600*time.Millisecond)); c.Cores != 0 || c.Cause.Cause != CauseTurn {
 		t.Errorf("%+v", c)
@@ -459,7 +459,7 @@ func TestCede(t *testing.T) {
 	}
 }
 
-// R-24: lo que se corta vuelve a la cola el primero y no va al mismo sitio.
+// R-24: a job that was cut off goes back to the front of the queue and not to the same place.
 func TestRequeue(t *testing.T) {
 	p, _, _, _ := group(2, 2, 2)
 	a := tr(1, "a", 2)
@@ -476,8 +476,8 @@ func TestRequeue(t *testing.T) {
 	}
 }
 
-// CA-40: si todos están marcados se prueba en el primero, y si allí vuelve a faltar algo
-// se acaba; y CA-27: comprobar aquí lo que aquí no se puede, tampoco.
+// CA-40: if every machine is marked it is tried on the first, and if something is missing there
+// again it ends; and CA-27: nor is it checked here when it cannot run here.
 func TestNoOtherLeft(t *testing.T) {
 	p, n, c, m := group(4, 4, 4)
 	c.Marks = []Mark{{Project: "a", Reason: "falla la instalación"}}
@@ -491,7 +491,8 @@ func TestNoOtherLeft(t *testing.T) {
 	if s := p.Evaluate(t0); len(s) != 1 || s[0].End != NoOther {
 		t.Errorf("%+v", s)
 	}
-	// Falta algo en uno sin marcar y el otro está marcado: no se va a él. Aquí sí, si se puede.
+	// Something is missing on an unmarked one and the other is marked: it does not go there.
+	// Here it does, if it can.
 	n.Marks, c.Marks = nil, []Mark{{Project: "b"}}
 	m.Marks = []Mark{{Project: "b"}}
 	b := tr(2, "b", 1)
@@ -515,11 +516,11 @@ func TestNoOtherLeft(t *testing.T) {
 		t.Error(q)
 	}
 	y := tr(4, "d", 1)
-	y.Recheck, m.SwitchedOff = true, true // con «Usar» apagado se comprueba igual, y se avisa
+	y.Recheck, m.SwitchedOff = true, true // with "Use" switched off it is checked anyway, with a warning
 	if q := va(t, p, y); q != "mac" || y.Notice == "" || y.Last {
 		t.Errorf("%s %q %v", q, y.Notice, y.Last)
 	}
-	m.SwitchedOff = false // con la CPU ocupada, también: con un núcleo, si no hay nada más en marcha
+	m.SwitchedOff = false // with a busy CPU too: with one core, if nothing else is running
 	p.Remove(y.key())
 	p.MeasureCPU(m, 100)
 	z := tr(5, "e", 4)
@@ -529,8 +530,8 @@ func TestNoOtherLeft(t *testing.T) {
 	}
 }
 
-// Con cualquier secuencia: nunca se pasa del presupuesto, nunca hay dos
-// trabajos del mismo proyecto en un equipo y todo termina ejecutándose.
+// With any sequence: the budget is never exceeded, a machine never runs two jobs of the same
+// project and everything ends up running.
 func TestInvariants(t *testing.T) {
 	for seed := range 200 {
 		r := rand.New(rand.NewSource(int64(seed)))
@@ -597,7 +598,7 @@ func TestInvariants(t *testing.T) {
 	}
 }
 
-// Quien lanza sabe por qué no fue al primero de su orden.
+// Whoever launches it knows why it did not go to the first machine of their order.
 func TestWhyNotTheFirst(t *testing.T) {
 	for what, c := range map[string]struct {
 		add    func(p *Plan, n *Machine, x *Job)
@@ -625,8 +626,8 @@ func TestWhyNotTheFirst(t *testing.T) {
 	}
 }
 
-// R-7 y R-20: las marcas son para mandar trabajo a otro equipo. En el que lo lanza vale lo
-// que salga, y si solo queda él, corre en él.
+// R-7 and R-20: marks are for sending work to another machine. On the one that launches it the
+// result counts, and if it is the only one left, it runs there.
 func TestOwnMark(t *testing.T) {
 	p, n, c, m := group(8, 8, 8)
 	for _, x := range []*Machine{n, c, m} {
@@ -637,7 +638,7 @@ func TestOwnMark(t *testing.T) {
 	}
 }
 
-// R-7: un programa que aquí falta y nadie anuncia puede estar en otro.
+// R-7: a program that is missing here and that nobody announces may be on another machine.
 func TestProgramMissingHere(t *testing.T) {
 	p, n, c, _ := group(8, 8, 8)
 	x := tr(1, "a", 2)
@@ -647,12 +648,12 @@ func TestProgramMissingHere(t *testing.T) {
 	}
 	p.Remove(Key{ID: 1})
 	n.NotTaking, c.SwitchedOff = "sin conexión", true
-	y := tr(2, "a", 2) // nadie que probar: falla aquí y ahora, como sin trun
+	y := tr(2, "a", 2) // nobody to try: it fails here and now, as it would without trun
 	y.NotHere = "pyetst"
 	if va(t, p, y) != "mac" || !strings.Contains(y.Assigned, "aquí falta pyetst") {
 		t.Errorf("%s: %s", y.Machine, y.Assigned)
 	}
-	z := tr(3, "b", 2) // ya se probó en otro
+	z := tr(3, "b", 2) // already tried on another one
 	z.NotHere, z.Avoid = "pyetst", map[string]string{"nuc": "no tiene pyetst"}
 	if va(t, p, z) != NoOther {
 		t.Errorf("%s: %s", z.Machine, z.Reason)
@@ -665,7 +666,7 @@ func TestProgramMissingHere(t *testing.T) {
 	}
 }
 
-// R-7: con --max-wait, el máximo es el suyo.
+// R-7: with --max-wait, the maximum is the job's own.
 func TestOwnLimit(t *testing.T) {
 	for _, own := range []bool{false, true} {
 		p, n, c, _ := group(8, 8, 8)
@@ -682,7 +683,7 @@ func TestOwnLimit(t *testing.T) {
 	}
 }
 
-// R-5 y R-8: lo que no puede salir corre aquí aunque «Usar» esté apagado, y se dice.
+// R-5 and R-8: what cannot leave runs here even with "Use" switched off, and it is said.
 func TestCannotLeave(t *testing.T) {
 	p, _, _, m := group(8, 8, 8)
 	m.SwitchedOff = true
@@ -703,7 +704,7 @@ func TestCannotLeave(t *testing.T) {
 	}
 }
 
-// R-22: si falló la copia, el motivo es ese y no el sitio.
+// R-22: if the copy failed, that is the reason, not the lack of room.
 func TestWhyAvoided(t *testing.T) {
 	p, _, _, _ := group(8, 8, 8)
 	x := tr(1, "a", 2)

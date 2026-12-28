@@ -24,20 +24,20 @@ import (
 	"trun/internal/copia"
 )
 
-const TRoots = 'R' // ejecutor → quien lanza: qué carpetas y ficheros vuelven
+const TRoots = 'R' // executor → whoever launches: which folders and files come back
 
 const maxReport = 64 << 20
 
-// deNext es lo que `next build` conserva de su carpeta: su caché y lo del servidor de
-// desarrollo, que puede estar en marcha. Ni viene de allí ni se quita aquí.
+// ofNext is what `next build` keeps of its folder: its cache and what belongs to the development
+// server, which may be running. It neither comes from there nor is removed here.
 var ofNext = []string{"cache", "dev", "lock"}
 
 func doesNotReturn(rel string) bool {
 	return path.Base(path.Dir("/"+rel)) == ".next" && slices.Contains(ofNext, path.Base(rel))
 }
 
-// devolver manda las salidas y los informes que existan (R-18). De una carpeta que ha
-// declarado la persona va solo lo que el trabajo ha creado o cambiado: lo demás ya lo tiene.
+// giveBack sends the outputs and reports that exist (R-18). Of a folder the person has declared
+// only what the job has created or changed goes: they already have the rest.
 func (e *executor) giveBack(ctx context.Context) error {
 	var roots, reports []string
 	add := func(pattern string, isReport bool) {
@@ -65,7 +65,7 @@ func (e *executor) giveBack(ctx context.Context) error {
 	for _, s := range e.o.Reports {
 		add(s, true)
 	}
-	// Un informe dentro de una carpeta que también vuelve iría dos veces.
+	// A report inside a folder that also comes back would go twice.
 	all := slices.Compact(slices.Sorted(slices.Values(roots)))
 	roots = slices.DeleteFunc(slices.Clone(all), func(r string) bool {
 		return slices.ContainsFunc(all, func(o string) bool { return o != r && insideOf(r, o) })
@@ -81,8 +81,8 @@ func (e *executor) giveBack(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	// Las dependencias que se instalaron allí son de allí. Las que haya puesto el build dentro
-	// de su salida, como `.next/standalone`, sí son resultado.
+	// The dependencies installed there belong there. Those the build has put inside its output,
+	// like `.next/standalone`, are indeed a result.
 	deps := map[string]bool{}
 	for _, n := range e.d.OfInstall() {
 		deps[n] = strings.HasSuffix(n, "/") && mirror.IsCache(n)
@@ -113,7 +113,7 @@ func literalGlob(n string) string {
 func (e *executor) pack(w *tar.Writer, root string, reports []string, equal, deps map[string]bool) error {
 	return filepath.WalkDir(filepath.Join(e.folder, filepath.FromSlash(root)), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil // un fichero que desaparece mientras se empaqueta
+			return nil // a file that disappears while it is being packed
 		}
 		rel, _ := filepath.Rel(e.folder, path)
 		rel = filepath.ToSlash(rel)
@@ -168,7 +168,7 @@ func (e *executor) pack(w *tar.Writer, root string, reports []string, equal, dep
 			return err
 		}
 		n, err := io.Copy(w, io.LimitReader(f, h.Size))
-		if err == nil && n < h.Size { // encogió mientras se leía
+		if err == nil && n < h.Size { // it shrank while being read
 			_, err = io.CopyN(w, zeros{}, h.Size-n)
 		}
 		return err
@@ -179,9 +179,9 @@ type zeros struct{}
 
 func (zeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
 
-// conRutasDeAqui cambia en un informe las rutas de la copia por las de quien lanza.
+// withPathsFromHere changes in a report the paths of the copy for those of whoever launches.
 func (e *executor) withPathsFromHere(path string, b []byte) []byte {
-	if bytes.HasPrefix(b, []byte("SQLite format 3\x00")) { // los datos de coverage.py
+	if bytes.HasPrefix(b, []byte("SQLite format 3\x00")) { // coverage.py's data
 		if n, err := e.inCoverage(b); err == nil {
 			return n
 		}
@@ -217,30 +217,30 @@ func (e *executor) inCoverage(b []byte) ([]byte, error) {
 	return os.ReadFile(f)
 }
 
-// Recogido es lo que ha vuelto. Se guarda aparte hasta que se sabe que ese resultado vale:
-// si hay que repetirlo aquí, el proyecto no se ha tocado.
+// Collected is what has come back. It is kept apart until it is known that the result counts: if
+// it has to be repeated here, the project has not been touched.
 type Collected struct {
-	Roots     []string // lo que ha venido
-	LeftAlone []string // lo que git sigue y no se ha tocado
-	Touched   []string // lo que ha cambiado aquí mientras tanto, que tampoco se pisa
-	Guest     string   // un programa de otro sistema que ha venido
-	Error     error    // no se pudo escribir aquí
+	Roots     []string // what has come
+	LeftAlone []string // what git tracks and has not been touched
+	Touched   []string // what has changed here in the meantime, which is not overwritten either
+	Guest     string   // a program from another system that has come
+	Error     error    // it could not be written here
 
 	root   string
-	apart  string // dentro del proyecto, para que ponerlo sea solo cambiarlo de sitio
+	apart  string // inside the project, so that putting it in place is only moving it
 	whole  bool
 	before Before
 	goOn   map[string]bool
 }
 
-// Antes es cómo estaba aquí, al salir el trabajo, lo que puede volver.
+// Before is how what may come back was here when the job left.
 type Before map[string]string
 
 func asIs(i fs.FileInfo) string {
 	return fmt.Sprint(i.ModTime().UnixNano(), i.Size(), i.Mode())
 }
 
-// Mirar apunta cómo está lo que hay en esas rutas.
+// Look records how what is in those paths is.
 func Look(root string, patterns []string) Before {
 	a := Before{}
 	for _, p := range patterns {
@@ -264,7 +264,8 @@ func Look(root string, patterns []string) Before {
 	return a
 }
 
-// recoger guarda aparte lo que vuelve. siguen dice qué ficheros sigue git: no se tocan.
+// collect keeps apart what comes back. tracked says which files git tracks: they are not
+// touched.
 func collect(root string, roots []string, whole bool, before Before, stillGoing func([]string) ([]string, error), r io.Reader) (collected Collected, err error) {
 	collected = Collected{root: root, whole: whole, before: before, goOn: map[string]bool{}}
 	if stillGoing != nil {
@@ -286,13 +287,13 @@ func collect(root string, roots []string, whole bool, before Before, stillGoing 
 			collected.Roots = append(collected.Roots, x)
 		}
 	}
-	base, err := os.OpenRoot(root) // nada de lo que llegue puede escribir fuera
+	base, err := os.OpenRoot(root) // nothing that arrives can write outside
 	if err != nil {
 		return collected, err
 	}
 	defer base.Close()
 	remains, _ := filepath.Glob(filepath.Join(literalGlob(root), ".trun-[0-9]*"))
-	for _, x := range remains { // lo que dejara uno que murió a medias
+	for _, x := range remains { // what one that died halfway may have left
 		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(x), ".trun-"))
 		if err == nil && (n == os.Getpid() || syscall.Kill(n, 0) == syscall.ESRCH) {
 			_ = base.RemoveAll(filepath.Base(x))
@@ -302,7 +303,7 @@ func collect(root string, roots []string, whole bool, before Before, stillGoing 
 	if err := base.Mkdir(collected.apart, 0o700); err != nil {
 		return collected, err
 	}
-	if err := base.WriteFile(collected.apart+"/.gitignore", []byte("*\n"), 0o600); err != nil { // git no la ve
+	if err := base.WriteFile(collected.apart+"/.gitignore", []byte("*\n"), 0o600); err != nil { // git does not see it
 		return collected, err
 	}
 	t := tar.NewReader(r)
@@ -357,7 +358,7 @@ func (r *Collected) somethingLeft(x string) bool {
 	return false
 }
 
-// Tirar borra lo que ha venido, si no se ha puesto en su sitio.
+// Discard deletes what has come, if it has not been put in its place.
 func (r *Collected) Discard() {
 	if r.apart == "" {
 		return
@@ -369,9 +370,9 @@ func (r *Collected) Discard() {
 	r.apart = ""
 }
 
-// Poner deja en el proyecto lo que ha venido. Una carpeta que trun sabe que genera ese
-// comando sustituye entera a la que había; en una declarada solo cambia lo que el trabajo
-// creó o cambió, y nunca lo que se haya tocado aquí mientras tanto (R-18).
+// Put leaves in the project what has come. A folder trun knows that command generates replaces
+// the previous one whole; in a declared one only what the job created or changed is changed, and
+// never what has been touched here in the meantime (R-18).
 func (r *Collected) Put() error {
 	if r.apart == "" {
 		return nil
@@ -423,12 +424,12 @@ func (r *Collected) Put() error {
 	return nil
 }
 
-// cambiar pone la carpeta o el fichero nuevo en el sitio del viejo, con lo que se conserva.
+// replace puts the new folder or file in the place of the old one, with what is kept.
 func replace(base *os.Root, x, newOne string) error {
-	if _, err := base.Lstat(x + "/.git"); err == nil { // apareció mientras corría
+	if _, err := base.Lstat(x + "/.git"); err == nil { // it showed up while running
 		return fmt.Errorf("%s es un repositorio: no se sustituye", x)
 	}
-	old := newOne + "-viejo" // con lo que ha venido: se borra con ello
+	old := newOne + "-viejo" // with what has come: it is deleted with it
 	if _, err := base.Lstat(x); err == nil {
 		if err := base.Rename(x, old); err != nil {
 			return err
@@ -446,7 +447,7 @@ func replace(base *os.Root, x, newOne string) error {
 	return nil
 }
 
-// cabeza recuerda los primeros bytes de lo que pasa.
+// headLine remembers the first bytes of what goes through.
 type headLine struct {
 	w io.Writer
 	b []byte
@@ -459,7 +460,7 @@ func (c *headLine) Write(b []byte) (int, error) {
 	return c.w.Write(b)
 }
 
-// deOtroSistema reconoce un programa que aquí no se puede ejecutar.
+// fromOtherSystem recognises a program that cannot be run here.
 func fromOtherSystem(b []byte) bool {
 	if len(b) < 4 {
 		return false

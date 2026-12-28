@@ -9,19 +9,19 @@ import (
 	"trun/internal/historial"
 )
 
-// Este fichero lleva a cada equipo lo que los demás han terminado y lo último que se supo
-// de los que no están (0004, R-3).
+// This file takes to each machine what the others have finished and the last thing known about
+// the ones that are not there (0004, R-3).
 
 const digestBatch = 200
 
-// Un equipo dice «hay terminados» y los demás le piden desde el último que tienen: así da
-// lo mismo cuántos se pierdan por el camino.
+// A machine says "there are finished jobs" and the others ask it from the last one they have:
+// that way it does not matter how many get lost on the way.
 type digests struct {
 	Jobs []history.Job `json:"trabajos"`
 	More bool          `json:"mas,omitempty"`
 }
 
-// anunciar avisa a los demás de que hay un trabajo más en el historial. Sin d.mu.
+// announce tells the others that there is one more job in the history. Without d.mu.
 func (d *Daemon) announce() {
 	if d.network == nil || d.hist == nil {
 		return
@@ -50,7 +50,8 @@ func (d *Daemon) giveDigests(key string, turn int64) {
 	_ = d.network.Send(key, "resumenes", digests{ts, len(ts) == digestBatch})
 }
 
-// guardaDesde: lo que gasta más CPU se mira en 7 días, aunque la salida se borre antes.
+// keepsSince: what spends the most CPU is looked at over 7 days, even if the output is deleted
+// earlier.
 func (d *Daemon) keepsSince() time.Time {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -64,7 +65,7 @@ func (d *Daemon) digestsArrive(key string, r digests) {
 		skew = l.skew
 	}
 	d.mu.Unlock()
-	if skew != 0 { // su reloj no va con el de aquí
+	if skew != 0 { // its clock does not match the one here
 		for i := range r.Jobs {
 			t := &r.Jobs[i]
 			t.QueuedAt, t.StartedAt, t.End = t.QueuedAt.Add(skew), t.StartedAt.Add(skew), t.End.Add(skew)
@@ -82,8 +83,8 @@ func (d *Daemon) digestsArrive(key string, r digests) {
 	}
 }
 
-// saleDelGrupo: a este equipo lo han desvinculado, o ha salido él. Los demás conservan sus
-// resúmenes, y él borra los de ellos (R-23).
+// leavesGroup: this machine has been unlinked, or it has left. The others keep its digests, and
+// it deletes theirs (R-23).
 func (d *Daemon) leavesGroup() {
 	if d.hist != nil {
 		if err := d.hist.ForgetPeers(); err != nil {
@@ -95,7 +96,7 @@ func (d *Daemon) leavesGroup() {
 	d.mu.Unlock()
 }
 
-// Lo último que se supo de cada equipo, por si trund se reinicia con alguno sin conexión.
+// The last thing known about each machine, in case trund restarts with one of them offline.
 
 type seenOne struct {
 	State MachineState `json:"estado"`
@@ -114,7 +115,7 @@ func (d *Daemon) readSeen() {
 	}
 }
 
-// guardarVistos con d.mu tomado.
+// saveSeen with d.mu held.
 func (d *Daemon) saveSeen() {
 	if d.network == nil {
 		return
@@ -134,7 +135,7 @@ func (d *Daemon) saveSeen() {
 	}
 }
 
-// lanzados son los trabajos de este equipo que están en cola o en marcha. Con d.mu tomado.
+// launched are the jobs of this machine that are queued or running. With d.mu held.
 func (d *Daemon) launched() []Launched {
 	r := []Launched{}
 	one := func(t *job) Launched {
@@ -155,14 +156,14 @@ func (d *Daemon) launched() []Launched {
 	return r
 }
 
-// apuntarCPU guarda la media de cada minuto de la última hora. Con d.mu tomado.
+// noteCPU stores the average of each minute of the last hour. With d.mu held.
 func (d *Daemon) noteCPU(c float64, now time.Time) {
 	const minutes = 60
 	h := &d.hour
 	if m := now.Unix() / 60; m != h.minute {
 		if h.n > 0 {
 			h.halves = append(h.halves, int(h.sum/float64(h.n)+0.5))
-			for i := h.minute + 1; i < m && len(h.halves) < 2*minutes; i++ { // el equipo estuvo dormido
+			for i := h.minute + 1; i < m && len(h.halves) < 2*minutes; i++ { // the machine was asleep
 				h.halves = append(h.halves, -1)
 			}
 			h.halves = h.halves[max(0, len(h.halves)-minutes):]
@@ -180,7 +181,7 @@ type cpuHour struct {
 	n      int
 }
 
-// ponerExtras añade lo que solo usa el panel. Con d.mu tomado.
+// setExtras adds what only the panel uses. With d.mu held.
 func (d *Daemon) setExtras(e *MachineState) {
 	e.LaunchedJobs, e.CPUHour, e.Cleanup, e.Claude, e.Startup, e.NoSession = d.launched(), d.hour.halves, d.cleanup, d.claude, d.starts, d.noSession
 	e.RAM, e.RAMUsed = float64(d.ram[0]>>20)/1024, float64(d.ram[1]>>20)/1024

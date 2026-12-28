@@ -15,7 +15,7 @@ import (
 	"trun/internal/texto"
 )
 
-// orden es `trun order [equipo…] [--free]` (0003, R-1).
+// order is `trun order [machine…] [--free]` (0003, R-1).
 func order(a []string, js bool) int {
 	freePort := slices.Contains(a, "--free")
 	ns := slices.DeleteFunc(slices.Clone(a), func(s string) bool { return s == "--free" })
@@ -29,7 +29,7 @@ func order(a []string, js bool) int {
 		if freePort {
 			mode = group.ToFreest
 		}
-		var peers []string // nil: solo cambia el modo
+		var peers []string // nil: it only changes the mode
 		if len(ns) > 0 {
 			peers = ns
 		}
@@ -72,7 +72,7 @@ func orderText(e *daemon.State) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// usar es `trun drain` y `trun undrain` (R-5).
+// use is `trun drain` and `trun undrain` (R-5).
 func use(si bool) func([]string, bool) int {
 	return func(a []string, _ bool) int {
 		if len(a) != 1 {
@@ -90,7 +90,7 @@ func use(si bool) func([]string, bool) int {
 	}
 }
 
-// desatascar es `trun unlock <equipo>` (RF-56).
+// unstick is `trun unlock <machine>` (RF-56).
 func unstick(a []string, _ bool) int {
 	if len(a) != 1 {
 		return usage("se usa `trun unlock <equipo>`")
@@ -107,7 +107,7 @@ func unstick(a []string, _ bool) int {
 	return 0
 }
 
-// limpiar es `trun prune` (R-15). Borra, así que lo pide una persona.
+// clean is `trun prune` (R-15). It deletes, so a person asks for it.
 func clean([]string, bool) int {
 	if !client.Person() {
 		return onlyPerson("prune")
@@ -124,7 +124,7 @@ func clean([]string, bool) int {
 	return 0
 }
 
-// cancelar acepta un trabajo de este equipo (12) o de otro (NucBox/12).
+// cancelJob accepts a job of this machine (12) or of another (NucBox/12).
 func cancelJob(a []string, _ bool) int {
 	if len(a) == 0 {
 		return usage("falta el número del trabajo")
@@ -144,7 +144,7 @@ func cancelJob(a []string, _ bool) int {
 	return 0
 }
 
-// ejecutor es la orden interna con la que trund corre un trabajo de otro equipo.
+// executor is the internal command trund runs a job from another machine with.
 func executor([]string, bool) int {
 	if err := remote.Execute(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)

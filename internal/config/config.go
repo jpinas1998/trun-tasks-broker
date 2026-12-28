@@ -1,5 +1,5 @@
-// Package config lee la configuración global (~/.trun/config.toml) y la de cada
-// repo (.trun.toml). La del repo sobrescribe a la global (sección 6 de la spec).
+// Package config reads the global configuration (~/.trun/config.toml) and that of each repo
+// (.trun.toml). The repo's overrides the global one (section 6 of the spec).
 package config
 
 import (
@@ -18,13 +18,13 @@ import (
 )
 
 type Admission struct {
-	Budget          any     `toml:"presupuesto"` // fracción (0.75) o número entero de núcleos
+	Budget          any     `toml:"presupuesto"` // fraction (0.75) or whole number of cores
 	CPUHigh         float64 `toml:"cpu_high"`
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
 	Concurrency     any     `toml:"concurrencia"` // "repo" | "worktree" | N
 	LocalPreference float64 `toml:"local_preference_s"`
-	MachineWaitS    float64 `toml:"espera_equipo_s"` // a un equipo que no recibe y es el único que puede
+	MachineWaitS    float64 `toml:"espera_equipo_s"` // for a machine that is not taking jobs and is the only one that can
 }
 
 type SO struct {
@@ -38,7 +38,7 @@ type SO struct {
 type Cleanup struct {
 	WorkTTLDays int     `toml:"work_ttl_days"`
 	LogTTLDays  int     `toml:"log_ttl_days"`
-	MinFreeGB   float64 `toml:"min_free_gb"` // con menos disco, no recibe trabajos de otros
+	MinFreeGB   float64 `toml:"min_free_gb"` // with less disk, it takes no jobs from others
 }
 
 type Watchdog struct {
@@ -53,19 +53,19 @@ type Panel struct {
 }
 
 type Network struct {
-	Port int `toml:"puerto"` // el mismo en todos los equipos
+	Port int `toml:"puerto"` // the same on every machine
 }
 
-// Perfil es una regla que reconoce un tipo de comando (RF-31). Los punteros
-// distinguen "no definido" de "a cero" al combinar niveles.
+// Profile is a rule that recognises a kind of command (RF-31). Pointers tell "not defined" from
+// "zero" when levels are combined.
 type Profile struct {
 	Patterns      []string `toml:"patrones"`
 	Cores         *int     `toml:"nucleos"`
 	Remote        *bool    `toml:"remoto"`
 	Requires      []string `toml:"requiere"`
 	LocalFallback string   `toml:"vuelta_a_local"`
-	Outputs       []string `toml:"salidas"` // nil: no lo dice; vacío: ninguna
-	Repeat        *bool    `toml:"repetir"` // un script que se puede lanzar dos veces
+	Outputs       []string `toml:"salidas"` // nil: it does not say; empty: none
+	Repeat        *bool    `toml:"repetir"` // a script that can be launched twice
 }
 
 type Task struct {
@@ -90,14 +90,14 @@ type Global struct {
 	Profiles  map[string]Profile `toml:"perfil"`
 }
 
-// Variables de tu terminal, para todos los proyectos (0003, R-8 y R-13).
+// Variables of your terminal, for every project (0003, R-8 and R-13).
 type Variables struct {
 	Travel   []string `toml:"variables"`
-	StayHere []string `toml:"se_quedan"` // con una de estas, el trabajo no sale de aquí
+	StayHere []string `toml:"se_quedan"` // with one of these, the job does not leave
 }
 
 type Project struct {
-	Root    string `toml:"-"` // directorio del .trun.toml
+	Root    string `toml:"-"` // directory of the .trun.toml
 	Project struct {
 		Name        string   `toml:"nombre"`
 		Concurrency any      `toml:"concurrencia"`
@@ -108,14 +108,14 @@ type Project struct {
 		Install   string   `toml:"instalar"`
 	} `toml:"dependencias"`
 	Copy struct {
-		Include   []string `toml:"incluir"`   // ignorados por git que sí se copian
-		Variables []string `toml:"variables"` // de tu terminal, que sí viajan
+		Include   []string `toml:"incluir"`   // ignored by git but copied
+		Variables []string `toml:"variables"` // of your terminal, and they do travel
 	} `toml:"copia"`
 	Profiles map[string]Profile `toml:"perfil"`
 	Tasks    map[string]Task    `toml:"tarea"`
 }
 
-// Dir es la carpeta de estado de trun; TRUN_HOME permite aislarla.
+// Dir is trun's state folder; TRUN_HOME isolates it.
 func Dir() string {
 	if d := os.Getenv("TRUN_HOME"); d != "" {
 		return d
@@ -140,13 +140,13 @@ func Default() Global {
 
 const (
 	file  = "config.toml"
-	valid = "config.valida.toml" // la última que valió, entera
-	seen  = "config.leida.json"  // los ajustes comunes que decía el fichero
+	valid = "config.valida.toml" // the last valid one, whole
+	seen  = "config.leida.json"  // the common settings the file had
 )
 
-// Cargar lee la configuración global. Si el fichero tiene errores, está vacío o se ha
-// borrado, devuelve la última que valió junto con el error: ni trun deja de ejecutar
-// (RNF-06) ni una errata cambia nada (0004, R-24).
+// Load reads the global configuration. If the file has errors, is empty or has been deleted, it
+// returns the last valid one together with the error: neither does trun stop running things
+// (RNF-06) nor does a typo change anything (0004, R-24).
 func Load() (Global, error) {
 	before, had := lastValid()
 	b, err := os.ReadFile(Path(file))
@@ -172,7 +172,7 @@ func lastValid() (Global, bool) {
 	return g, err == nil
 }
 
-// GuardarValida apunta la configuración en uso. Solo lo hace el servicio.
+// SaveValid records the configuration in use. Only the service does it.
 func SaveValid(g Global) error {
 	var b strings.Builder
 	if err := toml.NewEncoder(&b).Encode(g); err != nil {
@@ -186,8 +186,8 @@ func SaveValid(g Global) error {
 
 func Interpret(text string) (Global, error) { return interpret(text, Default()) }
 
-// interpretar lee texto encima de base: un ajuste que falta sigue como estaba. Los
-// perfiles y las variables son los del texto, para que se puedan quitar.
+// interpret reads text on top of base: a missing setting stays as it was. Profiles and variables
+// are those of the text, so that they can be removed.
 func interpret(text string, base Global) (Global, error) {
 	g := base
 	g.Profiles, g.Copy = nil, Variables{}
@@ -200,8 +200,8 @@ func interpret(text string, base Global) (Global, error) {
 	return g, nil
 }
 
-// enClaro dice en qué línea está el fallo y qué clave es. Lo que hay tras el «=» no se
-// repite: puede ser un secreto.
+// plainly says on which line the mistake is and which key it is. What comes after the "=" is not
+// repeated: it may be a secret.
 func plainly(err error, text string) error {
 	var p toml.ParseError
 	if !errors.As(err, &p) {
@@ -212,7 +212,7 @@ func plainly(err error, text string) error {
 	if n < 1 || n > len(ls) {
 		return err
 	}
-	for n > 1 && strings.TrimSpace(ls[n-1]) == "" { // el error es de la última con algo
+	for n > 1 && strings.TrimSpace(ls[n-1]) == "" { // the error is on the last line with something
 		n--
 	}
 	what, _, value := strings.Cut(strings.TrimSpace(ls[n-1]), "=")
@@ -286,7 +286,7 @@ func one(v string, ops ...string) bool {
 	return false
 }
 
-// Concurrencia interpreta "repo", "worktree" o un número N de trabajos por repo.
+// Concurrency interprets "repo", "worktree" or a number N of jobs per repo.
 func Concurrency(v any) (mode string, n int, err error) {
 	switch x := v.(type) {
 	case nil:
@@ -307,9 +307,8 @@ func Concurrency(v any) (mode string, n int, err error) {
 	return "repo", 1, fmt.Errorf("concurrencia: %v no es \"repo\", \"worktree\" ni un número ≥ 1", v)
 }
 
-// NucleosPresupuesto son los núcleos que esta máquina dedica a trun (RF-13).
-// Un entero son núcleos y un decimal, una fracción: `1` es un núcleo y `1.0`,
-// todos.
+// CoresBudget are the cores this machine gives to trun (RF-13). A whole number is cores and a
+// decimal, a fraction: `1` is one core and `1.0`, all of them.
 func (g Global) CoresBudget(logical int) int {
 	n := 1
 	switch p := g.Admission.Budget.(type) {
@@ -333,7 +332,7 @@ func validBudget(v any) bool {
 
 func Logical() int { return runtime.NumCPU() }
 
-// CargarProyecto busca .trun.toml desde dir hacia arriba, sin salir del repo.
+// LoadProject looks for .trun.toml from dir upwards, without leaving the repo.
 func LoadProject(dir string) (*Project, error) {
 	for d := dir; ; {
 		f := filepath.Join(d, ".trun.toml")
@@ -350,7 +349,7 @@ func LoadProject(dir string) (*Project, error) {
 			if err := validateProfiles(p.Profiles); err != nil {
 				return nil, fmt.Errorf("%s: %w", f, err)
 			}
-			for _, i := range p.Copy.Include { // nada de fuera del proyecto viaja
+			for _, i := range p.Copy.Include { // nothing from outside the project travels
 				if !filepath.IsLocal(i) {
 					return nil, fmt.Errorf("%s: copia.incluir: %q no está dentro del proyecto", f, i)
 				}
@@ -368,8 +367,7 @@ func LoadProject(dir string) (*Project, error) {
 	}
 }
 
-// Inicial es el config.toml que escribe `trun setup`, con los valores por
-// defecto a la vista.
+// Initial is the config.toml that `trun setup` writes, with the default values in sight.
 const Initial = `# Configuración de trun en esta máquina. Se puede cambiar en caliente con
 # ` + "`trun config set <sección.clave> <valor>`" + `.
 
@@ -407,8 +405,8 @@ puerto = 7878
 puerto = 7879                 # el mismo en todos los equipos
 `
 
-// EscribirAtomico sustituye un fichero sin dejarlo nunca a medias (RNF-09). Si
-// es un enlace simbólico, escribe en su destino.
+// WriteAtomic replaces a file without ever leaving it half written (RNF-09). If it is a symbolic
+// link, it writes to its target.
 func WriteAtomic(path string, data []byte, mode os.FileMode) error {
 	if r, err := filepath.EvalSymlinks(path); err == nil {
 		path = r
@@ -433,8 +431,8 @@ func WriteAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(t.Name(), path)
 }
 
-// DePartida es lo que se escribe si no hay config.toml: los ajustes que había, si se ha
-// borrado, y no los de fábrica, que irían a todos los equipos (0004, R-24).
+// Baseline is what gets written if there is no config.toml: the settings there were, if it was
+// deleted, and not the factory ones, which would go to every machine (0004, R-24).
 func Baseline() []byte {
 	if _, had := lastValid(); had {
 		if b, err := os.ReadFile(Path(valid)); err == nil {
@@ -444,13 +442,13 @@ func Baseline() []byte {
 	return []byte(Initial)
 }
 
-// Fijar cambia una clave de config.toml conservando el resto del fichero y sus
-// comentarios (RF-23). valor es un literal TOML o un texto suelto.
+// Set changes a key of config.toml keeping the rest of the file and its comments (RF-23). value
+// is a TOML literal or plain text.
 func Set(key, value string) error {
 	return SetSeveral([][2]string{{key, value}})
 }
 
-// FijarVarios cambia varias claves a la vez: valen todas o ninguna.
+// SetSeveral changes several keys at once: all of them hold or none does.
 func SetSeveral(changesList [][2]string) error {
 	defer exclusively()()
 	b, err := os.ReadFile(Path(file))
@@ -490,8 +488,9 @@ func SetSeveral(changesList [][2]string) error {
 	return WriteAtomic(Path(file), []byte(newOne), 0o600)
 }
 
-// aSolas hace esperar a otro trun que esté cambiando config.toml: se lee, se cambia y se
-// escribe entero, y a la vez uno de los dos cambios se perdería. Si no puede, sigue.
+// exclusively makes another trun that is changing config.toml wait: it is read, changed and
+// written whole, and at the same time one of the two changes would be lost. If it cannot, it
+// goes on.
 func exclusively() (release func()) {
 	_ = os.MkdirAll(Dir(), 0o700)
 	f, err := os.Open(Dir())
@@ -517,7 +516,7 @@ func literal(value string) string {
 func setIn(text, secs, k, value string) string {
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	root, inside, end := true, false, -1
-	letGo := -1 // la última «sección.clave» de antes de las secciones: también vale así
+	letGo := -1 // the last "section.key" before the sections: that is valid too
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
 		if strings.HasPrefix(t, "[") {
@@ -559,17 +558,16 @@ func setIn(text, secs, k, value string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// Valor devuelve una clave de la configuración efectiva, por ejemplo
-// admision.cpu_high.
+// ValueOf returns a key of the effective configuration, for example admision.cpu_high.
 func ValueOf(key string) (any, error) {
 	g, err := Load()
 	if err != nil {
 		return nil, err
 	}
-	// De los ajustes comunes, el que se usa: el del grupo, si trun no lo pudo escribir aquí.
+	// Of the common settings, the one in use: the group's, if trun could not write it here.
 	if usage, present := lastValid(); present {
 		says, seen, valids := g.Shared(), Seen(), usage.Shared()
-		maps.DeleteFunc(valids, func(k, _ string) bool { return says[k] != seen[k] }) // recién editado
+		maps.DeleteFunc(valids, func(k, _ string) bool { return says[k] != seen[k] }) // just edited
 		if n, err := g.Try(valids); err == nil {
 			g = n
 		}

@@ -1,4 +1,4 @@
-// Package cli interpreta la línea de comandos (sección 7.1).
+// Package cli interprets the command line (section 7.1).
 package cli
 
 import (
@@ -339,7 +339,7 @@ func logs(a []string, _ bool) int {
 	}
 	defer f.Close()
 	for {
-		finished := !r.Job.End.IsZero() // se mira antes de copiar para no perder el final
+		finished := !r.Job.End.IsZero() // it is looked at before copying so as not to lose the end
 		if _, err := io.Copy(os.Stdout, f); err != nil || !follow || finished {
 			return 0
 		}

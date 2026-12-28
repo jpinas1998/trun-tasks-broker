@@ -39,7 +39,7 @@ func (c *homeDir) dir(n string) []string {
 	return []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(c.eq[n].n.Port))}
 }
 
-// suplanta para el gestor de n y habla con su clave a mano, como un programa modificado.
+// impersonates stops n's manager and speaks with its key by hand, like a modified program.
 func (c *homeDir) impersonates(n, con string) (*channel.Conn, *channel.Identity) {
 	c.t.Helper()
 	c.drops(n, con)
@@ -57,7 +57,7 @@ func (c *homeDir) impersonates(n, con string) (*channel.Conn, *channel.Identity)
 	return e, id
 }
 
-// R-17: a quien se desvincula no le basta con decir que sigue dentro.
+// R-17: for one that is unlinked it is not enough to say that it is still in.
 func TestEchadoNoVuelveSolo(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
@@ -79,7 +79,7 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 	}
 }
 
-// CA-14 y CA-22: lo que estaba abierto se corta, y lo que pida después no se atiende.
+// CA-14 and CA-22: what was open is cut off, and what it asks for afterwards is not served.
 func TestLaBajaCortaLoAbierto(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
@@ -95,7 +95,7 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 		}
 		return e
 	}
-	e, late := open(), open() // la segunda saluda antes de la baja y pide después
+	e, late := open(), open() // the second one says hello before the removal and asks afterwards
 	e.Send(Header{Kind: "trabajo"})
 	e.Write([]byte("0"))
 	if _, err := io.ReadFull(e, one); err != nil {
@@ -108,7 +108,7 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 		t.Errorf("el trabajo abierto sigue: %v", err)
 	}
 	late.Send(Header{Kind: "trabajo"})
-	var m Msj // si a no había terminado el saludo, le contesta que ya no está
+	var m Msj // if a had not finished the hello, it answers that it no longer belongs
 	if err := late.Receive(&m, 2*time.Second); err == nil && m.T != "baja" || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("la conexión que ya había saludado sigue: %+v %v", m, err)
 	}
@@ -117,12 +117,12 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 	}
 }
 
-// R-16: a sale mientras b está dormido con la conexión abierta: se entera al volver.
+// R-16: a leaves while b is asleep with the connection open: it finds out on coming back.
 func TestSalirConElOtroDormido(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	a, dir := c.eq["a"], c.eq["b"].Dir
-	e, _ := c.impersonates("b", "a") // conectado, pero ya no contesta
+	e, _ := c.impersonates("b", "a") // connected, but it no longer answers
 	a.Remove(a.Yo(), false)
 	time.Sleep(300 * time.Millisecond)
 	e.Close()
@@ -130,7 +130,7 @@ func TestSalirConElOtroDormido(t *testing.T) {
 	c.waits("b", "b")
 }
 
-// R-28: a no se enteró de que echaron a b. Se puede volver a vincular desde a.
+// R-28: a did not find out that b was expelled. It can be linked again from a.
 func TestRevincularSinEnterarse(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
@@ -153,7 +153,7 @@ func TestRevincularSinEnterarse(t *testing.T) {
 	}
 }
 
-// R-9: si lo que va a entrar ya no es lo que se enseñó, no se vincula.
+// R-9: if what is about to join is no longer what was shown, it is not linked.
 func TestNoEntranOtros(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
@@ -171,7 +171,7 @@ func TestNoEntranOtros(t *testing.T) {
 	}
 }
 
-// R-19: con Tailscale parado en los dos, ninguno olvida cómo llegar al otro por él.
+// R-19: with Tailscale stopped on both, neither forgets how to reach the other through it.
 func TestTailscaleParadoEnLosDos(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
@@ -187,8 +187,8 @@ func TestTailscaleParadoEnLosDos(t *testing.T) {
 	}
 }
 
-// CA-27: los ajustes cambiados que ya traía un equipo llegan también a quien estaba
-// apagado, y los equipos no se los cambian unos a otros sin fin.
+// CA-27: the changed settings a machine already brought also reach the one that was off, and the
+// machines do not swap them for ever.
 func TestAjustesQueTraia(t *testing.T) {
 	t.Parallel()
 	c := oddNew(t, "a", "a", "b", "c", "d")
@@ -213,8 +213,8 @@ func TestAjustesQueTraia(t *testing.T) {
 	}
 }
 
-// R-28: b echa a quien lo presentó a c antes de que c lo conociera. b lo dice, y
-// volviéndolo a vincular c deja de aceptar al echado.
+// R-28: b expels the one that introduced it to c before c met it. b says so, and on linking it
+// again c stops accepting the expelled one.
 func TestSinPresentar(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
@@ -238,7 +238,8 @@ func TestSinPresentar(t *testing.T) {
 	}
 }
 
-// Quien sale cuenta lo que sabe: b y c, que no se conocían, siguen juntos.
+// The one that leaves tells what it knows: b and c, which did not know each other, stay
+// together.
 func TestSalirPresentando(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
@@ -250,7 +251,7 @@ func TestSalirPresentando(t *testing.T) {
 	c.waits("b", "a c b")
 	c.eq["a"].Remove(c.eq["a"].Yo(), false)
 	c.waits("b", "c b")
-	if av := c.eq["b"].Notices(); len(av) != 1 || av[0].Who != "a" { // quien lo vinculó ya no está
+	if av := c.eq["b"].Notices(); len(av) != 1 || av[0].Who != "a" { // the one that linked it is no longer there
 		t.Errorf("%+v", av)
 	}
 	c.start("c", dir)
@@ -271,7 +272,7 @@ func TestGrupoPerdido(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "grupo.roto.json")); err != nil {
 		t.Error(err)
 	}
-	// Un fallo del disco no es lo mismo: no se empieza de cero.
+	// A disk failure is not the same: it does not start from scratch.
 	c.drops("b", "a")
 	os.Remove(filepath.Join(dir, "grupo.json"))
 	os.Mkdir(filepath.Join(dir, "grupo.json"), 0o700)
@@ -280,7 +281,7 @@ func TestGrupoPerdido(t *testing.T) {
 	}
 }
 
-// CA-25: una baja de antes de volver a vincularse no echa a quien volvió.
+// CA-25: a removal from before linking again does not expel the one that came back.
 func TestBajaAntigua(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
@@ -296,12 +297,12 @@ func TestBajaAntigua(t *testing.T) {
 	if c.ve("b") != "a b" {
 		t.Errorf("b ve [%s]", c.ve("b"))
 	}
-	if b.deleted.Load() { // CA-22: solo si se marcó
+	if b.deleted.Load() { // CA-22: only if it was ticked
 		t.Error("borró las copias sin que se lo pidieran")
 	}
 }
 
-// CA-9: si el otro se cae a mitad de la unión, no queda nada a medias.
+// CA-9: if the other one goes down halfway through the union, nothing is left half done.
 func TestSeCortaAMitad(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
@@ -326,7 +327,7 @@ func TestSeCortaAMitad(t *testing.T) {
 	}
 }
 
-// CA-20: a los cinco minutos se deja de esperar a que lo acepten.
+// CA-20: after five minutes it stops waiting for it to be accepted.
 func TestNadieAcepta(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
@@ -340,7 +341,7 @@ func TestNadieAcepta(t *testing.T) {
 	}
 }
 
-// R-22 y CA-12: a solo llega a b por Tailscale; b marca por la wifi y se usa esa.
+// R-22 and CA-12: a only reaches b over Tailscale; b dials over the Wi-Fi and that one is used.
 func TestMarcaElOtro(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
@@ -370,8 +371,8 @@ func TestMarcaElOtro(t *testing.T) {
 	}
 }
 
-// R-9 y CA-27: al marcar varios, los ajustes que quedan son los que se dijeron, acepte
-// quien acepte antes, y el orden también.
+// R-9 and CA-27: when several are ticked, the settings that stay are the ones that were
+// announced, whoever accepts first, and so is the order.
 func TestVariosALaVez(t *testing.T) {
 	t.Parallel()
 	for _, first := range []string{"b", "c", "d"} {
@@ -407,7 +408,7 @@ func TestVariosALaVez(t *testing.T) {
 	}
 }
 
-// R-9: dos que ya son un grupo: basta con aceptar en uno.
+// R-9: two that are already a group: accepting on one is enough.
 func TestDosQueYaEstabanJuntos(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "d")
@@ -429,8 +430,8 @@ func TestDosQueYaEstabanJuntos(t *testing.T) {
 	})
 }
 
-// CA-8 y CA-27: quien deshace una vinculación vuelve a sus ajustes, y si eran los de
-// fábrica no cuentan como suyos al vincular otra vez.
+// CA-8 and CA-27: whoever undoes a link goes back to its settings, and if they were the factory
+// ones they do not count as its own when linking again.
 func TestDeshacerDevuelveLosAjustes(t *testing.T) {
 	t.Parallel()
 	c := oddNew(t, "a", "a", "b")
@@ -443,7 +444,7 @@ func TestDeshacerDevuelveLosAjustes(t *testing.T) {
 	if cpu("b") != hisOnes || cpu("a") != "[60,50]" {
 		t.Errorf("b=%s a=%s", cpu("b"), cpu("a"))
 	}
-	c.eq["a"].stop() // un intento que falla no lo vuelve a abrir
+	c.eq["a"].stop() // an attempt that fails does not open it again
 	c.eq["b"].Link(context.Background(), []Neighbour{{ID: "id-a", Name: "a", peerNode: network.PeerNode{OnlineState: true, IPs: []string{"127.0.0.1"}, Port: 1}}}, func(Step) {})
 	if !c.eq["b"].introduceItself().Closed {
 		t.Error("un intento fallido lo ha vuelto a abrir")
@@ -457,14 +458,14 @@ func TestDeshacerDevuelveLosAjustes(t *testing.T) {
 	}
 }
 
-// Al cambiar de red se vuelve a probar ya, sin esperar al siguiente intento.
+// On changing network it tries again now, without waiting for the next attempt.
 func TestVolverAProbar(t *testing.T) { // R-21
 	t.Parallel()
 	c := pair(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()
 	dir := c.eq["b"].Dir
 	c.drops("b", "a")
-	time.Sleep(4 * time.Second) // la espera entre intentos ya es larga
+	time.Sleep(4 * time.Second) // the wait between attempts is already long
 	c.start("b", dir)
 	a.mu.Lock()
 	warn(a.chases[kb])

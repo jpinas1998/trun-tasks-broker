@@ -11,33 +11,33 @@ import (
 	"trun/internal/grupo"
 )
 
-// Limpieza es cuántos días guarda un equipo y, si le han pedido guardar menos y nadie lo ha
-// confirmado, cuánto se borraría (0004, R-25).
+// Cleanup is how many days a machine keeps and, if it has been asked to keep fewer and nobody
+// has confirmed it, how much would be deleted (0004, R-25).
 type Cleanup struct {
-	Uses    [2]int  `json:"usa"` // salidas y copias
+	Uses    [2]int  `json:"usa"` // outputs and copies
 	Asks    *[2]int `json:"pide,omitempty"`
-	Outputs int     `json:"salidas,omitempty"` // las que se borrarían
+	Outputs int     `json:"salidas,omitempty"` // the ones that would be deleted
 	Copies  int     `json:"copias,omitempty"`
 }
 
 var ofCleanup = [2]string{config.SettingOutputs, config.SettingCopies}
 
-// comoAjustes son esos días con el nombre de su ajuste común.
+// asSettings are those days with the name of their common setting.
 func asSettings(days [2]int) map[string]string {
 	return map[string]string{ofCleanup[0]: itoa(days[0]), ofCleanup[1]: itoa(days[1])}
 }
 
 func daysPath() string { return config.Path("limpieza.json") }
 
-// leerDias son los días con los que se estaba limpiando. Un equipo que aún no ha guardado
-// nada empieza con los que tenga puestos.
+// readDays are the days it was cleaning with. A machine that has not stored anything yet starts
+// with the ones it has set.
 func (d *Daemon) readDays() {
 	asks := d.asks()
 	if b, err := os.ReadFile(daysPath()); err == nil && json.Unmarshal(b, &d.days) == nil && d.days[0] > 0 && d.days[1] > 0 {
 		return
 	}
 	outputs, _ := filepath.Glob(config.Path("logs", "*.log"))
-	if d.days = asks; len(outputs)+len(copiesHere()) > 0 { // viene de una versión anterior: tampoco ahí se borra sin preguntar
+	if d.days = asks; len(outputs)+len(copiesHere()) > 0 { // it comes from an earlier version: nor is anything deleted there without asking
 		f := config.Default().Cleanup
 		d.days = [2]int{max(asks[0], f.LogTTLDays), max(asks[1], f.WorkTTLDays)}
 	}
@@ -53,8 +53,8 @@ func (d *Daemon) saveDays() {
 	}
 }
 
-// ajustarDias pone en uso los días que se piden: si son más, ya; si son menos, solo cuando
-// una persona lo ha confirmado. Sin d.mu.
+// adjustDays puts to use the days that are asked for: if they are more, now; if they are fewer,
+// only once a person has confirmed it. Without d.mu.
 func (d *Daemon) adjustDays() {
 	var si [2]string
 	if d.network != nil {
@@ -84,8 +84,8 @@ func (d *Daemon) adjustDays() {
 	}
 }
 
-// limpiezaDe es lo que guarda un equipo sin conexión y si espera a una persona. Él no puede
-// contar que ya se ha decidido, así que se mira en el grupo. Con d.mu tomado.
+// cleanupOf is what a machine without a connection keeps and whether it waits for a person. It
+// cannot tell that it has already been decided, so the group is looked at. With d.mu held.
 func (d *Daemon) cleanupOf(doc *group.Doc, key string, l *Cleanup) *Cleanup {
 	if l == nil {
 		return nil
@@ -93,7 +93,7 @@ func (d *Daemon) cleanupOf(doc *group.Doc, key string, l *Cleanup) *Cleanup {
 	r, asks := &Cleanup{Uses: l.Uses}, d.asks()
 	for i, k := range ofCleanup {
 		if asks[i] >= r.Uses[i] || doc.Confirmed(key, k) != "" {
-			r.Uses[i] = asks[i] // lo hará al volver, sin preguntar
+			r.Uses[i] = asks[i] // it will do it on coming back, without asking
 		} else {
 			r.Asks = &asks
 		}
@@ -101,7 +101,7 @@ func (d *Daemon) cleanupOf(doc *group.Doc, key string, l *Cleanup) *Cleanup {
 	return r
 }
 
-// contarLimpieza mira cuánto se borraría con lo que se pide.
+// countCleanup looks at how much would be deleted with what is asked for.
 func (d *Daemon) countCleanup() {
 	d.mu.Lock()
 	l := &Cleanup{Uses: d.days}
@@ -117,7 +117,7 @@ func (d *Daemon) countCleanup() {
 	d.tellOthers()
 }
 
-// sobran cuenta lo que se borraría al guardar menos días.
+// surplusOnes counts what would be deleted by keeping fewer days.
 func surplusOnes(uses, asks [2]int) (outputs, copies int) {
 	if asks[0] < uses[0] {
 		fs, _ := filepath.Glob(config.Path("logs", "*.log"))
@@ -148,7 +148,7 @@ func oldOne(f string, days int) bool {
 	return err == nil && time.Since(st.ModTime()) > time.Duration(days)*24*time.Hour
 }
 
-// limpiarLogs borra los registros caducados de ~/.trun/logs (RF-73).
+// cleanLogs deletes the expired logs of ~/.trun/logs (RF-73).
 func (d *Daemon) cleanLogs() {
 	d.mu.Lock()
 	days := d.days[0]

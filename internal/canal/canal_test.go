@@ -31,7 +31,7 @@ type bench struct {
 	arrive chan *Conn
 }
 
-// abrir arranca un servidor. Tailscale es 127.0.0.1 y la wifi, [::1].
+// open starts a server. Tailscale is 127.0.0.1 and the Wi-Fi, [::1].
 func open(t *testing.T, treatments map[string]Treatment, who error) bench {
 	t.Helper()
 	ts := filepath.Join(t.TempDir(), "tailscale")
@@ -45,7 +45,7 @@ echo '{"BackendState":"Running","Self":{"ID":"yo","UserID":1,"TailscaleIPs":["12
 			return network.PeerNode{ID: "n", Name: "mesa"}, who
 		},
 		Install: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "guion") })}
-	l, err := net.Listen("tcp", ":0") // las dos redes, como con equipos vinculados
+	l, err := net.Listen("tcp", ":0") // both networks, as with linked machines
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestVinculadosHablan(t *testing.T) {
 	}
 	defer e.Close()
 	o := <-b.arrive
-	if o.Network != network.Wifi { // se probaron las dos a la vez: la que no se usa también llega, y se cierra
+	if o.Network != network.Wifi { // both were tried at once: the one that is not used arrives too, and is closed
 		o = <-b.arrive
 	}
 	if o.Key != yo.Key || o.Treatment != Member || o.Network != network.Wifi {
@@ -95,7 +95,7 @@ func TestVinculadosHablan(t *testing.T) {
 	}
 }
 
-// CA-4: un impostor con otra clave no recibe nada.
+// CA-4: an impostor with another key receives nothing.
 func TestImpostor(t *testing.T) {
 	yo, other := identity(t), identity(t)
 	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
@@ -111,7 +111,7 @@ func TestImpostor(t *testing.T) {
 	}
 }
 
-// CA-4 y CA-5: un desconocido no entra, no llega al programa y no aprende nada.
+// CA-4 and CA-5: a stranger does not get in, does not reach the program and learns nothing.
 func TestDesconocido(t *testing.T) {
 	yo := identity(t)
 	b := open(t, nil, nil)
@@ -121,7 +121,7 @@ func TestDesconocido(t *testing.T) {
 			t.Error("le contestó")
 		}
 	}
-	// Ni preguntando como primer contacto por la wifi, ni sin decir a qué viene.
+	// Not by asking as a first contact over the Wi-Fi, nor without saying what it comes for.
 	for _, protos := range [][]string{{newProto}, nil, {"h2"}} {
 		c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: protos})
 		if err == nil {
@@ -129,7 +129,7 @@ func TestDesconocido(t *testing.T) {
 			c.Close()
 		}
 	}
-	// El certificado no lleva nada escrito.
+	// The certificate has nothing written in it.
 	c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{protocol}, Certificates: []tls.Certificate{yo.cert}})
 	if err == nil {
 		if x := c.ConnectionState().PeerCertificates[0]; x.Subject.String() != "" || len(x.DNSNames) > 0 {
@@ -142,7 +142,7 @@ func TestDesconocido(t *testing.T) {
 	}
 }
 
-// Primer contacto: por Tailscale y de la misma cuenta sí; de otra, no.
+// First contact: over Tailscale and from the same account, yes; from another, no.
 func TestPrimerContacto(t *testing.T) {
 	yo := identity(t)
 	b := open(t, nil, nil)
@@ -165,7 +165,7 @@ func TestPrimerContacto(t *testing.T) {
 	}
 }
 
-// CA-14: el que se dio de baja puede saludar, solo para enterarse.
+// CA-14: the one that was removed may say hello, only to find out.
 func TestDeBaja(t *testing.T) {
 	yo := identity(t)
 	treatments := map[string]Treatment{yo.Key: Member}
@@ -182,7 +182,7 @@ func TestDeBaja(t *testing.T) {
 	}
 }
 
-// CA-16: el instalador solo por Tailscale y a la misma cuenta.
+// CA-16: the installer only over Tailscale and to the same account.
 func TestInstalador(t *testing.T) {
 	b := open(t, nil, nil)
 	read := func(d string) string {
@@ -233,7 +233,7 @@ func TestVivo(t *testing.T) {
 	}
 }
 
-// CA-18 y CA-24: solo donde se le dice, y avisa si el puerto está ocupado.
+// CA-18 and CA-24: only where it is told to, and it says so if the port is taken.
 func TestEscuchar(t *testing.T) {
 	b := open(t, nil, nil)
 	l, _ := net.Listen("tcp", "127.0.0.1:0")

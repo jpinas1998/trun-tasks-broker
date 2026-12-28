@@ -1,4 +1,4 @@
-// Package historial guarda cada trabajo en SQLite (RF-72, sección 6.5).
+// Package history stores every job in SQLite (RF-72, section 6.5).
 package history
 
 import (
@@ -16,7 +16,7 @@ import (
 	"trun/internal/resultado"
 )
 
-// Trabajo es la fila de la tabla `trabajos` y también lo que viaja por la API.
+// Job is the row of the `trabajos` table and also what travels through the API.
 type Job struct {
 	ID             int             `json:"id"`
 	Origin         string          `json:"origen"`
@@ -39,41 +39,41 @@ type Job struct {
 	DepsMS         int64           `json:"t_deps_ms,omitempty"`
 	ExitCode       *int            `json:"exit_code,omitempty"`
 	Tests          *outcome.Digest `json:"tests,omitempty"`
-	LocalFallback  string          `json:"vuelta_a_local,omitempty"` // motivo; vacío = no hubo
+	LocalFallback  string          `json:"vuelta_a_local,omitempty"` // reason; empty = there was none
 	SnapshotID     string          `json:"instantanea,omitempty"`
 	Log            string          `json:"log,omitempty"`
 
 	// Varios equipos (0003)
 	Project        string  `json:"proyecto,omitempty"` // identidad (R-28)
-	Fingerprint    string  `json:"huella,omitempty"`   // del comando y su carpeta: es «el mismo» otra vez
+	Fingerprint    string  `json:"huella,omitempty"`   // of the command and its folder: it is "the same one" again
 	Key            string  `json:"maquina_clave,omitempty"`
-	Network        string  `json:"red,omitempty"`          // vacía si no salió del equipo
-	RelaunchedFrom string  `json:"relanzado_de,omitempty"` // equipo donde se cortó
-	RepeatedFrom   string  `json:"repetido,omitempty"`     // equipo donde se corrió antes de comprobarlo aquí
+	Network        string  `json:"red,omitempty"`          // empty if it did not leave the machine
+	RelaunchedFrom string  `json:"relanzado_de,omitempty"` // machine where it was cut off
+	RepeatedFrom   string  `json:"repetido,omitempty"`     // machine where it ran before being checked here
 	Journey        []Stage `json:"recorrido,omitempty"`
 
 	// Panel (0004)
-	De            string    `json:"de,omitempty"`     // clave del equipo que lo lanzó; vacía si es este
-	Turn          int64     `json:"cierre,omitempty"` // turno en que terminó: para poner al día a los demás
-	Needs         []string  `json:"exige,omitempty"`  // sistema y herramientas que necesita su proyecto
+	De            string    `json:"de,omitempty"`     // key of the machine that launched it; empty if it is this one
+	Turn          int64     `json:"cierre,omitempty"` // turn in which it ended: to bring the others up to date
+	Needs         []string  `json:"exige,omitempty"`  // system and tools its project needs
 	CancelledFrom string    `json:"cancelado_desde,omitempty"`
-	Repeatable    bool      `json:"repetible,omitempty"` // relanzarlo no hace dos veces lo mismo
-	Loose         bool      `json:"suelto,omitempty"`    // de una carpeta sin proyecto
+	Repeatable    bool      `json:"repetible,omitempty"` // relaunching it does not do the same thing twice
+	Loose         bool      `json:"suelto,omitempty"`    // of a folder without a project
 	Relaunch      *Relaunch `json:"-"`
 }
 
-// Relanzar es lo que hace falta para lanzarlo otra vez. No sale de este equipo.
+// Relaunch is what it takes to launch it again. It does not leave this machine.
 type Relaunch struct {
-	Args   []string `json:"args,omitempty"` // opciones, `--` si hace falta, y el comando
+	Args   []string `json:"args,omitempty"` // options, `--` if needed, and the command
 	Cwd    string   `json:"cwd"`
-	Secret bool     `json:"secreto,omitempty"` // el comando llevaba uno: no se ha guardado
+	Secret bool     `json:"secreto,omitempty"` // the command had one: it has not been stored
 }
 
-// Etapa es un tramo de la vida de un trabajo: esperar, copiar, instalar, correr…
+// Stage is a stretch of a job's life: waiting, copying, installing, running…
 type Stage struct {
 	Phase    string `json:"fase"`
 	Peer     string `json:"equipo,omitempty"`
-	Key      string `json:"clave,omitempty"` // la del equipo, que puede cambiar de nombre
+	Key      string `json:"clave,omitempty"` // the machine's, which may change its name
 	MS       int64  `json:"ms"`
 	TextLine string `json:"texto,omitempty"`
 }
@@ -88,12 +88,12 @@ const schema = `CREATE TABLE IF NOT EXISTS trabajos (
 	vuelta_a_local INTEGER, vuelta_motivo TEXT, instantanea TEXT, log TEXT);
 CREATE INDEX IF NOT EXISTS trabajos_fin ON trabajos(t_fin);`
 
-// Columnas que ha ido ganando la tabla: un historial anterior las recibe vacías.
+// Columns the table has been gaining: an earlier history gets them empty.
 var columns = []string{"proyecto TEXT", "huella TEXT", "maquina_clave TEXT", "red TEXT", "relanzado_de TEXT", "repetido TEXT", "recorrido TEXT",
 	"cierre INTEGER", "exige TEXT", "cancelado_desde TEXT", "repetible INTEGER", "relanzar TEXT", "suelto INTEGER"}
 
-// Lo que otros equipos cuentan de sus trabajos terminados: las mismas columnas, pero cada
-// uno se nombra por equipo y número (0004, R-3).
+// What other machines tell about their finished jobs: the same columns, but each one is named by
+// machine and number (0004, R-3).
 const peersSchema = `CREATE TABLE IF NOT EXISTS resumenes (de TEXT, id INTEGER, t_fin INTEGER, cierre INTEGER, proyecto TEXT, trabajo TEXT, PRIMARY KEY (de, id));
 CREATE INDEX IF NOT EXISTS resumenes_fin ON resumenes(t_fin);
 CREATE INDEX IF NOT EXISTS trabajos_cierre ON trabajos(cierre);`
@@ -168,7 +168,7 @@ func ms(t time.Time) any {
 	return t.UnixMilli()
 }
 
-// Crear reserva el id de un trabajo nuevo.
+// Create reserves the id of a new job.
 func (d *DB) Create(t *Job) error {
 	r, err := d.db.Exec(`INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, runner, cmd_original, nucleos_pedidos, estado, t_encolado, proyecto, huella, exige, repetible, relanzar, suelto)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
@@ -181,7 +181,7 @@ func (d *DB) Create(t *Job) error {
 	return err
 }
 
-// Guardar actualiza lo que cambia durante la vida del trabajo.
+// Save updates what changes during the life of the job.
 func (d *DB) Save(t *Job) error {
 	var ok, bad, om, failures any
 	if t.Tests != nil {
@@ -191,7 +191,8 @@ func (d *DB) Save(t *Job) error {
 	if t.ExitCode != nil {
 		output = *t.ExitCode
 	}
-	// El turno sube siempre, aunque cambie el reloj: así nadie se pierde uno al ponerse al día.
+	// The turn always goes up, even if the clock changes: that way nobody misses one when
+	// catching up.
 	var closing any
 	if !t.End.IsZero() {
 		closing = time.Now().UnixMilli()
@@ -205,13 +206,13 @@ func (d *DB) Save(t *Job) error {
 		output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
 		t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, closing, closing, t.ID).Scan(&t.Turn)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // lo borraron a mano mientras corría
+		return nil // it was deleted by hand while running
 	}
 	return err
 }
 
-// Huerfanos cierra los trabajos que quedaron a medias en un corte de luz: todos menos los
-// que siguen. Dice cuántos eran.
+// Orphans closes the jobs left halfway by a power cut: all but the ones that go on. It says how
+// many there were.
 func (d *DB) Orphans(stillGoing []int) (int64, error) {
 	b, _ := json.Marshal(append([]int{}, stillGoing...))
 	r, err := d.db.Exec(`UPDATE trabajos SET estado='cancelado', t_fin=COALESCE(t_inicio, t_encolado), cierre=?+id
@@ -222,7 +223,7 @@ func (d *DB) Orphans(stillGoing []int) (int64, error) {
 	return r.RowsAffected()
 }
 
-// EnMarcha son los que corrían en este equipo cuando trund se paró.
+// StillRunning are the ones that were running on this machine when trund stopped.
 func (d *DB) StillRunning(key string) (ids []int, err error) {
 	ts, err := d.read(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, key)
 	for _, t := range ts {
@@ -231,7 +232,7 @@ func (d *DB) StillRunning(key string) (ids []int, err error) {
 	return ids, err
 }
 
-// Recientes devuelve los últimos n trabajos terminados.
+// Recent returns the last n finished jobs.
 func (d *DB) Recent(n int) ([]Job, error) {
 	return d.read(`WHERE t_fin IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
@@ -295,8 +296,8 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 	return ts, f.Err()
 }
 
-// Habitual es la mediana de lo que tardó ese comando las últimas 5 veces, en cualquier
-// equipo y sin contar la copia ni la instalación (0003, R-4). ok es falso sin historial.
+// Usual is the median of what that command took the last 5 times, on any machine and not
+// counting the copy or the installation (0003, R-4). ok is false without a history.
 func (d *DB) Usual(project, fingerprint string) (lasts time.Duration, ok bool) {
 	f, err := d.db.Query(`SELECT t_fin-t_inicio-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM trabajos
 		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, fingerprint, project)

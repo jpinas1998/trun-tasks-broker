@@ -18,9 +18,9 @@ import (
 	"trun/internal/config"
 )
 
-// Quién puede entrar (R-1 y R-21). La persona abre el panel con `trun panel`, que da un
-// código de un solo uso; el navegador lo cambia por una llave. Los programas usan el token
-// de ~/.trun/token, que no vale para lo que es de una persona.
+// Who can get in (R-1 and R-21). The person opens the panel with `trun panel`, which gives a
+// single-use code; the browser changes it for a token. Programs use the token of ~/.trun/token,
+// which is no good for what belongs to a person.
 
 const (
 	codeTTL    = 30 * time.Second
@@ -39,13 +39,13 @@ const (
 	person
 )
 
-// llaves guarda las sesiones abiertas: en el disco, solo su huella.
+// tokens stores the open sessions: on disk, only their fingerprint.
 type tokens struct {
 	mu       sync.Mutex
-	codes    map[string]time.Time // huella → cuándo caduca
+	codes    map[string]time.Time // fingerprint → when it expires
 	sessions map[string]int64
 	token    string
-	end      map[string][]chan struct{} // lo que hay que cortar al cerrar una sesión
+	end      map[string][]chan struct{} // what has to be cut off when a session closes
 }
 
 func fingerprint(s string) string {
@@ -77,7 +77,7 @@ func openKeys() (*tokens, error) {
 	return l, nil
 }
 
-// codigo da uno nuevo, que vale una vez y durante medio minuto.
+// code gives a new one, good once and for half a minute.
 func (l *tokens) code() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -88,7 +88,7 @@ func (l *tokens) code() string {
 	return c
 }
 
-// entrar cambia un código por una llave.
+// enter changes a code for a token.
 func (l *tokens) enter(code string) (token string, expires time.Time, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -99,7 +99,7 @@ func (l *tokens) enter(code string) (token string, expires time.Time, ok bool) {
 		return "", expires, false
 	}
 	maps.DeleteFunc(l.sessions, func(_ string, v int64) bool { return v < now.UnixMilli() })
-	for len(l.sessions) >= maxSession { // la más vieja deja sitio
+	for len(l.sessions) >= maxSession { // the oldest one makes room
 		oldOne := ""
 		for k, v := range l.sessions {
 			if oldOne == "" || v < l.sessions[oldOne] {
@@ -118,7 +118,7 @@ func (l *tokens) save() error {
 	return config.WriteAtomic(sessionsPath(), b, 0o600)
 }
 
-// quitar con l.mu tomado.
+// takeOff with l.mu held.
 func (l *tokens) takeOff(h string) {
 	delete(l.sessions, h)
 	for _, c := range l.end[h] {
@@ -134,7 +134,7 @@ func (l *tokens) leave(token string) error {
 	return l.save()
 }
 
-// alSalir da un canal que se cierra si esa sesión se cierra.
+// onLeave gives a channel that is closed if that session closes.
 func (l *tokens) onLeave(token string) (c chan struct{}, forget func()) {
 	h := fingerprint(token)
 	c = make(chan struct{})

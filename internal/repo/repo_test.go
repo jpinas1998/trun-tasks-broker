@@ -34,7 +34,7 @@ func TestDe(t *testing.T) {
 	}
 }
 
-func TestProject(t *testing.T) { // CA-39 y R-28
+func TestProject(t *testing.T) { // CA-39 and R-28
 	for _, url := range []string{"https://github.com/Acme/API", "https://yo:x@github.com/acme/api.git", "git@github.com:acme/api.git",
 		"github-trabajo:acme/api", "ssh://git@github.com:22/acme/api.git/", "/srv/acme/api.git", `C:\repos\acme\api`} {
 		d := t.TempDir()

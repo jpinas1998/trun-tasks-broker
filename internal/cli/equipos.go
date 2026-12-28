@@ -42,7 +42,7 @@ func enumerate(s []string) string {
 	return strings.Join(s[:len(s)-1], ", ") + " y " + s[len(s)-1]
 }
 
-// vincularEquipos es `trun link` (0002, R-4 a R-12).
+// linkPeers is `trun link` (0002, R-4 to R-12).
 func linkPeers(a []string, _ bool) int {
 	if len(a) > 0 {
 		return usage("`trun link` no lleva argumentos: los equipos se eligen en la lista")
@@ -208,8 +208,8 @@ func stepLine(p link.Step) string {
 	return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "conectando…")
 }
 
-// elegirEquipos enseña la lista y deja marcar. ok es falso si se cancela; nil, si no hay
-// ninguno que se pueda vincular.
+// choosePeers shows the list and lets the person tick. ok is false if it is cancelled; nil, if
+// there is none that can be linked.
 func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
 	width := 0
 	var free []int
@@ -297,7 +297,7 @@ func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
 	}
 }
 
-// comoInstalar da la línea que se pega en el otro equipo (R-1).
+// howToInstall gives the line that gets pasted on the other machine (R-1).
 func howToInstall() {
 	l := installLine()
 	if l == "" {
@@ -311,8 +311,8 @@ func installLine() string {
 	return network.InstallLine(context.Background(), g.Network.Port)
 }
 
-// actualizarViejos: repetir `trun link` pone al día al equipo que lleve otra versión
-// (R-13). Devuelve -1 si no había nada que hacer.
+// updateOld: repeating `trun link` updates the machine that has another version (R-13). It
+// returns -1 if there was nothing to do.
 func updateOld() int {
 	e, err := snapshot()
 	if err != nil {
@@ -364,7 +364,7 @@ func updateOld() int {
 	return 0
 }
 
-// desvincular es `trun unlink <equipo>` (R-16).
+// unlink is `trun unlink <machine>` (R-16).
 func unlink(a []string, _ bool) int {
 	if len(a) != 1 || a[0] == "" {
 		return usage("se usa `trun unlink <equipo>`")
@@ -394,7 +394,7 @@ func unlink(a []string, _ bool) int {
 	} else {
 		fmt.Printf("«%s» se quita de todos tus equipos y no podrá volver a conectarse hasta que lo vincules otra vez.\n", m.Name)
 	}
-	// Se corta lo que corre en él para otros y lo suyo que corre en otros.
+	// What runs on it for others and what it has running on others is cut off.
 	var en []string
 	for _, x := range e.Machines {
 		for _, c := range x.RunningJobs {

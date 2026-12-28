@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// CA-6: da igual por dónde se parta la salida.
+// CA-6: it does not matter where the output is split.
 func TestRutas(t *testing.T) {
 	const there, here = "/home/yo/.trun/work/mac-1a/api@principal-9f", "/Users/yo/Documents/mi api"
 	enters := "FAILED " + there + "/tests/a.py:3\n/home/yo/otra cosa\nfile://" + there + "/x.ts:1:2 y " + there + "\n/home/yo/.trun/work/mac-1a/ap"
@@ -30,7 +30,7 @@ func TestRutas(t *testing.T) {
 			t.Fatalf("semilla %d:\n%s\nse esperaba\n%s", seed, b.String(), want)
 		}
 	}
-	// Lo retenido no espera al siguiente trozo: un «¿seguir? /» se ve enseguida.
+	// What is held back does not wait for the next chunk: a "¿seguir? /" is seen right away.
 	var b bytes.Buffer
 	w := NewPaths(&b, here, there)
 	_, _ = w.Write([]byte("¿seguir? /"))

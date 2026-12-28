@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Las salidas de testdata son reales: pytest 9.2, Django 5.2, Vitest 5.1 y Jest 30.5.
+// The outputs in testdata are real: pytest 9.2, Django 5.2, Vitest 5.1 and Jest 30.5.
 func TestAnalizar(t *testing.T) {
 	py := []Failure{{"test_a.py", 7, "test_falla", "assert -1 == 3"}, {"test_a.py", 10, "TestCosas::test_revienta", "ValueError: valor raro"}}
 	dj := []Failure{{"tienda/pruebas/test_precio.py", 45, "Montaje.setUpClass", "RuntimeError: sin tienda"},
@@ -65,7 +65,8 @@ func TestAnalizar(t *testing.T) {
 			t.Errorf("Django no llegó a dar su resumen: %+v", *r)
 		}
 	}
-	// Con otra versión de Python en el otro equipo, el mismo test tiene que llamarse igual.
+	// With another version of Python on the other machine, the same test has to have the same
+	// name.
 	for _, x := range []string{"test_a (app.pruebas.Caso)", "test_a (app.pruebas.Caso.test_a)"} {
 		s := "=====\nFAIL: " + x + "\n-----\nTraceback (most recent call last):\n  File \"/x/app/pruebas.py\", line 3, in test_a\nAssertionError: a\n\n-----\nRan 1 test in 0.1s\n\nFAILED (failures=1)\n"
 		if r := Parse("django", s); r == nil || len(r.Failures) != 1 || r.Failures[0] != (Failure{"app/pruebas.py", 3, "Caso.test_a", "AssertionError: a"}) {

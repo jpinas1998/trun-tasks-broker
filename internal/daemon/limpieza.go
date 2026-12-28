@@ -11,9 +11,9 @@ import (
 	"trun/internal/copia"
 )
 
-// limpiarCopias borra lo que ya no hace falta (R-15): las copias de otros equipos sin uso
-// en work_ttl_days, y las de carpetas de aquí que ya no existen, donde estén. Devuelve
-// cuántas ha quitado en este equipo.
+// cleanCopies deletes what is no longer needed (R-15): the copies from other machines unused for
+// work_ttl_days, and those of folders from here that no longer exist, wherever they are. It
+// returns how many it has removed on this machine.
 func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 	d.cleaning.Lock()
 	defer d.cleaning.Unlock()
@@ -21,7 +21,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 	max := time.Duration(d.days[1]) * 24 * time.Hour
 	d.mu.Unlock()
 
-	// Las que otros han dejado aquí.
+	// The ones others have left here.
 	for _, c := range copiesHere() {
 		st, err := os.Stat(c)
 		store := config.Path("mirrors", filepath.Base(filepath.Dir(c)), filepath.Base(c)+".git")
@@ -36,7 +36,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 		}
 	}
 
-	// Las de aquí, en este equipo y en los demás.
+	// The ones from here, on this machine and on the others.
 	for _, f := range mirror.Cards(config.Path("objetos")) {
 		switch {
 		case f.Surplus():
@@ -46,7 +46,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 				}
 			}
 		case time.Since(f.Used) > max:
-			_ = f.Forget() // allí caduca igual; si vuelve a hacer falta, va entera
+			_ = f.Forget() // there it expires all the same; if it is needed again, it goes whole
 		case usedToday(f.Store):
 			d.compact(ctx, f.Store, "")
 		}
@@ -74,8 +74,8 @@ func (d *Daemon) compact(ctx context.Context, store, folder string) {
 	}
 }
 
-// quitarCopia borra una copia de otro equipo, si no la usa nadie. Un trabajo que llegue
-// entre medias la vuelve a recibir entera.
+// removeCopy deletes a copy from another machine, if nobody uses it. A job that arrives in
+// between receives it whole again.
 func (d *Daemon) removeCopy(folder string) bool {
 	d.mu.Lock()
 	busyOne := d.inUse(folder)
@@ -92,8 +92,8 @@ func (d *Daemon) removeCopy(folder string) bool {
 	return err == nil
 }
 
-// avisarSobra dice a los equipos que tienen copia de una carpeta borrada que la quiten.
-// Es falso si alguno no se ha enterado: se vuelve a intentar mañana.
+// warnSurplus tells the machines that have a copy of a deleted folder to remove it. It is false
+// if one has not found out: it is tried again tomorrow.
 func (d *Daemon) warnSurplus(f mirror.Card) bool {
 	if d.network == nil {
 		return false
@@ -101,7 +101,7 @@ func (d *Daemon) warnSurplus(f mirror.Card) bool {
 	every := true
 	for key, name := range f.Copies {
 		if d.network.Doc().Member(d.network.Yo(), key) == nil {
-			continue // ya no es del grupo: allí caduca
+			continue // it no longer belongs to the group: there it expires
 		}
 		if d.network.Send(key, "sobra", name) != nil {
 			every = false
@@ -110,7 +110,7 @@ func (d *Daemon) warnSurplus(f mirror.Card) bool {
 	return every
 }
 
-// sobra: otro equipo dice que una de sus copias ya no hace falta.
+// surplus: another machine says that one of its copies is no longer needed.
 func (d *Daemon) surplus(key, name string) {
 	if name == "" || !filepath.IsLocal(name) || name != filepath.Base(name) {
 		return

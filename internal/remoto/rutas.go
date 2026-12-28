@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Rutas cambia al vuelo las rutas de la copia por las de quien lanza (R-16, CA-6). Lo que
-// podría ser el principio de una ruta se retiene un momento, por si llega partida.
+// Paths changes on the fly the paths of the copy for those of whoever launches (R-16, CA-6).
+// What could be the beginning of a path is held back for a moment, in case it arrives split.
 type Paths struct {
 	mu    sync.Mutex
 	w     io.Writer
@@ -23,7 +23,7 @@ type Paths struct {
 
 const waits = 40 * time.Millisecond
 
-// NuevasRutas traduce cada una de las rutas de a la ruta a.
+// NewPaths translates each of the paths to the path a.
 func NewPaths(w io.Writer, a string, de ...string) *Paths {
 	r := &Paths{w: w, a: []byte(a)}
 	for _, d := range de {
@@ -65,7 +65,7 @@ func (r *Paths) write(b []byte) {
 	}
 }
 
-// Vaciar suelta lo retenido.
+// Drain lets go of what is held back.
 func (r *Paths) Drain() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -73,7 +73,7 @@ func (r *Paths) Drain() {
 	r.rest = nil
 }
 
-// solapa dice cuántos bytes del final de x son el principio de d.
+// overlaps says how many bytes at the end of x are the beginning of d.
 func overlaps(x, d []byte) int {
 	for n := min(len(d)-1, len(x)); n > 0; n-- {
 		if bytes.HasSuffix(x, d[:n]) {
@@ -83,10 +83,10 @@ func overlaps(x, d []byte) int {
 	return 0
 }
 
-// Traducir cambia en un comando las rutas de una carpeta por las de otra.
+// Translate changes in a command the paths of one folder for those of another.
 func Translate(ps []string, de, a string) []string { return translate(ps, de, a) }
 
-// traducir cambia en el comando las rutas del proyecto por las de la copia.
+// translate changes in the command the paths of the project for those of the copy.
 func translate(ps []string, de, a string) []string {
 	r := slices.Clone(ps)
 	for i, p := range r {
@@ -97,7 +97,7 @@ func translate(ps []string, de, a string) []string {
 			}
 			k += j
 			end := k + len(de)
-			// /proyecto2 no es /proyecto
+			// /project2 is not /project
 			if end == len(p) || !isNameChar(p[end]) {
 				p = p[:k] + a + p[end:]
 				j = k + len(a)

@@ -9,13 +9,13 @@ import (
 	"strings"
 )
 
-// Ajustes que valen para todos los equipos (0004, R-15). Viajan por el grupo con
-// estos nombres; cada equipo los escribe en su config.toml, traducidos a su sistema.
+// Settings that hold for every machine (0004, R-15). They travel through the group with these
+// names; each machine writes them in its config.toml, translated to its system.
 const (
-	SettingCPU     = "cpu" // los dos límites juntos: [parar, seguir]
+	SettingCPU     = "cpu" // the two limits together: [stop, resume]
 	SettingAtOnce  = "a_la_vez"
 	SettingPause   = "pausa_s"
-	SettingCede    = "ceder" // auto, discreto o potencia
+	SettingCede    = "ceder" // auto, discreet or power
 	SettingOutputs = "dias_salidas"
 	SettingCopies  = "dias_copias"
 )
@@ -37,10 +37,10 @@ var policies = map[string]string{CedeAuto: "auto", CedeDiscreet: "background", C
 
 func number(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
-// Compartidos saca de la configuración los ajustes comunes.
+// Shared gets the common settings out of the configuration.
 func (g Global) Shared() map[string]string {
 	p, _ := g.policy()
-	cede := CedeAuto // «nice» y «systemd» son variantes de este sistema: no se reparten
+	cede := CedeAuto // "nice" and "systemd" are variants of this system: they are not shared out
 	for c, v := range policies {
 		if v == *p {
 			cede = c
@@ -57,7 +57,7 @@ func (g Global) Shared() map[string]string {
 	}
 }
 
-// claves traduce un ajuste común a las líneas de config.toml de este equipo.
+// keys translates a common setting to the config.toml lines of this machine.
 func (g Global) keys(setting, value string) ([][2]string, error) {
 	switch setting {
 	case SettingCPU:
@@ -85,7 +85,8 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 	return nil, fmt.Errorf("no existe el ajuste %q", setting)
 }
 
-// Probar dice cómo queda la configuración en uso con esos ajustes comunes, sin guardar nada.
+// Try says what the configuration in use looks like with those common settings, without storing
+// anything.
 func (g Global) Try(settings map[string]string) (Global, error) {
 	n, _, err := g.tryIt(settings)
 	return n, err
@@ -118,9 +119,9 @@ func (g Global) tryIt(settings map[string]string) (n Global, cs [][2]string, err
 	return n, cs, nil
 }
 
-// Aplicar pone los ajustes comunes que cambian y los escribe en config.toml. Uno con
-// errores, o escrito de una forma que trun no sabe cambiar, se deja como está: los ajustes
-// valen igual, y lo que siga diciendo el fichero no cuenta como un cambio (Leida).
+// Apply sets the common settings that change and writes them in config.toml. A file with errors,
+// or written in a way trun cannot change, stays as it is: the settings hold all the same, and
+// whatever the file still says does not count as a change (Seen).
 func (g Global) Apply(settings map[string]string) (Global, error) {
 	n, cs, err := g.tryIt(settings)
 	if err != nil || len(cs) == 0 {
@@ -137,9 +138,9 @@ func (g Global) Apply(settings map[string]string) (Global, error) {
 	return n, err
 }
 
-// Leida son los ajustes comunes que decía config.toml la última vez que trun lo leyó o lo
-// escribió. Solo lo que ya no diga lo mismo es un cambio de alguien: si no, un fichero que
-// no se pudo escribir devolvería a todos los ajustes viejos (0004, R-24).
+// Seen are the common settings config.toml had the last time trun read it or wrote it. Only what
+// no longer says the same is somebody's change: otherwise, a file that could not be written
+// would give the old settings back to everyone (0004, R-24).
 func Seen() map[string]string {
 	var r map[string]string
 	if b, err := os.ReadFile(Path(seen)); err == nil {

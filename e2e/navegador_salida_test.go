@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// CA-9: la salida en directo no se queda parada ni en blanco: al abrir su dirección o
-// recargar, con una ráfaga, y si se corta un momento la conexión entre los dos equipos. Y lo
-// que se iba a cancelar no se relanza si acaba antes del segundo clic.
+// CA-9: the live output neither stalls nor goes blank: on opening its address or reloading, with
+// a burst, and if the connection between the two machines is cut for a moment. And what was
+// about to be cancelled is not relaunched if it ends before the second click.
 func TestNavegadorSalida(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
@@ -73,7 +73,7 @@ func TestNavegadorSalida(t *testing.T) {
 	a.until("vuelve", 30*time.Second, func() bool { return a.relaunched("b").State != "caida" && len(n.snapshot().Jobs) == 1 })
 	time.Sleep(3 * time.Second)
 	grows(p, "tras el corte")
-	// Y si trund se reinicia, mirándolo desde el otro equipo o recargando en ese momento.
+	// And if trund restarts, watching it from the other machine or reloading at that moment.
 	q2 := ch.opens(b.panel(), "/trabajos/"+kb+"/1", 1280, false)
 	grows(q2, "en su equipo")
 	b.shutDown()
@@ -91,7 +91,7 @@ func TestNavegadorSalida(t *testing.T) {
 	}
 }
 
-// R-1: con trun parado, un programa cualquiera que tenga su puerto no recibe la llave.
+// R-1: with trun stopped, any program that has its port does not receive the token.
 func TestNavegadorPuertoAjeno(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)

@@ -1,5 +1,5 @@
-// Package repo identifica el repo y el worktree de un directorio leyendo .git,
-// sin lanzar git: se hace en cada `trun` y tiene que ser inmediato.
+// Package repo identifies the repo and the worktree of a directory by reading .git, without
+// launching git: it is done on every `trun` and has to be immediate.
 package repo
 
 import (
@@ -9,10 +9,10 @@ import (
 )
 
 type Repo struct {
-	Common string // directorio .git común a todos los worktrees; identidad del repo
-	Root   string // raíz de este worktree
+	Common string // .git directory shared by all the worktrees; identity of the repo
+	Root   string // root of this worktree
 	Name   string
-	Tree   string // nombre del worktree
+	Tree   string // name of the worktree
 }
 
 func De(dir string) Repo {
@@ -37,7 +37,7 @@ func De(dir string) Repo {
 	}
 }
 
-// enlazado resuelve un .git que es un fichero (worktrees y submódulos).
+// linkedTo resolves a .git that is a file (worktrees and submodules).
 func linkedTo(d, g string) (Repo, bool) {
 	b, err := os.ReadFile(g)
 	gd, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
@@ -48,7 +48,7 @@ func linkedTo(d, g string) (Repo, bool) {
 		gd = filepath.Join(d, gd)
 	}
 	c, err := os.ReadFile(filepath.Join(gd, "commondir"))
-	if err != nil { // submódulo
+	if err != nil { // submodule
 		return Repo{Common: gd, Root: d, Name: filepath.Base(d), Tree: "principal"}, true
 	}
 	common := strings.TrimSpace(string(c))
@@ -65,8 +65,8 @@ func linkedTo(d, g string) (Repo, bool) {
 	return Repo{Common: common, Root: d, Name: name, Tree: filepath.Base(d)}, true
 }
 
-// Proyecto es el nombre por el que dos carpetas son el mismo proyecto, en este equipo o
-// en otro (0003, R-28): el declarado, el de origin o el de la carpeta principal.
+// Project is the name by which two folders are the same project, on this machine or on another
+// (0003, R-28): the declared one, the one of origin or the one of the main folder.
 func (r Repo) Project(declared string) string {
 	if declared != "" {
 		return declared
@@ -77,11 +77,11 @@ func (r Repo) Project(declared string) string {
 	return r.Name
 }
 
-// ConGit dice si la carpeta está en un repositorio.
+// HasGit says whether the folder is in a repository.
 func (r Repo) HasGit() bool { return r.Tree != "sin git" }
 
-// origin lee el dueño y el repositorio de la configuración de git, se escriban con
-// https, con git@ o con un alias de SSH.
+// origin reads the owner and the repository from the git configuration, whether written with
+// https, with git@ or with an SSH alias.
 func origin(common string) string {
 	b, err := os.ReadFile(filepath.Join(common, "config"))
 	if err != nil {
@@ -104,9 +104,9 @@ func origin(common string) string {
 
 func ownerAndRepo(url string) string {
 	if _, rest, ok := strings.Cut(url, "://"); ok {
-		_, url, _ = strings.Cut(rest, "/") // fuera el servidor
+		_, url, _ = strings.Cut(rest, "/") // drop the server
 	} else if s, path, ok := strings.Cut(url, ":"); ok && !strings.Contains(s, "/") {
-		url = path // git@servidor:dueño/repo
+		url = path // git@server:owner/repo
 	}
 	p := strings.FieldsFunc(strings.ToLower(url), func(r rune) bool { return r == '/' || r == '\\' })
 	if len(p) > 0 {

@@ -12,18 +12,18 @@ import (
 	"trun/internal/shell"
 )
 
-// Este fichero decide qué puede salir a otro equipo mirando solo el comando (0003, R-8,
-// R-9 y R-18). Lo que hay que mirar en el disco o en git lo hace el cliente.
+// This file decides what can leave for another machine by looking only at the command (0003,
+// R-8, R-9 and R-18). What has to be looked at on disk or in git is done by the client.
 
-// parte es un comando de los que se van a ejecutar, con su carpeta.
+// part is one of the commands that are going to be run, with its folder.
 type part struct {
-	word    []string // desde el programa de verdad, sin envoltorios
+	word    []string // from the real program, without wrappers
 	dir     string
-	environ string // la carpeta venv o .venv que nombra, relativa a dir
+	environ string // the venv or .venv folder it names, relative to dir
 }
 
-// partes despliega un comando: lo que hay dentro de un `sh -c` y de los scripts de npm,
-// con sus pre y post. Los argumentos de `npm test -- -u` llegan al último comando.
+// parts unfolds a command: what is inside a `sh -c` and inside npm scripts, with their pre and
+// post. The arguments of `npm test -- -u` reach the last command.
 func parts(argv []string, cwd string, prof int) (ps []part) {
 	argv, _ = withoutAssignments(argv)
 	if len(argv) == 0 || prof > 5 {
@@ -60,7 +60,7 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 	return append(ps, ofLine(scriptOf(dir, "post"+name), dir, prof)...)
 }
 
-// entornoDe dice qué entorno de Python nombra un programa: venv, en venv/bin/python.
+// environOf says which Python environment a program names: venv, in venv/bin/python.
 func environOf(prog string) string {
 	bin := filepath.Dir(prog)
 	d := filepath.Dir(bin)
@@ -93,7 +93,7 @@ var (
 
 func option(x string) string { n, _, _ := strings.Cut(x, "="); return n }
 
-// NoSale dice por qué un comando se queda donde se lanza; vacío si puede salir (R-8).
+// StaysHere says why a command stays where it is launched; empty if it can leave (R-8).
 func StaysHere(argv, vars []string, cwd, root string) string {
 	for _, x := range slices.Concat(vars, argv) {
 		if f := fromOutside(x, cwd, root); f != "" {
@@ -123,10 +123,10 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 	return ""
 }
 
-// Rutas que son iguales en todos los equipos.
+// Paths that are the same on every machine.
 var shared = []string{"/bin/sh", "/bin/bash", "/usr/bin/env", "/dev/null", "/dev/stdout", "/dev/stderr"}
 
-// rutas son los trozos de una palabra que pueden ser rutas: --config=x, -I/x, a:b.
+// paths are the pieces of a word that may be paths: --config=x, -I/x, a:b.
 func paths(x string) []string {
 	_, v, present := strings.Cut(x, "=")
 	if !present {
@@ -137,9 +137,9 @@ func paths(x string) []string {
 	return strings.FieldsFunc(v, func(r rune) bool { return r == ':' || r == ',' })
 }
 
-// deFuera busca en una palabra una ruta que sale del proyecto, escrita entera, con «..» o
-// por un enlace. Un texto que empieza por una barra, como el nombre de un test, no es una
-// ruta si su primera carpeta no existe.
+// fromOutside looks in a word for a path that leaves the project, written in full, with ".." or
+// through a link. A text that starts with a slash, like the name of a test, is not a path if its
+// first folder does not exist.
 func fromOutside(x, cwd, root string) string {
 	for _, p := range paths(x) {
 		r := filepath.Join(cwd, p)
@@ -161,8 +161,8 @@ func fromOutside(x, cwd, root string) string {
 	return ""
 }
 
-// porEnlace: está en el proyecto, pero es un enlace a otro sitio, que allí no existiría.
-// Los programas de las dependencias también lo son, y allí se instalan.
+// perConn: it is in the project, but it is a link to somewhere else, which would not exist
+// there. The programs of the dependencies are too, and those get installed there.
 func perConn(path, root string) bool {
 	if s := "/" + strings.TrimPrefix(path, root) + "/"; strings.Contains(s, "/.venv/") || strings.Contains(s, "/venv/") || strings.Contains(s, "/node_modules/") {
 		return false
@@ -171,8 +171,8 @@ func perConn(path, root string) bool {
 	return err == nil && r != root && !strings.HasPrefix(r, root+"/")
 }
 
-// Alias son las otras formas de nombrar carpetas del proyecto que usa el comando, como un
-// enlace o /tmp en un Mac, con la ruta de verdad de cada una.
+// Alias are the other ways of naming folders of the project that the command uses, such as a
+// link or /tmp on a Mac, with the real path of each one.
 func Alias(argv, vars []string, cwd, root string) map[string]string {
 	r := map[string]string{}
 	ve := func(x string) {
@@ -206,7 +206,7 @@ func inside(path, root string) bool {
 	if path == root || strings.HasPrefix(path, root+"/") {
 		return true
 	}
-	// En un Mac /tmp es un enlace a /private/tmp: las dos formas son la misma carpeta.
+	// On a Mac /tmp is a link to /private/tmp: both forms are the same folder.
 	d := path
 	for d != "/" {
 		if r, err := filepath.EvalSymlinks(d); err == nil {
@@ -218,7 +218,7 @@ func inside(path, root string) bool {
 	return false
 }
 
-// Exige dice qué sistema necesita el comando, si solo puede ser uno (R-3).
+// Needs says which system the command requires, if it can only be one (R-3).
 func Needs(argv []string, cwd string) (r []string) {
 	for _, o := range parts(argv, cwd, 0) {
 		w := normalize(o.word)
@@ -229,7 +229,7 @@ func Needs(argv []string, cwd string) (r []string) {
 	return r
 }
 
-// Lockfiles que trun reconoce, con lo que hace falta para instalar y su orden (R-14).
+// Lockfiles trun recognises, with what it takes to install them and their order (R-14).
 var lockfiles = []struct {
 	file, toolName string
 	install        []string
@@ -245,9 +245,9 @@ var lockfiles = []struct {
 	{"pubspec.lock", "flutter", []string{"flutter", "pub", "get"}, "dart"},
 }
 
-// Dependencia es una instalación que hace falta antes de correr.
+// Dependency is an installation needed before running.
 type Dependency struct {
-	Dir       string   `json:"dir"` // dentro del proyecto
+	Dir       string   `json:"dir"` // inside the project
 	Lockfiles []string `json:"lockfiles"`
 	Install   []string `json:"instalar"`
 	ToolName  string   `json:"herramienta,omitempty"`
@@ -257,8 +257,8 @@ var languages = map[string]string{"pytest": "python", "python": "python", "djang
 	"vitest": "node", "jest": "node", "playwright": "node", "tsc": "node", "vue-tsc": "node", "next": "node", "vite": "node", "node": "node",
 	"npm": "node", "pnpm": "node", "yarn": "node", "npx": "node", "tsx": "node", "ts-node": "node", "eslint": "node", "turbo": "node", "nx": "node"}
 
-// Dependencias busca los lockfiles que le tocan al comando, desde su carpeta hacia arriba.
-// Si no hay ninguno, vale la lista de dependencias del propio proyecto.
+// Dependencies looks for the lockfiles that apply to the command, from its folder upwards. If
+// there is none, the project's own list of dependencies will do.
 func Dependencies(argv []string, cwd, root string) (ds []Dependency) {
 	seenList := map[string]bool{}
 	ps := parts(argv, cwd, 0)
@@ -266,7 +266,7 @@ func Dependencies(argv []string, cwd, root string) (ds []Dependency) {
 	for _, o := range ps {
 		l, dir := languages[base(o.word[0])], o.dir
 		if l == "python" && environ != "" {
-			dir = filepath.Dir(environ) // con backend/venv/bin/python, sus requisitos están en backend
+			dir = filepath.Dir(environ) // with backend/venv/bin/python, its requirements are in backend
 		}
 		if l == "" || seenList[l] {
 			continue
@@ -284,8 +284,8 @@ func Dependencies(argv []string, cwd, root string) (ds []Dependency) {
 	return ds
 }
 
-// entornoDelProyecto es el entorno de Python que nombra el comando, si está en el proyecto:
-// allí se crea con ese nombre, o el comando no lo encontraría (R-14).
+// projectEnviron is the Python environment the command names, if it is in the project: there it
+// is created with that name, or the command would not find it (R-14).
 func projectEnviron(ps []part, root string) string {
 	for _, o := range ps {
 		e := o.environ
@@ -319,7 +319,7 @@ func withLockfile(l, dir string) *Dependency {
 	for _, k := range lockfiles {
 		if k.forWhat == l && this(dir, k.file) {
 			x := &Dependency{Lockfiles: []string{k.file}, Install: k.install, ToolName: k.toolName}
-			if k.file == "yarn.lock" && this(dir, ".yarnrc.yml") { // las versiones nuevas cambian la opción
+			if k.file == "yarn.lock" && this(dir, ".yarnrc.yml") { // newer versions change the option
 				x.Install = []string{"yarn", "install", "--immutable"}
 			}
 			if k.toolName == "npm" {
@@ -331,22 +331,22 @@ func withLockfile(l, dir string) *Dependency {
 	return nil
 }
 
-// Solo una versión exacta: lo que ponga el proyecto acaba en una orden.
+// Only an exact version: whatever the project says ends up in a command.
 var exactVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`)
 
-// conSuNpm instala con la versión de npm que fija el proyecto. Con otra, un proyecto con
-// `engine-strict` no se instala (R-14).
+// withItsNpm installs with the version of npm the project pins. With another, a project with
+// `engine-strict` does not install (R-14).
 func withItsNpm(dir string, order []string) []string {
 	var p struct {
 		Manager string          `json:"packageManager"`
-		Engines json.RawMessage `json:"engines"` // hay quien no pone un objeto
+		Engines json.RawMessage `json:"engines"` // some people do not put an object there
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil || json.Unmarshal(b, &p) != nil {
 		return order
 	}
 	v, es := strings.CutPrefix(p.Manager, "npm@")
-	if v, _, _ = strings.Cut(v, "+"); !es { // detrás del + va su huella
+	if v, _, _ = strings.Cut(v, "+"); !es { // its hash comes after the +
 		var m struct {
 			Npm string `json:"npm"`
 		}
@@ -390,7 +390,7 @@ func literalGlob(n string) string {
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(n)
 }
 
-// Herramientas son los programas que usa el comando y que un equipo puede no tener (R-3).
+// Tools are the programs the command uses and a machine may not have (R-3).
 func Tools(argv []string, cwd string, ds []Dependency) (r []string) {
 	add := func(h string) {
 		if h != "" && !slices.Contains(r, h) {
@@ -425,9 +425,9 @@ func Tools(argv []string, cwd string, ds []Dependency) (r []string) {
 
 var withoutEmit = regexp.MustCompile(`"noEmit"\s*:\s*true`)
 
-// Deja dice qué carpetas deja un build o un script en el proyecto, según lo que trun
-// conoce, relativas a la raíz. sabe es falso si hay algo que no reconoce (R-9). tipos
-// indica que solo comprueba tipos: no lee .env ni deja nada.
+// Leaves says which folders a build or a script leaves in the project, as far as trun knows,
+// relative to the root. known is false if there is something it does not recognise (R-9).
+// typesOnly says that it only checks types: it neither reads .env nor leaves anything.
 func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds bool) {
 	ps := parts(argv, cwd, 0)
 	if len(ps) == 0 {
@@ -469,7 +469,7 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 		}
 		outputs = append(outputs, filepath.ToSlash(rel))
 	}
-	// Lo que borra tiene que ser lo que el build vuelve a hacer: aquí no se borra nada más.
+	// What it deletes has to be what the build makes again: nothing else is deleted here.
 	for _, x := range deletes {
 		rel, err := filepath.Rel(root, x)
 		if rel = filepath.ToSlash(rel) + "/"; err != nil || !slices.ContainsFunc(outputs, func(s string) bool { return strings.HasPrefix(rel, s+"/") }) {
@@ -501,7 +501,7 @@ func noEmit(w []string, dir string) bool {
 	return err == nil && withoutEmit.Match(b)
 }
 
-// valorDe lee --x=valor o --x valor.
+// valueOf reads --x=value or --x value.
 func valueOf(w []string, n string) string {
 	for i, x := range w {
 		if v, ok := strings.CutPrefix(x, n+"="); ok {
@@ -514,8 +514,8 @@ func valueOf(w []string, n string) string {
 	return ""
 }
 
-// Informes son los ficheros que el propio comando pide que se escriban (R-18), relativos
-// a la raíz: --junitxml, --outputFile y los de cobertura. Una carpeta acaba en /.
+// Reports are the files the command itself asks to be written (R-18), relative to the root:
+// --junitxml, --outputFile and the coverage ones. A folder ends in /.
 func Reports(argv []string, cwd, root string) (r []string) {
 	for _, o := range parts(argv, cwd, 0) {
 		add := func(f string) {

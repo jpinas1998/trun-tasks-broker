@@ -13,34 +13,35 @@ import (
 	"trun/internal/copia"
 )
 
-// ErrCorte: se perdió el otro equipo antes de que dijera cómo acabó.
+// ErrLost: the other machine was lost before it said how it ended.
 var ErrLost = errors.New("se cortó la conexión")
 
-// ErrAqui: la copia no se puede hacer en este equipo; mandarla a otro daría lo mismo.
+// ErrHere: the copy cannot be made on this machine; sending it to another would make no
+// difference.
 type ErrHere struct{ Err error }
 
 func (e ErrHere) Error() string { return e.Err.Error() }
 func (e ErrHere) Unwrap() error { return e.Err }
 
-// Lance es un trabajo visto desde quien lo lanza.
+// Launch is a job seen from whoever launches it.
 type Launch struct {
 	T      *Pipe
 	Order  Order
 	Origin mirror.Origin
-	Peer   string // clave de quien lo ejecuta
+	Peer   string // key of the one that runs it
 	Output io.Writer
 	Error  io.Writer
 
-	OnCopy  func(sentOne int64, since time.Duration) // una vez por segundo, si tarda; -1 mientras se lee el proyecto
-	Secrets func([]string)                           // los del entorno de allí, para no guardarlos
+	OnCopy  func(sentOne int64, since time.Duration) // once a second, if it takes long; -1 while the project is being read
+	Secrets func([]string)                           // those of the environment there, so as not to store them
 	OnPhase func(Phase)
-	Tracked func(paths []string) ([]string, error) // lo que git sigue no se sobrescribe
+	Tracked func(paths []string) ([]string, error) // what git tracks is not overwritten
 
-	Snapshot mirror.Snapshot // la que se mandó
+	Snapshot mirror.Snapshot // the one that was sent
 	before   Before
 }
 
-// Correr manda la copia, espera al comando y recoge lo que deja.
+// Run sends the copy, waits for the command and collects what it leaves.
 func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err error) {
 	t0 := time.Now()
 	hush := l.tellOthers(func() int64 { return -1 })
@@ -51,7 +52,7 @@ func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err err
 	if hush(); err != nil {
 		return end, collected, ErrHere{err}
 	}
-	read := time.Since(t0).Milliseconds() // es parte de la copia, no del comando
+	read := time.Since(t0).Milliseconds() // it is part of the copy, not of the command
 	if err = l.T.SendJSON(TOrder, l.Order); err != nil {
 		return end, collected, ErrLost
 	}
@@ -96,7 +97,7 @@ func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err err
 			}
 		case TStdout:
 			if _, err := l.Output.Write(b); err != nil {
-				_ = l.T.Send(TSignal, []byte{13}) // SIGPIPE: nadie lee ya, como sin trun
+				_ = l.T.Send(TSignal, []byte{13}) // SIGPIPE: nobody reads any more, as without trun
 				l.Output = io.Discard
 			}
 		case TStderr:
@@ -108,7 +109,7 @@ func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err err
 			data, comesBack = w, make(chan fallback, 1)
 			go func() {
 				collected, err := collect(l.Order.Root, roots, l.Order.WholeOnes, l.before, l.Tracked, r)
-				_, _ = io.Copy(io.Discard, r) // si falló a medias, que no se atasque
+				_, _ = io.Copy(io.Discard, r) // if it failed halfway, it must not get stuck
 				comesBack <- fallback{collected, err}
 			}()
 		case TData:
@@ -136,7 +137,8 @@ func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err err
 	}
 }
 
-// mandar envía solo lo que le falta al otro equipo; si allí algo falló, entera (R-22).
+// sendTo sends only what the other machine is missing; if something failed there, the whole of
+// it (R-22).
 func (l *Launch) sendTo(ctx context.Context, t Has) error {
 	c := Copy{Commit: l.Snapshot.Commit, Excludes: l.Snapshot.Excludes, Branch: l.Snapshot.Branch, Whole: t.Error != "", HasData: t.Commit != l.Snapshot.Commit}
 	base := ""
@@ -164,7 +166,7 @@ func (l *Launch) sendTo(ctx context.Context, t Has) error {
 	return l.Origin.Delivered(ctx, l.Peer, l.Snapshot.Commit)
 }
 
-// contar dice cada segundo cómo va la copia, hasta que se llama a lo que devuelve.
+// tellOthers says every second how the copy is going, until what it returns is called.
 func (l *Launch) tellOthers(n func() int64) (hush func()) {
 	if l.OnCopy == nil {
 		return func() {}

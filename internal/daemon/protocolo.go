@@ -12,21 +12,21 @@ import (
 	"trun/internal/vincular"
 )
 
-// Mensaje es una línea JSON del socket local (7.3). T dice qué es:
-// del cliente, run, phase, again, done, tunnel, mark, hello, dry, status, stats, job, cancel,
-// bump, pause, resume, reload, stop, link y accion; del daemon, queued, admit, none, cancel,
-// step, ok y error.
+// Msg is one JSON line of the local socket (7.3). T says what it is: from the client, run,
+// phase, again, done, tunnel, mark, hello, dry, status, stats, job, cancel, bump, pause, resume,
+// reload, stop, link and accion; from the daemon, queued, admit, none, cancel, step, ok and
+// error.
 type Msg struct {
 	T string `json:"t"`
 
-	// run y dry
-	Job     *history.Job `json:"trabajo,omitempty"` // en done, lo que se sabe al acabar
-	Request *Request     `json:"pedido,omitempty"`  // también en again y hello
-	Host    string       `json:"host,omitempty"`    // hello: el nombre que se escribió
-	Adopt   bool         `json:"adoptar,omitempty"` // ya estaba en marcha cuando cayó el daemon
+	// run and dry
+	Job     *history.Job `json:"trabajo,omitempty"` // in done, what is known at the end
+	Request *Request     `json:"pedido,omitempty"`  // also in again and hello
+	Host    string       `json:"host,omitempty"`    // hello: the name that was written
+	Adopt   bool         `json:"adoptar,omitempty"` // it was already running when the daemon went down
 
 	Relaunch *history.Relaunch `json:"relanzar,omitempty"`
-	Card     string            `json:"ficha,omitempty"` // lo lanzó el panel, que espera saber su número
+	Card     string            `json:"ficha,omitempty"` // the panel launched it, and it waits to know its number
 
 	// phase
 	Phase    string `json:"fase,omitempty"`
@@ -39,47 +39,47 @@ type Msg struct {
 	Exit  int             `json:"exit,omitempty"`
 	Tests *outcome.Digest `json:"tests,omitempty"`
 
-	// queued, admit y none
+	// queued, admit and none
 	ID       int           `json:"id,omitempty"`
 	Position int           `json:"posicion,omitempty"`
 	Reason   string        `json:"motivo,omitempty"`
 	Running  []string      `json:"en_curso,omitempty"`
 	CPU      float64       `json:"cpu,omitempty"`
 	Machine  string        `json:"maquina,omitempty"`
-	Key      string        `json:"clave,omitempty"` // del equipo; en cancel, de quien lo lanzó
-	Away     bool          `json:"fuera,omitempty"` // corre en otro equipo: hay que abrir el túnel
+	Key      string        `json:"clave,omitempty"` // of the machine; in cancel, of whoever launched it
+	Away     bool          `json:"fuera,omitempty"` // it runs on another machine: the tunnel has to be opened
 	Network  string        `json:"red,omitempty"`
 	Cores    int           `json:"nucleos,omitempty"`
 	Limit    *system.Limit `json:"limite,omitempty"`
 	Notice   string        `json:"aviso,omitempty"`
-	Last     bool          `json:"ultimo,omitempty"` // aquí, porque ningún otro pudo (R-26)
-	Before   string        `json:"antes,omitempty"`  // por qué no fue al primero del orden
+	Last     bool          `json:"ultimo,omitempty"` // here, because no other one could (R-26)
+	Before   string        `json:"antes,omitempty"`  // why it did not go to the first one of the order
 	FirstRun *FirstRun     `json:"estreno,omitempty"`
-	NotHere  string        `json:"sin_aqui,omitempty"` // lo que falta donde se lanzó: no se podrá comprobar; también en hello
+	NotHere  string        `json:"sin_aqui,omitempty"` // what is missing where it was launched: it will not be possible to check it; also in hello
 
 	// hello
-	Others int    `json:"otros,omitempty"` // cuántos equipos más hay
-	Stays  string `json:"queda,omitempty"` // ese build ya no sale de aquí, y qué declarar (R-30)
+	Others int    `json:"otros,omitempty"` // how many other machines there are
+	Stays  string `json:"queda,omitempty"` // that build no longer leaves here, and what to declare (R-30)
 
 	Learned *Learned `json:"apunte,omitempty"` // mark
 
-	// status y stats
+	// status and stats
 	Days int           `json:"dias,omitempty"`
 	All  *State        `json:"todo,omitempty"`
 	Rows []history.Row `json:"filas,omitempty"`
 
-	// equipos: lo que hacen la consola y el panel (equipos.go)
+	// machines: what the console and the panel do (equipos.go)
 	Action  string          `json:"accion,omitempty"`
-	Person  bool            `json:"persona,omitempty"` // lo pide una persona en un terminal
+	Person  bool            `json:"persona,omitempty"` // a person asks for it in a terminal
 	Body    json.RawMessage `json:"cuerpo,omitempty"`
 	Notices []link.Notice   `json:"avisos,omitempty"`
 	Step    *link.Step      `json:"paso,omitempty"`
 	Error   string          `json:"error,omitempty"`
-	Code    string          `json:"codigo,omitempty"` // el de 7.5, si lo tiene
+	Code    string          `json:"codigo,omitempty"` // the one in 7.5, if it has one
 }
 
-// Pedido es lo que hay que saber de un trabajo para elegirle equipo. Es lo mismo para el
-// trund de quien lanza que para el de quien ejecuta.
+// Request is what has to be known about a job to choose a machine for it. It is the same for the
+// trund of whoever launches as for that of whoever runs it.
 type Request struct {
 	Project     string            `json:"proyecto"`
 	Folder      string            `json:"carpeta"`
@@ -94,13 +94,13 @@ type Request struct {
 	Tools       []string          `json:"herramientas,omitempty"`
 	Lock        string            `json:"lock,omitempty"`
 	Toml        string            `json:"toml,omitempty"`
-	Fingerprint string            `json:"huella,omitempty"` // del comando y su carpeta
+	Fingerprint string            `json:"huella,omitempty"` // of the command and its folder
 	Avoid       map[string]string `json:"evita,omitempty"`
 	Recheck     bool              `json:"comprueba,omitempty"`
 	WasMissing  bool              `json:"falto,omitempty"`
 	NotHere     string            `json:"sin_aqui,omitempty"`
 	OwnWait     bool              `json:"su_espera,omitempty"`
-	Loose       bool              `json:"suelto,omitempty"` // ni git ni .trun.toml: no es de ningún proyecto
+	Loose       bool              `json:"suelto,omitempty"` // neither git nor .trun.toml: it does not belong to any project
 }
 
 func (p *Request) plan(id int) *plan.Job {
@@ -116,31 +116,31 @@ func (p *Request) putInto(t *plan.Job) {
 	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
 }
 
-// Estreno dice si ese comando ya ha pasado en el equipo que lo va a ejecutar, y cuántos
-// tests se omitían la última vez que se comprobó (R-20 y R-27).
+// FirstRun says whether that command has already passed on the machine that is going to run it,
+// and how many tests were skipped the last time it was checked (R-20 and R-27).
 type FirstRun struct {
 	Past    bool `json:"pasado,omitempty"`
 	Skipped int  `json:"omitidos,omitempty"`
 }
 
-// Apunte es lo que se aprende de un trabajo: que un equipo vale para él, que no, o que ese
-// build se queda donde se lanza.
+// Learned is what is learnt from a job: that a machine is good for it, that it is not, or that
+// that build stays where it is launched.
 type Learned struct {
-	DidInstall  bool       `json:"instalo,omitempty"` // allí se han instalado las dependencias: la marca por eso ya no vale
-	Peer        string     `json:"equipo,omitempty"`  // clave del que ejecutó
+	DidInstall  bool       `json:"instalo,omitempty"` // the dependencies have been installed there: the mark for that no longer holds
+	Peer        string     `json:"equipo,omitempty"`  // key of the one that ran it
 	Project     string     `json:"proyecto"`
 	Runner      string     `json:"runner,omitempty"`
 	Fingerprint string     `json:"huella,omitempty"`
-	Uses        []string   `json:"usa,omitempty"` // los programas del comando
+	Uses        []string   `json:"usa,omitempty"` // the programs of the command
 	Good        bool       `json:"bueno,omitempty"`
 	Skipped     int        `json:"omitidos,omitempty"`
 	Mark        *plan.Mark `json:"marca,omitempty"`
 	Stays       string     `json:"queda,omitempty"`
 }
 
-// Corre es un trabajo en marcha en un equipo, como lo cuenta a los demás.
+// RunningJob is a job running on a machine, as it tells the others.
 type RunningJob struct {
-	Origin      string    `json:"origen"` // clave de quien lo lanzó
+	Origin      string    `json:"origen"` // key of whoever launched it
 	Since       string    `json:"desde,omitempty"`
 	ID          int       `json:"id"`
 	Project     string    `json:"proyecto"`
@@ -153,7 +153,7 @@ type RunningJob struct {
 	StartedAt   time.Time `json:"inicio"`
 }
 
-// Estado es la foto completa del daemon: lo que enseñan status y top.
+// State is the full snapshot of the daemon: what status and top show.
 type State struct {
 	Version  string         `json:"version"`
 	PID      int            `json:"pid"`
@@ -164,31 +164,31 @@ type State struct {
 	Recent   []history.Job  `json:"recientes"`
 	Mode     string         `json:"modo"`
 	Notices  []link.Notice  `json:"avisos,omitempty"`
-	Config   string         `json:"config,omitempty"` // qué está mal en config.toml
-	Port     string         `json:"puerto,omitempty"` // por qué no se puede abrir el de los equipos
+	Config   string         `json:"config,omitempty"` // what is wrong in config.toml
+	Port     string         `json:"puerto,omitempty"` // why the machines' one cannot be opened
 }
 
-// Vecinos es la respuesta a «qué equipos puedo vincular».
+// Neighbours is the answer to "which machines can I link".
 type Neighbours struct {
 	Peers   []link.Neighbour `json:"equipos"`
 	Missing string           `json:"falta,omitempty"`
 }
 
-// Eleccion son los equipos marcados, por su identidad en Tailscale.
+// Choice are the ticked machines, by their identity in Tailscale.
 type Choice struct {
 	IDs []string `json:"ids"`
 }
 
 type Previous = group.Previous
 
-// Limpiado es la respuesta a `trun prune`: cuántas copias se han quitado aquí y a quién
-// se le ha pedido lo mismo.
+// Cleaned is the answer to `trun prune`: how many copies have been removed here and who has been
+// asked for the same.
 type Cleaned struct {
 	Here   int      `json:"aqui"`
 	Others []string `json:"otros,omitempty"`
 }
 
-// Estados de un equipo.
+// States of a machine.
 const (
 	OnlineState  = "en_linea"
 	HeldBack     = "frenada"
@@ -208,10 +208,10 @@ type MachineState struct {
 	Logical      int      `json:"nucleos_logicos"`
 	State        string   `json:"estado"`
 	Use          bool     `json:"usar"`
-	HeldBack     bool     `json:"frenada,omitempty"` // no admite por la CPU
+	HeldBack     bool     `json:"frenada,omitempty"` // it does not admit because of the CPU
 	Capabilities []string `json:"capacidades"`
 	Version      string   `json:"version"`
-	Since        int64    `json:"desde,omitempty"` // sin conexión desde, en ms
+	Since        int64    `json:"desde,omitempty"` // offline since, in ms
 
 	Network  string  `json:"red,omitempty"`
 	MS       float64 `json:"latencia_ms,omitempty"`
@@ -221,25 +221,25 @@ type MachineState struct {
 
 	RunningJobs []RunningJob `json:"corren,omitempty"`
 	Marks       []plan.Mark  `json:"marcas,omitempty"`
-	NotTaking   string       `json:"no_recibe,omitempty"` // por qué no recibe trabajos de otros
+	NotTaking   string       `json:"no_recibe,omitempty"` // why it takes no jobs from others
 	DiskGB      float64      `json:"disco_gb,omitempty"`  // libres
 
 	// Panel (0004)
 	LaunchedJobs []Launched `json:"lanzados,omitempty"`
-	CPUHour      []int      `json:"cpu_hora,omitempty"` // media de cada minuto de la última hora
+	CPUHour      []int      `json:"cpu_hora,omitempty"` // average of each minute of the last hour
 	RAM          float64    `json:"ram_gb,omitempty"`
 	RAMUsed      float64    `json:"ram_usada_gb,omitempty"`
-	NoSession    string     `json:"sin_sesion,omitempty"` // la orden que falta para que siga al cerrar la sesión
-	Startup      string     `json:"arranque,omitempty"`   // cómo arranca al encender
+	NoSession    string     `json:"sin_sesion,omitempty"` // the command still needed for it to go on after the session closes
+	Startup      string     `json:"arranque,omitempty"`   // how it starts on power-up
 	Cleanup      *Cleanup   `json:"limpieza,omitempty"`
 	Claude       Claude     `json:"claude"`
-	Clock        int64      `json:"reloj,omitempty"` // su hora, para comparar los tiempos con la de aquí
+	Clock        int64      `json:"reloj,omitempty"` // its time, to compare its times with the one here
 
-	Updating bool `json:"actualizando,omitempty"` // se ha pedido desde aquí y aún no se ha aplicado
+	Updating bool `json:"actualizando,omitempty"` // it was asked for from here and has not been applied yet
 }
 
-// Lanzado es un trabajo en cola o en marcha, como lo cuenta el equipo que lo lanzó. Se
-// nombra por equipo y número (0004, R-3).
+// Launched is a job queued or running, as told by the machine that launched it. It is named by
+// machine and number (0004, R-3).
 type Launched struct {
 	De          string    `json:"de"`
 	ID          int       `json:"id"`
@@ -250,16 +250,16 @@ type Launched struct {
 	Runner      string    `json:"runner"`
 	CommandLine string    `json:"comando"`
 	Origin      string    `json:"origen"`
-	State       string    `json:"estado"`           // en_cola, copiando, instalando o ejecutando
+	State       string    `json:"estado"`           // en_cola, copiando, instalando or ejecutando
 	Peer        string    `json:"equipo,omitempty"` // donde corre
 	Cores       int       `json:"nucleos,omitempty"`
 	Position    int       `json:"posicion,omitempty"`
-	Reason      string    `json:"motivo,omitempty"` // por qué espera
+	Reason      string    `json:"motivo,omitempty"` // why it waits
 	QueuedAt    time.Time `json:"encolado"`
 	StartedAt   time.Time `json:"inicio,omitzero"`
 }
 
-// Claude dice en cuántas carpetas de Claude Code de un equipo está el aviso (R-16).
+// Claude says in how many Claude Code folders of a machine the notice is (R-16).
 type Claude struct {
 	Folders    int `json:"carpetas"`
 	WithNotice int `json:"con"`

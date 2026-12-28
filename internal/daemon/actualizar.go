@@ -21,7 +21,7 @@ import (
 	"trun/internal/vincular"
 )
 
-// oferta describe un programa que se va a mandar.
+// offer describes a program that is about to be sent.
 type offer struct {
 	Platform string `json:"plataforma"`
 	Version  string `json:"version,omitempty"`
@@ -30,7 +30,7 @@ type offer struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// darPrograma manda a otro equipo del grupo el programa de un sistema.
+// giveProgram sends another machine of the group the program of a system.
 func (d *Daemon) giveProgram(e *channel.Conn, c link.Header) {
 	defer e.Close()
 	var o offer
@@ -49,7 +49,7 @@ func (d *Daemon) giveProgram(e *channel.Conn, c link.Header) {
 	v := e.Live()
 	if _, err := v.Write(b); err == nil {
 		_ = v.EndWrite()
-		_, _ = io.Copy(io.Discard, v) // espera a que el otro lo tenga
+		_, _ = io.Copy(io.Discard, v) // it waits until the other one has it
 	}
 }
 
@@ -82,8 +82,8 @@ func (d *Daemon) askProgram(key, platform string) (b []byte, show string, err er
 	return b, o.Version, nil
 }
 
-// actualizar pone de acuerdo a este equipo y a otro: el más viejo toma el programa del
-// más nuevo, nunca al revés (R-13).
+// update brings this machine and another one to an agreement: the older one takes the program of
+// the newer, never the other way round (R-13).
 func (d *Daemon) update(key string) error {
 	s := d.network.Situation(key)
 	switch {
@@ -115,7 +115,7 @@ func (d *Daemon) beginsUpdate(key string) {
 	d.updating[key] = true
 }
 
-// falloActualizar recuerda por qué no se pudo poner de acuerdo con un equipo.
+// updateFailed remembers why no agreement could be reached with a machine.
 func (d *Daemon) updateFailed(key, why string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -124,8 +124,8 @@ func (d *Daemon) updateFailed(key, why string) {
 	d.reg.Printf("no se pudo actualizar con %s: %s", d.name(key), why)
 }
 
-// ponerseAlDia toma el programa de un equipo más nuevo y se reinicia con él cuando
-// termina lo que haya en marcha. Si se lo pidió él y no sale, se lo cuenta.
+// catchUp takes the program of a newer machine and restarts with it when what is running ends.
+// If that machine asked for it and it does not work out, it is told.
 func (d *Daemon) catchUp(key string, request bool) {
 	d.mu.Lock()
 	con := d.renewing
@@ -134,7 +134,7 @@ func (d *Daemon) catchUp(key string, request bool) {
 	}
 	d.mu.Unlock()
 	if con == key {
-		return // ya está en ello, y contestará quien empezó
+		return // already on it, and whoever started will answer
 	}
 	err := errors.New("ya se está actualizando con otro equipo")
 	if con == "" {
@@ -167,7 +167,7 @@ func (d *Daemon) renew(key string) error {
 			if p == programs.Is() {
 				return err
 			}
-			continue // el otro no lo tiene: se queda el que haya
+			continue // the other one does not have it: the one there is stays
 		}
 		if version.Compare(v, version.Full()) <= 0 {
 			return fmt.Errorf("su versión (%s) no es más nueva que esta (%s)", v, version.Full())
@@ -178,12 +178,12 @@ func (d *Daemon) renew(key string) error {
 	if ownBinary == nil {
 		return errors.New("no tiene el programa para este sistema")
 	}
-	// Desde ya no arranca nada nuevo: lo que espera en la cola sigue después.
+	// From now on nothing new starts: what waits in the queue goes on afterwards.
 	d.reg.Printf("actualización lista: se aplicará cuando termine lo que está en marcha")
 	d.mu.Lock()
 	d.plan.Closed = true
 	d.mu.Unlock()
-	// Lo que mandó un equipo que ya no está vinculado no se instala.
+	// What was sent by a machine that is no longer linked is not installed.
 	expelled := func() error {
 		if d.network.Doc().Member(d.network.Yo(), key) == nil {
 			return errors.New("ya no está vinculado")
@@ -195,7 +195,8 @@ func (d *Daemon) renew(key string) error {
 			return err
 		}
 		d.mu.Lock()
-		// También lo que se lanzó aquí y corre en otro: sus conexiones pasan por este trund.
+		// Also what was launched here and runs on another: its connections go through this
+		// trund.
 		freePort := !slices.ContainsFunc(d.plan.Machines, func(m *plan.Machine) bool { return len(m.Running()) > 0 })
 		d.mu.Unlock()
 		if freePort {
@@ -211,8 +212,8 @@ func (d *Daemon) renew(key string) error {
 	}
 	_ = programs.Save(newOnes, newer)
 	d.reg.Printf("programa actualizado: trund se reinicia con él")
-	// Se sustituye a sí mismo: sirve igual como servicio o suelto, y los clientes que
-	// esperan vuelven a pedir turno.
+	// It replaces itself: it works the same as a service or on its own, and the clients that
+	// wait ask for a turn again.
 	var env []string
 	for _, v := range os.Environ() {
 		if !strings.HasPrefix(v, "TRUN_JOB=") {

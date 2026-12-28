@@ -6,10 +6,10 @@ import (
 	"strings"
 )
 
-// NucleosPE solo distingue los dos tipos en macOS (RF-31).
+// CoresPE only tells the two kinds apart on macOS (RF-31).
 func CoresPE() (p, e int) { return 0, 0 }
 
-// Memoria total y en uso, en bytes; 0 si no se sabe.
+// Memory total and in use, in bytes; 0 if unknown.
 func Memory() (total, usedOne int64) {
 	b, _ := os.ReadFile("/proc/meminfo")
 	var freePort int64

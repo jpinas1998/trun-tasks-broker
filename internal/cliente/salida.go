@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-// Códigos de error estables (7.5) con su sugerencia.
+// Stable error codes (7.5) with their suggestion.
 var suggestions = map[string]string{
 	"DAEMON_UNAVAILABLE": "revisa ~/.trun/daemon.log; se ejecuta en local con prioridad baja",
 	"QUEUE_TIMEOUT":      "vuelve a intentarlo más tarde o sube --max-wait",
@@ -28,8 +28,8 @@ var suggestions = map[string]string{
 	"FOREIGN_BINARIES":    "repite con --local si se va a ejecutar aquí",
 }
 
-// Salida escribe los mensajes de trun por stderr, como texto o como JSON por
-// línea (RF-66). Nunca toca la salida del comando.
+// Output writes trun's messages to stderr, as text or as one JSON per line (RF-66). It never
+// touches the command's output.
 type Output struct {
 	JSON  bool
 	Quiet bool
@@ -61,7 +61,7 @@ func (s *Output) emit(phase string, c fields, hush bool, f string, a ...any) {
 	}
 }
 
-// Aviso y Error se ven aunque se pida --quiet.
+// Notice and Error are seen even if --quiet is asked for.
 func (s *Output) Notice(code, detail string) {
 	s.emit("aviso", fields{"codigo": code, "detalle": detail, "sugerencia": suggestions[code]}, false,
 		"⚠ %s: %s (%s)", code, detail, suggestions[code])

@@ -11,19 +11,20 @@ import (
 	"unicode"
 )
 
-// Dependencias y cachés: no se copian, y en el destino se conservan entre trabajos (R-12).
+// Dependencies and caches: they are not copied, and at the target they are kept between jobs
+// (R-12).
 var caches = []string{"node_modules", ".venv", "venv", ".tox", ".nox", "__pycache__", "*.pyc", "*.egg-info", ".eggs",
 	".pytest_cache", ".mypy_cache", ".ruff_cache", ".hypothesis", ".cache", ".parcel-cache", ".turbo", ".nx", ".vite", ".vitest", ".jest-cache",
 	".eslintcache", ".stylelintcache", "*.tsbuildinfo", "next-env.d.ts", ".pnpm-store", ".yarn", ".pnp.*", ".angular",
 	".dart_tool", ".flutter-plugins", ".flutter-plugins-dependencies", ".packages", ".gradle", "Pods", "target", "vendor", ".bundle"}
 
-// En una carpeta sin git no se sabe si estas son dependencias o código que hace falta.
+// In a folder without git nobody knows whether these are dependencies or code that is needed.
 var doubtful = []string{"vendor", "Pods", ".yarn", ".bundle", "target"}
 
-// Lo que instala un gestor de paquetes, que no vuelve a aparecer solo.
+// What a package manager installs, which does not come back on its own.
 var dependencies = []string{"node_modules", ".venv", "venv", "vendor", "Pods", ".dart_tool", ".yarn", ".bundle"}
 
-// EsCache dice si una ruta es una dependencia o una caché, por su nombre.
+// IsCache says whether a path is a dependency or a cache, by its name.
 func IsCache(file string) bool {
 	file = strings.TrimSuffix(file, "/")
 	if strings.HasSuffix("/"+file, "/.next/cache") {
@@ -33,20 +34,20 @@ func IsCache(file string) bool {
 	return slices.ContainsFunc(caches, func(p string) bool { ok, _ := path.Match(p, n); return ok })
 }
 
-// Destino es la copia de una carpeta de otro equipo.
+// Target is the copy of a folder of another machine.
 type Target struct {
 	Store  string // repositorio propio
-	Folder string // donde corre el trabajo
+	Folder string // where the job runs
 }
 
 const refLast = "refs/trun/ultimo"
 
 func (d Target) git() git { return git{d.Store, d.Folder} }
 
-// instalado guarda qué ficheros dejó la instalación de dependencias.
+// installed stores which files the installation of dependencies left.
 func (d Target) installed() string { return filepath.Join(d.Store, "instalado") }
 
-// Ultima es la copia que hay ya; vacía si ninguna.
+// Latest is the copy already there; empty if none.
 func (d Target) Latest(ctx context.Context) string {
 	b, err := git{dir: d.Store}.do(ctx, "rev-parse", "-q", "--verify", refLast)
 	if err != nil {
@@ -55,7 +56,7 @@ func (d Target) Latest(ctx context.Context) string {
 	return strings.TrimSpace(string(b))
 }
 
-// Olvidar empieza de cero: la próxima copia llega entera. Las dependencias se quedan.
+// Forget starts from scratch: the next copy arrives whole. The dependencies stay.
 func (d Target) Forget() error {
 	b, _ := os.ReadFile(d.installed())
 	err := os.RemoveAll(d.Store)
@@ -67,7 +68,7 @@ func (d Target) Forget() error {
 	return err
 }
 
-// Recibir guarda lo que manda Empaquetar.
+// Receive stores what Pack sends.
 func (d Target) Receive(ctx context.Context, r io.Reader, excludes string) error {
 	g := git{dir: d.Store}
 	if err := g.prepare(ctx, excludes); err != nil {
@@ -77,8 +78,8 @@ func (d Target) Receive(ctx context.Context, r io.Reader, excludes string) error
 	return err
 }
 
-// Poner deja la carpeta como en el origen, sin lo que dejara el trabajo anterior y con
-// las dependencias y las cachés que ya había.
+// Put leaves the folder as in the origin, without what the previous job left and with the
+// dependencies and caches that were already there.
 func (d Target) Put(ctx context.Context, commit, excludes string) error {
 	if err := os.MkdirAll(d.Folder, 0o700); err != nil {
 		return err
@@ -111,10 +112,10 @@ func (d Target) Put(ctx context.Context, commit, excludes string) error {
 	return err
 }
 
-// Repositorio deja en la carpeta un git propio y desechable, que se rehace en cada
-// trabajo: los ficheros de la copia y ningún commit, para que lo que mira el historial falle
-// en vez de contestar otra cosa (RF-37). Lo que le haga el trabajo no llega al almacén. Sin
-// rama, la carpeta no usa git en su equipo, y aquí tampoco.
+// Repository leaves in the folder a disposable git of its own, rebuilt for each job: the files
+// of the copy and no commits, so that whatever looks at the history fails instead of answering
+// something else (RF-37). What the job does to it does not reach the store. Without a branch,
+// the folder does not use git on its machine, and neither does it here.
 func (d Target) Repository(branch, excludes string) error {
 	g := filepath.Join(d.Folder, ".git")
 	if err := Remove(g); err != nil || branch == "" {
@@ -153,11 +154,11 @@ func (d Target) Repository(branch, excludes string) error {
 	if err := os.WriteFile(filepath.Join(g, "index"), b, 0o600); err != nil {
 		return err
 	}
-	// Con su fecha: por ella sabe git qué ficheros tiene que volver a leer.
+	// With its date: that is how git knows which files it has to read again.
 	return os.Chtimes(filepath.Join(g, "index"), st.ModTime(), st.ModTime())
 }
 
-// Los nombres, como están en el disco, y sin dejar un vigilante de git en marcha.
+// Names, as they are on disk, and without leaving a git watcher running.
 const mirrorConfig = `[core]
 	repositoryformatversion = 0
 	bare = false
@@ -168,8 +169,8 @@ const mirrorConfig = `[core]
 	untrackedCache = false
 `
 
-// Instalado apunta lo que acaba de dejar la instalación, para no borrarlo la próxima vez.
-// Devuelve las carpetas de dependencias que hay: si falta alguna, habrá que repetirla.
+// Installed records what the installation has just left, so as not to delete it next time. It
+// returns the dependency folders there are: if one is missing, it will have to be repeated.
 func (d Target) Installed(ctx context.Context) (deps []string, err error) {
 	present, err := d.git().list(ctx, "ls-files", "-o", "--directory")
 	if err != nil {
@@ -183,23 +184,23 @@ func (d Target) Installed(ctx context.Context) (deps []string, err error) {
 	return deps, os.WriteFile(d.installed(), []byte(strings.Join(present, "\x00")+"\x00"), 0o600)
 }
 
-// DeInstalar son los ficheros y carpetas que dejó la instalación, estas con barra final.
+// OfInstall are the files and folders the installation left, the latter with a trailing slash.
 func (d Target) OfInstall() []string {
 	b, _ := os.ReadFile(d.installed())
 	return zeros(b)
 }
 
-// Dejado es lo que cambió un trabajo en su copia, sin contar dependencias ni cachés.
+// Left is what a job changed in its copy, not counting dependencies or caches.
 type Left struct {
-	Changed []string // git los sigue, o viajaron por estar declarados
-	Added   []string // git los vería como nuevos; una carpeta entera acaba en /
+	Changed []string // git tracks them, or they travelled because they were declared
+	Added   []string // git would see them as new; a whole folder ends in /
 	Ignored []string // nuevos, pero ignorados
 }
 
-// Mirar compara la carpeta con la copia que se puso.
+// Look compares the folder with the copy that was put there.
 func (d Target) Look(ctx context.Context) (r Left, err error) {
 	g := d.git()
-	_, _ = g.do(ctx, "update-index", "-q", "--refresh") // sin esto, un fichero solo tocado saldría como cambiado
+	_, _ = g.do(ctx, "update-index", "-q", "--refresh") // without this, a file that was only touched would show up as changed
 	if r.Changed, err = g.list(ctx, "diff-files", "--name-only"); err != nil {
 		return r, err
 	}
@@ -220,8 +221,8 @@ func (d Target) Look(ctx context.Context) (r Left, err error) {
 	return r, err
 }
 
-// Abrir cambia una carpeta nueva por lo que tiene dentro si en ella está algo que se
-// esperaba: `build/` no dice que además de `build/client` haya quedado otra cosa.
+// Open swaps a new folder for what it has inside if something that was expected is in it:
+// `build/` does not say that something else was left besides `build/client`.
 func (d Target) Open(ns, expectedOnes []string) (r []string) {
 	for _, n := range ns {
 		inside := func(s string) bool {
@@ -247,7 +248,7 @@ func (d Target) Open(ns, expectedOnes []string) (r []string) {
 	return r
 }
 
-// Intactos son los ficheros de la copia, en esas rutas, que el trabajo no ha cambiado.
+// Untouched are the files of the copy, in those paths, that the job has not changed.
 func (d Target) Untouched(ctx context.Context, paths, changedOnes []string) (map[string]bool, error) {
 	ns, err := ofPaths(paths, func(args ...string) ([]byte, error) { return d.git().do(ctx, args...) })
 	r := map[string]bool{}
@@ -260,10 +261,10 @@ func (d Target) Untouched(ctx context.Context, paths, changedOnes []string) (map
 	return r, err
 }
 
-// maxRutas que se pasan a git de una vez: con miles, el sistema no deja lanzarlo.
+// maxPaths passed to git at once: with thousands, the system does not let it start.
 const maxPaths = 200
 
-// deRutas da los ficheros que git sigue en unas rutas.
+// ofPaths gives the files that git tracks in some paths.
 func ofPaths(paths []string, git func(...string) ([]byte, error)) ([]string, error) {
 	args, theyAre := []string{"ls-files", "-z", "--"}, map[string]bool{}
 	for _, r := range paths {
@@ -288,7 +289,7 @@ func ofPaths(paths []string, git func(...string) ([]byte, error)) ([]string, err
 	return ns, err
 }
 
-// soloCaches: una carpeta nueva en la que no hay más que cachés no es un resultado.
+// onlyCaches: a new folder with nothing but caches in it is not a result.
 func (d Target) onlyCaches(n string) bool {
 	if !strings.HasSuffix(n, "/") {
 		return false
@@ -309,7 +310,7 @@ func (d Target) onlyCaches(n string) bool {
 	return true
 }
 
-// borrar quita un fichero o una carpeta, menos las cachés que tenga dentro.
+// erase removes a file or a folder, except the caches it has inside.
 func erase(path string) error {
 	st, err := os.Lstat(path)
 	if os.IsNotExist(err) {
@@ -321,7 +322,7 @@ func erase(path string) error {
 	if !st.IsDir() {
 		return os.Remove(path)
 	}
-	_ = os.Chmod(path, 0o700) // una carpeta de solo lectura no se deja vaciar
+	_ = os.Chmod(path, 0o700) // a read-only folder does not let itself be emptied
 	es, err := os.ReadDir(path)
 	if err != nil {
 		return err

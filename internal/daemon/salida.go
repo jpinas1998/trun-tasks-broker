@@ -15,22 +15,22 @@ import (
 	"trun/internal/config"
 )
 
-// Este fichero lee la salida guardada de un trabajo (0004, R-8 y R-22).
+// This file reads the stored output of a job (0004, R-8 and R-22).
 
 const (
 	maxLines    = 5000
-	maxWidth    = 4000    // una línea más larga se corta en la pantalla, no en la descarga
-	maxQueue    = 8 << 20 // lo que se lee del final, como mucho
+	maxWidth    = 4000    // a longer line is cut on the screen, not in the download
+	maxQueue    = 8 << 20 // how much is read from the end, at most
 	maxFindings = 500
 )
 
-// Salida es el final de lo que escribió un trabajo.
+// Output is the end of what a job wrote.
 type Output struct {
 	TextLine string `json:"texto"`
-	First    int    `json:"primera"`          // número de su primera línea, desde 1
-	Lines    int    `json:"lineas"`           // las que tiene en total
-	Bytes    int64  `json:"bytes"`            // hasta dónde se ha leído: desde ahí sigue en directo
-	Means    int64  `json:"medias,omitempty"` // los que ocupa la última línea, si está sin terminar
+	First    int    `json:"primera"`          // number of its first line, from 1
+	Lines    int    `json:"lineas"`           // how many it has in total
+	Bytes    int64  `json:"bytes"`            // how far it has been read: from there it goes on live
+	Means    int64  `json:"medias,omitempty"` // the ones the last line takes, if it is unfinished
 }
 
 type Finding struct {
@@ -45,8 +45,8 @@ type Findings struct {
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[()][0-9A-B]|\x1b[=>78cDEHM]")
 
-// Limpia deja una salida como se vería en un terminal, sin sus colores: lo que se reescribe
-// en la misma línea se queda con lo último.
+// Clean leaves an output as it would look on a terminal, without its colours: what is rewritten
+// on the same line keeps the last of it.
 func Clean(s string) string {
 	s = strings.ReplaceAll(ansi.ReplaceAllString(s, ""), "\r\n", "\n")
 	if !strings.ContainsAny(s, "\r\b\x00\x07") {
@@ -76,7 +76,7 @@ func cut(l string) string {
 
 func outputPath(id int) string { return config.Path("logs", strconv.Itoa(id)+".log") }
 
-// leerSalida da las últimas líneas de un registro.
+// readOutput gives the last lines of a log.
 func readOutput(path string, lines int) (*Output, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -86,7 +86,8 @@ func readOutput(path string, lines int) (*Output, error) {
 	if lines < 1 || lines > maxLines {
 		lines = maxLines
 	}
-	// Contar las líneas de 200 MB tarda una décima: se lee entero, pero solo se guarda el final.
+	// Counting the lines of 200 MB takes a tenth of a second: it is read whole, but only the end
+	// is kept.
 	total, sizeN := 0, int64(0)
 	buf := make([]byte, 1<<20)
 	last := byte('\n')
@@ -114,7 +115,7 @@ func readOutput(path string, lines int) (*Output, error) {
 	} else {
 		b = b[:n]
 	}
-	if since > 0 { // lo que queda de la línea cortada no vale
+	if since > 0 { // what is left of the cut line is no good
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
 			b = b[i+1:]
 		}
@@ -133,7 +134,7 @@ func readOutput(path string, lines int) (*Output, error) {
 	return r, nil
 }
 
-// buscarSalida mira en toda la salida, sin distinguir mayúsculas.
+// findOutput looks in the whole output, ignoring letter case.
 func findOutput(ctx context.Context, path, what string) (*Findings, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -174,7 +175,7 @@ func findOutput(ctx context.Context, path, what string) (*Findings, error) {
 	}
 }
 
-// seguida lee un registro mientras crece, hasta que el trabajo termina.
+// streak reads a log while it grows, until the job ends.
 type streak struct {
 	ctx  context.Context
 	f    *os.File
@@ -195,7 +196,7 @@ func (s *streak) Read(b []byte) (int, error) {
 			return 0, io.EOF
 		}
 		if !s.goOn() {
-			s.end = true // una vuelta más: lo último pudo escribirse justo antes
+			s.end = true // one more round: the last of it may have been written just before
 			continue
 		}
 		select {
@@ -203,7 +204,7 @@ func (s *streak) Read(b []byte) (int, error) {
 			return 0, s.ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		// Al repetirse el trabajo, el registro empieza de nuevo.
+		// When the job is repeated, the log starts again.
 		if st, err := s.f.Stat(); err == nil {
 			if p, err := s.f.Seek(0, io.SeekCurrent); err == nil && p > st.Size() {
 				_, _ = s.f.Seek(0, io.SeekStart)

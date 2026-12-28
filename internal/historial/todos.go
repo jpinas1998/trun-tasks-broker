@@ -8,14 +8,15 @@ import (
 	"time"
 )
 
-// Este fichero junta lo de este equipo con los resúmenes de los demás (0004, R-3 y R-10).
+// This file joins what belongs to this machine with the digests of the others (0004, R-3 and
+// R-10).
 
-// maxComando es lo que se cuenta a los demás de un comando: un agente puede lanzar uno de
-// miles de líneas.
+// maxCommand is what the others are told of a command: an agent may launch one with thousands of
+// lines.
 const maxCommand = 400
 
-// Resumen es lo que se cuenta de un trabajo a los demás equipos: ni la salida, ni los
-// mensajes de los fallos, ni dónde está el registro.
+// Digest is what the other machines are told about a job: not the output, nor the messages of
+// the failures, nor where the log is.
 func (t Job) Digest() Job {
 	t.Log, t.Cwd, t.Fingerprint, t.SnapshotID, t.OSLimit, t.CmdFinal, t.Relaunch = "", "", "", "", "", "", nil
 	if r := []rune(t.CmdOriginal); len(r) > maxCommand {
@@ -29,8 +30,8 @@ func (t Job) Digest() Job {
 	return t
 }
 
-// Cerrados son los que terminaron después de un turno, en orden. Los anteriores a desde no
-// se cuentan.
+// ClosedSince are the ones that ended after a turn, in order. The ones earlier than since are
+// not told.
 func (d *DB) ClosedSince(turn int64, since time.Time, n int) ([]Job, error) {
 	ts, err := d.read(`WHERE t_fin IS NOT NULL AND t_inicio IS NOT NULL AND COALESCE(cierre,t_fin) > ? AND t_fin >= ? ORDER BY COALESCE(cierre,t_fin) LIMIT ?`, turn, since.UnixMilli(), n)
 	for i := range ts {
@@ -39,13 +40,13 @@ func (d *DB) ClosedSince(turn int64, since time.Time, n int) ([]Job, error) {
 	return ts, err
 }
 
-// Turno es el último que se conoce de otro equipo.
+// TurnOf is the last one known from another machine.
 func (d *DB) TurnOf(de string) (n int64) {
 	_ = d.db.QueryRow(`SELECT COALESCE(MAX(cierre),0) FROM resumenes WHERE de=?`, de).Scan(&n)
 	return n
 }
 
-// Recibir guarda lo que otro equipo cuenta de los suyos.
+// Receive stores what another machine tells about its own.
 func (d *DB) Receive(de string, ts []Job) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -66,19 +67,19 @@ func (d *DB) Receive(de string, ts []Job) error {
 	return tx.Commit()
 }
 
-// OlvidarAjenos borra lo que contaron los demás: este equipo ha dejado su grupo (R-23).
+// ForgetPeers deletes what the others told: this machine has left its group (R-23).
 func (d *DB) ForgetPeers() error {
 	_, err := d.db.Exec(`DELETE FROM resumenes`)
 	return err
 }
 
-// Olvidar borra lo que contó un equipo.
+// Forget deletes what one machine told.
 func (d *DB) Forget(de string) error {
 	_, err := d.db.Exec(`DELETE FROM resumenes WHERE de=?`, de)
 	return err
 }
 
-// Ajeno es el resumen de un trabajo de otro equipo.
+// Guest is the digest of a job from another machine.
 func (d *DB) Guest(de string, id int) (*Job, error) {
 	ts, err := d.readPeers(`WHERE de=? AND id=?`, de, id)
 	if err != nil || len(ts) == 0 {
@@ -107,21 +108,20 @@ func (d *DB) readPeers(where string, args ...any) ([]Job, error) {
 	return ts, f.Err()
 }
 
-// Filtro de la lista de terminados.
+// Filter of the list of finished jobs.
 type Filter struct {
 	Failures bool
-	Before   time.Time // los que acabaron entonces o antes; cero, desde el último
+	Before   time.Time // the ones that ended then or before; zero, from the last one
 	Since    time.Time
 	N        int
 }
 
-// Mal dice si un trabajo cuenta como fallo: los cancelados, no (R-10).
+// Bad says whether a job counts as a failure: cancelled ones do not (R-10).
 func (t *Job) Bad() bool {
 	return t.State == "fallido" || t.State == "timeout" || t.State == "cortado"
 }
 
-// Terminados de todos los equipos, del más nuevo al más viejo. Lo que no llegó a empezar
-// no está.
+// Finished jobs of every machine, from newest to oldest. What never got to start is not there.
 func (d *DB) Finished(x Filter) ([]Job, error) {
 	where, args := `WHERE t_fin >= ?`, []any{max(0, x.Since.UnixMilli())}
 	if !x.Before.IsZero() {
@@ -150,7 +150,7 @@ func (d *DB) Finished(x Filter) ([]Job, error) {
 	return ts, nil
 }
 
-// Fila es lo que gasta un proyecto con un runner (RF-74).
+// Row is what a project spends with a runner (RF-74).
 type Row struct {
 	Project       string  `json:"proyecto,omitempty"`
 	Repo          string  `json:"repo"`
@@ -163,8 +163,7 @@ type Row struct {
 	WaitS         float64 `json:"espera_media_s"`
 }
 
-// Estadisticas de los trabajos de todos los equipos, de más a menos CPU. Cada uno cuenta
-// una vez.
+// Stats of the jobs of every machine, from most to least CPU. Each one counts once.
 func (d *DB) Stats(since time.Time) ([]Row, error) {
 	ts, err := d.Finished(Filter{Since: since})
 	if err != nil {

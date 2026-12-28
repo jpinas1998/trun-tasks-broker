@@ -1,5 +1,5 @@
-// Package sistema agrupa lo que depende de la máquina: medición de CPU, límites
-// del sistema operativo (RF-24, RF-25) y capacidades.
+// Package system gathers what depends on the machine: CPU measurement, limits of the operating
+// system (RF-24, RF-25) and capabilities.
 package system
 
 import (
@@ -21,7 +21,7 @@ import (
 	"trun/internal/config"
 )
 
-// Nombre de esta máquina, corto y en minúsculas.
+// Name of this machine, short and in lower case.
 func Name() string {
 	h, _ := os.Hostname()
 	h, _, _ = strings.Cut(strings.ToLower(h), ".")
@@ -31,7 +31,7 @@ func Name() string {
 	return h
 }
 
-// CPU mide el uso total como media de la última ventana.
+// CPU measures total use as the average of the last window.
 type CPU struct {
 	samples []sample
 	Window  time.Duration
@@ -42,10 +42,10 @@ type sample struct {
 	total, freePort float64
 }
 
-// Medir devuelve el % de CPU total de la ventana; -1 si aún no hay datos.
+// Measure returns the total CPU % of the window; -1 if there is no data yet.
 func (c *CPU) Measure() float64 {
-	// Núcleo a núcleo: el contador total de macOS a veces se repite durante un
-	// segundo entero (medido), y parecería que no hay carga.
+	// Core by core: the total counter of macOS sometimes repeats for a whole second (measured),
+	// and it would look as if there were no load.
 	ts, err := cpu.Times(true)
 	if err != nil || len(ts) == 0 {
 		return -1
@@ -66,8 +66,7 @@ func (c *CPU) Measure() float64 {
 	return max(0, min(100, 100*(1-(b.freePort-a.freePort)/(b.total-a.total))))
 }
 
-// Limite describe cómo se lanza un trabajo: el texto que ve el usuario y el
-// prefijo que lo aplica.
+// Limit describes how a job is launched: the text the user sees and the prefix that applies it.
 type Limit struct {
 	TextLine string   `json:"texto"`
 	Prefix   []string `json:"prefijo,omitempty"`
@@ -100,7 +99,8 @@ func Limiting(so config.SO, cpuNow float64, cores, id int) Limit {
 		return low
 	}
 	q := fmt.Sprintf("CPUQuota=%d%%", cores*100)
-	// Quien lo ejecuta puede no tener esta variable: una sesión por Tailscale SSH no la trae.
+	// Whoever runs it may not have this variable: a session over Tailscale SSH does not bring
+	// it.
 	p := []string{"env", "XDG_RUNTIME_DIR=" + sessionDir(), "systemd-run", "--user", "--scope", "--quiet", "--collect", fmt.Sprintf("--unit=trun-%d-%d", os.Getpid(), id)}
 	if expands() {
 		p = append(p, "--expand-environment=no")
@@ -108,14 +108,14 @@ func Limiting(so config.SO, cpuNow float64, cores, id int) Limit {
 	return Limit{q, append(p, "-p", q, "-p", "CPUWeight=20", "--")}
 }
 
-// expande: los systemd recientes sustituyen por su cuenta los $ del comando, y trun no
-// puede cambiar lo que se ejecuta. Los antiguos no lo hacen ni conocen la opción.
+// expands: recent versions of systemd replace the $ of the command on their own, and trun cannot
+// change what is run. Old ones do not, nor do they know the option.
 var expands = sync.OnceValue(func() bool {
 	b, _ := exec.Command("systemd-run", "--help").Output()
 	return strings.Contains(string(b), "--expand-environment")
 })
 
-// HaySystemd comprueba que hay un systemd de usuario al que pedir un cgroup.
+// HasSystemd checks that there is a user systemd to ask for a cgroup.
 func HasSystemd() bool {
 	if _, err := exec.LookPath("systemd-run"); err != nil {
 		return false
@@ -131,28 +131,28 @@ func sessionDir() string {
 	return fmt.Sprintf("/run/user/%d", os.Getuid())
 }
 
-// Herramientas que se anuncian, con el nombre que se usa en `requiere`.
+// Tools that are announced, with the name used in `requiere`.
 var tools = []struct{ program, name string }{{"python3", "python"}, {"uv", "uv"}, {"poetry", "poetry"}, {"pipenv", "pipenv"},
 	{"node", "node"}, {"npm", "npm"}, {"pnpm", "pnpm"}, {"yarn", "yarn"}, {"bun", "bun"}, {"deno", "deno"}, {"flutter", "flutter"}, {"dart", "dart"},
 	{"go", "go"}, {"cargo", "cargo"}, {"docker", "docker"}, {"xcrun", "ios"}, {"make", "make"}, {"java", "java"}, {"gradle", "gradle"}, {"mvn", "mvn"},
 	{"php", "php"}, {"composer", "composer"}, {"ruby", "ruby"}, {"bundle", "bundle"}, {"dotnet", "dotnet"}, {"ffmpeg", "ffmpeg"}, {"git", "git"}}
 
-// Anuncia dice si los equipos cuentan que tienen esa herramienta: cuando la instalan, los
-// demás se enteran.
+// Announces says whether machines tell each other that they have that tool: when it gets
+// installed, the others find out.
 func Announces(name string) bool {
 	return slices.ContainsFunc(tools, func(h struct{ program, name string }) bool { return h.name == name })
 }
 
-// Las que dicen su versión enseguida, y cómo se les pregunta.
+// The ones that say their version right away, and how to ask them.
 var withVersion = map[string]string{"python": "--version", "node": "--version", "go": "version", "uv": "--version"}
 
 var reVersion = regexp.MustCompile(`\d+(?:\.\d+)+`)
 
-// Capacidades que anuncia este equipo con un PATH dado: el sistema y las herramientas,
-// con su versión detrás si se sabe («python 3.12.4»).
+// Capabilities this machine announces with a given PATH: the system and the tools, followed by
+// their version if known ("python 3.12.4").
 func Capabilities(path string) []string { return capabilities(path, true) }
 
-// Presentes es lo mismo sin preguntar las versiones: es inmediato.
+// PresentOnes is the same without asking for the versions: it is immediate.
 func PresentOnes(path string) []string { return capabilities(path, false) }
 
 func capabilities(path string, versions bool) []string {
@@ -173,7 +173,7 @@ func capabilities(path string, versions bool) []string {
 			continue
 		}
 		n := h.name
-		// En un Mac sin las herramientas de Apple, estos programas son un aviso para instalarlas.
+		// On a Mac without Apple's tools, these programs are a prompt to install them.
 		if o := withVersion[n]; versions && o != "" && !(runtime.GOOS == "darwin" && strings.HasPrefix(f, "/usr/bin/")) {
 			ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
 			c := exec.CommandContext(ctx, f, o)
@@ -189,7 +189,7 @@ func capabilities(path string, versions bool) []string {
 	return r
 }
 
-// DiscoLibre de donde está una ruta, en bytes; -1 si no se sabe.
+// FreeDisk of where a path is, in bytes; -1 if unknown.
 func FreeDisk(path string) int64 {
 	var s syscall.Statfs_t
 	if syscall.Statfs(path, &s) != nil {
@@ -198,8 +198,8 @@ func FreeDisk(path string) int64 {
 	return int64(s.Bavail) * int64(s.Bsize)
 }
 
-// QuienEscucha dice qué programa tiene abierto un puerto TCP. Vacío si no se sabe: el
-// de otro usuario no siempre se puede ver.
+// WhoListens says which program has a TCP port open. Empty if unknown: another user's cannot
+// always be seen.
 func WhoListens(port int) string {
 	order, datum := []string{"lsof", "-nP", fmt.Sprintf("-iTCP:%d", port), "-sTCP:LISTEN", "-Fpc"}, reLsof
 	if runtime.GOOS == "linux" {

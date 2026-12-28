@@ -33,12 +33,12 @@ const versionHeader = "X-Trun-Version"
 
 var validKey = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
-// Servir atiende la línea de instalación (0002, R-1). Quien llega aquí ya es de la
-// misma cuenta y viene por Tailscale.
+// ServeAll serves the installation line (0002, R-1). Whoever gets here is already from the same
+// account and comes over Tailscale.
 func ServeAll(yo string, port func() int) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /instalar", func(w http.ResponseWriter, r *http.Request) {
-		// La dirección es la que ha usado para llegar hasta aquí.
+		// The address is the one it used to get here.
 		if !regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`).MatchString(r.Host) {
 			http.Error(w, "petición no válida", http.StatusBadRequest)
 			return
@@ -71,14 +71,14 @@ func ServeAll(yo string, port func() int) http.Handler {
 	return m
 }
 
-// Destino es dónde queda el programa: sin administrador.
+// Target is where the program ends up: without an administrator.
 func Target() string {
 	h, _ := os.UserHomeDir()
 	return filepath.Join(h, ".local", "bin", "trun")
 }
 
-// Instalar pone este mismo programa en ~/.local/bin con su servicio. Lo llama el guion
-// de otro equipo (--desde http://…) o `make instalar` (--desde carpeta).
+// Install puts this same program in ~/.local/bin with its service. It is called by another
+// machine's script (--desde http://…) or `make instalar` (--desde folder).
 func Install(args []string, _ bool) int {
 	since, key := "", ""
 	for i := 0; i+1 < len(args); i += 2 {
@@ -106,7 +106,7 @@ func Install(args []string, _ bool) int {
 }
 
 func install(since, key string, remote bool) error {
-	// Primero todo lo que puede fallar por la red; después, los cambios.
+	// First everything that can fail because of the network; then, the changes.
 	var ps map[string][]byte
 	var err error
 	if remote {
@@ -140,7 +140,7 @@ func install(since, key string, remote bool) error {
 			return err
 		}
 	} else {
-		// En el primer equipo, `trun setup` hace el resto, con el aviso para agentes.
+		// On the first machine, `trun setup` does the rest, with the agents' notice.
 		c := exec.Command(dest, "setup")
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		if err := c.Run(); err != nil {
@@ -187,7 +187,7 @@ func downloadFrom(base string) (map[string][]byte, error) {
 		x.Body.Close()
 		switch {
 		case x.StatusCode == http.StatusNotFound && p != programs.Is():
-			continue // el otro no lo tiene: este no podrá instalar ese sistema
+			continue // the other one does not have it: this one will not be able to install that system
 		case err != nil || x.StatusCode != http.StatusOK || x.ContentLength >= 0 && int64(len(b)) != x.ContentLength:
 			return nil, errors.New("la descarga se cortó: repite la línea")
 		case x.Header.Get(versionHeader) != version.Full():
@@ -221,7 +221,7 @@ func warnPATH(dest string) {
 	fmt.Printf("\nTu terminal todavía no encuentra `trun`. Pega esta línea y abre otro terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)
 }
 
-// seguirSinSesion hace que el servicio de Linux siga vivo sin sesión abierta (R-3).
+// followNoSession makes the Linux service stay alive without an open session (R-3).
 func followNoSession() (string, error) {
 	if os.Getenv(NoService) != "" {
 		return "omitido", nil
@@ -236,8 +236,8 @@ func followNoSession() (string, error) {
 	return "activado: trun sigue en marcha aunque cierres la sesión", nil
 }
 
-// OrdenLinger es la orden que falta para que trun siga sin sesión; vacía si ya está o si
-// este sistema no la necesita.
+// LingerCommand is the command still needed for trun to go on without a session; empty if it is
+// already done or if this system does not need it.
 func LingerCommand() string {
 	if runtime.GOOS != "linux" || os.Getenv(NoService) != "" || !system.HasSystemd() {
 		return ""

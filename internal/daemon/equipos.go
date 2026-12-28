@@ -22,19 +22,19 @@ import (
 	"trun/internal/vincular"
 )
 
-// Instalador sirve la línea de instalación a los demás equipos. Lo pone quien arranca
-// el servicio, para no depender aquí del paquete que instala.
+// Installer serves the installation line to the other machines. Whoever starts the service
+// provides it, so as not to depend here on the package that installs.
 var Installer func(yo string, port func() int) http.Handler
 
-// lejano es lo último que se sabe de otro equipo.
+// remotePeer is the last thing known about another machine.
 type remotePeer struct {
 	state MachineState
-	since time.Time     // sin conexión desde; cero si está conectado
-	skew  time.Duration // lo que hay que sumar a su hora para tener la de aquí
+	since time.Time     // offline since; zero if it is connected
+	skew  time.Duration // what has to be added to its time to get the one here
 }
 
-// iniciarEquipos lee el grupo y empieza a buscar a los vinculados. Se llama antes de
-// atender a nadie. Si falla, trun sigue funcionando en este equipo.
+// startPeers reads the group and starts looking for the linked ones. It is called before serving
+// anyone. If it fails, trun goes on working on this machine.
 func (d *Daemon) startPeers(ctx context.Context) error {
 	g := &link.Manager{Dir: config.Dir(), Version: version.Full(), Name: system.Name(), Log: d.reg.Printf, Delete: func() { go d.deleteCopies() }, OnLeave: d.leavesGroup,
 		Factory: group.Factory(config.Default().Shared()), State: func() any { return d.heartbeat() },
@@ -46,8 +46,8 @@ func (d *Daemon) startPeers(ctx context.Context) error {
 		}
 		g.Install = Installer(id.Key, func() int { p, _ := g.Port(); return p })
 	}
-	// Con una errata no se sabe qué ajustes quiere el fichero: ninguno cuenta como un cambio.
-	// Valen los del grupo y, si no los hay, los últimos buenos, que son estos.
+	// With a typo it is not known which settings the file wants: none counts as a change. The
+	// group's hold and, if there are none, the last good ones, which are these.
 	myOnes, fine := d.cfg.Shared(), d.configError == ""
 	d.seen = config.Seen()
 	before := d.seen
@@ -62,14 +62,14 @@ func (d *Daemon) startPeers(ctx context.Context) error {
 	}
 	d.network, d.local.Key = g, g.Yo()
 	d.groupChanges()
-	go g.Start() // pregunta a Tailscale: puede tardar, y aquí ya se puede trabajar
+	go g.Start() // it asks Tailscale: it may take a while, and work can already go on here
 	return nil
 }
 
-// cambiaGrupo aplica aquí lo que se decide en el grupo.
+// groupChanges applies here what is decided in the group.
 func (d *Daemon) groupChanges() {
 	d.mu.Lock()
-	doc := d.network.Doc() // con el cerrojo: de dos cambios seguidos queda el último
+	doc := d.network.Doc() // with the lock: of two changes in a row the last one stays
 	settings := map[string]string{}
 	for k, v := range doc.Settings {
 		settings[k] = v.V
@@ -84,7 +84,7 @@ func (d *Daemon) groupChanges() {
 		_ = config.SaveValid(n)
 		if err == nil {
 			maps.DeleteFunc(stays, func(k, v string) bool { return before[k] == v })
-			d.readDone(stays) // al ver el fichero cambiado se vuelve a leer: nada de esto será nuevo
+			d.readDone(stays) // on seeing the file changed it is read again: none of this will be new
 		}
 		d.reg.Printf("ajustes del grupo aplicados")
 	}
@@ -98,7 +98,7 @@ func (d *Daemon) groupChanges() {
 	for k := range d.remotePeers {
 		if doc.Member(d.network.Yo(), k) == nil {
 			if r, ok := doc.Why(d.network.Yo(), k); ok && r.Reason == group.Undone && d.hist != nil {
-				go func() { _ = d.hist.Forget(k) }() // «No he sido yo»: nunca debió estar
+				go func() { _ = d.hist.Forget(k) }() // "It wasn't me": it should never have been there
 			}
 			delete(d.remotePeers, k)
 			delete(d.updateFailures, k)
@@ -110,8 +110,8 @@ func (d *Daemon) groupChanges() {
 	d.adjustDays()
 }
 
-// leido apunta lo que dice config.toml de los ajustes comunes, y devuelve los que ha cambiado
-// alguien. Con d.mu tomado, o antes de servir.
+// readDone records what config.toml says of the common settings, and returns the ones somebody
+// has changed. With d.mu held, or before serving.
 func (d *Daemon) readDone(says map[string]string) map[string]string {
 	changing := map[string]string{}
 	for k, v := range says {
@@ -131,14 +131,14 @@ func (d *Daemon) readDone(says map[string]string) map[string]string {
 	return changing
 }
 
-// latido es lo que se cuenta a los demás.
+// heartbeat is what the others are told.
 func (d *Daemon) heartbeat() MachineState {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.myState()
 }
 
-// miEstado con d.mu tomado.
+// myState with d.mu held.
 func (d *Daemon) myState() MachineState {
 	e := MachineState{Name: d.local.Name, System: network.System(), CPU: d.local.CPU, InUse: d.local.InUse(), Budget: d.local.Budget,
 		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full()}
@@ -164,7 +164,7 @@ func (d *Daemon) myState() MachineState {
 	return e
 }
 
-// nombre de un equipo del grupo. Con d.mu tomado.
+// name of a machine of the group. With d.mu held.
 func (d *Daemon) name(key string) string {
 	if d.network != nil {
 		if n := d.network.Doc().Names(d.network.Yo())[key]; n != "" {
@@ -279,7 +279,7 @@ func (d *Daemon) servePeer(e *channel.Conn, c link.Header) {
 	}
 }
 
-// maquinas es la lista de equipos en su orden. Con d.mu tomado.
+// machines is the list of machines in its order. With d.mu held.
 func (d *Daemon) machines() []MachineState {
 	yo := d.myState()
 	yo.Yo = true
@@ -329,7 +329,7 @@ func (d *Daemon) machines() []MachineState {
 	return r
 }
 
-// marcaDe reconoce que un fichero ha cambiado sin leerlo.
+// markOf recognises that a file has changed without reading it.
 func markOf(path string) string {
 	st, err := os.Stat(path)
 	if err != nil {
@@ -338,12 +338,12 @@ func markOf(path string) string {
 	return fmt.Sprint(st.ModTime().UnixNano(), st.Size())
 }
 
-// recargar lee config.toml. Lo que alguien haya cambiado en los ajustes comunes va a todo el
-// grupo; en lo demás vale lo del grupo, aunque el fichero diga otra cosa.
+// reload reads config.toml. What somebody has changed in the common settings goes to the whole
+// group; for the rest the group's hold, even if the file says otherwise.
 func (d *Daemon) reload() {
 	d.settings.Lock()
 	defer d.settings.Unlock()
-	d.mu.Lock() // antes de leer: lo que trun escriba mientras tanto parecería de alguien
+	d.mu.Lock() // before reading: what trun writes in the meantime would look like somebody's
 	mark := markOf(config.Path("config.toml"))
 	g, err := config.Load()
 	d.configMark = mark
@@ -359,11 +359,11 @@ func (d *Daemon) reload() {
 	}
 	d.evaluate()
 	d.mu.Unlock()
-	if err == nil && mark != "no está" { // si nunca lo hubo, que falte no es un error
+	if err == nil && mark != "no está" { // if there never was one, its absence is not an error
 		_ = config.SaveValid(g)
 	}
 	if d.network == nil {
-		return // se llama al arrancar, y ahí los días aún no se han leído
+		return // it is called on starting, and there the days have not been read yet
 	}
 	if err == nil {
 		d.network.Adjust(changing)
@@ -372,7 +372,7 @@ func (d *Daemon) reload() {
 	d.network.ChangePort(g.Network.Port)
 }
 
-// ErrPersona: lo que abre acceso entre equipos o borra datos no lo hace un agente.
+// ErrPerson: an agent does not do what opens access between machines or deletes data.
 var ErrPerson = errors.New("esto solo puede hacerlo una persona: ejecútalo tú en un terminal, o hazlo en el panel")
 
 var onlyPerson = []string{"vincular", "responder", "deshacer", "desvincular", "actualizar", "cerrar_aviso", "limpiar", "limpieza", "aviso", "panel"}
@@ -393,7 +393,7 @@ type petition struct {
 	Settings map[string]string `json:"ajustes"`
 }
 
-// accion hace lo que piden la consola o el panel. Sin d.mu.
+// action does what the console or the panel ask for. Without d.mu.
 func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, person bool) (any, error) {
 	if slices.Contains(onlyPerson, name) && !person {
 		return nil, ErrPerson
@@ -471,7 +471,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			}
 			ks = append(ks, k)
 		}
-		if ks != nil { // los que no se nombran van detrás, como estaban
+		if ks != nil { // the ones that are not named go behind, as they were
 			for _, m := range d.network.Doc().Members(d.network.Yo()) {
 				if !slices.Contains(ks, m.Key) {
 					ks = append(ks, m.Key)
@@ -489,7 +489,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			return nil, err
 		}
 		return nil, d.update(k)
-	case "probar": // «Volver a probar» (R-20 y R-21)
+	case "probar": // "Try again" (R-20 and R-21)
 		k, err := who()
 		if err != nil {
 			return nil, err
@@ -516,7 +516,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			}
 		}
 		return Cleaned{n, a}, nil
-	case "sobran": // lo que se borraría con los días que se piden ahora
+	case "sobran": // what would be deleted with the days asked for now
 		d.mu.Lock()
 		days := d.asks()
 		d.mu.Unlock()
@@ -549,7 +549,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 	return nil, fmt.Errorf("petición desconocida: %s", name)
 }
 
-// equipo busca por nombre o por clave.
+// peer looks up by name or by key.
 func (d *Daemon) peer(s string) (string, error) {
 	if d.network == nil {
 		if strings.EqualFold(s, system.Name()) {
@@ -592,7 +592,7 @@ func (d *Daemon) chosenOnes(ids []string) ([]link.Neighbour, error) {
 	return r, nil
 }
 
-// vincular une los elegidos y va contando el progreso.
+// link links the chosen ones and tells the progress as it goes.
 func (d *Daemon) link(ctx context.Context, ids []string, person bool, progress func(link.Step)) ([]link.Step, error) {
 	if !person {
 		return nil, ErrPerson

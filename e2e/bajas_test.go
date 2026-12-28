@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// compiladas son dos versiones de trun, una más nueva que otra. Se hacen una vez.
+// compiled are two versions of trun, one newer than the other. They are built once.
 var compiled = sync.OnceValues(func() (string, error) {
 	if d := os.Getenv("TRUN_E2E_BIN"); d != "" {
 		return d, nil
@@ -27,7 +27,7 @@ var compiled = sync.OnceValues(func() (string, error) {
 	return d, nil
 })
 
-// version pone en un equipo su propia copia de una de las dos.
+// version gives a machine its own copy of one of the two.
 func (e *pc) version(f string) {
 	e.t.Helper()
 	d, err := compiled()
@@ -51,7 +51,7 @@ func (e *pc) registry() string {
 
 func (e *pc) carries() string { return strings.TrimSpace(e.trun("--version", "--completa").out) }
 
-// Lo que manda un equipo que ya no está vinculado no se instala.
+// What is sent by a machine that is no longer linked is not installed.
 func TestActualizaDesdeUnEchado(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -70,14 +70,14 @@ func TestActualizaDesdeUnEchado(t *testing.T) {
 	if n := long.ProcessState.ExitCode(); n != 9 {
 		t.Errorf("lo que estaba en marcha sale %d", n)
 	}
-	time.Sleep(2 * time.Second) // es cuando se reiniciaba
+	time.Sleep(2 * time.Second) // that is when it used to restart
 	if v := b.carries(); !strings.HasSuffix(v, "+100") || b.ve() != "b" {
 		t.Errorf("b lleva %s y ve %s", v, b.ve())
 	}
 }
 
-// Si dos equipos piden a la vez a un tercero que se actualice, al segundo se le contesta: no
-// se queda en «Actualizando…» para siempre (0004, R-13).
+// If two machines ask a third one to update at once, the second gets an answer: it does not stay
+// on "Actualizando…" for ever (0004, R-13).
 func TestActualizaPedidoDosVeces(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
@@ -94,7 +94,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	n.fine("POST", "/machines/"+n.key("b")+"/update", nil, nil)
 	b.until("tiene el programa y espera", 10*time.Second, func() bool { return strings.Contains(b.registry(), "actualización lista") })
 	q := b.panel()
-	q.fine("POST", "/machines/"+q.key("a")+"/update", nil, nil) // con el mismo: ya está en ello
+	q.fine("POST", "/machines/"+q.key("a")+"/update", nil, nil) // with the same one: already on it
 	time.Sleep(500 * time.Millisecond)
 	if v := b.relaunched("a").Notice; strings.Contains(v, "no se pudo") || strings.Contains(v, "otro equipo") {
 		t.Errorf("b dice de a: %q", v)
@@ -109,7 +109,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	}
 }
 
-// Una errata en config.toml no devuelve a los demás los ajustes de antes al reiniciar.
+// A typo in config.toml does not give the others back their earlier settings on restarting.
 func TestErrataAlReiniciar(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -129,7 +129,7 @@ func TestErrataAlReiniciar(t *testing.T) {
 	}
 }
 
-// CA-22: con trabajos en marcha se nombran y se cortan, y las copias se borran si se pide.
+// CA-22: with running jobs, they are named and cut off, and the copies are deleted if asked to.
 func TestDesvincularConTrabajos(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -151,14 +151,14 @@ func TestDesvincularConTrabajos(t *testing.T) {
 		}
 		contains(t, s, "1 trabajo en marcha y se cortará: pytest de web", "Desvinculado")
 		dead(a.bench, 12*time.Second, ps)
-		if y.peer == "b" { // se relanza en c: se corta aquí para empezar de nuevo
+		if y.peer == "b" { // it is relaunched on c: it is cut off here to start over
 			x.Process.Signal(os.Interrupt)
 			x.Wait()
 			os.Remove(filepath.Join(q, "c"))
 			e.until("sin copias", 8*time.Second, func() bool { return copies(e) == 0 })
 			continue
 		}
-		x.Wait() // ya no queda otro: termina aquí
+		x.Wait() // no other one is left: it ends here
 		if n := x.ProcessState.ExitCode(); n != 0 {
 			t.Errorf("relanzado aquí sale %d", n)
 		}
@@ -168,7 +168,7 @@ func TestDesvincularConTrabajos(t *testing.T) {
 	}
 }
 
-// Lo que espera a una persona se dice al acabar un trabajo, y un agente no puede quitarlo.
+// What is waiting for a person is said when a job ends, and an agent cannot remove it.
 func TestAvisoTrasUnTrabajo(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")

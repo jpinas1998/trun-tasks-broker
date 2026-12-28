@@ -7,16 +7,16 @@ import (
 	"time"
 )
 
-// Plazos de R-20.
+// Deadlines of R-20.
 const (
-	wifiGrace     = 500 * time.Millisecond // que abra, desde que abrió Tailscale
-	keyGrace      = 2 * time.Second        // que compruebe la clave, desde que abrió
+	wifiGrace     = 500 * time.Millisecond // to open, since Tailscale opened
+	keyGrace      = 2 * time.Second        // to check the key, since it opened
 	totalDeadline = 6 * time.Second
 	pending       = time.Duration(-1)
 )
 
-// Intento es una conexión que se está probando. Los tiempos cuentan desde el
-// principio; pendiente si aún no ha pasado.
+// Attempt is a connection being tried. Times count from the start; pending if it has not
+// happened yet.
 type Attempt struct {
 	Network string
 	Opens   time.Duration
@@ -29,8 +29,8 @@ const (
 	None      = -2
 )
 
-// Elegir decide con cuál quedarse. Si hay que esperar, dice hasta cuándo como mucho
-// (0: hasta que pase algo). No tiene E/S ni reloj.
+// Choose decides which one to keep. If it has to wait, it says until when at most (0: until
+// something happens). It has no I/O and no clock.
 func Choose(is []Attempt, now time.Duration) (which int, until time.Duration) {
 	ts, tsOpens := None, pending
 	for i, x := range is {
@@ -58,7 +58,7 @@ func Choose(is []Attempt, now time.Duration) (which int, until time.Duration) {
 			aliveIDs = true
 			continue
 		}
-		deadline := time.Duration(0) // sin Tailscale abierto, a la wifi se la espera
+		deadline := time.Duration(0) // without Tailscale open, the Wi-Fi is waited for
 		switch {
 		case x.Opens != pending && (tsOpens == pending || x.Opens <= tsOpens+wifiGrace):
 			deadline = x.Opens + keyGrace
@@ -84,7 +84,7 @@ func Choose(is []Attempt, now time.Duration) (which int, until time.Duration) {
 	return None, 0
 }
 
-// ErrSinRespuesta: el equipo no contesta por ninguna red.
+// ErrNoReply: the machine does not answer over any network.
 var ErrNoReply = errors.New("no contesta")
 
 type sseEvent struct {
@@ -94,8 +94,8 @@ type sseEvent struct {
 	err  error
 }
 
-// Marcar prueba todas las direcciones a la vez y devuelve la mejor que supere
-// validar, que comprueba la clave. Las demás se cierran.
+// MarkIt tries every address at once and returns the best one that passes validate, which checks
+// the key. The rest are closed.
 func MarkIt(ctx context.Context, dirs []string, validate func(context.Context, net.Conn) (net.Conn, error)) (net.Conn, string, error) {
 	if len(dirs) == 0 {
 		return nil, "", ErrNoReply
@@ -135,7 +135,7 @@ func MarkIt(ctx context.Context, dirs []string, validate func(context.Context, n
 			stillMissing--
 		}
 	}
-	// Al salir se cierran las que no se usan, también las que terminen después.
+	// On leaving, the ones that are not used are closed, also those that finish later.
 	use := None
 	defer func() {
 		end()
@@ -180,7 +180,7 @@ func MarkIt(ctx context.Context, dirs []string, validate func(context.Context, n
 			collect(s)
 			if s.err != nil {
 				var network net.Error
-				if !errors.As(s.err, &network) { // un rechazo de la clave dice más que un «no contesta»
+				if !errors.As(s.err, &network) { // a refusal of the key says more than a "no answer"
 					reason = s.err
 				}
 			}

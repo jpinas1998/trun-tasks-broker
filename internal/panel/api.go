@@ -21,7 +21,7 @@ import (
 
 type object = map[string]any
 
-// api son las rutas de 7.3. Los nombres de equipo valen también por su clave.
+// api are the routes of 7.3. Machine names also hold by their key.
 func (p *panel) api() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +95,7 @@ func (p *panel) api() http.Handler {
 	m.HandleFunc("PATCH /api/config", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
 			Settings map[string]string `json:"ajustes"`
-			Days     [2]int            `json:"dias"` // si baja la limpieza: los que ha visto la persona
+			Days     [2]int            `json:"dias"` // if the clean-up is lowered: the ones the person has seen
 		}
 		if read(w, r, &c) {
 			p.do(w, r, "ajustar", object{"ajustes": c.Settings, "dias": c.Days})
@@ -112,7 +112,7 @@ func (p *panel) api() http.Handler {
 	m.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
 			Si   bool   `json:"si"`
-			Days [2]int `json:"dias"` // los que ha visto la persona: salidas y copias
+			Days [2]int `json:"dias"` // the ones the person has seen: outputs and copies
 		}
 		if read(w, r, &c) {
 			p.do(w, r, "limpieza", object{"si": c.Si, "dias": c.Days})
@@ -128,7 +128,7 @@ func (p *panel) api() http.Handler {
 		reply(w, nil)
 	})
 	m.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, object{"texto": install.Instructions}) })
-	m.HandleFunc("POST /api/hook", func(w http.ResponseWriter, r *http.Request) { // en todos los conectados
+	m.HandleFunc("POST /api/hook", func(w http.ResponseWriter, r *http.Request) { // on all the connected ones
 		var c struct{ Si bool }
 		if read(w, r, &c) {
 			p.do(w, r, "aviso", object{"si": c.Si})
@@ -163,14 +163,14 @@ func integer(r *http.Request, n string, si int) int {
 	return si
 }
 
-// hacer pide algo al servicio, con la identidad de quien lo pide.
+// do asks the service for something, with the identity of whoever asks.
 func (p *panel) do(w http.ResponseWriter, r *http.Request, what string, c object) {
 	v, err := p.d.Action(r.Context(), what, c, p.l.de(r) == person)
 	p.inV.look()
 	answer(w, v, err)
 }
 
-// cual es el trabajo de la dirección: equipo y número (R-3).
+// which is the job in the address: machine and number (R-3).
 func (p *panel) which(w http.ResponseWriter, r *http.Request) (key string, id int, ok bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id < 1 {
@@ -179,7 +179,7 @@ func (p *panel) which(w http.ResponseWriter, r *http.Request) (key string, id in
 	}
 	k, err := p.d.Peer(r.PathValue("equipo"))
 	if err != nil {
-		// De un equipo desvinculado se conservan los resúmenes (R-23).
+		// The digests of an unlinked machine are kept (R-23).
 		if t, _ := p.d.Guest(r.PathValue("equipo"), id); t == nil {
 			fails(w, err)
 			return "", 0, false
@@ -194,8 +194,8 @@ type listedJob struct {
 	Bad bool `json:"mal,omitempty"`
 }
 
-// trabajos son los terminados, del más nuevo al más viejo, hasta donde se guarda su salida
-// (R-10). Con state=active, los que están en cola o en marcha.
+// jobs are the finished ones, from newest to oldest, as far back as their output is kept (R-10).
+// With state=active, the ones queued or running.
 func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	repo := q.Get("repo")
@@ -241,8 +241,8 @@ func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 	reply(w, object{"trabajos": row[:min(n, len(row))], "mas": more})
 }
 
-// trabajo da todo lo que se sabe de uno. Si su equipo no está, lo que queda aquí es un
-// resumen, sin la salida (R-3).
+// job gives everything known about one. If its machine is not there, what is left here is a
+// digest, without the output (R-3).
 func (p *panel) job(w http.ResponseWriter, r *http.Request) {
 	k, id, ok := p.which(w, r)
 	if !ok {
@@ -286,8 +286,8 @@ func upperFirst(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-// registro da el final de la salida; con q, las líneas donde sale un texto; con follow=1,
-// lo que se vaya escribiendo.
+// registry gives the end of the output; with q, the lines where a text appears; with follow=1,
+// whatever gets written.
 func (p *panel) registry(w http.ResponseWriter, r *http.Request) {
 	k, id, ok := p.which(w, r)
 	if !ok {
@@ -310,12 +310,12 @@ func (p *panel) registry(w http.ResponseWriter, r *http.Request) {
 		defer f.Close()
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if _, err := io.Copy(atOnce{w, http.NewResponseController(w)}, f); err != nil {
-			panic(http.ErrAbortHandler) // cortada a mitad: que quien la lee lo sepa
+			panic(http.ErrAbortHandler) // cut off halfway: whoever reads it must know
 		}
 	}
 }
 
-// alMomento manda cada trozo en cuanto llega.
+// atOnce sends each chunk as soon as it arrives.
 type atOnce struct {
 	w io.Writer
 	c *http.ResponseController
@@ -327,8 +327,8 @@ func (a atOnce) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// bajada es una descarga pedida: el navegador la abre con un código de un solo uso, porque
-// un enlace no puede llevar la llave.
+// download is a requested download: the browser opens it with a single-use code, because a link
+// cannot carry the token.
 type download struct {
 	key   string
 	id    int
@@ -372,17 +372,18 @@ func (p *panel) downloadFrom(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="trun-%d.log"`, b.id))
 	if _, err := io.Copy(w, f); err != nil {
-		panic(http.ErrAbortHandler) // cortada a mitad: que el navegador no la dé por buena
+		panic(http.ErrAbortHandler) // cut off halfway: the browser must not take it as good
 	}
 }
 
-// hoy empieza a las 00:00 de este equipo.
+// today starts at 00:00 on this machine.
 func today() time.Time {
 	a, m, d := time.Now().Date()
 	return time.Date(a, m, d, 0, 0, 0, 0, time.Local)
 }
 
-// cuentas son las de Historial: lo que gasta más en unos días y cómo va hoy (R-10).
+// accounts are those of History: what spends the most in some days and how today is going
+// (R-10).
 func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 	rows, err := p.d.Stats(time.Now().AddDate(0, 0, -min(max(integer(r, "days", 7), 1), 365)))
 	if err != nil {
@@ -426,7 +427,7 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 	reply(w, object{"filas": rows, "hoy": object{"trabajos": len(ts), "fallos": bad, "espera_s": waits, "equipos": ks}})
 }
 
-// Barra es un trabajo en un equipo, en la línea de tiempo.
+// Slash is a job on a machine, in the timeline.
 type Slash struct {
 	De        string `json:"de"`
 	ID        int    `json:"id"`
@@ -439,12 +440,12 @@ type Slash struct {
 	End       int64  `json:"fin,omitempty"` // cero: sigue
 	State     string `json:"estado"`
 	Bad       bool   `json:"mal,omitempty"`
-	After     string `json:"despues,omitempty"` // el equipo donde siguió tras cortarse aquí
+	After     string `json:"despues,omitempty"` // the machine where it went on after being cut off here
 }
 
 const maxBars = 3000
 
-// linea da las barras de cada equipo, por su clave.
+// line gives the bars of each machine, by its key.
 func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 	until := time.Now()
 	since := until.Add(-time.Duration(min(max(integer(r, "minutes", 60), 1), 24*60)) * time.Minute)
@@ -485,12 +486,12 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 }
 
 type cutting struct {
-	key        string // la del equipo; en lo antiguo no estaba, y se busca por su nombre
+	key        string // the machine's; old ones did not have it, and it is looked up by its name
 	peer       string
 	began, end time.Time
 }
 
-// cortes saca del recorrido los equipos en los que un trabajo se cortó antes del último.
+// cuttings gets from the journey the machines on which a job was cut off before the last one.
 func cuttings(t history.Job) (r []cutting) {
 	if t.RelaunchedFrom == "" {
 		return nil
@@ -498,7 +499,7 @@ func cuttings(t history.Job) (r []cutting) {
 	now := t.QueuedAt
 	for _, e := range t.Journey {
 		d := time.Duration(e.MS) * time.Millisecond
-		if e.Phase == "corte" { // su tiempo es el de toda la pasada, con la copia
+		if e.Phase == "corte" { // its time is that of the whole round, with the copy
 			r = append(r, cutting{e.Key, e.Peer, now, now.Add(d)})
 		}
 		if e.Phase == "espera" || e.Phase == "corte" || e.Phase == "falta" {

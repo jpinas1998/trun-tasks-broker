@@ -25,36 +25,36 @@ import (
 
 const (
 	maxHeld       = 32 << 20
-	showCopyAfter = 2 * time.Second  // la copia que pasa de aquí enseña su progreso (R-11)
-	everyCopy     = 10 * time.Second // en un terminal y para un agente: que no llene la pantalla
-	signalGrace   = 5 * time.Second  // lo que se da a un Ctrl-C, y otro tanto después
+	showCopyAfter = 2 * time.Second  // a copy that goes over this shows its progress (R-11)
+	everyCopy     = 10 * time.Second // on a terminal and for an agent: it must not fill the screen
+	signalGrace   = 5 * time.Second  // what a Ctrl-C is given, and as much again afterwards
 	closeGrace    = 15 * time.Second
 )
 
-// pasada es una ejecución del comando, aquí o en otro equipo.
+// round is one execution of the command, here or on another machine.
 type round struct {
 	adm    daemon.Msg
 	away   bool
 	code   int
-	state  string // ok, fallido, timeout o cancelado
+	state  string // ok, fallido, timeout or cancelado
 	res    *outcome.Digest
 	began  time.Time
 	end    time.Time
 	cmd    string
-	output *heldRun // la que aún no se ha enseñado
-	err    error    // no llegó a acabar
+	output *heldRun // the one not shown yet
+	err    error    // it did not get to the end
 
 	rem         remote.End
 	collected   remote.Collected
 	commit      string
-	data        bool   // llegaron datos por una tubería que parecía vacía
-	startMark   bool   // el comando llegó a empezar
-	fingerprint string // de la salida, para comparar dos sin analizador
+	data        bool   // data came through a pipe that looked empty
+	startMark   bool   // the command got to start
+	fingerprint string // of the output, to compare two without a parser
 
-	joined *daemon.Msg // con lo que se da de alta otra vez, si trund se reinicia
+	joined *daemon.Msg // what it registers again with, if trund restarts
 }
 
-// donde corrió, con la red si no fue aquí (R-19).
+// where it ran, with the network if it was not here (R-19).
 func (p *round) where() string {
 	if p.adm.Network == "" {
 		return p.adm.Machine
@@ -66,7 +66,7 @@ func (p *round) lasts() time.Duration {
 	return p.end.Sub(p.began) - time.Duration(p.rem.SyncMS+p.rem.DepsMS)*time.Millisecond
 }
 
-// abrirTunel pide a trund la conexión con el equipo que va a ejecutar.
+// openTunnel asks trund for the connection with the machine that is going to run it.
 func openTunnel(id int) (*Connection, error) {
 	c, r, err := query(daemon.Msg{T: "tunnel", ID: id})
 	if err != nil {
@@ -79,7 +79,7 @@ func openTunnel(id int) (*Connection, error) {
 	return c, nil
 }
 
-// correrFuera manda el trabajo al equipo que ha dado sitio y espera a que acabe.
+// runAway sends the job to the machine that has given room and waits for it to end.
 func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) *round {
 	p := &round{adm: m, away: true, began: time.Now()}
 	argv := e.final(m.Cores)
@@ -144,7 +144,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 		}}
 	doneCh := make(chan struct{})
 	go func() {
-		if err := e.origin.Note(ctx, m.Key, l.Order.Copy); err != nil { // para poder borrarla allí cuando sobre
+		if err := e.origin.Note(ctx, m.Key, l.Order.Copy); err != nil { // to be able to delete it there when it is surplus
 			e.s.phase("aviso", fields{"id": m.ID, "detalle": err.Error()}, "")
 		}
 		p.rem, p.collected, p.err = l.Run(ctx)
@@ -160,14 +160,14 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	if e.quiet {
 		data = watchInput()
 	}
-	forced := 0 // el código si lo paran desde aquí
+	forced := 0 // the code if it is stopped from here
 	runs, closedOne := false, false
 	terminate := func(state string, code int) {
 		p.state, forced = state, code
 		if runs {
 			_ = pipe.Send(remote.TTerminate, nil)
 			closing = time.After(closeGrace)
-		} else { // todavía copiando: no hay nada que terminar con calma
+		} else { // still copying: there is nothing to end calmly
 			stop()
 			t.Close()
 		}
@@ -190,7 +190,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			})
 		case r := <-ch:
 			if r.err != nil {
-				e.lost = true // el túnel pasa por el mismo trund: se corta solo
+				e.lost = true // the tunnel goes through the same trund: it is cut off on its own
 				t.Close()
 			} else if r.m.T == "cancel" && p.state == "" {
 				terminate("cancelado", exitCancelled)
@@ -212,7 +212,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			terminate("timeout", ExitTimeout)
 		case present := <-data:
 			if data = nil; !present {
-				if closedOne = true; runs { // antes de la orden, allí no se entendería
+				if closedOne = true; runs { // before the order, it would not be understood there
 					_ = pipe.Send(remote.TCloseInput, nil)
 				}
 				continue
@@ -241,7 +241,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	}
 }
 
-// empieza cuenta que el comando ya corre en otro equipo.
+// begins tells that the command is already running on another machine.
 func (e *execution) begins(p *round, waits time.Duration, f remote.Phase) {
 	m := p.adm
 	changedCh := ""
@@ -266,8 +266,8 @@ func withDeps(ms int64) string {
 	return " · dependencias " + text.Duration(time.Duration(ms)*time.Millisecond)
 }
 
-// guardada es la salida que se retiene mientras no se sabe cuál vale (R-31), en orden y
-// por sus dos canales.
+// heldRun is the output held back while it is not known which one counts (R-31), in order and
+// over its two streams.
 type heldRun struct {
 	mu     sync.Mutex
 	chunks []chunk
@@ -295,7 +295,7 @@ func (c heldChannel) Write(b []byte) (int, error) {
 		return c.a.Write(b)
 	}
 	c.g.chunks = append(c.g.chunks, chunk{c.a, bytes.Clone(b)})
-	if c.g.n += len(b); c.g.n > maxHeld { // más no se guarda: desde aquí se ve en directo
+	if c.g.n += len(b); c.g.n > maxHeld { // no more is kept: from here on it is seen live
 		if c.g.onFull != nil {
 			c.g.onFull()
 		}
@@ -311,7 +311,7 @@ func (g *heldRun) release() {
 	g.chunks, g.letGo = nil, true
 }
 
-// ver enseña lo que se había guardado. Sin nada guardado no hace nada.
+// show shows what had been kept. With nothing kept it does nothing.
 func (g *heldRun) show() {
 	if g != nil {
 		g.mu.Lock()
@@ -320,7 +320,7 @@ func (g *heldRun) show() {
 	}
 }
 
-// mudo escribe sin que un fallo, como un disco lleno, llegue al comando.
+// mute writes without letting a failure, such as a full disk, reach the command.
 type mute struct{ w io.Writer }
 
 func (m mute) Write(b []byte) (int, error) {
@@ -328,12 +328,12 @@ func (m mute) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// etapa añade un tramo al recorrido del trabajo (R-19).
+// stage adds a stretch to the job's journey (R-19).
 func (e *execution) stage(phase string, en daemon.Msg, d time.Duration, remark string) {
 	e.journey = append(e.journey, history.Stage{Phase: phase, Peer: en.Machine, Key: en.Key, MS: d.Milliseconds(), TextLine: remark})
 }
 
-// quedaron son los ficheros que el trabajo dejó allí y no han vuelto (R-18 y R-30).
+// leftBehind are the files the job left there and that have not come back (R-18 and R-30).
 func (p *round) leftBehind(e *execution, ignored bool) (r []string) {
 	present := slices.Concat(p.rem.Changed, p.rem.Added)
 	if ignored {

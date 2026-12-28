@@ -17,8 +17,8 @@ import (
 	"github.com/creack/pty"
 )
 
-// Varios equipos en uno: cada uno con su TRUN_HOME, su puerto y un Tailscale de mentira.
-// 127.0.0.1 hace de Tailscale y [::1], de wifi, a través de un paso que se puede cortar.
+// Several machines in one: each with its TRUN_HOME, its port and a fake Tailscale. 127.0.0.1
+// acts as Tailscale and [::1], as the Wi-Fi, through a step that can be cut.
 type homeDir struct {
 	t  *testing.T
 	eq map[string]*pc
@@ -28,11 +28,11 @@ type pc struct {
 	*bench
 	name string
 	port int
-	ts   string // carpeta de su Tailscale
+	ts   string // folder of its Tailscale
 	wifi *step
 }
 
-// paso reenvía una dirección «de la wifi» al puerto de un equipo.
+// step forwards a "Wi-Fi" address to a machine's port.
 type step struct {
 	mu     sync.Mutex
 	dir, a string
@@ -41,10 +41,11 @@ type step struct {
 	ice    atomic.Bool
 }
 
-// congelar deja las conexiones abiertas sin que pase nada, como al apagar una wifi.
+// freeze leaves the connections open with nothing going through, as when a Wi-Fi is switched
+// off.
 func (p *step) freeze(si bool) { p.ice.Store(si) }
 
-// pasa reenvía mientras no esté congelado.
+// passes forwards as long as it is not frozen.
 func (p *step) passes(a, de net.Conn) {
 	b := make([]byte, 32<<10)
 	for {
@@ -113,8 +114,8 @@ func (p *step) cut() {
 var lastPort atomic.Int32
 
 func freePort(t *testing.T) int {
-	// Fuera del rango que el sistema reparte: si no, una conexión de otra prueba puede
-	// quedárselo entre que se elige y que trund lo abre.
+	// Outside the range the system hands out: otherwise a connection from another test may take
+	// it between choosing it and trund opening it.
 	for range 2000 {
 		p := 20000 + (os.Getpid()%24*500+int(lastPort.Add(1)))%12000
 		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
@@ -199,14 +200,14 @@ func (e *pc) relaunched(n string) machine {
 	return machine{}
 }
 
-// terminal ejecuta trun en un terminal de verdad: espera cada texto y teclea.
+// terminal runs trun on a real terminal: it waits for each text and types.
 type terminal struct {
 	t  *testing.T
 	c  *exec.Cmd
 	p  *os.File
 	mu sync.Mutex
 	o  strings.Builder
-	n  int // hasta dónde se ha mirado
+	n  int // how far it has been looked at
 	f  chan struct{}
 }
 
@@ -242,7 +243,7 @@ func (x *terminal) everything() string {
 	return x.o.String()
 }
 
-// espera un texto nuevo y teclea la respuesta.
+// waits for a new text and types the answer.
 func (x *terminal) waits(text, keystrokes string) *terminal {
 	x.t.Helper()
 	for t0 := time.Now(); ; time.Sleep(10 * time.Millisecond) {
@@ -275,7 +276,7 @@ func (x *terminal) end() (int, string) {
 	return x.c.ProcessState.ExitCode(), x.everything()
 }
 
-// vincula todos los que salgan en la lista de a, y lo acepta en ellos.
+// linkTo links all the ones that come up in a's list, and accepts on them.
 func (c *homeDir) linkTo(a string, others ...string) string {
 	c.t.Helper()
 	for _, o := range others {
@@ -302,7 +303,8 @@ func (c *homeDir) linkTo(a string, others ...string) string {
 	return s
 }
 
-// CA-6, CA-18 y CA-19: se vincula una vez, se conocen todos y se dice por qué red.
+// CA-6, CA-18 and CA-19: it is linked once, they all know each other and it says over which
+// network.
 func TestVincular(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
@@ -333,12 +335,12 @@ func TestVincular(t *testing.T) {
 		})
 	}
 	contains(t, c.eq["b"].trun("status").out, "wifi local, ", "«a» vinculó este equipo")
-	// Repetirlo no hace nada raro: ya están.
+	// Repeating it does nothing odd: they are already there.
 	code, s := c.eq["a"].terminal("link").end()
 	if code != 1 || strings.Count(s, "ya vinculado") != 2 {
 		t.Errorf("%d\n%s", code, s)
 	}
-	// «No he sido yo», desde el terminal: a y b siguen juntos.
+	// "It wasn't me", from the terminal: a and b stay together.
 	contains(t, func() string {
 		_, s := c.eq["c"].terminal().waits("escribe «no» y se deshace.", "no\n").waits("Salir", "q").end()
 		return s
@@ -351,7 +353,8 @@ func TestVincular(t *testing.T) {
 	}
 }
 
-// CA-3, CA-19 y CA-23: sin wifi pasa a Tailscale solo, y vuelve; sin nada, lo dice.
+// CA-3, CA-19 and CA-23: without Wi-Fi it switches to Tailscale on its own, and back; without
+// anything, it says so.
 func TestSinWifi(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -368,7 +371,7 @@ func TestSinWifi(t *testing.T) {
 	t.Logf("de vuelta en la wifi en %s", d)
 }
 
-// CA-3 y R-23: b desaparece sin despedirse, como si se quedara sin luz.
+// CA-3 and R-23: b disappears without a goodbye, as if the power had gone.
 func TestSinLuz(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -386,7 +389,7 @@ func TestSinLuz(t *testing.T) {
 	}
 }
 
-// CA-10: sin una persona delante no se vincula ni se abre el menú.
+// CA-10: without a person in front it neither links nor opens the menu.
 func TestSoloUnaPersona(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -411,7 +414,7 @@ func TestSoloUnaPersona(t *testing.T) {
 	contains(t, s, "Nada en marcha", "La cola está en pausa")
 }
 
-// CA-22 y CA-14: quitar uno desde el terminal; se dice y se corta.
+// CA-22 and CA-14: removing one from the terminal; it is said and cut off.
 func TestDesvincular(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
@@ -434,7 +437,7 @@ func TestDesvincular(t *testing.T) {
 	}
 }
 
-// CA-24: con el puerto ocupado se dice por quién y lo de aquí sigue funcionando.
+// CA-24: with the port taken it says by whom, and what is local goes on working.
 func TestPuertoOcupado(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
@@ -452,7 +455,8 @@ func TestPuertoOcupado(t *testing.T) {
 	contains(t, a.trun("doctor").out, pid)
 }
 
-// CA-13: con versiones distintas se avisa, y el viejo se pone al día sin cortar nada.
+// CA-13: with different versions there is a notice, and the old one updates without cutting
+// anything off.
 func TestActualizar(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -482,7 +486,7 @@ func TestActualizar(t *testing.T) {
 	}
 }
 
-// Editar config.toml a mano llega a los demás equipos; con una errata, no cambia nada.
+// Editing config.toml by hand reaches the other machines; with a typo, nothing changes.
 func TestAjustesComunes(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")

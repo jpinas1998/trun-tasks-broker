@@ -33,7 +33,7 @@ func once(state string, r *outcome.Digest) *round {
 	return p
 }
 
-// R-20 y R-27: cuándo lo de aquí es mejor que lo de allí, y cuándo no se puede saber.
+// R-20 and R-27: when the result here is better than the one there, and when it cannot be known.
 func TestMejorAqui(t *testing.T) {
 	e := &execution{class: profile.Class{Rule: profile.Rule{Name: profile.Test}}}
 	con := func(p *round, code int, fingerprint string) *round {
@@ -69,7 +69,8 @@ func TestMejorAqui(t *testing.T) {
 	}
 }
 
-// R-20: qué fallos de otro equipo valen solo para ese comando y cuáles para todo el runner.
+// R-20: which failures of another machine only hold for that command and which for the whole
+// runner.
 func TestSoloEse(t *testing.T) {
 	for _, c := range []struct {
 		runner string
@@ -85,7 +86,7 @@ func TestSoloEse(t *testing.T) {
 	}
 }
 
-// R-8: con una variable de `se_quedan`, en el comando o en el terminal, no sale.
+// R-8: with a variable of `se_quedan`, in the command or in the terminal, it does not leave.
 func TestUsaDeAqui(t *testing.T) {
 	for _, c := range []struct {
 		terminal, command string
@@ -106,7 +107,7 @@ func TestUsaDeAqui(t *testing.T) {
 	}
 }
 
-// La línea que se propone se puede pegar tal cual en .trun.toml, esté donde esté.
+// The line proposed can be pasted as it is in .trun.toml, wherever it is.
 func TestLineaPropuesta(t *testing.T) {
 	root := t.TempDir()
 	_ = os.Mkdir(filepath.Join(root, "web"), 0o755)
@@ -120,7 +121,7 @@ func TestLineaPropuesta(t *testing.T) {
 	}
 }
 
-// Qué basta para no fiarse de lo que salió allí.
+// What is enough not to trust what came out there.
 func TestDuda(t *testing.T) {
 	probe := func(name string, repeats, known bool) *execution {
 		return &execution{repeats: repeats, known: known, outputs: []string{".next"}, class: profile.Class{Rule: profile.Rule{Name: name}}}
@@ -154,7 +155,7 @@ func TestDuda(t *testing.T) {
 	}
 }
 
-// R-31: la salida guardada sale en orden y por su canal; si es enorme, en directo.
+// R-31: the kept output comes out in order and through its stream; if it is huge, live.
 func TestSalidaGuardada(t *testing.T) {
 	var everything, o, e bytes.Buffer
 	g := &heldRun{}
@@ -194,7 +195,7 @@ type two struct{ a, b *bytes.Buffer }
 
 func (d *two) Write(b []byte) (int, error) { d.a.Write(b); return d.b.Write(b) }
 
-// R-18: lo que vuelve no se nombra como ausente.
+// R-18: what comes back is not named as missing.
 func TestQuedaron(t *testing.T) {
 	e := &execution{outputs: []string{".next", "out/*.js"}, reports: []string{"r.xml", "coverage/"}}
 	p := &round{rem: remote.End{Changed: []string{"src/a.ts"}, Added: []string{"r.xml", "snap/", "coverage/x"}, Ignored: []string{".next/", "out/a.js", "fuera/"}}}

@@ -9,7 +9,7 @@ import (
 	"trun/internal/perfil"
 )
 
-// RF-58: el aviso dice que el equipo lo elige trun.
+// RF-58: the message says that trun chooses the machine.
 func TestMensaje(t *testing.T) {
 	m := Msg("trun pytest")
 	for _, x := range []string{"    trun pytest\n", "No añadas --local ni --host", "En tus scripts, pon `trun`"} {
@@ -19,7 +19,7 @@ func TestMensaje(t *testing.T) {
 	}
 }
 
-// CA-09: "" en `a` significa que debe permitirse.
+// CA-09: "" in `a` means that it must be allowed.
 var cases = []struct{ cmd, a string }{
 	{"pytest", "trun pytest"},
 	{"cd x && npm test", "cd x && trun npm test"},
@@ -98,7 +98,7 @@ func TestEjecutar(t *testing.T) {
 	}
 }
 
-// RF-08 y RF-58: un agente dice por qué usa --local.
+// RF-08 and RF-58: an agent says why it uses --local.
 func TestSinMotivo(t *testing.T) {
 	for cmd, missing := range map[string]bool{
 		"trun --local pytest": true,
@@ -106,10 +106,10 @@ func TestSinMotivo(t *testing.T) {
 		"timeout 600 trun --local pytest | tail -3":                true,
 		"trun --local --reason '' pytest":                          true,
 		"trun --local --reason ' ' pytest":                         true,
-		"trun --host --local pytest":                               false, // es el nombre del equipo
+		"trun --host --local pytest":                               false, // it is the name of the machine
 		"trun --local --reason 'usa localhost:3000' pytest":        false,
 		"trun --reason=servidor --local pytest":                    false,
-		"trun pytest --local":                                      false, // es del comando
+		"trun pytest --local":                                      false, // it belongs to the command
 		"trun -- x --local":                                        false,
 		"otro --local pytest":                                      false,
 		"echo 'trun --local pytest'":                               false,

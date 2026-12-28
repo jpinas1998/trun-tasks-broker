@@ -1,5 +1,5 @@
-// Package proceso arranca un comando y lleva su salida sin alterarla: aquí, a donde iba
-// la de trun; en un trabajo de otro equipo, a la conexión con él.
+// Package process starts a command and carries its output without altering it: here, to where
+// trun's was going; in a job from another machine, to the connection with it.
 package process
 
 import (
@@ -23,17 +23,17 @@ import (
 	"trun/internal/texto"
 )
 
-// Terminal dice qué canales de quien lanza son un terminal, y su tamaño.
+// Terminal says which streams of whoever launches are a terminal, and its size.
 type Terminal struct {
 	Input    bool   `json:"entrada,omitempty"`
 	Output   bool   `json:"salida,omitempty"`
 	Error    bool   `json:"error,omitempty"`
-	Together bool   `json:"juntas,omitempty"` // salida y error van al mismo sitio
+	Together bool   `json:"juntas,omitempty"` // output and error go to the same place
 	Rows     uint16 `json:"filas,omitempty"`
 	Columns  uint16 `json:"columnas,omitempty"`
 }
 
-// MiTerminal describe los canales de este proceso.
+// MyTerminal describes the streams of this process.
 func MyTerminal() Terminal {
 	t := Terminal{Input: IsTTY(os.Stdin) && inForeground(os.Stdin), Output: IsTTY(os.Stdout), Error: IsTTY(os.Stderr), Together: sameTarget(os.Stdout, os.Stderr)}
 	t.measure()
@@ -52,7 +52,7 @@ func (t *Terminal) measure() {
 	}
 }
 
-// AlCambiar avisa de cada cambio de tamaño del terminal.
+// OnChange reports every change in the size of the terminal.
 func (t Terminal) OnChange(f func(rows, columns uint16)) {
 	if !t.Output && !t.Error {
 		return
@@ -67,7 +67,7 @@ func (t Terminal) OnChange(f func(rows, columns uint16)) {
 	}()
 }
 
-// Crudo deja que el terminal mande cada tecla, Ctrl-C incluido, al comando.
+// RawMode lets the terminal send every key, Ctrl-C included, to the command.
 func RawMode() (restore func()) {
 	old, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -77,25 +77,25 @@ func RawMode() (restore func()) {
 	return func() { once.Do(func() { _ = term.Restore(int(os.Stdin.Fd()), old) }) }
 }
 
-// Opciones de un comando.
+// Options of a command.
 type Options struct {
 	Argv, Env []string
 	Dir       string
 	Terminal  Terminal
 	Output    io.Writer
 	Error     io.Writer
-	// Heredada es la entrada de este proceso, si el comando la recibe tal cual. Sin
-	// ella, en un terminal se escribe con Teclas y, si no, el comando no recibe nada.
+	// Inherited is the input of this process, if the command receives it as is. Without it, on a
+	// terminal it is written with Keys and, if not, the command receives nothing.
 	Inherited *os.File
 }
 
-// Proceso es el comando en marcha.
+// Process is the running command.
 type Process struct {
 	Cmd    *exec.Cmd
 	End    chan struct{}
 	copies []*mirror
-	ptmx   *os.File // terminal del comando, si lo tiene
-	samePG bool     // comparte grupo con trun: el terminal ya le manda Ctrl-C
+	ptmx   *os.File // terminal of the command, if it has one
+	samePG bool     // it shares a group with trun: the terminal already sends it Ctrl-C
 	state  syscall.WaitStatus
 }
 
@@ -105,14 +105,14 @@ type mirror struct {
 	lastByte atomic.Int64
 }
 
-// Lanzar arranca el comando conservando lo que ve: si la salida de trun es un terminal,
-// la suya también lo es; y si salida y error van al mismo sitio, comparten un único
-// canal para que no se desordenen.
+// Spawn starts the command keeping what it sees: if trun's output is a terminal, so is its own;
+// and if output and error go to the same place, they share a single stream so that they do not
+// get out of order.
 func Spawn(o Options) (*Process, error) {
 	t := o.Terminal
 	p := &Process{Cmd: exec.Command(o.Argv[0], o.Argv[1:]...), End: make(chan struct{})}
 	p.Cmd.Env, p.Cmd.Dir = o.Env, o.Dir
-	if r := Find(o.Argv[0], o.Dir, o.Env); r != "" { // con el PATH del comando, no con el de trun
+	if r := Find(o.Argv[0], o.Dir, o.Env); r != "" { // with the PATH of the command, not trun's
 		p.Cmd.Path, p.Cmd.Err = r, nil
 	}
 	if o.Inherited != nil {
@@ -193,7 +193,7 @@ func Spawn(o Options) (*Process, error) {
 	return p, nil
 }
 
-// Buscar encuentra un programa con el PATH de un entorno. Vacío si no está.
+// Find looks for a program with the PATH of an environment. Empty if it is not there.
 func Find(prog, dir string, env []string) string {
 	holds := func(f string) bool {
 		st, err := os.Stat(f)
@@ -213,7 +213,7 @@ func Find(prog, dir string, env []string) string {
 	return ""
 }
 
-// Valor de una variable en un entorno: manda la última vez que sale.
+// ValueOf a variable in an environment: the last time it appears wins.
 func ValueOf(env []string, n string) string {
 	for i := len(env) - 1; i >= 0; i-- {
 		if v, ok := strings.CutPrefix(env[i], n+"="); ok {
@@ -223,14 +223,14 @@ func ValueOf(env []string, n string) string {
 	return ""
 }
 
-// Tamano ajusta el terminal del comando.
+// Size sets the size of the command's terminal.
 func (p *Process) Size(rows, columns uint16) {
 	if p.ptmx != nil && rows > 0 {
 		_ = pty.Setsize(p.ptmx, &pty.Winsize{Rows: rows, Cols: columns})
 	}
 }
 
-// Teclas escribe en el terminal del comando.
+// Keys writes to the command's terminal.
 func (p *Process) Keys(b []byte) {
 	if p.ptmx != nil {
 		_, _ = p.ptmx.Write(b)
@@ -242,7 +242,7 @@ func (p *Process) copyFrom(de io.ReadCloser, a io.Writer) {
 	p.copies = append(p.copies, c)
 	go func() {
 		defer close(c.doneCh)
-		defer de.Close() // si nadie lee ya, el comando recibe SIGPIPE, como sin trun
+		defer de.Close() // if nobody reads any more, the command gets SIGPIPE, as it would without trun
 		b := make([]byte, 32<<10)
 		for {
 			c.reading.Store(true)
@@ -261,8 +261,8 @@ func (p *Process) copyFrom(de io.ReadCloser, a io.Writer) {
 	}()
 }
 
-// vaciar espera a que salga todo lo que el comando escribió. Si un proceso que
-// dejó en segundo plano mantiene abierto el canal, no lo espera para siempre.
+// drain waits for everything the command wrote to come out. If a process it left in the
+// background keeps the stream open, it does not wait for it for ever.
 func (p *Process) drain() {
 	since := time.Now()
 	for _, c := range p.copies {
@@ -278,7 +278,7 @@ func (p *Process) drain() {
 	}
 }
 
-// Codigo con el que terminó; 128+N si murió por una señal.
+// Code it ended with; 128+N if it was killed by a signal.
 func (p *Process) Code() int {
 	if p.state.Signaled() {
 		return 128 + int(p.state.Signal())
@@ -286,7 +286,7 @@ func (p *Process) Code() int {
 	return p.state.ExitStatus()
 }
 
-// Reenviar pasa la señal al comando y a todos sus descendientes (RF-10).
+// Forward passes the signal to the command and to all its descendants (RF-10).
 func (p *Process) Forward(s syscall.Signal) {
 	myOne := syscall.Getpgrp()
 	for _, x := range proc.Tree(p.Cmd.Process.Pid) {
@@ -310,7 +310,7 @@ func sameTarget(a, b *os.File) bool {
 	return e1 == nil && e2 == nil && os.SameFile(x, y)
 }
 
-// Reemplazar sustituye a trun por el comando, sin intermediarios.
+// ReplaceSelf replaces trun with the command, with nothing in between.
 func ReplaceSelf(argv, env []string) error {
 	path, err := exec.LookPath(argv[0])
 	if err != nil && !errors.Is(err, exec.ErrDot) {
@@ -319,8 +319,8 @@ func ReplaceSelf(argv, env []string) error {
 	return syscall.Exec(path, argv, env)
 }
 
-// Registro guarda la salida en el disco sin secretos, también cuando salida y error se
-// copian a la vez.
+// LogFile stores the output on disk without secrets, also when output and error are copied at
+// the same time.
 type LogFile struct {
 	mu sync.Mutex
 	r  *text.LogFile

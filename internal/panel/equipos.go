@@ -16,7 +16,7 @@ import (
 	"trun/internal/vincular"
 )
 
-// apiEquipos son las acciones sobre un equipo (R-12, R-13 y R-16).
+// apiPeers are the actions on a machine (R-12, R-13 and R-16).
 func (p *panel) apiPeers(m *http.ServeMux) {
 	action := func(path, what string, con func(*asks) object) {
 		m.HandleFunc("POST /api/machines/{equipo}/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +64,7 @@ type asks struct {
 	Cores   int  `json:"nucleos"`
 }
 
-// Proyecto dice si un equipo puede con uno, y si no, por qué (R-13).
+// Project says whether a machine can do one, and if not, why (R-13).
 type Project struct {
 	Project string      `json:"proyecto"`
 	Name    string      `json:"nombre"`
@@ -91,7 +91,7 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 	}
 	m := peers[i]
 	rs, seenList := []Project{}, map[string]bool{}
-	for _, t := range ts { // del más nuevo al más viejo: vale lo que pide el último
+	for _, t := range ts { // from newest to oldest: what the last one asks for counts
 		if t.Project == "" || t.Loose || seenList[t.Project] {
 			continue
 		}
@@ -108,17 +108,17 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 	reply(w, rs)
 }
 
-// vinculo es el asistente: uno a la vez, y lo ven todas las pestañas (R-14).
+// linkMsg is the assistant: one at a time, and every tab sees it (R-14).
 type linkMsg struct {
 	mu    sync.Mutex
-	turn  sync.Mutex // lo que se cuenta sale en orden
+	turn  sync.Mutex // what is told comes out in order
 	steps []link.Step
 	va    bool
 	cuts  context.CancelFunc
 	bad   string
 }
 
-// Vinculando es cómo va, para la pantalla.
+// Linking is how it is going, for the screen.
 type Linking struct {
 	Va    bool        `json:"va"`
 	Steps []link.Step `json:"pasos"`
@@ -174,7 +174,7 @@ func (p *panel) apiLink(m *http.ServeMux) {
 		}
 		p.v.mu.Lock()
 		if p.v.cuts != nil {
-			p.v.cuts() // los que ya estaban se quedan
+			p.v.cuts() // the ones that were already there stay
 		}
 		p.v.mu.Unlock()
 		reply(w, nil)
@@ -188,7 +188,7 @@ func (p *panel) apiLink(m *http.ServeMux) {
 			p.do(w, r, "responder", object{"id": c.ID, "si": c.Si})
 		}
 	})
-	m.HandleFunc("POST /api/link/undo", func(w http.ResponseWriter, r *http.Request) { // «No he sido yo»
+	m.HandleFunc("POST /api/link/undo", func(w http.ResponseWriter, r *http.Request) { // "It wasn't me"
 		var c struct{ ID string }
 		if read(w, r, &c) {
 			p.do(w, r, "deshacer", object{"id": c.ID})
@@ -196,7 +196,7 @@ func (p *panel) apiLink(m *http.ServeMux) {
 	})
 }
 
-// contarVinculo manda cómo va a todas las pestañas. Sin p.v.mu.
+// tellLink sends to every tab how it is going. Without p.v.mu.
 func (p *panel) tellLink() {
 	p.v.turn.Lock()
 	defer p.v.turn.Unlock()

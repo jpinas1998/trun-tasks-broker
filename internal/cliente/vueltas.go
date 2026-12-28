@@ -20,8 +20,8 @@ import (
 	"trun/internal/texto"
 )
 
-// Un trabajo puede dar más de una vuelta: se corta, allí faltaba algo o hay que comprobar
-// aquí lo que salió en otro equipo. Este fichero decide cuál es el resultado que vale.
+// A job can go through more than one round: it is cut off, something was missing there or what
+// came out on another machine has to be checked here. This file decides which result counts.
 
 func (e *execution) enqueue() int {
 	if code := e.greet(); code != 0 {
@@ -42,22 +42,22 @@ func (e *execution) enqueue() int {
 		if finished {
 			return code
 		}
-		// trund se reinició mientras esperábamos, o con el trabajo en otro equipo: se
-		// vuelve a pedir turno.
+		// trund restarted while we were waiting, or with the job on another machine: a turn is
+		// asked for again.
 	}
 }
 
-// que dice cómo terminó la espera en la cola.
+// what says how the wait in the queue ended.
 type what int
 
 const (
-	turn     what = iota // le ha tocado, o ya no puede correr
-	lost                 // se perdió trund
-	finished             // cancelado o abandonado
-	broken               // trund contesta con un error
+	turn     what = iota // its turn has come, or it can no longer run
+	lost                 // trund was lost
+	finished             // cancelled or abandoned
+	broken               // trund answers with an error
 )
 
-// vueltas lleva el trabajo hasta su resultado. acabado es falso si se perdió trund.
+// rounds takes the job to its result. finished is false if trund was lost.
 func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 	ch := listen(c)
 	for {
@@ -96,10 +96,10 @@ func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 	}
 }
 
-// esperar atiende la cola hasta que al trabajo le toca, o no va a tocarle.
+// await serves the queue until the job's turn comes, or it is not going to.
 func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daemon.Msg, what, int) {
 	var limit <-chan time.Time
-	if e.o.MaxWait >= 0 { // cuenta solo lo que se espera, no lo que se ejecuta
+	if e.o.MaxWait >= 0 { // it only counts what it waits, not what it runs
 		limit = time.After(max(0, e.o.MaxWait-e.waited))
 	}
 	reason := m.Reason
@@ -113,7 +113,7 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			return m, turn, 0
 		case "queued":
 			reason = m.Reason
-			if m.Position == 0 { // solo dice que ha llegado
+			if m.Position == 0 { // it only says that it has arrived
 				break
 			}
 			runningJobs := "nada en ejecución"
@@ -135,7 +135,7 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			}
 			m = r.m
 		case <-limit:
-			if p := e.earlier; p != nil { // no hay tiempo de comprobarlo: vale lo de allí (R-29)
+			if p := e.earlier; p != nil { // there is no time to check it: the one there counts (R-29)
 				return m, finished, e.unchecked(c, "no quedaba espera para repetirlo aquí")
 			}
 			_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: ExitRetry})
@@ -147,8 +147,8 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 	}
 }
 
-// dejar termina un trabajo que esperaba en la cola. Si esperaba para comprobarse, se
-// enseña lo que salió en el otro equipo (R-31).
+// giveUp ends a job that was waiting in the queue. If it was waiting to be checked, what came
+// out on the other machine is shown (R-31).
 func (e *execution) giveUp(c *Connection, state string, code int) int {
 	_ = c.Send(daemon.Msg{T: "done", State: state, Exit: code})
 	if e.earlier != nil {
@@ -160,18 +160,18 @@ func (e *execution) giveUp(c *Connection, state string, code int) int {
 	return code
 }
 
-// seGuarda: mientras no se sepa cuál vale, un agente no ve dos salidas (R-31).
+// isHeld: while it is not known which one counts, an agent does not see two outputs (R-31).
 func (e *execution) isHeld(firstRun *daemon.FirstRun) bool {
 	return e.canRepeat() && (firstRun == nil || !firstRun.Past) && (e.agent || !e.terminal.Output)
 }
 
-// seRepite dice si lo que pase en otro equipo se puede comprobar aquí (R-25 y R-29).
+// canRepeat says whether what happens on another machine can be checked here (R-25 and R-29).
 func (e *execution) canRepeat() bool {
 	return e.repeats && e.o.Host == "" && !e.ped.Forbid && !e.notHere
 }
 
-// trasFuera mira cómo fue en otro equipo. Es cierto si ese es el resultado; si no, deja en
-// e.ped cómo hay que volver a pedir turno.
+// afterAway looks at how it went on another machine. It is true if that is the result; if not,
+// it leaves in e.ped how a turn has to be asked for again.
 func (e *execution) afterAway(p *round) bool {
 	m := p.adm
 	e.stage("copia", m, time.Duration(p.rem.SyncMS)*time.Millisecond, "")
@@ -210,7 +210,7 @@ func (e *execution) afterAway(p *round) bool {
 	p.res, p.fingerprint = e.parse(p.adm.ID)
 	e.stage("ejecucion", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	doubt := e.doubt(p)
-	holds := doubt == "" || !e.canRepeat() // si se va a repetir, en el proyecto no se pone nada
+	holds := doubt == "" || !e.canRepeat() // if it is going to be repeated, nothing is put in the project
 	if !e.putInto(p, holds) {
 		return false
 	}
@@ -228,8 +228,8 @@ func (e *execution) afterAway(p *round) bool {
 	return false
 }
 
-// poner deja en el proyecto lo que ha vuelto. Es falso si no se pudo y hay que repetirlo
-// aquí: un build que acaba bien y no deja nada engaña.
+// putInto leaves in the project what has come back. It is false if it could not and it has to be
+// repeated here: a build that ends well and leaves nothing is misleading.
 func (e *execution) putInto(p *round, ya bool) bool {
 	err := p.collected.Error
 	if err == nil && ya {
@@ -255,8 +255,8 @@ func trial(p *round) daemon.FirstRun {
 	return *p.adm.FirstRun
 }
 
-// duda dice por qué no basta con lo que salió en otro equipo; vacío si basta (R-20, R-27
-// y R-30).
+// doubt says why what came out on another machine is not enough; empty if it is (R-20, R-27 and
+// R-30).
 func (e *execution) doubt(p *round) string {
 	if !e.repeats {
 		return ""
@@ -279,12 +279,12 @@ func (e *execution) doubt(p *round) string {
 	return ""
 }
 
-// cortado: se perdió el otro equipo a mitad (R-24 y R-25).
+// cutOff: the other machine was lost halfway (R-24 and R-25).
 func (e *execution) cutOff(p *round) bool {
 	m := p.adm
 	e.relaunchedFrom = m.Machine
 	e.stage("corte", m, time.Since(p.began), "")
-	runs := p.output // lo que se llegó a ver ya no vale
+	runs := p.output // what was seen no longer counts
 	switch {
 	case !e.repeats && p.startMark:
 		p.output.show()
@@ -310,7 +310,8 @@ func (e *execution) cutOff(p *round) bool {
 	return false
 }
 
-// sinCopia: el proyecto no llegó. Si el problema es de aquí, mandarlo a otro daría igual.
+// noCopy: the project did not arrive. If the problem is here, sending it to another would make
+// no difference.
 func (e *execution) noCopy(p *round, detail string, here bool) bool {
 	m := p.adm
 	e.s.Notice("SYNC_FAILED", fmt.Sprintf("no se pudo copiar el proyecto a %s: %s", m.Machine, detail))
@@ -328,11 +329,11 @@ func (e *execution) noCopy(p *round, detail string, here bool) bool {
 	return false
 }
 
-// falta: allí no está el programa o no se instalan las dependencias. El trabajo va a otro
-// equipo, y ese queda marcado (R-21).
+// missing: the program is not there or the dependencies do not install. The job goes to another
+// machine, and that one is marked (R-21).
 func (e *execution) missing(p *round) {
 	m := p.adm
-	p.rem.Missing, p.rem.Detail = e.censor.Redact(p.rem.Missing), e.censor.Redact(p.rem.Detail) // salen de lo que escribió, y se guardan
+	p.rem.Missing, p.rem.Detail = e.censor.Redact(p.rem.Missing), e.censor.Redact(p.rem.Detail) // they come from what it wrote, and are stored
 	code, reason := "REMOTE_PATH_MISSING", "no tiene "+p.rem.Missing
 	if p.rem.Missing == "" {
 		reason = "le falta algún programa"
@@ -364,12 +365,12 @@ func (e *execution) avoid(key, reason string) {
 	e.ped.Avoid[key] = reason
 }
 
-// sinSitio: ningún equipo va a poder con el trabajo.
+// noRoom: no machine is going to be able to do the job.
 func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
-	if e.earlier != nil { // este equipo no puede comprobarlo (R-29)
+	if e.earlier != nil { // this machine cannot check it (R-29)
 		return e.unchecked(c, m.Reason)
 	}
-	if p := e.pending; p != nil && m.Code == plan.NoOther { // vale lo que falló allí (R-7)
+	if p := e.pending; p != nil && m.Code == plan.NoOther { // what failed there counts (R-7)
 		p.output.show()
 		os.Stderr.Write(p.rem.Output)
 		p.code, p.state = max(1, p.rem.Code), "fallido"
@@ -388,7 +389,7 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 	return code
 }
 
-// sinComprobar: vale lo que salió en el otro equipo, y se dice.
+// unchecked: what came out on the other machine counts, and it is said.
 func (e *execution) unchecked(c *Connection, why string) int {
 	p := e.earlier
 	e.putInto(p, true)
@@ -398,8 +399,8 @@ func (e *execution) unchecked(c *Connection, why string) int {
 	return e.finish(c, p)
 }
 
-// aqui ejecuta en este equipo: porque le toca, porque nada más puede o para comprobar lo
-// que salió en otro.
+// here runs on this machine: because it is its turn, because nothing else can or to check what
+// came out on another.
 func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) int {
 	if !exists(e.argv[0], e.vars) {
 		_ = c.Send(daemon.Msg{T: "done", State: "fallido", Exit: ExitNotFound})
@@ -411,7 +412,7 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 	}
 	equal := true
 	if v := e.earlier; v != nil {
-		v.collected.Discard() // lo que vino de allí no se mezcla con lo de aquí
+		v.collected.Discard() // what came from there is not mixed with what is here
 		if f, err := e.origin.TakeSnapshot(context.Background()); err == nil {
 			equal = f.Commit == v.commit
 		}
@@ -441,8 +442,8 @@ func (p *round) show() {
 	}
 }
 
-// comparar decide, con las dos ejecuciones, si el otro equipo sirve para este trabajo
-// (R-20 y R-27). Vale siempre la de aquí.
+// compare decides, with the two executions, whether the other machine is any good for this job
+// (R-20 and R-27). The one here always counts.
 func (e *execution) compare(there, here *round, equal bool) {
 	where := there.adm.Machine
 	if here.state == "cancelado" {
@@ -496,15 +497,15 @@ func (e *execution) compare(there, here *round, equal bool) {
 	}
 }
 
-// soloEse: lo que falló allí es cosa de ese comando y no dice nada de los demás del mismo
-// runner. Cada página de Playwright falla por lo suyo, como las letras o el teclado; y sin
-// cargar ningún test, lo más probable es que sea una ruta o un fichero de ese comando.
+// onlyThatOne: what failed there is about that command and says nothing of the others of the
+// same runner. Each Playwright page fails for its own reasons, such as fonts or the keyboard;
+// and when no test was loaded, the most likely thing is a path or a file of that command.
 func onlyThatOne(runner string, r *outcome.Digest) bool {
 	return runner == "playwright" || notLoaded(runner, r)
 }
 
-// sinCargar: el runner de tests falló sin llegar a cargar ninguno. Si ni siquiera arranca,
-// por ejemplo por una ruta que allí no existe, tampoco hay resumen.
+// notLoaded: the test runner failed without getting to load any. If it does not even start, for
+// example because of a path that does not exist there, there is no summary either.
 func notLoaded(runner string, r *outcome.Digest) bool {
 	if r == nil {
 		return outcome.Knows(runner)
@@ -512,8 +513,8 @@ func notLoaded(runner string, r *outcome.Digest) bool {
 	return r.Zero() && r.Skipped == 0
 }
 
-// mejorAqui dice si aquí ha ido mejor que allí, si es que se puede saber; o, en un build
-// que dejó otros ficheros, qué habría que declarar.
+// betterHere says whether it went better here than there, if it can be known at all; or, in a
+// build that left other files, what would have to be declared.
 func (e *execution) betterHere(there, here *round) (better, knowledge bool, stays string) {
 	a, b := there.res, here.res
 	if there.state == "ok" {
@@ -527,18 +528,18 @@ func (e *execution) betterHere(there, here *round) (better, knowledge bool, stay
 	if here.state == "ok" {
 		return true, true, ""
 	}
-	// Los dos fallan. Sin tests fallidos que comparar, como al no poder ni cargarlos, un
-	// código distinto de cero no dice que sea por lo mismo.
+	// Both fail. Without failed tests to compare, as when they could not even be loaded, a code
+	// other than zero does not say that it is for the same reason.
 	present := func(r *outcome.Digest) bool { return r != nil && r.Failed > 0 }
 	switch {
 	case !present(a) && !present(b):
 		return false, there.code == here.code && there.fingerprint == here.fingerprint, ""
 	case !present(a):
-		return true, true, "" // aquí al menos llegaron a correr
+		return true, true, "" // here at least they got to run
 	case !present(b):
 		return false, false, ""
 	}
-	if len(a.Failures) == a.Failed && len(b.Failures) == b.Failed { // con los nombres se sabe seguro
+	if len(a.Failures) == a.Failed && len(b.Failures) == b.Failed { // with the names it is known for certain
 		key := func(f outcome.Failure) string { return f.File + "\n" + f.Test }
 		for _, f := range a.Failures {
 			if !slices.ContainsFunc(b.Failures, func(g outcome.Failure) bool { return key(g) == key(f) }) {
@@ -550,12 +551,12 @@ func (e *execution) betterHere(there, here *round) (better, knowledge bool, stay
 	return b.Failed < a.Failed, true, ""
 }
 
-// usa son los programas del comando, para quitar la marca de que alguno faltaba.
+// uses are the programs of the command, to remove the mark that one was missing.
 func (e *execution) uses() []string {
 	return append(slices.Clone(e.ped.Tools), filepath.Base(e.argv[0]))
 }
 
-// apuntar cuenta a trund lo aprendido. Si no se puede, la próxima vez se aprende otra vez.
+// note tells trund what was learnt. If it cannot, next time it is learnt again.
 func (e *execution) note(a daemon.Learned) {
 	a.Project, a.Fingerprint, a.Runner = e.ped.Project, e.ped.Fingerprint, e.class.Runner
 	_, _ = Ask(daemon.Msg{T: "mark", Learned: &a})
@@ -563,7 +564,7 @@ func (e *execution) note(a daemon.Learned) {
 
 func (e *execution) remark(f string, a ...any) { e.remarks = append(e.remarks, fmt.Sprintf(f, a...)) }
 
-// acabar cierra el trabajo con el resultado que vale.
+// finish closes the job with the result that counts.
 func (e *execution) finish(c *Connection, p *round) int {
 	if p.away {
 		e.remarksFromAway(p)
@@ -579,8 +580,8 @@ func (e *execution) finish(c *Connection, p *round) int {
 	return p.code
 }
 
-// apuntar deja en el historial cómo acabó un trabajo si trund se paró mientras: sin esto
-// constaría como cancelado, también en los demás equipos.
+// note leaves in the history how a job ended if trund stopped in the meantime: without this it
+// would be recorded as cancelled, on the other machines too.
 func (p *round) note(end daemon.Msg) {
 	if p.joined == nil {
 		return
@@ -592,11 +593,11 @@ func (p *round) note(end daemon.Msg) {
 			break
 		}
 		listen(c)
-		fine := c.Send(*p.joined) == nil && c.Terminate(end) // ya ha vuelto
+		fine := c.Send(*p.joined) == nil && c.Terminate(end) // it has come back
 		if c.Close(); fine {
 			return
 		}
-		time.Sleep(100 * time.Millisecond) // aún se está parando
+		time.Sleep(100 * time.Millisecond) // it is still stopping
 	}
 	if h, err := history.Open(); err == nil {
 		defer h.Shut()
@@ -619,7 +620,7 @@ func (e *execution) doneCh(p *round) *history.Job {
 		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey}
 }
 
-// notasDeFuera cuenta lo que hay que saber de un resultado que viene de otro equipo.
+// remarksFromAway tells what has to be known about a result that comes from another machine.
 func (e *execution) remarksFromAway(p *round) {
 	where := p.adm.Machine
 	if p.rem.Stage != "" || p.state == "cortado" {

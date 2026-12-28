@@ -2,8 +2,8 @@ package system
 
 import "golang.org/x/sys/unix"
 
-// NucleosPE devuelve los núcleos de rendimiento y de eficiencia; 0, 0 si la
-// máquina no los distingue.
+// CoresPE returns the performance and efficiency cores; 0, 0 if the machine does not tell them
+// apart.
 func CoresPE() (p, e int) {
 	a, err1 := unix.SysctlUint32("hw.perflevel0.logicalcpu")
 	b, err2 := unix.SysctlUint32("hw.perflevel1.logicalcpu")
@@ -13,7 +13,7 @@ func CoresPE() (p, e int) {
 	return int(a), int(b)
 }
 
-// Memoria total y en uso, en bytes; 0 si no se sabe.
+// Memory total and in use, in bytes; 0 if unknown.
 func Memory() (total, usedOne int64) {
 	t, err1 := unix.SysctlUint64("hw.memsize")
 	freePort, err2 := unix.SysctlUint32("kern.memorystatus_level") // % disponible

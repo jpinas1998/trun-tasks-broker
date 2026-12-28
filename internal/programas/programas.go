@@ -1,5 +1,5 @@
-// Package programas guarda en ~/.trun/bin el trun de cada sistema, para instalarlo en
-// otros equipos y ponerlos al día (0002, R-2 y R-13).
+// Package programs keeps in ~/.trun/bin the trun of each system, to install it on other machines
+// and bring them up to date (0002, R-2 and R-13).
 package programs
 
 import (
@@ -17,15 +17,15 @@ import (
 	"trun/internal/version"
 )
 
-// Plataformas en las que trun funciona, como las nombra Go.
+// Platforms trun works on, named as Go does.
 var Platforms = []string{"darwin-arm64", "linux-amd64", "linux-arm64"}
 
-// Maximo es el tamaño a partir del que algo no puede ser trun.
+// Maximum is the size from which something cannot be trun.
 const Maximum = 200 << 20
 
 func Is() string { return runtime.GOOS + "-" + runtime.GOARCH }
 
-// Fichero es el nombre del programa de un sistema.
+// File is the name of a system's program.
 func File(platform string) string { return "trun-" + platform }
 
 func path(platform string) string { return config.Path("bin", File(platform)) }
@@ -36,8 +36,8 @@ func Sum(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// versiones dice de qué versión es cada uno: tras actualizar solo este, los demás se
-// quedan viejos y no hay que darlos por buenos.
+// versions says which version each one is: after updating only this one, the others are old and
+// must not be taken as good.
 func versions() map[string]string {
 	m := map[string]string{}
 	if b, err := os.ReadFile(versionsPath()); err == nil {
@@ -46,7 +46,7 @@ func versions() map[string]string {
 	return m
 }
 
-// Leer da el programa de un sistema, si está y es de la misma versión que este.
+// Load gives the program of a system, if it is there and is the same version as this one.
 func Load(platform string) ([]byte, error) {
 	if !slices.Contains(Platforms, platform) {
 		return nil, fmt.Errorf("trun todavía no funciona en %s", platform)
@@ -57,7 +57,7 @@ func Load(platform string) ([]byte, error) {
 	return os.ReadFile(path(platform))
 }
 
-// Guardar deja los programas de una versión.
+// Save stores the programs of a version.
 func Save(ps map[string][]byte, v string) error {
 	if err := os.MkdirAll(config.Path("bin"), 0o700); err != nil {
 		return err
@@ -73,7 +73,7 @@ func Save(ps map[string][]byte, v string) error {
 	return config.WriteAtomic(versionsPath(), b, 0o600)
 }
 
-// GuardarPropio guarda el programa que está en marcha.
+// SaveOwn stores the program that is running.
 func SaveOwn() error {
 	if versions()[Is()] == version.Full() {
 		if _, err := os.Stat(path(Is())); err == nil {
@@ -91,8 +91,7 @@ func SaveOwn() error {
 	return Save(map[string][]byte{Is(): b}, version.Full())
 }
 
-// DeCarpeta lee los que haya compilados en una carpeta. El de este sistema tiene que
-// estar.
+// OfFolder reads the ones already compiled in a folder. The one for this system has to be there.
 func OfFolder(dir string) (map[string][]byte, error) {
 	r := map[string][]byte{}
 	for _, p := range Platforms {

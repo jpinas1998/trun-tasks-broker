@@ -14,12 +14,12 @@ import (
 	"trun/internal/vincular"
 )
 
-// Persona dice si hay alguien delante: un terminal de verdad y ningún agente (0002, R-6).
+// Person says whether there is someone in front: a real terminal and no agent (0002, R-6).
 func Person() bool {
 	return origin() == "terminal" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
-// abrir conecta con trund y lo arranca si hace falta.
+// open connects to trund and starts it if needed.
 func open() (*Connection, error) {
 	c, err := dial()
 	if err == nil {
@@ -37,12 +37,12 @@ func open() (*Connection, error) {
 	return nil, err
 }
 
-// Accion pide algo sobre los equipos y deja la respuesta en res, si no es nil.
+// Action asks for something about the machines and leaves the answer in res, if it is not nil.
 func Action(name string, body, res any) error {
 	return askSteps(context.Background(), daemon.Msg{T: "accion", Action: name}, body, res, nil)
 }
 
-// Vincular une los equipos elegidos. Cancelar ctx deja los que ya estuvieran.
+// Link links the chosen machines. Cancelling ctx leaves the ones that were already done.
 func Link(ctx context.Context, ids []string, progress func(link.Step)) (r []link.Step, err error) {
 	return r, askSteps(ctx, daemon.Msg{T: "link"}, daemon.Choice{IDs: ids}, &r, progress)
 }
@@ -90,21 +90,21 @@ func askSteps(ctx context.Context, m daemon.Msg, body, res any, progress func(li
 	}
 }
 
-// Avisar cuenta, tras un trabajo, lo que espera a una persona. Se contesta con `trun`.
+// Warn tells, after a job, what is waiting for a person. It is answered with `trun`.
 func Warn(notices []link.Notice) {
 	for _, a := range notices {
 		fmt.Fprintf(os.Stderr, "[trun] ⚠ %s %s\n", NoticeText(a), WhatToDo(a))
 	}
 }
 
-// QueHacer dice cómo se contesta a un aviso desde el terminal.
+// WhatToDo says how a notice is answered from the terminal.
 func WhatToDo(a link.Notice) string {
 	return map[string]string{link.NoticeRequest: "Escribe `trun` para contestar.",
 		link.NoticeLinked:   "Escribe `trun` para dejar de verlo o deshacerlo.",
 		link.NoticeUnlinked: "Escribe `trun` para dejar de verlo."}[a.Kind]
 }
 
-// TextoAviso dice con palabras qué ha pasado.
+// NoticeText says in words what has happened.
 func NoticeText(a link.Notice) string {
 	switch a.Kind {
 	case link.NoticeRequest:

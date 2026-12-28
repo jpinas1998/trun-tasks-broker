@@ -20,7 +20,7 @@ func open(t *testing.T) *DB {
 	return d
 }
 
-// CA-21: la mediana de las últimas cinco veces, sin la copia ni la instalación.
+// CA-21: the median of the last five times, without the copy or the installation.
 func TestHabitual(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	d := open(t)
@@ -40,7 +40,7 @@ func TestHabitual(t *testing.T) {
 	if _, ok := d.Usual("acme/api", "h"); ok {
 		t.Error("sin historial no se sabe")
 	}
-	for _, s := range []time.Duration{100, 100, 100, 5, 6, 90, 4, 5} { // cuentan 5, 6, 90, 4 y 5
+	for _, s := range []time.Duration{100, 100, 100, 5, 6, 90, 4, 5} { // 5, 6, 90, 4 and 5 count
 		add(s*time.Second, 7000, "ok")
 	}
 	add(time.Hour, 0, "cancelado")
@@ -55,7 +55,7 @@ func TestHabitual(t *testing.T) {
 	}
 }
 
-// Un historial de la versión anterior se conserva y gana las columnas nuevas.
+// A history from the previous version is kept and gains the new columns.
 func TestHistorialAnterior(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("TRUN_HOME", h)
@@ -68,7 +68,7 @@ func TestHistorialAnterior(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.Close()
-	for range 2 { // también la segunda vez que se abre
+	for range 2 { // also the second time it is opened
 		d := open(t)
 		if r, err := d.Recent(5); err != nil || len(r) != 1 || r[0].Repo != "api" || r[0].Network != "" {
 			t.Fatalf("%+v %v", r, err)
@@ -79,8 +79,8 @@ func TestHistorialAnterior(t *testing.T) {
 	}
 }
 
-// 0004, CA-18 y CA-22: lo de otro equipo se nombra por equipo y número, cuenta una vez, se
-// pone al día por turnos y es de su clave, no de su nombre.
+// 0004, CA-18 and CA-22: what belongs to another machine is named by machine and number, counts
+// once, is brought up to date by turns and belongs to its key, not to its name.
 func TestVariosEquipos(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	d := open(t)
@@ -100,7 +100,7 @@ func TestVariosEquipos(t *testing.T) {
 		return x
 	}
 	a, b := add("ok", "yo", 3*time.Minute), add("fallido", "otro", time.Minute)
-	without := &Job{QueuedAt: now, State: "cancelado"} // no llegó a empezar
+	without := &Job{QueuedAt: now, State: "cancelado"} // it never got to start
 	_ = d.Create(without)
 	without.End = now
 	_ = d.Save(without)
@@ -119,7 +119,7 @@ func TestVariosEquipos(t *testing.T) {
 	if ts, _ := d.ClosedSince(a.Turn, now.Add(-time.Hour), 10); len(ts) != 1 || ts[0].ID != b.ID {
 		t.Errorf("%+v", ts)
 	}
-	// El otro tiene los mismos números.
+	// The other one has the same numbers.
 	for range 2 {
 		if err := d.Receive("nuc", ts); err != nil {
 			t.Fatal(err)

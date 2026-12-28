@@ -16,13 +16,13 @@ import (
 	"trun/internal/daemon"
 )
 
-// Lo que cambia llega al navegador por una sola conexión (R-17): «estado», con la foto
-// entera, y un evento por cada cosa que ha pasado, para otros programas.
+// What changes reaches the browser through a single connection (R-17): "estado", with the whole
+// snapshot, and one event for each thing that has happened, for other programs.
 
 const (
-	howOften  = 250 * time.Millisecond // lo que se tarda en ver un cambio
+	howOften  = 250 * time.Millisecond // how long it takes to see a change
 	heartbeat = 15 * time.Second
-	maxChunk  = 2 << 20 // lo que se manda de golpe de una salida: el resto, al descargarla
+	maxChunk  = 2 << 20 // how much of an output is sent in one go: the rest, by downloading it
 )
 
 type event struct {
@@ -35,10 +35,11 @@ type connection struct {
 	cuts context.CancelFunc
 	ctx  context.Context
 	mu   sync.Mutex
-	goOn map[string]context.CancelFunc // salidas en directo, por el nombre que les da la página
+	goOn map[string]context.CancelFunc // live outputs, by the name the page gives them
 }
 
-// mandar no espera a un navegador que no lee: se corta, y al volver recibe la foto entera.
+// sendTo does not wait for a browser that does not read: it is cut off, and on coming back it
+// gets the whole snapshot.
 func (c *connection) sendTo(e event) {
 	select {
 	case c.ch <- e:
@@ -70,7 +71,7 @@ func warn(c chan struct{}) {
 	}
 }
 
-// mirar adelanta la siguiente foto: alguien acaba de cambiar algo desde aquí.
+// look brings the next snapshot forward: somebody has just changed something from here.
 func (v *liveView) look() { warn(v.touches) }
 
 func (v *liveView) tellOthers(kind string, x any) {
@@ -82,7 +83,7 @@ func (v *liveView) tellOthers(kind string, x any) {
 	}
 }
 
-// vigilar saca fotos mientras haya alguien mirando, y cuenta las diferencias.
+// watch takes snapshots while someone is looking, and tells the differences.
 func (v *liveView) watch(ctx context.Context) {
 	for {
 		v.mu.Lock()
@@ -129,7 +130,7 @@ func (v *liveView) lookNow() {
 	}
 }
 
-// diferencias entre dos fotos, con los nombres de 7.3.
+// differences between two snapshots, with the names of 7.3.
 func differences(a, b *daemon.Snapshot) (r []event) {
 	add := func(kind string, x any) {
 		d, _ := json.Marshal(x)
@@ -157,7 +158,7 @@ func differences(a, b *daemon.Snapshot) (r []event) {
 		state[m.Key] = m.State
 	}
 	for _, l := range a.Jobs {
-		if !now[k(l)] && state[l.De] != daemon.Down { // de uno que se fue no se sabe
+		if !now[k(l)] && state[l.De] != daemon.Down { // nothing is known about one that left
 			add("job.finished", l)
 		}
 	}
@@ -190,7 +191,7 @@ func differences(a, b *daemon.Snapshot) (r []event) {
 	return r
 }
 
-// eventos es la conexión abierta de un navegador.
+// events is the open connection of a browser.
 func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 	ctx, cuts := context.WithCancel(r.Context())
 	defer cuts()
@@ -246,15 +247,15 @@ func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// trozo es lo nuevo de una salida en directo.
+// chunk is what is new in a live output.
 type chunk struct {
-	N        string `json:"n"`                 // el nombre que le puso la página
-	TextLine string `json:"texto,omitempty"`   // líneas enteras
-	Rest     string `json:"resto"`             // la última, a medias: sustituye a la anterior
-	Lines    int    `json:"lineas,omitempty"`  // cuántas van en Texto
-	Skips    int    `json:"salta,omitempty"`   // líneas que no se mandan: van demasiado deprisa
-	Ends     bool   `json:"termina,omitempty"` // no hay más
-	Fails    bool   `json:"falla,omitempty"`   // se ha cortado: hay que volver a pedirla
+	N        string `json:"n"`                 // the name the page gave it
+	TextLine string `json:"texto,omitempty"`   // whole lines
+	Rest     string `json:"resto"`             // the last one, unfinished: it replaces the previous one
+	Lines    int    `json:"lineas,omitempty"`  // how many there are in Text
+	Skips    int    `json:"salta,omitempty"`   // lines that are not sent: they go too fast
+	Ends     bool   `json:"termina,omitempty"` // there is no more
+	Fails    bool   `json:"falla,omitempty"`   // it was cut off: it has to be asked for again
 }
 
 func (p *panel) connection(w http.ResponseWriter, r *http.Request) *connection {
@@ -267,7 +268,7 @@ func (p *panel) connection(w http.ResponseWriter, r *http.Request) *connection {
 	return c
 }
 
-// seguir manda por una conexión lo que va escribiendo un trabajo.
+// follow sends over a connection whatever a job writes.
 func (p *panel) follow(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		N     string
@@ -324,7 +325,7 @@ func (p *panel) giveUp(w http.ResponseWriter, r *http.Request) {
 	reply(w, nil)
 }
 
-// enDirecto junta lo que llega cada décima y lo manda como se vería en un terminal.
+// tail gathers what arrives every tenth of a second and sends it as it would look on a terminal.
 func tail(ctx context.Context, f io.Reader, leads func(chunk)) {
 	arrives := make(chan []byte)
 	var cutting error
@@ -357,7 +358,7 @@ func tail(ctx context.Context, f io.Reader, leads func(chunk)) {
 			t.TextLine = daemon.Clean(strings.ToValidUTF8(string(together[:i-1]), "�"))
 		}
 		queue := together[i:]
-		for n := 0; n < utf8.UTFMax-1 && len(queue) > 0 && !end; n++ { // una letra a medias espera a la siguiente vez
+		for n := 0; n < utf8.UTFMax-1 && len(queue) > 0 && !end; n++ { // a letter cut in half waits for the next time
 			if r, _ := utf8.DecodeLastRune(queue); r != utf8.RuneError {
 				break
 			}
@@ -387,7 +388,7 @@ func tail(ctx context.Context, f io.Reader, leads func(chunk)) {
 				return
 			}
 			together, newOne = append(together, b...), true
-			if len(together) > maxChunk { // nadie lee tan deprisa: queda el final
+			if len(together) > maxChunk { // nobody reads that fast: the end is kept
 				i := bytes.IndexByte(together[len(together)-maxChunk/2:], '\n') + 1 + len(together) - maxChunk/2
 				skips += bytes.Count(together[:i], []byte{'\n'})
 				together = bytes.Clone(together[i:])

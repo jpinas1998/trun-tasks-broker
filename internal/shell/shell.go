@@ -1,14 +1,14 @@
-// Package shell parte una línea de shell en los comandos simples que contiene.
-// No ejecuta ni expande nada: solo necesita saber qué comandos se lanzarían y
-// dónde empiezan, para el hook de agentes (RF-59) y las tareas (RF-33).
+// Package shell splits a shell line into the simple commands it contains. It neither runs nor
+// expands anything: it only needs to know which commands would be launched and where they start,
+// for the agents' hook (RF-59) and the tasks (RF-33).
 package shell
 
 import "strings"
 
-// Segmento es un comando simple dentro de una línea.
+// Segment is a simple command inside a line.
 type Segment struct {
-	StartedAt int      // posición en bytes de la primera palabra en la línea original
-	Words     []string // palabras sin comillas; las redirecciones no se incluyen
+	StartedAt int      // position in bytes of the first word in the original line
+	Words     []string // words without quotes; redirections are not included
 }
 
 type heredoc struct {
@@ -22,8 +22,8 @@ type lexer struct {
 	segs []Segment
 }
 
-// Segmentos devuelve los comandos simples de la línea, incluidos los de
-// subshells y sustituciones de comandos.
+// Segments returns the simple commands of the line, including those in subshells and command
+// substitutions.
 func Segments(src string) []Segment {
 	a := &lexer{src: src}
 	for a.i < len(a.src) {
@@ -32,8 +32,8 @@ func Segments(src string) []Segment {
 	return a.segs
 }
 
-// Dividir separa una línea sencilla en palabras. Devuelve false si contiene
-// algo que necesite un shell de verdad (operadores, variables, globs…).
+// Split separates a plain line into words. It returns false if it contains something that needs
+// a real shell (operators, variables, globs…).
 func Split(src string) ([]string, bool) {
 	if strings.ContainsAny(src, "\n|&;<>()$`*?[]{}~#!") {
 		return nil, false
@@ -45,7 +45,7 @@ func Split(src string) ([]string, bool) {
 	return s[0].Words, true
 }
 
-// Citar escribe una palabra de forma segura para sh.
+// Quote writes a word safely for sh.
 func Quote(p string) string {
 	if p != "" && strings.IndexFunc(p, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-./=:,@%+", r))
@@ -55,7 +55,7 @@ func Quote(p string) string {
 	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
 }
 
-// Unir escribe una lista de palabras como línea de shell.
+// Join writes a list of words as a shell line.
 func Join(args []string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
@@ -69,15 +69,15 @@ var reserved = map[string]bool{
 	"while": true, "until": true, "!": true, "{": true,
 }
 
-// lista analiza hasta el terminador (')' o '`'; 0 = fin de texto).
+// list parses up to the terminator (')' or '`'; 0 = end of text).
 func (a *lexer) list(end byte) {
 	var (
 		word      strings.Builder
-		present   bool // hay una palabra en curso
-		quoted    bool // la palabra en curso lleva comillas
+		present   bool // there is a word in progress
+		quoted    bool // the word in progress has quotes
 		wordStart int
 		seg       Segment
-		skip      bool // la siguiente palabra es el destino de una redirección
+		skip      bool // the next word is the target of a redirection
 		waitDoc   *heredoc
 		docs      []heredoc
 	)
@@ -183,7 +183,7 @@ func (a *lexer) list(end byte) {
 				a.i++
 			}
 		case c == '&':
-			if a.i+1 < len(a.src) && a.src[a.i+1] == '>' { // &> y &>>
+			if a.i+1 < len(a.src) && a.src[a.i+1] == '>' { // &> and &>>
 				shut()
 				a.i += 2
 				if a.i < len(a.src) && a.src[a.i] == '>' {
@@ -203,7 +203,7 @@ func (a *lexer) list(end byte) {
 				present = false
 			}
 			shut()
-			if a.i+1 < len(a.src) && a.src[a.i+1] == '(' { // <(…) y >(…)
+			if a.i+1 < len(a.src) && a.src[a.i+1] == '(' { // <(…) and >(…)
 				a.i += 2
 				a.list(')')
 				continue
@@ -237,7 +237,7 @@ func (a *lexer) list(end byte) {
 			cut()
 			a.i++
 			a.list(')')
-		case c == ')': // suelto: rama de un case
+		case c == ')': // on its own: a branch of a case
 			cut()
 			a.i++
 		default:
@@ -249,7 +249,7 @@ func (a *lexer) list(end byte) {
 	cut()
 }
 
-// dobles consume hasta la comilla doble de cierre.
+// doubles consumes up to the closing double quote.
 func (a *lexer) doubles(w *strings.Builder) {
 	for a.i < len(a.src) {
 		switch c := a.src[a.i]; c {
@@ -273,8 +273,8 @@ func (a *lexer) doubles(w *strings.Builder) {
 	}
 }
 
-// expansion consume $x, ${x}, $((x)), $(cmd) o `cmd`. Los comandos de dentro se
-// añaden como segmentos propios.
+// expansion consumes $x, ${x}, $((x)), $(cmd) or `cmd`. The commands inside are added as
+// segments of their own.
 func (a *lexer) expansion(w *strings.Builder) {
 	if a.src[a.i] == '`' {
 		w.WriteString("$()")

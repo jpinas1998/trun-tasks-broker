@@ -39,7 +39,7 @@ func status(a []string, js bool) int {
 	return 0
 }
 
-// top es la vista en vivo (RF-75).
+// top is the live view (RF-75).
 func top([]string, bool) int {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		return usage("`trun top` necesita un terminal; usa `trun status`")
@@ -106,7 +106,7 @@ func paint(e *daemon.State, w int) string {
 			line("  ⚠ no recibe trabajos de otros: %s", m.NotTaking)
 		}
 		for _, x := range m.Marks {
-			if x.Only { // de un comando se dice en su trabajo
+			if x.Only { // what belongs to a command is said on its job
 				continue
 			}
 			line("  ⚠ no recibe %s de %s: %s", cmp.Or(x.Runner, "trabajos"), x.Project, x.Reason)
@@ -165,7 +165,7 @@ func paint(e *daemon.State, w int) string {
 	return b.String()
 }
 
-// deOtros son los trabajos en marcha que no se lanzaron desde aquí, corran donde corran.
+// ofOthers are the running jobs that were not launched from here, wherever they run.
 func ofOthers(e *daemon.State) (r []guest) {
 	yo := ""
 	for _, m := range e.Machines {
@@ -188,10 +188,10 @@ func ofOthers(e *daemon.State) (r []guest) {
 
 type guest struct {
 	daemon.RunningJob
-	id, en string // con el id se puede cancelar desde aquí
+	id, en string // with the id it can be cancelled from here
 }
 
-// porRed dice por dónde se habla con otro equipo (0002, R-24).
+// viaNetwork says how another machine is being talked to (0002, R-24).
 func viaNetwork(m daemon.MachineState) string {
 	if m.Network == "" {
 		return ""

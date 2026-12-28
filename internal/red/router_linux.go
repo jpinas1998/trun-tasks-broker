@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// router lee la tabla de rutas y la de vecinos, sin lanzar nada.
+// router reads the routing table and the neighbours', without launching anything.
 func router() string {
 	b, _ := os.ReadFile("/proc/net/route")
 	for _, l := range strings.Split(string(b), "\n") {
@@ -20,7 +20,7 @@ func router() string {
 		if err != nil || len(h) != 4 {
 			continue
 		}
-		slices.Reverse(h) // viene en el orden de bytes de la máquina
+		slices.Reverse(h) // it comes in the machine's byte order
 		gw, _ := netip.AddrFromSlice(h)
 		a, _ := os.ReadFile("/proc/net/arp")
 		for _, v := range strings.Split(string(a), "\n") {

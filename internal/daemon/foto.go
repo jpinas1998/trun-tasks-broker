@@ -17,15 +17,15 @@ import (
 	"trun/internal/vincular"
 )
 
-// Este fichero es lo que el servicio ofrece al panel (0004). El panel no depende de nada
-// más de aquí.
+// This file is what the service offers the panel (0004). The panel depends on nothing else from
+// here.
 
-// Panel atiende al navegador en cuanto trund está listo. Lo pone quien arranca el servicio,
-// para no depender aquí del paquete que lo hace. Devuelve cómo se abre: la dirección, con un
-// código de un solo uso.
+// Panel serves the browser as soon as trund is ready. Whoever starts the service provides it, so
+// as not to depend here on the package that does it. It returns how to open it: the address,
+// with a single-use code.
 var Panel func(ctx context.Context, d *Daemon) (open func() (string, error))
 
-// Foto es lo que pasa ahora en todos los equipos conectados.
+// Snapshot is what is happening now on every connected machine.
 type Snapshot struct {
 	Yo       string            `json:"yo"`
 	Version  string            `json:"version"`
@@ -33,15 +33,16 @@ type Snapshot struct {
 	Mode     string            `json:"modo"`
 	Peers    []MachineState    `json:"equipos"`
 	Jobs     []Launched        `json:"trabajos"`
-	Colours  map[string]int    `json:"colores"` // de cada proyecto; el que no está va en gris
+	Colours  map[string]int    `json:"colores"` // of each project; the one that is not there goes in grey
 	Notices  []PanelNotice     `json:"avisos"`
-	Config   string            `json:"config,omitempty"` // qué está mal en config.toml
-	Port     string            `json:"puerto,omitempty"` // por qué no se puede abrir el de los equipos
+	Config   string            `json:"config,omitempty"` // what is wrong in config.toml
+	Port     string            `json:"puerto,omitempty"` // why the machines' one cannot be opened
 	Settings map[string]string `json:"ajustes"`
-	Changes  int               `json:"cambios"` // otro número: hay algo nuevo en el historial
+	Changes  int               `json:"cambios"` // another number: there is something new in the history
 }
 
-// Foto no lleva nada que cambie sin que cambie lo que se ve: dos iguales son la misma.
+// Snapshot carries nothing that changes without what is seen changing: two equal ones are the
+// same.
 func (d *Daemon) Snapshot() *Snapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -73,21 +74,21 @@ func (d *Daemon) Snapshot() *Snapshot {
 	return f
 }
 
-// Yo es la clave de este equipo.
+// Yo is the key of this machine.
 func (d *Daemon) Yo() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.local.Key
 }
 
-// PuertoPanel es el que dice la configuración.
+// PanelPort is the one the configuration says.
 func (d *Daemon) PanelPort() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.cfg.Panel.Port
 }
 
-// PuertoEquipos es por el que se instala trun en otro.
+// PeersPort is the one trun is installed on another through.
 func (d *Daemon) PeersPort() int {
 	if d.network != nil {
 		if n, err := d.network.Port(); err == nil {
@@ -101,7 +102,7 @@ func (d *Daemon) PeersPort() int {
 
 func (d *Daemon) Log(f string, a ...any) { d.reg.Printf(f, a...) }
 
-// Equipo busca uno por su nombre o su clave.
+// Peer looks one up by its name or its key.
 func (d *Daemon) Peer(s string) (string, error) {
 	if s == "" {
 		return "", &Failure{NotThere, "falta el equipo"}
@@ -125,14 +126,14 @@ func (d *Daemon) Action(ctx context.Context, name string, body any, person bool)
 	return d.action(ctx, name, b, person)
 }
 
-// Vincular une los elegidos en la última lista de «vecinos».
+// Link links the ones chosen in the last list of "neighbours".
 func (d *Daemon) Link(ctx context.Context, ids []string, person bool, progress func(link.Step)) ([]link.Step, error) {
 	return d.link(ctx, ids, person, progress)
 }
 
 func (d *Daemon) DismissNotice(id string) { d.dismissNotice(id) }
 
-// Medir es cuánto tarda en contestar un equipo por cada red.
+// Measure is how long a machine takes to answer over each network.
 func (d *Daemon) Measure(ctx context.Context, key string) map[string]float64 {
 	r := map[string]float64{}
 	if d.network != nil {
@@ -145,8 +146,8 @@ func (d *Daemon) Measure(ctx context.Context, key string) map[string]float64 {
 
 var errNoHistory = errors.New("no hay historial: mira `trun doctor`")
 
-// Terminados de todos los equipos, hasta donde se guarda su salida. Lo del que no está
-// conectado es un resumen.
+// Finished jobs of every machine, as far back as their output is kept. What belongs to one that
+// is not connected is a digest.
 func (d *Daemon) Finished(x history.Filter) ([]history.Job, error) {
 	if d.hist == nil {
 		return nil, errNoHistory
@@ -161,7 +162,7 @@ func (d *Daemon) Stats(since time.Time) ([]history.Row, error) {
 	return d.hist.Stats(since)
 }
 
-// Ajeno es lo que se sabe aquí de un trabajo de otro equipo que no está conectado.
+// Guest is what is known here about a job of another machine that is not connected.
 func (d *Daemon) Guest(key string, id int) (*history.Job, error) {
 	if d.hist == nil {
 		return nil, errNoHistory
@@ -169,28 +170,29 @@ func (d *Daemon) Guest(key string, id int) (*history.Job, error) {
 	return d.hist.Guest(key, id)
 }
 
-// Guarda son los días que se conservan aquí las salidas.
+// KeepsDays are the days outputs are kept here.
 func (d *Daemon) KeepsDays() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.days[0]
 }
 
-// Puede dice si un equipo tiene lo que exige un proyecto (R-13): la herramienta que le
-// falta, o vacío.
+// Can says whether a machine has what a project requires (R-13): the tool it is missing, or
+// empty.
 func Can(m MachineState, needs []string) string {
 	return (&plan.Job{Requires: needs}).Missing(&plan.Machine{Key: m.Key, Name: m.Name, Capabilities: capabilities(m.Capabilities)})
 }
 
-// Sobran son las salidas y copias que borraría cada equipo conectado al guardar menos días.
+// SurplusOnes are the outputs and copies each connected machine would delete by keeping fewer
+// days.
 type SurplusOnes struct {
 	Outputs int      `json:"salidas"`
 	Copies  int      `json:"copias"`
-	Peers   int      `json:"equipos"`        // los que borrarían algo
-	Without []string `json:"sin,omitempty"`  // sin conexión: lo harán al volver
-	Uses    [2]int   `json:"usa"`            // lo que más se guarda ahora en alguno
-	Days    [2]int   `json:"dias"`           // con los que se ha contado
-	Removal bool     `json:"baja,omitempty"` // alguno guardaría menos que ahora
+	Peers   int      `json:"equipos"`        // the ones that would delete something
+	Without []string `json:"sin,omitempty"`  // offline: they will do it on coming back
+	Uses    [2]int   `json:"usa"`            // the most any of them keeps now
+	Days    [2]int   `json:"dias"`           // the ones that were counted with
+	Removal bool     `json:"baja,omitempty"` // some would keep less than now
 }
 
 // Sobrarian pregunta a todos (R-15).
@@ -235,8 +237,8 @@ func (d *Daemon) WouldBeSurplus(ctx context.Context, days [2]int) SurplusOnes {
 
 var errChange = errors.New("los días han cambiado mientras lo mirabas: míralo otra vez")
 
-// confirmarLimpieza contesta a si se borra lo que sobra con los días que la persona ha visto.
-// Con un «no» vuelven los que se estaban usando (R-25).
+// confirmCleanup answers whether what is surplus with the days the person has seen gets deleted.
+// With a "no" the ones in use come back (R-25).
 func (d *Daemon) confirmCleanup(si bool, seenList [2]int) error {
 	d.settings.Lock()
 	defer d.settings.Unlock()
@@ -262,14 +264,14 @@ func (d *Daemon) confirmCleanup(si bool, seenList [2]int) error {
 	return nil
 }
 
-// Puesto dice cómo ha quedado el aviso de Claude Code en un equipo.
+// Placed says how Claude Code's notice has ended up on a machine.
 type Placed struct {
 	Peer  string `json:"equipo"`
 	Error string `json:"error,omitempty"`
 }
 
-// ponerAviso pone o quita el aviso de Claude Code en un equipo o, sin decir cuál, en todos
-// los conectados (R-16).
+// putNotice puts or removes Claude Code's notice on a machine or, without saying which, on all
+// the connected ones (R-16).
 func (d *Daemon) putNotice(ctx context.Context, key string, si bool) []Placed {
 	d.mu.Lock()
 	ms := slices.DeleteFunc(d.machines(), func(m MachineState) bool {
@@ -287,15 +289,16 @@ func (d *Daemon) putNotice(ctx context.Context, key string, si bool) []Placed {
 	return r
 }
 
-// cambiarNucleos lo hace el propio equipo: es un ajuste suyo, no del grupo (R-15).
+// changeCores is done by the machine itself: it is a setting of its own, not of the group
+// (R-15).
 func (d *Daemon) changeCores(ctx context.Context, key string, n int) error {
 	_, _, err := d.query(ctx, key, Query{What: "nucleos", N: n})
 	return err
 }
 
-// ajustar cambia ajustes comunes desde el panel: valen todos o ninguno. vistos son los días
-// con los que la persona ha visto lo que se borra, si los baja; cero en el que no los ha
-// visto, que no se confirma (R-25).
+// adjust changes common settings from the panel: all of them hold or none does. seenList are the
+// days with which the person has seen what gets deleted, if they lower them; zero for the one
+// they have not seen, which is not confirmed (R-25).
 func (d *Daemon) adjust(changesList map[string]string, seenList [2]int) error {
 	d.settings.Lock()
 	defer d.settings.Unlock()
@@ -322,6 +325,6 @@ func (d *Daemon) adjust(changesList map[string]string, seenList [2]int) error {
 	if len(si) > 0 {
 		d.network.ConfirmCleanup(si)
 	}
-	d.groupChanges() // lo escribe en config.toml; si no puede, vale igual (R-24)
+	d.groupChanges() // it writes it in config.toml; if it cannot, it holds all the same (R-24)
 	return nil
 }

@@ -1,5 +1,5 @@
-// Package e2e comprueba los criterios de aceptación del hito H1 con el binario
-// real y un daemon propio por prueba, aislado con TRUN_HOME.
+// Package e2e checks the acceptance criteria of milestone H1 with the real binary and one daemon
+// per test, isolated with TRUN_HOME.
 package e2e
 
 import (
@@ -27,7 +27,7 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
-	// En un equipo sin Go: scripts/probar-en.sh compila aquí y lo lleva hecho.
+	// On a machine without Go: scripts/probar-en.sh compiles here and takes it there ready made.
 	if d := os.Getenv("TRUN_E2E_BIN"); d != "" {
 		binary = filepath.Join(d, "trun")
 		os.Exit(m.Run())
@@ -54,11 +54,11 @@ type bench struct {
 	bin  string
 }
 
-// nuevo prepara un TRUN_HOME propio. La CPU no frena, para que el resultado no
-// dependa de lo ocupada que esté la máquina.
+// newOne prepares a TRUN_HOME of its own. The CPU does not hold anything back, so that the
+// result does not depend on how busy the machine is.
 func newOne(t *testing.T, cfg string) *bench {
 	t.Helper()
-	h, err := os.MkdirTemp(cmp.Or(os.Getenv("TRUN_E2E_TMP"), "/tmp"), "trun") // la ruta de un socket Unix no puede ser larga
+	h, err := os.MkdirTemp(cmp.Or(os.Getenv("TRUN_E2E_TMP"), "/tmp"), "trun") // the path of a Unix socket cannot be long
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +68,8 @@ func newOne(t *testing.T, cfg string) *bench {
 			b.env = append(b.env, e)
 		}
 	}
-	// Sin Tailscale: las pruebas de un solo equipo no abren ningún puerto. Con su propia
-	// carpeta personal: ninguna toca el Claude Code de quien las ejecuta.
+	// Without Tailscale: the tests of a single machine open no port. With their own home folder:
+	// none touches the Claude Code of whoever runs them.
 	homeDir := filepath.Join(h, "casa")
 	if err := os.Mkdir(homeDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -88,19 +88,19 @@ func newOne(t *testing.T, cfg string) *bench {
 			t.Logf("daemon.log:\n%s", l)
 		}
 		b.shutDown()
-		for i := 0; i < 50 && os.RemoveAll(h) != nil; i++ { // go aún puede estar escribiendo en su casa
+		for i := 0; i < 50 && os.RemoveAll(h) != nil; i++ { // go may still be writing in its home
 			time.Sleep(20 * time.Millisecond)
 		}
 	})
 	return b
 }
 
-// apagar para su trund, como al apagar el equipo.
+// shutDown stops its trund, as when the machine is switched off.
 func (b *bench) shutDown() {
 	if c, err := net.Dial("unix", filepath.Join(b.home, "trun.sock")); err == nil {
 		fmt.Fprintln(c, `{"t":"stop"}`)
 		c.SetReadDeadline(time.Now().Add(3 * time.Second))
-		_, _ = io.Copy(io.Discard, c) // hasta que se cierra: si no, aún podría escribir algo
+		_, _ = io.Copy(io.Discard, c) // until it closes: otherwise it could still write something
 		c.Close()
 	}
 }
@@ -123,7 +123,7 @@ func (b *bench) en(dir string, args ...string) *exec.Cmd {
 	c := b.cmd(args...)
 	c.Dir = filepath.Join(b.dir, dir)
 	os.MkdirAll(c.Dir, 0o755)
-	b.t.Cleanup(func() { // si la prueba falla a medias, que no se quede en marcha
+	b.t.Cleanup(func() { // if the test fails halfway, it must not be left running
 		if c.Process != nil && c.ProcessState == nil {
 			_ = c.Process.Signal(syscall.SIGTERM)
 			_ = c.Wait()
@@ -224,7 +224,7 @@ func TestCA01Transparente(t *testing.T) {
 	if c := b.trun("no-existe-este-comando").code; c != 127 {
 		t.Errorf("comando inexistente → %d", c)
 	}
-	// stdout y stderr al mismo sitio, intercalados y en orden; y binario intacto.
+	// stdout and stderr to the same place, interleaved and in order; and binary intact.
 	c := b.cmd("--quiet", "sh", "-c", `for i in 1 2 3 4 5 6 7 8 9; do echo o$i; echo e$i >&2; done; printf '\000\377\r\n'`)
 	o, _ := c.CombinedOutput()
 	if e := "o1\ne1\no2\ne2\no3\ne3\no4\ne4\no5\ne5\no6\ne6\no7\ne7\no8\ne8\no9\ne9\n\x00\xff\r\n"; string(o) != e {
@@ -247,7 +247,7 @@ func TestCA03MismoRepo(t *testing.T) {
 			t.Fatalf("%s", o)
 		}
 	}
-	b.trun("true") // el daemon ya en marcha: arrancarlo no cuenta como espera
+	b.trun("true") // the daemon already running: starting it does not count as waiting
 	git("init", "-q", "api")
 	git("-C", "api", "commit", "-q", "--allow-empty", "-m", "x")
 	git("-C", "api", "worktree", "add", "-q", "../api-2")
@@ -267,8 +267,8 @@ func TestCA03MismoRepo(t *testing.T) {
 	}
 	o, _ := os.ReadFile(filepath.Join(b.dir, "orden"))
 	s := strings.Join(strings.Fields(string(o)), " ")
-	// Quién llega antes depende de la carga de la máquina; lo que se exige es que a
-	// y b (mismo repo) no se pisen y que c (otro repo) empiece sin esperar a ninguno.
+	// Who arrives first depends on the load of the machine; what is required is that a and b
+	// (same repo) do not overlap and that c (another repo) starts without waiting for either.
 	pos := func(x string) int { return strings.Index(s, x) }
 	if pos("a-") > pos("b+") && pos("b-") > pos("a+") {
 		t.Errorf("dos trabajos del mismo repo a la vez: %s", s)
@@ -281,7 +281,7 @@ func TestCA03MismoRepo(t *testing.T) {
 func TestCA04ClienteMuerto(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "presupuesto = 2\n")
-	// El trabajo deja un nieto en otro grupo de procesos, que ignora SIGTERM.
+	// The job leaves a grandchild in another process group, which ignores SIGTERM.
 	b.write(filepath.Join(b.dir, "a", "hijo.py"), `import os,subprocess,time
 p=subprocess.Popen(["sh","-c","trap '' TERM; echo $$ > ../nieto; while :; do sleep 0.2; done"], process_group=0)
 open("../hijo","w").write(str(os.getpid()))
@@ -306,7 +306,7 @@ time.sleep(60)`)
 	}
 }
 
-// Lo que se ejecuta es exactamente lo que se pidió: ni systemd ni nadie toca los $.
+// What is run is exactly what was asked for: neither systemd nor anyone else touches the $.
 func TestComandoIntacto(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
@@ -326,7 +326,7 @@ func TestCA05Timeout(t *testing.T) {
 	if alive(pidOf(b, "pid")) {
 		t.Error("el proceso sigue vivo")
 	}
-	// Uno que ignora SIGTERM muere por SIGKILL a los 10 s.
+	// One that ignores SIGTERM dies by SIGKILL after 10 s.
 	r = b.trun("--timeout", "0.5", "sh", "-c", "trap '' TERM; echo $$ > duro; while :; do sleep 0.2; done")
 	if r.code != 124 || r.d < 9*time.Second || r.d > 14*time.Second || alive(pidOf(b, "duro")) {
 		t.Errorf("cod=%d en %s", r.code, r.d)
@@ -349,11 +349,11 @@ func TestCA06MaxEspera(t *testing.T) {
 
 func TestCA07Daemon(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "") // parado: lo arranca
+	b := newOne(t, "") // stopped: it starts it
 	if r := b.trun("echo", "hola"); r.out != "hola\n" || r.code != 0 || strings.Contains(r.err, "DAEMON_UNAVAILABLE") {
 		t.Errorf("%+v", r)
 	}
-	// Roto: alguien tiene el cerrojo y acepta conexiones, pero no contesta.
+	// Broken: somebody has the lock and accepts connections, but does not answer.
 	b = newOne(t, "")
 	f, _ := os.Create(filepath.Join(b.home, "trund.lock"))
 	defer f.Close()
@@ -373,7 +373,7 @@ func TestCA07Daemon(t *testing.T) {
 	}
 }
 
-// Si trund muere con un trabajo en marcha, el trabajo sigue y se vuelve a contar.
+// If trund dies with a job running, the job goes on and is counted again.
 func TestReinicioDelDaemon(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "presupuesto = 2\n")
@@ -395,8 +395,8 @@ func TestReinicioDelDaemon(t *testing.T) {
 	}
 }
 
-// RF-99: lo que esperaba no se adelanta, al reiniciarse trund, a lo que ya corre de su
-// proyecto; y un trabajo que ya no existe no detiene la cola.
+// RF-99: when trund restarts, what was waiting does not go ahead of what is already running of
+// its project; and a job that no longer exists does not hold up the queue.
 func TestReinicioNoAdelanta(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "presupuesto = 4\n")
@@ -441,7 +441,7 @@ func TestCA10Setup(t *testing.T) {
   "alpha": [1, 2]
 }`)
 	os.MkdirAll(cfg, 0o755)
-	os.Symlink(real, filepath.Join(cfg, "settings.json")) // como ~/.claude aquí: un enlace
+	os.Symlink(real, filepath.Join(cfg, "settings.json")) // like ~/.claude here: a link
 	runSetup := func() output {
 		c := b.cmd("setup", "--timeouts")
 		c.Env = append(c.Env, "CLAUDE_CONFIG_DIR="+cfg, "TRUN_SIN_SERVICIO=1")
@@ -487,7 +487,8 @@ func TestCA17y18Resultados(t *testing.T) {
 		}
 		return string(s)
 	}
-	// Un pytest falso que repite salidas reales: el resultado no depende de tenerlo instalado.
+	// A fake pytest that repeats real outputs: the result does not depend on having it
+	// installed.
 	b.write(filepath.Join(b.dir, "cero.txt"), outputOf("pytest_cero"))
 	b.write(filepath.Join(b.dir, "fallos.txt"), outputOf("pytest_fallos"))
 	b.write(filepath.Join(b.dir, "pytest"), "#!/bin/sh\ncase \"$*\" in *nada*) cat cero.txt; exit 5;; *) cat fallos.txt; exit 1;; esac\n")
@@ -518,7 +519,7 @@ func TestCA17y18Resultados(t *testing.T) {
 }
 
 func TestCA23Sobrecoste(t *testing.T) {
-	b := newOne(t, "") // sin t.Parallel: mide tiempos
+	b := newOne(t, "") // without t.Parallel: it measures times
 	b.trun("true")
 	var ds []time.Duration
 	for range 100 {
@@ -533,7 +534,7 @@ func TestCA23Sobrecoste(t *testing.T) {
 	}
 }
 
-func TestTareasYAnidado(t *testing.T) { // RF-12 y RF-33
+func TestTareasYAnidado(t *testing.T) { // RF-12 and RF-33
 	t.Parallel()
 	b := newOne(t, "presupuesto = 1\n")
 	b.write(filepath.Join(b.dir, ".trun.toml"), fmt.Sprintf(`
@@ -547,7 +548,7 @@ run = "echo uno && %s echo dos $TRUN_CORES"
 	if r.out != "hola a b -x fin\n" {
 		t.Errorf("%q %s", r.out, r.err)
 	}
-	// Con un solo núcleo, si el trun de dentro se encolara no terminaría nunca.
+	// With a single core, if the inner trun were queued it would never end.
 	r = b.trun("--timeout", "20", "doble")
 	if r.out != "uno\ndos 1\n" || r.code != 0 {
 		t.Errorf("%+v", r)
@@ -558,7 +559,7 @@ run = "echo uno && %s echo dos $TRUN_CORES"
 func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 	t.Parallel()
 	b := newOne(t, "presupuesto = 1\n")
-	b.write(filepath.Join(b.dir, "bin", "pytest"), "#!/bin/sh\n") // aquí solo se simula
+	b.write(filepath.Join(b.dir, "bin", "pytest"), "#!/bin/sh\n") // here it is only simulated
 	b.env = append(b.env, "PATH="+filepath.Join(b.dir, "bin")+":"+os.Getenv("PATH"))
 	b.trun("pause")
 	c := b.en("a", "sh", "-c", "echo corriendo; sleep 30")
@@ -615,7 +616,7 @@ func TestSenales(t *testing.T) { // RF-10
 	}
 }
 
-// En un terminal, el comando también ve un terminal y Ctrl-C le llega.
+// On a terminal, the command also sees a terminal and Ctrl-C reaches it.
 func TestTerminal(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
@@ -652,7 +653,7 @@ func TestTerminal(t *testing.T) {
 	contains(t, o.String(), "KeyboardInterrupt")
 }
 
-func TestSecretosFueraDeDisco(t *testing.T) { // RNF-12 y RNF-14
+func TestSecretosFueraDeDisco(t *testing.T) { // RNF-12 and RNF-14
 	t.Parallel()
 	b := newOne(t, "")
 	one, two := strings.Repeat("ab", 8), strings.Repeat("cd", 8)

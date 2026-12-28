@@ -6,20 +6,20 @@ import (
 	"strings"
 )
 
-// Fabrica dice si un ajuste sigue como viene de fábrica.
+// Factory says whether a setting is still as it comes from the factory.
 type Factory map[string]string
 
-// Previo es lo que se enseña antes del «sí» (R-9).
+// Previous is what is shown before the "yes" (R-9).
 type Previous struct {
-	Peers      []string          `json:"equipos"`         // todos, en el orden que quedará
-	Joining    []string          `json:"entran"`          // los que cambian de ajustes
-	Away       []string          `json:"fuera,omitempty"` // los que un lado desvinculó y el otro aún tenía: no entran
-	SettingsOf string            `json:"ajustes_de"`      // de quién son los que quedan
-	keys       []string          // los de Equipos
-	Changes    map[string]string `json:"cambios,omitempty"` // nombre repetido → el que tendrá
+	Peers      []string          `json:"equipos"`         // all of them, in the order they will be in
+	Joining    []string          `json:"entran"`          // the ones whose settings change
+	Away       []string          `json:"fuera,omitempty"` // the ones one side unlinked and the other still had: they do not join
+	SettingsOf string            `json:"ajustes_de"`      // whose the ones that stay are
+	keys       []string          // those of Peers
+	Changes    map[string]string `json:"cambios,omitempty"` // repeated name → the one it will have
 }
 
-// cambiado: alguien tocó el orden, el modo o un ajuste.
+// changed: someone touched the order, the mode or a setting.
 func (d *Doc) changed(f Factory) bool {
 	if d.Order.M.N > 0 && len(d.Order.V) > 0 || d.Mode.V != InOrder {
 		return true
@@ -32,15 +32,16 @@ func (d *Doc) changed(f Factory) bool {
 	return false
 }
 
-// Candidato es un grupo que se va a unir, visto desde uno de sus equipos.
+// Candidate is a group about to be joined, seen from one of its machines.
 type Candidate struct {
 	Key string
 	Doc *Doc
 }
 
-// Manda decide de quién quedan el orden y los ajustes: del grupo que ya existe; si no lo
-// hay, del equipo que haya cambiado algo; en la duda, del que vincula, que va el primero
-// (D-13). Se decide para todos los elegidos a la vez: no depende de quién acepte antes.
+// Leads decides whose order and settings stay: those of the group that already exists; if there
+// is none, those of the machine that has changed something; in doubt, those of the one that
+// links, which goes first (D-13). It is decided for all the chosen ones at once: it does not
+// depend on who accepts first.
 func Leads(cs []Candidate, f Factory) string {
 	for _, c := range cs {
 		if len(c.Doc.Members(c.Key)) > 1 {
@@ -55,11 +56,12 @@ func Leads(cs []Candidate, f Factory) string {
 	return cs[0].Key
 }
 
-// Previsto da el orden en el que se enseñaron los equipos antes del «sí».
+// Expected gives the order in which the machines were shown before the "yes".
 func (p Previous) Expected() []string { return p.keys }
 
-// Colocar pone en este orden a los equipos que nadie ha ordenado a mano: según quién
-// acepte antes, entran en otro. El turno solo sube, así que al juntar copias no se pierde.
+// Place puts in this order the machines nobody has ordered by hand: depending on who accepts
+// first, they come in in another. The turn only goes up, so it is not lost when copies are
+// merged.
 func (d *Doc) Place(yo string, order []string) {
 	now := slices.DeleteFunc(keys(d.Members(yo)), func(k string) bool { return !slices.Contains(order, k) })
 	iWant := slices.DeleteFunc(slices.Clone(order), func(k string) bool { return !slices.Contains(now, k) })
@@ -73,12 +75,12 @@ func (d *Doc) Place(yo string, order []string) {
 	}
 }
 
-// Unir junta el grupo desde el que se vincula (ini) y el que recibe (rec) en uno
-// solo. quien es el que da Manda; si no es de rec, valen los ajustes de ini. Es una
-// función pura: la ejecuta un lado y el otro guarda el resultado.
+// Join merges the group it is linked from (ini) and the one that receives (rec) into one. who is
+// the one Leads gives; if it is not from rec, ini's settings hold. It is a pure function: one
+// side runs it and the other stores the result.
 func Join(ini, collected *Doc, startKey, receiveKey, id string, when int64, who string) (*Doc, Previous) {
 	ini, collected = ini.Clone(), collected.Clone()
-	// Si uno salió y el otro aún no lo sabe, vuelve a entrar como nuevo.
+	// If one left and the other does not know yet, it comes in again as new.
 	collected.Remove(whoStays(collected, receiveKey, startKey), Output, false)
 	ini.Remove(whoStays(ini, startKey, receiveKey), Output, false)
 	mStart, mRec := ini.Members(startKey), collected.Members(receiveKey)
@@ -94,8 +96,9 @@ func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id st
 	side := keys(mRec)
 	namesLeading, namesJoining := leads.Names(orderLeading[0]), enters.Names(orderJoining[0])
 
-	// Un equipo reinstalado tiene otra clave, pero es el mismo en Tailscale: sustituye
-	// al anterior con su nombre y su sitio (R-15). El que habla ahora es el bueno.
+	// A reinstalled machine has another key, but it is the same one in Tailscale: it replaces
+	// the previous one with its name and its place (R-15). The one that speaks now is the good
+	// one.
 	replaces := map[string]string{} // vieja → nueva
 	oldOnes := func(alive string, d *Doc, ownFiles []string, others *Doc) {
 		n := d.Peers[alive].Card.V.PeerNode
@@ -113,7 +116,7 @@ func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id st
 	d := leads.Clone()
 	d.Merge(enters)
 
-	// Lo que se confirma cuenta como cambio nuevo donde lo del otro lado habría ganado.
+	// What is confirmed counts as a new change where the other side's would have won.
 	remainAs(&d.Order, leads.Order, enters.Order, kLeads)
 	remainAs(&d.Mode, leads.Mode, enters.Mode, kLeads)
 	remainAs(&d.Pause, leads.Pause, enters.Pause, kLeads)
@@ -125,15 +128,16 @@ func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id st
 		d.Settings[k] = x
 	}
 	joinColours(d, leads, enters, kLeads)
-	// Uno que estuvo antes pudo dejar su sitio en el orden: si vuelve, va detrás.
+	// One that was here before may have left its place in the order: if it comes back, it goes
+	// last.
 	if o := slices.DeleteFunc(slices.Clone(d.Order.V), func(k string) bool {
 		return slices.Contains(orderJoining, k) && !slices.Contains(orderLeading, k)
 	}); len(o) != len(d.Order.V) {
 		d.Order.putInto(o, kLeads)
 	}
 
-	// Los dos que se vinculan están, aunque antes los echaran. Los demás, no: si uno de
-	// los lados desvinculó a alguien del otro, la baja gana (R-17).
+	// The two that are being linked are in, even if they were expelled before. The rest, no: if
+	// one of the sides unlinked someone from the other, the removal wins (R-17).
 	revives := map[string]bool{}
 	for _, k := range []string{startKey, receiveKey} {
 		if e := d.Peers[k]; !e.Is() {
@@ -145,8 +149,8 @@ func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id st
 		if u.Undone || !revives[u.De] && !revives[u.A] {
 			continue
 		}
-		// Solo las uniones del lado en el que el equipo seguía vivo: las de donde lo
-		// echaron se quedan atrás.
+		// Only the unions of the side where the machine was still alive: those of where it was
+		// expelled stay behind.
 		ownOne := func(l *Doc, ks []string) bool {
 			v := l.Unions[u.key()]
 			return v != nil && !v.Undone && slices.Contains(ks, u.De) && slices.Contains(ks, u.A) &&
@@ -168,7 +172,7 @@ func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id st
 	}
 	for _, k := range orderJoining {
 		if !slices.Contains(orderLeading, k) {
-			turn = max(turn, d.Peers[k].TurnOf) + 1 // sube siempre: al juntar copias gana el mayor
+			turn = max(turn, d.Peers[k].TurnOf) + 1 // it always goes up: when copies are merged the highest wins
 			d.Peers[k].TurnOf = turn
 		}
 	}
@@ -177,7 +181,7 @@ func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id st
 		Joining: orderJoining, Side: side, When: when}
 	d.Unions[u.key()] = u
 
-	// El que entra con un nombre ya usado lleva un número.
+	// The one that comes in with a name already in use gets a number.
 	p := Previous{SettingsOf: namesLeading[kLeads], Changes: map[string]string{}}
 	used := map[string]bool{}
 	for _, k := range orderLeading {
@@ -256,8 +260,9 @@ func keys(es []*Peer) []string {
 	return r
 }
 
-// quedar deja el valor del que manda. Solo sube su contador si el del otro lado le
-// habría ganado: así no pisa un cambio hecho a la vez en su propio grupo.
+// remainAs leaves the value of the one that leads. It only raises its counter if the other
+// side's would have beaten it: that way it does not overwrite a change made at the same time in
+// its own group.
 func remainAs[T any](d *Datum[T], leads, enters Datum[T], de string) {
 	*d = leads
 	if enters.M.wins(leads.M) || enters.M == leads.M && text(enters.V) != text(leads.V) {

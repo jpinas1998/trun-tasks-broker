@@ -1,5 +1,5 @@
-// Package plan decide qué trabajo arranca, en qué equipo y con cuántos núcleos
-// (SPEC 3.3 y 4.2; docs/specs/0003). No tiene E/S ni reloj propio: es todo comprobable.
+// Package plan decides which job starts, on which machine and with how many cores (SPEC 3.3 and
+// 4.2; docs/specs/0003). It has no I/O and no clock of its own: all of it can be tested.
 package plan
 
 import (
@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-// Clave de un trabajo entre equipos: el que lo lanzó («» = este) y su número allí.
+// Key identifies a job across machines: the one that launched it ("" = this one) and its number
+// there.
 type Key struct {
 	Origin string
 	ID     int
@@ -19,39 +20,39 @@ type Key struct {
 
 type Job struct {
 	ID        int
-	Origin    string // equipo que lo lanzó; vacío = este
-	Project   string // identidad del proyecto, igual en todos los equipos (R-28)
-	Folder    string // carpeta concreta de un equipo concreto: su copia no se comparte (R-12)
-	Mode      string // "repo" o "worktree"
-	Max       int    // a la vez por proyecto en un equipo
+	Origin    string // machine that launched it; empty = this one
+	Project   string // identity of the project, the same on every machine (R-28)
+	Folder    string // a specific folder of a specific machine: its copy is not shared (R-12)
+	Mode      string // "repo" or "worktree"
+	Max       int    // at once per project on a machine
 	Requested int
 	Runner    string
 	QueuedAt  time.Time
 
-	Requires    []string          // lo que exige el proyecto o el sistema
-	Tools       []string          // lo que usa el comando
-	Host        string            // clave del equipo exigido
-	Here        string            // por qué no puede salir de este equipo; vacío = puede
+	Requires    []string          // what the project or the system requires
+	Tools       []string          // what the command uses
+	Host        string            // key of the required machine
+	Here        string            // why it cannot leave this machine; empty = it can
 	LocalReason string            // with PorOrden, what --reason said
-	NotHere     string            // el programa que aquí falta y que los demás no dicen si tienen
-	OwnWait     bool              // quien lo lanza ya cuenta lo que espera (R-7)
-	Recheck     bool              // se repite aquí para saber qué resultado vale (R-20)
-	WasMissing  bool              // ya faltó algo en otro equipo: no se prueba en los marcados (R-7)
-	Forbid      bool              // nunca donde se lanza
-	Short       bool              // suele durar poco: se queda si hay sitio (R-4)
-	Fingerprint string            // del comando
-	Lock, Toml  string            // huellas del lockfile y de .trun.toml, para las marcas
-	Avoid       map[string]string // equipos en los que ya no se intenta, y por qué
+	NotHere     string            // the program that is missing here and that the others do not say whether they have
+	OwnWait     bool              // whoever launches it already counts the time it waits (R-7)
+	Recheck     bool              // repeated here to know which result is the right one (R-20)
+	WasMissing  bool              // something was already missing on another machine: marked ones are not tried (R-7)
+	Forbid      bool              // never where it is launched
+	Short       bool              // it is usually short: it stays if there is room (R-4)
+	Fingerprint string            // of the command
+	Lock, Toml  string            // fingerprints of the lockfile and of .trun.toml, for the marks
+	Avoid       map[string]string // machines that are no longer tried, and why
 
-	Reason    string // por qué sigue en cola
+	Reason    string // why it is still queued
 	Granted   int
-	Machine   string // clave del equipo elegido
-	Assigned  string // por qué se eligió
-	Notice    string // lo que hay que decir a la persona aunque corra
-	Last      bool   // corre aquí porque ningún otro pudo (R-26)
-	Before    string // por qué no fue al primero del orden
-	Reserving bool   // se le ha pedido sitio a otro equipo y no ha contestado
-	End       string // código con el que termina sin haber corrido (SPEC 7.5)
+	Machine   string // key of the chosen machine
+	Assigned  string // why it was chosen
+	Notice    string // what the person has to be told even if it runs
+	Last      bool   // it runs here because no other one could (R-26)
+	Before    string // why it did not go to the first one of the order
+	Reserving bool   // another machine has been asked for room and has not answered
+	End       string // code it ends with when it never ran (SPEC 7.5)
 
 	Cause      Wait      // why it waits right now, without the time (0005, R-4)
 	Waited     []Wait    // how long it has waited so far, over all its rounds
@@ -62,10 +63,10 @@ type Job struct {
 
 	noMachineSince time.Time
 	refusals       map[string]refusal
-	waitsFor       map[string]bool // equipos cuyo sitio está esperando
+	waitsFor       map[string]bool // machines whose room it is waiting for
 }
 
-// PorOrden es el motivo de Aqui cuando lo pide la persona.
+// ByOrder is the reason for Here when the person asks for it.
 const ByOrder = "así lo pide --local o --host"
 
 type refusal struct {
@@ -76,21 +77,21 @@ type refusal struct {
 
 func (t *Job) key() Key { return Key{t.Origin, t.ID} }
 
-// Marca dice que un equipo no sirve para un proyecto (R-20 y R-21).
+// Mark says that a machine is no good for a project (R-20 and R-21).
 type Mark struct {
 	Project     string    `json:"proyecto"`
-	Runner      string    `json:"runner,omitempty"` // vacío: para todo el proyecto
-	Fingerprint string    `json:"huella,omitempty"` // del comando que la puso
-	Only        bool      `json:"solo,omitempty"`   // vale solo para ese comando (RF-93)
+	Runner      string    `json:"runner,omitempty"` // empty: for the whole project
+	Fingerprint string    `json:"huella,omitempty"` // of the command that set it
+	Only        bool      `json:"solo,omitempty"`   // holds only for that command (RF-93)
 	Reason      string    `json:"motivo"`
-	Missing     string    `json:"falta,omitempty"` // la herramienta que no estaba
+	Missing     string    `json:"falta,omitempty"` // the tool that was not there
 	Lock        string    `json:"lock,omitempty"`
 	Toml        string    `json:"toml,omitempty"`
 	Expires     time.Time `json:"caduca,omitzero"`
 	When        time.Time `json:"cuando"`
 }
 
-// vale dice si la marca sigue valiendo para un trabajo.
+// holds says whether the mark still holds for a job.
 func (m Mark) holds(t *Job, caps map[string]string, now time.Time) bool {
 	switch {
 	case m.Project != t.Project, m.Runner != "" && m.Runner != t.Runner, m.Only && m.Fingerprint != t.Fingerprint:
@@ -102,7 +103,7 @@ func (m Mark) holds(t *Job, caps map[string]string, now time.Time) bool {
 	case m.Missing != "":
 		return !Meets(caps, m.Missing)
 	}
-	return m.Runner == "" || m.Toml == t.Toml // lo que falta no depende de .trun.toml
+	return m.Runner == "" || m.Toml == t.Toml // what is missing does not depend on .trun.toml
 }
 
 type Machine struct {
@@ -112,12 +113,12 @@ type Machine struct {
 	Budget       int
 	CPU          float64
 	HeldBack     bool
-	SwitchedOff  bool   // «Usar» apagado
-	NotTaking    string // por qué no recibe trabajos: sin conexión, otra versión, poco disco
+	SwitchedOff  bool   // "Use" switched off
+	NotTaking    string // why it takes no jobs: offline, another version, low disk
 	Offline      bool
-	Capabilities map[string]string // lo que tiene, con su versión si se sabe
+	Capabilities map[string]string // what it has, with its version if known
 	Marks        []Mark
-	Guests       []*Job // lo que corre allí y no se lanzó desde aquí
+	Guests       []*Job // what runs there and was not launched from here
 	lastAt       time.Time
 	jobs         map[Key]*Job
 }
@@ -133,7 +134,7 @@ func (m *Machine) every() []*Job {
 	return ts
 }
 
-// EnCurso son los trabajos que este equipo controla en esa máquina.
+// Running are the jobs this machine controls on that one.
 func (m *Machine) Running() []*Job {
 	ts := make([]*Job, 0, len(m.jobs))
 	for _, t := range m.jobs {
@@ -158,21 +159,21 @@ type Thresholds struct {
 	Spacing   time.Duration
 }
 
-// Codigos con los que un trabajo termina sin haber corrido.
+// Codes a job ends with when it never ran.
 const (
 	NoCapable  = "NO_CAPABLE_MACHINE"
 	NoReply    = "PEER_UNREACHABLE"
 	NoFallback = "FALLBACK_FORBIDDEN"
-	NoOther    = "SIN_OTRO" // no queda dónde repetirlo: vale lo que ya hay
+	NoOther    = "SIN_OTRO" // nowhere left to repeat it: what there is counts
 )
 
 type Plan struct {
 	U            Thresholds
-	Waits        time.Duration // a los que pueden y no reciben (R-7)
-	ToFreest     bool          // «Al más libre»; si no, en el orden de Maquinas
+	Waits        time.Duration // for the ones that can and are not taking jobs (R-7)
+	ToFreest     bool          // "To the most idle"; if not, in the order of Machines
 	Paused       bool
 	Closed       bool // trund va a reiniciarse: no arranca nada nuevo
-	StillMissing bool // trund acaba de arrancar y no ha vuelto todo lo que estaba en marcha (RF-99)
+	StillMissing bool // trund has just started and not everything that was running has come back (RF-99)
 	Machines     []*Machine
 	Queue        []*Job
 }
@@ -200,7 +201,7 @@ func (p *Plan) yo() *Machine {
 	return nil
 }
 
-// MedirCPU aplica la histéresis (RF-15).
+// MeasureCPU applies the hysteresis (RF-15).
 func (p *Plan) MeasureCPU(m *Machine, cpu float64) {
 	m.CPU = cpu
 	if cpu > p.U.High {
@@ -220,8 +221,8 @@ func (p *Plan) Enqueue(t *Job) {
 	p.Queue = slices.Insert(p.Queue, i, t)
 }
 
-// Devolver pone otra vez a la cola, el primero, un trabajo que ya había salido: se cortó
-// o hay que repetirlo.
+// Requeue puts a job that had already left at the front of the queue again: it was cut off or
+// has to be repeated.
 func (p *Plan) Requeue(t *Job) {
 	p.release(t.key())
 	t.Reserving, t.Granted, t.Machine, t.noMachineSince, t.since = false, 0, "", time.Time{}, time.Time{}
@@ -234,20 +235,19 @@ func (p *Plan) release(c Key) {
 	}
 }
 
-// Adoptar vuelve a contar un trabajo que ya estaba en marcha cuando el daemon
-// se reinició.
+// Adopt counts again a job that was already running when the daemon restarted.
 func (p *Plan) Adopt(t *Job, m *Machine) {
 	t.Machine = m.Key
 	m.jobs[t.key()] = t
 }
 
-// Quitar saca un trabajo de la cola o libera sus núcleos.
+// Remove takes a job out of the queue or frees its cores.
 func (p *Plan) Remove(c Key) {
 	p.Queue = slices.DeleteFunc(p.Queue, func(t *Job) bool { return t.key() == c })
 	p.release(c)
 }
 
-// Subir pone un trabajo el primero de la cola (RF-22).
+// Bump puts a job at the front of the queue (RF-22).
 func (p *Plan) Bump(id int) bool {
 	i := slices.IndexFunc(p.Queue, func(t *Job) bool { return t.ID == id })
 	if i < 0 {
@@ -258,9 +258,9 @@ func (p *Plan) Bump(id int) bool {
 	return true
 }
 
-// Evaluar reparte todo lo que quepa ahora y anota el motivo de espera de los demás.
-// Devuelve los que arrancan aquí, los que hay que pedir a otro equipo (Reservando) y
-// los que ya no pueden correr (Fin).
+// Evaluate hands out everything that fits now and records why the rest wait. It returns the ones
+// that start here, the ones another machine has to be asked for and the ones that can no longer
+// run (End).
 func (p *Plan) Evaluate(now time.Time) []*Job {
 	var leaving []*Job
 	for _, t := range p.Queue {
@@ -275,7 +275,7 @@ func (p *Plan) Evaluate(now time.Time) []*Job {
 	}
 }
 
-// Probar dice qué pasaría ahora con un trabajo, sin encolarlo (RF-09).
+// Try says what would happen now to a job, without queuing it (RF-09).
 func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string) {
 	if p.Paused {
 		return nil, 0, "la cola está en pausa"
@@ -338,7 +338,7 @@ func (p *Plan) next(now time.Time) *Job {
 		}
 		return nil
 	}
-	taken := map[string]*Job{} // equipos a los que ya espera otro que va delante (RF-19)
+	taken := map[string]*Job{} // machines another job ahead of it is already waiting for (RF-19)
 	for i, t := range p.Queue {
 		if t.Reserving {
 			continue
@@ -393,8 +393,8 @@ func (d *decision) setCause(c Wait) {
 	}
 }
 
-// Cumple compara lo que se exige («docker», «python>=3.12») con lo que hay. Una versión
-// que no se conoce no descarta a nadie.
+// Meets compares what is required ("docker", "python>=3.12") with what there is. An unknown
+// version does not rule anyone out.
 func Meets(caps map[string]string, needs string) bool {
 	i := strings.IndexAny(needs, "<>=!~ ")
 	if i < 0 {
@@ -446,7 +446,7 @@ func lacks(m *Machine, what []string) string {
 	return ""
 }
 
-// Falta dice qué le falta a un equipo para un trabajo; vacío si nada.
+// Missing says what a machine lacks for a job; empty if nothing.
 func (t *Job) Missing(m *Machine) string {
 	if f := cmp.Or(lacks(m, t.Requires), lacks(m, t.Tools)); f != "" || !m.Yo {
 		return f
@@ -454,8 +454,8 @@ func (t *Job) Missing(m *Machine) string {
 	return t.NotHere
 }
 
-// marca busca por qué un equipo no sirve. Donde se lanza no cuenta: lo que falle allí es
-// el resultado.
+// mark looks for why a machine is no good. Where it is launched does not count: whatever fails
+// there is the result.
 func (t *Job) mark(m *Machine, now time.Time) *Mark {
 	if m.Yo {
 		return nil
@@ -477,7 +477,8 @@ func filter(ms []*Machine, f func(*Machine) bool) (r []*Machine) {
 	return r
 }
 
-// candidatas son los equipos que pueden hacer el trabajo, reciban ahora o no (R-3, R-7).
+// candidates are the machines that can do the job, whether or not they are taking jobs now (R-3,
+// R-7).
 func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end string) {
 	yo := p.yo()
 	switch {
@@ -526,7 +527,7 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 		if t.Forbid {
 			return nil, "ningún equipo tiene " + missing, NoCapable
 		}
-		return []*Machine{yo}, "ningún equipo tiene " + missing, "" // falla como fallaría sin trun
+		return []*Machine{yo}, "ningún equipo tiene " + missing, "" // it fails as it would without trun
 	}
 	if t.NotHere != "" && !t.Forbid {
 		others := filter(con, func(m *Machine) bool { return !m.Yo && m.NotTaking == "" && !m.SwitchedOff })
@@ -545,7 +546,7 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 	if t.WasMissing {
 		return nil, "los demás equipos ya no podían con esto", NoOther
 	}
-	return con[:1], "", "" // todos marcados: al primero, y vale lo que diga
+	return con[:1], "", "" // all marked: to the first one, and what it says counts
 }
 
 func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
@@ -561,7 +562,8 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 		if i < 0 {
 			return p.await(t, ms, now)
 		}
-		// Nadie más puede: aquí, aunque «Usar» esté apagado. trun no impide trabajar (R-5).
+		// Nobody else can: here, even with "Use" switched off. trun does not get in the way of
+		// work (R-5).
 		takers = ms[i : i+1]
 	}
 	t.noMachineSince = time.Time{}
@@ -579,7 +581,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 	type option struct {
 		m    *Machine
 		free int
-		only bool // la CPU está ocupada por otros, pero trun no tiene nada: entra uno
+		only bool // the CPU is busy with other things, but trun has nothing running: one gets in
 	}
 	var ops []option
 	for _, m := range takers {
@@ -628,7 +630,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 			}
 		}
 		why = "el más libre"
-	default: // el primero que puede dárselo todo; si no, el primero con algo (R-2)
+	default: // the first one that can give it everything; if not, the first one with something (R-2)
 		con := slices.IndexFunc(ops, func(o option) bool { return !o.only })
 		every := slices.IndexFunc(ops, func(o option) bool { return !o.only && o.free >= t.Requested })
 		if why = "el primero de tu lista con sitio"; every > con {
@@ -639,7 +641,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 		}
 	}
 	if e.m.Yo && now.Sub(e.m.lastAt) < p.U.Spacing {
-		return decision{reason: "separación entre admisiones", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // se le espera
+		return decision{reason: "separación entre admisiones", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // it is worth waiting for
 	}
 	d.m, d.n, d.waits = e.m, min(t.Requested, e.free), nil
 	d.reason = fmt.Sprintf("%d de %d núcleos libres, CPU al %.0f %%", e.free, e.m.Budget, e.m.CPU)
@@ -659,8 +661,9 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 	return d
 }
 
-// saltado dice por qué no va al primero del orden, con su nombre: sin eso, quien lo lanza
-// no entiende que acabe en otro. Al más libre, solo si no podía ninguno más.
+// skipped says why it does not go to the first one of the order, by name: without that, whoever
+// launches it does not understand why it ends up on another. To the most idle, only if no other
+// one could.
 func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, taken map[string]*Job, now time.Time) string {
 	for _, m := range p.Machines {
 		if m == chosen {
@@ -744,7 +747,7 @@ func number(t *Job) string {
 	return ""
 }
 
-// esperar cuenta el tiempo de R-7: los que pueden no reciben trabajos ahora.
+// await counts the time of R-7: the ones that can are not taking jobs now.
 func (p *Plan) await(t *Job, ms []*Machine, now time.Time) decision {
 	if t.noMachineSince.IsZero() {
 		t.noMachineSince = now
@@ -773,7 +776,7 @@ func occupies(m *Machine, t *Job) *Job {
 	for _, o := range m.every() {
 		sameOne := o.Folder == t.Folder
 		if sameOne && !(m.Yo && t.Origin == "") {
-			return o // allí las dos usarían la misma copia
+			return o // there both would use the same copy
 		}
 		if o.Project != t.Project || t.Mode == "worktree" && !sameOne {
 			continue

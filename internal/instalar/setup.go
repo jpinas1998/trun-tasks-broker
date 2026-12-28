@@ -1,5 +1,5 @@
-// Package instalar deja trun listo en una máquina: `trun setup` (RF-60, RF-61,
-// RF-77) y `trun doctor` (RF-79).
+// Package install gets trun ready on a machine: `trun setup` (RF-60, RF-61, RF-77) and `trun
+// doctor` (RF-79).
 package install
 
 import (
@@ -27,7 +27,7 @@ import (
 	"trun/internal/version"
 )
 
-// Instrucciones es el bloque para CLAUDE.md y AGENTS.md (RF-61).
+// Instructions is the block for CLAUDE.md and AGENTS.md (RF-61).
 const Instructions = `## Trabajos pesados: usa trun
 
 En esta máquina los tests, builds y scripts pesados se lanzan con ` + "`trun`" + ` delante:
@@ -107,7 +107,7 @@ func createConfig() (string, error) {
 	return r, config.WriteAtomic(r, config.Baseline(), 0o600)
 }
 
-// SinServicio permite probar setup sin registrar nada en el sistema.
+// NoService allows trying setup without registering anything in the system.
 const NoService = "TRUN_SIN_SERVICIO"
 
 func service(exe string) (string, error) {
@@ -118,7 +118,7 @@ func service(exe string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	// Se para el que hubiera para que arranque la versión recién instalada.
+	// The one there was is stopped so that the newly installed version starts.
 	_, _ = client.Ask(daemon.Msg{T: "stop"})
 	content, orders := systemdUnit(exe), [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "trund"}}
 	if runtime.GOOS == "darwin" {
@@ -182,9 +182,9 @@ WantedBy=default.target
 
 const settings = "settings.json"
 
-// carpetasClaude son las de Claude Code que usa este equipo: la de siempre y la que diga el
-// terminal de la persona (0004, R-16). Solo las que existen; con alguna, si no hay ninguna,
-// la que tocaría crear.
+// claudeFolders are the Claude Code folders this machine uses: the usual one and the one the
+// person's terminal says (0004, R-16). Only those that exist; with someOne, if there is none,
+// the one that should be created.
 func claudeFolders(env []string, someOne bool) (r []string) {
 	hisOne := process.ValueOf(env, "CLAUDE_CONFIG_DIR")
 	h := process.ValueOf(env, "HOME")
@@ -223,7 +223,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		var bad []error // que una carpeta falle no deja a las demás sin él
+		var bad []error // one folder failing must not leave the others without it
 		for _, d := range claudeFolders(env, false) {
 			r := filepath.Join(d, settings)
 			if si {
@@ -237,7 +237,7 @@ func init() {
 	}
 }
 
-// leerAjustes da el settings.json de Claude Code; uno que falta o está vacío es «{}».
+// readSettings gives Claude Code's settings.json; one that is missing or empty is "{}".
 func readSettings(path string) (s string, had bool, err error) {
 	b, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -253,7 +253,7 @@ func readSettings(path string) (s string, had bool, err error) {
 	return string(b), had, nil
 }
 
-// escribirAjustes guarda antes una copia de lo que había.
+// writeSettings first stores a copy of what was there.
 func writeSettings(path, s string, had bool) (remark string, err error) {
 	var stdout strings.Builder
 	if err := indent(&stdout, s); err != nil {
@@ -279,13 +279,13 @@ func writeSettings(path, s string, had bool) (remark string, err error) {
 	return remark, config.WriteAtomic(path, []byte(stdout.String()), mode)
 }
 
-// deTrun reconoce el aviso de trun entre los demás.
+// ofTrun recognises trun's notice among the others.
 func ofTrun(order string) bool {
 	bin, ok := strings.CutSuffix(order, " hook")
 	return ok && filepath.Base(strings.Trim(bin, `'"`)) == "trun"
 }
 
-// QuitarHook deja settings.json como si trun no hubiera estado.
+// RemoveHook leaves settings.json as if trun had never been there.
 func RemoveHook(path string) error {
 	s, had, err := readSettings(path)
 	if err != nil || !had {
@@ -294,7 +294,7 @@ func RemoveHook(path string) error {
 	const where = "hooks.PreToolUse"
 	before := s
 	gs := gjson.Get(s, where).Array()
-	for i := len(gs) - 1; i >= 0; i-- { // del final al principio: así no se mueven los que faltan
+	for i := len(gs) - 1; i >= 0; i-- { // from the end to the start: that way the ones left do not move
 		hs, removedAll := gs[i].Get("hooks").Array(), 0
 		for j := len(hs) - 1; j >= 0; j-- {
 			if ofTrun(hs[j].Get("command").String()) {
@@ -324,8 +324,8 @@ func RemoveHook(path string) error {
 	return err
 }
 
-// PonerHook añade el hook a settings.json conservando el orden y el resto de
-// hooks, y deja una copia de seguridad si cambia algo (RF-60).
+// PutHook adds the hook to settings.json keeping the order and the other hooks, and leaves a
+// backup if it changes anything (RF-60).
 func PutHook(path, order string, timeouts bool) (string, error) {
 	parts := strings.TrimSuffix(order, " hook")
 	order = shell.Quote(parts) + " hook"
@@ -376,7 +376,7 @@ func indent(w *strings.Builder, s string) error {
 	return e.Encode(raw)
 }
 
-// hookPuesto dice qué orden de trun hay en una carpeta de Claude Code.
+// hookInPlace says which trun command there is in a Claude Code folder.
 func hookInPlace(folder string) string {
 	b, _ := os.ReadFile(filepath.Join(folder, settings))
 	for _, h := range gjson.GetBytes(b, "hooks.PreToolUse.#.hooks.#.command").Array() {

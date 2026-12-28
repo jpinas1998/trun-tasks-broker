@@ -1,5 +1,5 @@
-// Package texto da formato a lo que lee una persona (8.1) y oculta secretos
-// antes de guardar nada en disco (RNF-14).
+// Package text formats what a person reads (8.1) and hides secrets before anything is stored on
+// disk (RNF-14).
 package text
 
 import (
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Duracion escribe 850 ms, 3,2 s, 1 m 42 s o 2 h 05 m.
+// Duration writes 850 ms, 3.2 s, 1 m 42 s or 2 h 05 m.
 func Duration(d time.Duration) string {
 	switch {
 	case d < time.Second:
@@ -43,7 +43,7 @@ var (
 	assignment = regexp.MustCompile(`([A-Za-z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD)[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)`)
 )
 
-// Censor sustituye los secretos del entorno por ***, por nombre y por valor.
+// Censor replaces the secrets of the environment with ***, by name and by value.
 type Censor struct {
 	mu     sync.RWMutex
 	pairs  []string
@@ -56,7 +56,7 @@ func NewCensor(environ []string) *Censor {
 	return c
 }
 
-// Secretos son los valores de un entorno que no se pueden guardar.
+// Secrets are the values of an environment that cannot be stored.
 func Secrets(environ []string) (r []string) {
 	for _, e := range environ {
 		n, v, _ := strings.Cut(e, "=")
@@ -67,7 +67,8 @@ func Secrets(environ []string) (r []string) {
 	return r
 }
 
-// Sumar añade secretos que no están en este entorno: los del equipo que ejecuta.
+// AddSecrets adds secrets that are not in this environment: those of the machine that runs the
+// job.
 func (c *Censor) AddSecrets(values []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -87,8 +88,7 @@ func (c *Censor) Redact(s string) string {
 	return s
 }
 
-// Registro escribe línea a línea para que un secreto no se cuele partido entre
-// dos lecturas.
+// LogFile writes line by line so that a secret does not slip through split between two reads.
 type LogFile struct {
 	W       io.Writer
 	C       *Censor
@@ -98,7 +98,7 @@ type LogFile struct {
 
 const (
 	maxLine     = 64 << 10
-	maxRegistry = 200 << 20 // un comando desbocado no debe llenar el disco
+	maxRegistry = 200 << 20 // a runaway command must not fill the disk
 )
 
 func (r *LogFile) Write(b []byte) (int, error) {

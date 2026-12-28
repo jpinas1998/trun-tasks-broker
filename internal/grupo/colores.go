@@ -6,16 +6,16 @@ import (
 	"strings"
 )
 
-// Colores que hay para los proyectos (0004, R-11).
+// Colours there are for the projects (0004, R-11).
 const Colours = 8
 
 const (
 	NoColour = -1
-	refresh  = int64(3600_000) // el último uso se reparte como mucho una vez por hora
+	refresh  = int64(3600_000) // the last use is shared at most once an hour
 )
 
-// Colorear da el color de un proyecto que se está usando. Si no quedan libres, toma
-// el del que lleve más tiempo sin usarse. Dice si el documento cambió.
+// Colour gives the colour of a project that is being used. If none is free, it takes that of the
+// one that has gone unused the longest. It says whether the document changed.
 func (d *Doc) Colour(yo, project string, now int64) (int, bool) {
 	x, ok := d.Colours[project]
 	if ok && x.V.C != NoColour {
@@ -57,14 +57,14 @@ func (d *Doc) freeColour() int {
 	return NoColour
 }
 
-// SepararColores deshace los repetidos que salen de repartirlos en dos equipos sin
-// conexión entre ellos. Todos los equipos llegan al mismo resultado.
+// SplitColours undoes the repeated ones that come from handing them out on two machines with no
+// connection between them. Every machine reaches the same result.
 func (d *Doc) SplitColours(yo string) (changedCh bool) {
 	return d.split(yo, nil)
 }
 
-// separar deja cada color a un proyecto: a uno de primero, si lo hay, y si no al
-// primero por nombre. Los demás toman uno libre.
+// split leaves each colour to one project: to one of firstOnes, if there is any, and if not to
+// the first by name. The rest take a free one.
 func (d *Doc) split(yo string, first map[string]bool) (changedCh bool) {
 	ps := slices.Collect(maps.Keys(d.Colours))
 	slices.SortFunc(ps, func(a, b string) int {

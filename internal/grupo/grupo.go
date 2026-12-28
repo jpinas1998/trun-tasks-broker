@@ -1,6 +1,6 @@
-// Package grupo guarda qué equipos están vinculados y lo que comparten: nombres,
-// orden, pausa y ajustes. Cada equipo tiene su copia y se juntan dato a dato, con
-// un contador por dato y sin mirar el reloj (0002, D-12). No tiene E/S.
+// Package group keeps which machines are linked and what they share: names, order, pause and
+// settings. Each machine has its copy and they are merged datum by datum, with one counter per
+// datum and without looking at the clock (0002, D-12). It has no I/O.
 package group
 
 import (
@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// Marca ordena los cambios de un dato: gana el contador más alto y, a igualdad,
-// la clave del equipo que lo cambió.
+// Mark orders the changes of a datum: the highest counter wins and, when equal, the key of the
+// machine that changed it.
 type Mark struct {
 	N  int64  `json:"n"`
 	De string `json:"de,omitempty"`
@@ -20,8 +20,8 @@ type Mark struct {
 
 func (a Mark) wins(b Mark) bool { return a.N > b.N || a.N == b.N && a.De > b.De }
 
-// texto compara dos valores con la misma marca: pasa con lo que cada equipo traía
-// puesto antes de vincularse. Sin desempate, dos equipos se los cambiarían sin fin.
+// text compares two values with the same mark: it happens with what each machine had set before
+// being linked. Without a tie-break, two machines would swap them for ever.
 func text(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 type Datum[T any] struct {
@@ -37,25 +37,25 @@ func (d *Datum[T]) merge(o Datum[T]) {
 
 func (d *Datum[T]) putInto(v T, de string) { *d = Datum[T]{v, Mark{d.M.N + 1, de}} }
 
-// Ficha es lo que cada equipo dice de sí mismo; solo él la cambia.
+// Card is what each machine says of itself; only it changes it.
 type Card struct {
-	System    string   `json:"sistema"` // macos, linux o windows
+	System    string   `json:"sistema"` // macos, linux or windows
 	Arq       string   `json:"arq"`
 	Cores     int      `json:"nucleos"`
-	PeerNode  string   `json:"nodo,omitempty"` // su identidad en Tailscale: sobrevive a reinstalar trun
+	PeerNode  string   `json:"nodo,omitempty"` // its identity in Tailscale: it survives reinstalling trun
 	Addresses []string `json:"direcciones,omitempty"`
 }
 
-// Equipo está en el grupo mientras Alta > Baja. La baja iguala al alta, así que
-// gana a cualquier otro cambio y solo la supera un alta nueva (R-17).
+// Peer is in the group while Joined > Removal. The removal equals the joining, so it beats any
+// other change and only a new joining goes above it (R-17).
 type Peer struct {
 	Key     string        `json:"clave"`
 	Joined  int64         `json:"alta"`
-	Born    int64         `json:"nace,omitempty"` // su grupo.json: si lo pierde, el alta vuelve a empezar
+	Born    int64         `json:"nace,omitempty"` // its grupo.json: if it loses it, the joining starts again
 	Removal int64         `json:"baja,omitempty"`
-	Reason  string        `json:"motivo,omitempty"` // de la última baja
-	Delete  bool          `json:"borrar,omitempty"` // la baja pidió borrar las copias de código
-	TurnOf  int64         `json:"turno"`            // sitio en el orden de quien no se ha ordenado a mano
+	Reason  string        `json:"motivo,omitempty"` // of the last removal
+	Delete  bool          `json:"borrar,omitempty"` // the removal asked to delete the copies of the code
+	TurnOf  int64         `json:"turno"`            // place in the order of whoever has not been ordered by hand
 	Name    Datum[string] `json:"nombre"`
 	Use     Datum[bool]   `json:"usar"`
 	Card    Datum[Card]   `json:"ficha"`
@@ -76,7 +76,7 @@ func (e *Peer) merge(o *Peer) {
 		e.Removal, e.Reason, e.Delete = o.Removal, o.Reason, o.Delete
 	case o.Removal == e.Removal:
 		if o.Reason < e.Reason && o.Reason != "" || e.Reason == "" {
-			e.Reason = o.Reason // «desvinculado» manda sobre «salida»
+			e.Reason = o.Reason // "desvinculado" takes precedence over "salida"
 		}
 		e.Delete = e.Delete || o.Delete
 	}
@@ -91,17 +91,17 @@ func (e *Peer) merge(o *Peer) {
 	e.Card.merge(o.Card)
 }
 
-// Union recuerda una vinculación como el enlace entre dos equipos. El grupo es lo
-// que queda unido por ellas: deshacer una separa sus dos lados (R-10).
+// Union remembers a link as the tie between two machines. The group is what stays joined by
+// them: undoing one separates its two sides (R-10).
 type Union struct {
 	ID       string   `json:"id"`
-	Copy     int      `json:"copia,omitempty"` // la misma unión, rehecha para un alta nueva
-	De       string   `json:"de"`              // desde el que se vinculó
+	Copy     int      `json:"copia,omitempty"` // the same union, made again for a new joining
+	De       string   `json:"de"`              // the one it was linked from
 	A        string   `json:"a"`
 	JoinFrom int64    `json:"alta_de"`
 	JoinTo   int64    `json:"alta_a"`
-	Joining  []string `json:"entran,omitempty"` // los que cambiaron su orden y sus ajustes
-	Side     []string `json:"lado,omitempty"`   // los que no la iniciaron: se les avisa
+	Joining  []string `json:"entran,omitempty"` // the ones that changed their order and their settings
+	Side     []string `json:"lado,omitempty"`   // the ones that did not start it: they are notified
 	When     int64    `json:"cuando"`
 	Undone   bool     `json:"deshecha,omitempty"`
 }
@@ -113,7 +113,7 @@ const (
 	ToFreest = "libre"
 )
 
-// Color de un proyecto en el panel, con su último uso para saber cuál ceder.
+// Color of a project in the panel, with its last use to know which one to give up.
 type Color struct {
 	C     int   `json:"c"`
 	Usage int64 `json:"uso"`
@@ -125,13 +125,13 @@ type Doc struct {
 	Order  Datum[[]string]   `json:"orden"`
 	Mode   Datum[string]     `json:"modo"`
 	Pause  Datum[bool]       `json:"pausa"`
-	// Confirmado son los ajustes de limpieza que una persona confirmó al bajarlos.
+	// SeenAt are the clean-up settings a person confirmed when lowering them.
 	ConfirmedAt Datum[map[string]SeenAt] `json:"confirmado"`
 	Settings    map[string]Datum[string] `json:"ajustes,omitempty"`
 	Colours     map[string]Datum[Color]  `json:"colores,omitempty"`
 }
 
-// Nuevo es el grupo de un equipo solo.
+// New is the group of a machine on its own.
 func New(key, name string, f Card) *Doc {
 	return &Doc{Peers: map[string]*Peer{key: {Key: key, Joined: 1, TurnOf: 1, Name: Datum[string]{name, Mark{0, key}},
 		Use: Datum[bool]{true, Mark{0, key}}, Card: Datum[Card]{f, Mark{1, key}}}},
@@ -145,7 +145,7 @@ func (d *Doc) Clone() *Doc {
 	return c.complete()
 }
 
-// completo evita mapas y equipos nulos en lo que llega de fuera.
+// complete avoids nil maps and machines in what comes from outside.
 func (d *Doc) complete() *Doc {
 	if d.Peers == nil {
 		d.Peers = map[string]*Peer{}
@@ -167,15 +167,15 @@ func (d *Doc) complete() *Doc {
 	return d
 }
 
-// Igual compara dos documentos por su contenido.
+// Same compares two documents by their content.
 func (d *Doc) Same(o *Doc) bool {
 	a, _ := json.Marshal(d)
 	b, _ := json.Marshal(o)
 	return string(a) == string(b)
 }
 
-// Juntar incorpora lo que sabe otro equipo del mismo grupo. Da lo mismo en qué
-// orden se junte y cuántas veces.
+// Merge takes in what another machine of the same group knows. It does not matter in which order
+// they are merged or how many times.
 func (d *Doc) Merge(o *Doc) {
 	o = o.Clone()
 	for k, e := range o.Peers {
@@ -218,8 +218,8 @@ type peerNode struct {
 	joined int64
 }
 
-// alcanza recorre las uniones vivas desde un equipo. Pasa por los dados de baja:
-// los que él unía siguen unidos entre sí.
+// reaches walks the live unions from a machine. It goes through the removed ones: those they
+// joined stay joined to each other.
 func (d *Doc) reaches(yo string, without func(*Union) bool) map[peerNode]bool {
 	e := d.Peers[yo]
 	if e == nil {
@@ -249,7 +249,7 @@ func (d *Doc) reaches(yo string, without func(*Union) bool) map[peerNode]bool {
 	return seenList
 }
 
-// Miembros son los equipos del grupo de yo, él incluido, en su orden.
+// Members are the machines of yo's group, itself included, in its order.
 func (d *Doc) Members(yo string) []*Peer {
 	return d.sortBy(yo, d.reaches(yo, nil))
 }
@@ -291,8 +291,8 @@ func (d *Doc) Member(yo, key string) *Peer {
 	return nil
 }
 
-// Nombres da a cada equipo del grupo un nombre distinto. Si dos se cambiaron al
-// mismo sin conexión entre ellos, el segundo lleva un número.
+// Names gives each machine of the group a different name. If two changed to the same one with no
+// connection between them, the second one gets a number.
 func (d *Doc) Names(yo string) map[string]string {
 	ms := slices.Clone(d.Members(yo))
 	slices.SortFunc(ms, func(a, b *Peer) int { return strings.Compare(a.Key, b.Key) })
@@ -316,7 +316,7 @@ func freePort(n string, used map[string]bool) string {
 	}
 }
 
-// PorNombre busca un equipo del grupo sin distinguir mayúsculas.
+// ByName looks for a machine of the group ignoring letter case.
 func (d *Doc) ByName(yo, name string) *Peer {
 	for k, n := range d.Names(yo) {
 		if strings.EqualFold(n, strings.TrimSpace(name)) {
@@ -326,7 +326,7 @@ func (d *Doc) ByName(yo, name string) *Peer {
 	return nil
 }
 
-// Renombrar cambia el nombre de un equipo; falso si ya lo usa otro del grupo.
+// Rename changes the name of a machine; false if another one of the group already uses it.
 func (d *Doc) Rename(yo, key, name string) bool {
 	name = strings.TrimSpace(name)
 	e := d.Member(yo, key)
@@ -344,9 +344,9 @@ func (d *Doc) Sort(yo string, keys []string) { d.Order.putInto(slices.Clone(keys
 func (d *Doc) SetMode(yo, mode string)       { d.Mode.putInto(mode, yo) }
 func (d *Doc) PauseAll(yo string, si bool)   { d.Pause.putInto(si, yo) }
 
-// Visto es un ajuste que confirmó una persona. Vale para ese cambio y ninguno posterior, y
-// para los equipos que había entonces, cada uno con su alta y su grupo.json: quien entró
-// después, o salió y volvió, guarda cosas que ella no vio (0004, R-25).
+// SeenAt is a setting a person confirmed. It holds for that change and no later one, and for the
+// machines there were then, each with its joining and its grupo.json: whoever joined later, or
+// left and came back, keeps things that person did not see (0004, R-25).
 type SeenAt struct {
 	Datum Datum[string]       `json:"dato"`
 	Were  map[string][2]int64 `json:"estaban"`
@@ -354,8 +354,8 @@ type SeenAt struct {
 
 func (e *Peer) stay() [2]int64 { return [2]int64{e.Joined, e.Born} }
 
-// Confirmar apunta que una persona ha visto lo que se borra con esos valores. Si alguno ya
-// no es el que hay, ese no se confirma. Lo confirmado antes sigue valiendo.
+// Confirm records that a person has seen what gets deleted with those values. If one of them is
+// no longer the current one, that one is not confirmed. What was confirmed before still holds.
 func (d *Doc) Confirm(yo string, seenList map[string]string) {
 	c, are := map[string]SeenAt{}, map[string][2]int64{}
 	for k, x := range d.ConfirmedAt.V {
@@ -374,7 +374,8 @@ func (d *Doc) Confirm(yo string, seenList map[string]string) {
 	d.ConfirmedAt.putInto(c, yo)
 }
 
-// sinConfirmar quita de lo confirmado a los que llegan, aunque el grupo aún contara con ellos.
+// unconfirmed removes from what was confirmed the ones that arrive, even if the group still
+// counted on them.
 func (d *Doc) unconfirmed(arrive []string, de string) {
 	c, changes := map[string]SeenAt{}, false
 	for k, x := range d.ConfirmedAt.V {
@@ -392,8 +393,8 @@ func (d *Doc) unconfirmed(arrive []string, de string) {
 	}
 }
 
-// Confirmada es el valor que tiene ahora un ajuste, si una persona lo confirmó para ese
-// equipo; si no, vacío.
+// Confirmed is the value a setting has now, if a person confirmed it for that machine; if not,
+// empty.
 func (d *Doc) Confirmed(key, k string) string {
 	x, e := d.ConfirmedAt.V[k], d.Peers[key]
 	if firstRun, wasThere := x.Were[key]; !wasThere || x.Datum != d.Settings[k] || e == nil || e.stay() != firstRun {
@@ -414,7 +415,7 @@ func (d *Doc) Adjust(yo, key, value string) {
 	d.Settings[key] = a
 }
 
-// Anunciar pone al día la ficha propia; dice si cambió algo.
+// Announce brings our own card up to date; it says whether anything changed.
 func (d *Doc) Announce(yo string, f Card) bool {
 	e := d.Peers[yo]
 	a, _ := json.Marshal(e.Card.V)
@@ -426,15 +427,15 @@ func (d *Doc) Announce(yo string, f Card) bool {
 	return true
 }
 
-// Quitar da de baja a un equipo del grupo.
+// Remove takes a machine out of the group.
 func (d *Doc) Remove(key, reason string, erase bool) {
 	if e := d.Peers[key]; e != nil && e.Is() {
 		e.Removal, e.Reason, e.Delete = e.Joined, reason, erase
 	}
 }
 
-// Vaciar deja solo a yo, con sus ajustes y su orden. Conserva su contador de altas
-// para que una vinculación nueva supere a la baja.
+// Drain leaves only yo, with its settings and its order. It keeps its counter of joinings so
+// that a new link goes above the removal.
 func (d *Doc) Drain(yo string) *Doc {
 	c := d.Clone()
 	myOne := c.Peers[yo]
@@ -442,7 +443,7 @@ func (d *Doc) Drain(yo string) *Doc {
 	return c
 }
 
-// Rechazo es lo que se le dice a un equipo que ya no está (R-27).
+// Rejection is what a machine that no longer belongs is told (R-27).
 type Rejection struct {
 	Reason  string   `json:"motivo"`
 	Removal int64    `json:"baja,omitempty"`
@@ -450,8 +451,8 @@ type Rejection struct {
 	Unions  []string `json:"uniones,omitempty"`
 }
 
-// PorQue dice por qué una clave no es del grupo de yo. ok es falso si no se la
-// conoce de nada: entonces no se le contesta.
+// Why says why a key is not in yo's group. ok is false if nothing is known about it: then it
+// gets no answer.
 func (d *Doc) Why(yo, key string) (r Rejection, ok bool) {
 	e := d.Peers[key]
 	switch {
@@ -470,7 +471,7 @@ func (d *Doc) Why(yo, key string) (r Rejection, ok bool) {
 	return r, true
 }
 
-// Deshacer quita una vinculación entera.
+// Undo removes a whole link.
 func (d *Doc) Undo(id string) (had bool) {
 	for _, u := range d.Unions {
 		if u.ID == id && !u.Undone {
@@ -480,7 +481,7 @@ func (d *Doc) Undo(id string) (had bool) {
 	return had
 }
 
-// Antes es lo que un equipo recupera si se deshace la vinculación por la que entró.
+// Before is what a machine gets back if the link it came in through is undone.
 type Before struct {
 	Order    []string          `json:"orden"`
 	Mode     string            `json:"modo"`
@@ -489,8 +490,8 @@ type Before struct {
 }
 
 func (d *Doc) Snapshot() Before {
-	// El orden, solo si alguien lo puso: devolver uno que nadie eligió contaría luego
-	// como un cambio suyo.
+	// The order, only if someone set it: giving back one that nobody chose would later count as
+	// a change of theirs.
 	a := Before{Order: slices.Clone(d.Order.V), Mode: d.Mode.V, Pause: d.Pause.V, Settings: map[string]string{}}
 	for k, v := range d.Settings {
 		a.Settings[k] = v.V

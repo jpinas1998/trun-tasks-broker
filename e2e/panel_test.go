@@ -20,16 +20,16 @@ import (
 	"time"
 )
 
-// Criterios de la 0004 por la API que usa el navegador, con la llave que le da `trun panel`.
+// Criteria of 0004 through the API the browser uses, with the token `trun panel` gives it.
 
-// navegador es una sesión abierta en el panel de un equipo.
+// browser is an open session in a machine's panel.
 type browser struct {
 	t     *testing.T
 	root  string // http://127.0.0.1:puerto
 	token string
 }
 
-// direccion ejecuta `trun panel` como una persona, y da lo que se abriría.
+// address runs `trun panel` as a person would, and gives what would be opened.
 func (e *pc) address() string {
 	e.t.Helper()
 	bin, f := filepath.Join(e.ts, "bin"), filepath.Join(e.ts, "abierto")
@@ -57,7 +57,7 @@ func (e *pc) panel() *browser {
 	return n
 }
 
-// pide hace una petición a la API y deja la respuesta en v.
+// asks makes a request to the API and leaves the answer in v.
 func (n *browser) asks(method, path string, body, v any) int {
 	n.t.Helper()
 	r := n.petition(method, "/api"+path, body)
@@ -97,7 +97,7 @@ func (n *browser) sends(r *http.Request, v any) int {
 	return x.StatusCode
 }
 
-// bien es pide para lo que tiene que salir bien.
+// fine is asks for what has to go well.
 func (n *browser) fine(method, path string, body, v any) {
 	n.t.Helper()
 	var s string
@@ -187,7 +187,7 @@ func (n *browser) snapshot() (f panelSnapshot) {
 	return f
 }
 
-// clave de un equipo por su nombre.
+// key of a machine by its name.
 func (n *browser) key(name string) string {
 	n.t.Helper()
 	for _, m := range n.snapshot().Peers {
@@ -199,7 +199,7 @@ func (n *browser) key(name string) string {
 	return ""
 }
 
-// sucesos abre los cambios en vivo, y manda cada uno con el momento en que llega.
+// sseEvents opens the live changes, and sends each one with the moment it arrives.
 type sseEvent struct {
 	kind, datum string
 	t           time.Time
@@ -231,7 +231,7 @@ func (n *browser) sseEvents() <-chan sseEvent {
 	return ch
 }
 
-// llega espera un suceso que cumpla algo.
+// arrives waits for an event that meets something.
 func (n *browser) arrives(ch <-chan sseEvent, what string, max time.Duration, f func(sseEvent) bool) sseEvent {
 	n.t.Helper()
 	end := time.After(max)
@@ -250,7 +250,7 @@ func (n *browser) arrives(ch <-chan sseEvent, what string, max time.Duration, f 
 	}
 }
 
-// trabajo lee uno, con todo lo que se sabe de él.
+// job reads one, with everything known about it.
 func (n *browser) job(de string, id int) (t panelJob) {
 	n.t.Helper()
 	n.fine("GET", fmt.Sprintf("/jobs/%s/%d", de, id), nil, &t)
@@ -266,8 +266,8 @@ func (n *browser) finishedJobs(q string) (ts []panelJob) {
 	return r.Jobs
 }
 
-// CA-2: sin sesión no hay nada; con el token, lo que es de una persona da 403; el código
-// vale una vez; y otra página, otro nombre u otro equipo no entran.
+// CA-2: without a session there is nothing; with the token, what belongs to a person gives 403;
+// the code is good once; and another page, another name or another machine do not get in.
 func TestPanelEntrar(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
@@ -311,7 +311,7 @@ func TestPanelEntrar(t *testing.T) {
 			}
 		}
 	}
-	// R-21: con el token, nada de lo que es de una persona.
+	// R-21: with the token, nothing that belongs to a person.
 	for _, r := range []struct {
 		method, path string
 		body         any
@@ -323,7 +323,7 @@ func TestPanelEntrar(t *testing.T) {
 			t.Errorf("%s con el token: %d %s", r.path, code, s)
 		}
 	}
-	// El código: una vez, y nada con uno inventado.
+	// The code: once, and nothing with a made-up one.
 	enters := func(c string) (int, string) { return asks("POST", "/api/session", nil, map[string]string{"codigo": c}) }
 	if code, _ := enters("NOVALE"); code != 401 {
 		t.Errorf("con un código inventado: %d", code)
@@ -346,7 +346,7 @@ func TestPanelEntrar(t *testing.T) {
 	if b := reads(filepath.Join(a.home, "sesiones.json")); strings.Contains(b, x.Lockkey) || b == "" {
 		t.Error("la llave está en el disco")
 	}
-	// Otra página del mismo navegador, y otro nombre que lleve a este equipo.
+	// Another page of the same browser, and another name that leads to this machine.
 	for _, head := range []map[string]string{{"Origin": "http://127.0.0.1:9"}, {"Origin": "https://malo.example"}, {"Origin": "null"}, {"Host": "malo.example"}, {"Host": "malo.example:" + root[strings.LastIndex(root, ":")+1:]}} {
 		head["X-Trun-Sesion"] = x.Lockkey
 		if code, _ := asks("GET", "/api/status", head, nil); code != 403 {
@@ -362,7 +362,7 @@ func TestPanelEntrar(t *testing.T) {
 	if q := p.Header.Get("Content-Security-Policy"); !strings.Contains(q, "default-src 'none'") || strings.Contains(q, "unsafe") || p.Header.Get("Access-Control-Allow-Origin") != "" || p.Header.Get("Set-Cookie") != "" {
 		t.Errorf("cabeceras: %v", p.Header)
 	}
-	// Desde otro equipo de la red no hay conexión.
+	// From another machine of the network there is no connection.
 	port := root[strings.LastIndex(root, ":")+1:]
 	ds, _ := net.InterfaceAddrs()
 	for _, d := range ds {
@@ -381,15 +381,15 @@ func TestPanelEntrar(t *testing.T) {
 	}
 }
 
-// CA-1, CA-5 y CA-18: lo que pasa en otro equipo se ve en menos de un segundo, y cancelar
-// uno no toca al que tiene su mismo número en otro equipo.
+// CA-1, CA-5 and CA-18: what happens on another machine is seen in less than a second, and
+// cancelling one does not touch the one with its same number on another machine.
 func TestPanelEnVivo(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b, q := c.eq["b"], t.TempDir()
 	n := a.panel()
 	var chs []<-chan sseEvent
-	for range 8 { // ocho pestañas
+	for range 8 { // eight tabs
 		chs = append(chs, n.sseEvents())
 	}
 	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/uno; sleep 60")
@@ -408,7 +408,7 @@ func TestPanelEnVivo(t *testing.T) {
 	}
 	kb, ka := n.key("b"), n.key("a")
 	pid := pidOfPath(b.bench, filepath.Join(q, "uno"))
-	t0 := time.Now() // ya corre: lo que tarda en verse desde aquí
+	t0 := time.Now() // it is already running: how long it takes to be seen from here
 	for i, ch := range chs {
 		if s := n.arrives(ch, fmt.Sprintf("la pestaña %d lo ve", i), 5*time.Second, state(runs(kb))); s.t.Sub(t0) > time.Second {
 			t.Errorf("tarda %s en verse", s.t.Sub(t0))
@@ -442,7 +442,7 @@ func TestPanelEnVivo(t *testing.T) {
 	}
 	n.fine("POST", "/jobs/"+ka+"/1/cancel", nil, nil)
 	y.Wait()
-	// Lanzado en uno y hecho en otro, cuenta una vez.
+	// Launched on one and done on another, it counts once.
 	a.project("p", map[string]string{"pytest.sh": passes})
 	a.launches("p", "--host", "b", "pytest").es(t, "en b", 0)
 	var cs struct {
@@ -471,7 +471,8 @@ func pidOfPath(b *bench, f string) (pid int) {
 	return pid
 }
 
-// CA-6 y CA-7: la pausa y el orden valen en todos, y siguen tras reiniciar uno.
+// CA-6 and CA-7: the pause and the order hold on all of them, and are still there after
+// restarting one.
 func TestPanelPausaYOrden(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -501,7 +502,7 @@ func TestPanelPausaYOrden(t *testing.T) {
 		t.Error("ha entrado uno en pausa")
 	}
 	n.fine("POST", "/queue/resume", nil, nil)
-	// El orden: c el primero, lo lance quien lo lance.
+	// The order: c first, whoever launches it.
 	ks := []string{n.key("c"), n.key("a"), n.key("b")}
 	n.fine("PUT", "/order", map[string]any{"equipos": ks, "modo": "orden"}, nil)
 	for _, e := range c.eq {
@@ -521,15 +522,15 @@ func TestPanelPausaYOrden(t *testing.T) {
 	}
 }
 
-// apagarYEsperar espera a que acabe lo que corre, y reinicia trund.
+// shutDownAndWait waits for what is running to end, and restarts trund.
 func (b *bench) shutDownAndWait(x interface{ Wait() error }) {
 	_ = x.Wait()
 	b.shutDown()
 	b.trun("status")
 }
 
-// CA-8 y CA-24: qué falla, con su fichero y línea; si no se sabe leer, el código. La salida
-// se busca y se descarga entera.
+// CA-8 and CA-24: what fails, with its file and line; if it cannot be read, the code. The output
+// can be searched and downloaded whole.
 func TestPanelResultado(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -571,7 +572,7 @@ func TestPanelResultado(t *testing.T) {
 			TextLine string `json:"texto"`
 		} `json:"lineas"`
 	}
-	n.fine("GET", "/jobs/"+ka+"/1/log?q="+url.QueryEscape("LINEA 17"), nil, &h) // está antes de lo que se enseña
+	n.fine("GET", "/jobs/"+ka+"/1/log?q="+url.QueryEscape("LINEA 17"), nil, &h) // it is before what is shown
 	if h.Total != 111 || h.Lines[0].TextLine != "linea 17" || h.Lines[0].Line != 18 {
 		t.Errorf("busca: %+v", h.Total)
 	}
@@ -597,7 +598,7 @@ func TestPanelResultado(t *testing.T) {
 	}
 }
 
-// CA-9: relanzar, y cuándo no se puede.
+// CA-9: relaunching, and when it cannot be done.
 func TestPanelRelanzar(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
@@ -633,8 +634,8 @@ func TestPanelRelanzar(t *testing.T) {
 	no(5, "carpeta")
 }
 
-// CA-10 y CA-19: vincular desde el panel deja lo mismo que `trun link`; el aviso de quien
-// lo recibe se cierra y no vuelve.
+// CA-10 and CA-19: linking from the panel leaves the same as `trun link`; the notice of the one
+// that receives it is closed and does not come back.
 func TestPanelVincular(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
@@ -693,7 +694,7 @@ func TestPanelVincular(t *testing.T) {
 	for _, e := range c.eq {
 		e.until("se ven todos desde "+e.name, 10*time.Second, func() bool { return len(e.machines()) == 3 && !strings.Contains(e.trun("status").out, "sin conexión") })
 	}
-	// Dos avisos: el de vinculado y uno más. Cerrado el primero, sale el segundo.
+	// Two notices: the linked one and one more. Once the first is closed, the second comes up.
 	os.WriteFile(filepath.Join(b.home, "config.toml"), []byte("[admision\n"), 0o600)
 	var before []struct {
 		ID       string
@@ -706,11 +707,12 @@ func TestPanelVincular(t *testing.T) {
 	}
 	m.fine("POST", "/notices/"+url.PathEscape(before[0].ID)+"/close", nil, nil)
 	for range 2 {
-		// Sin contarlos: detrás puede haber uno pasajero, como el de ir por Tailscale.
+		// Without counting them: there may be a passing one behind, like the one about going
+		// over Tailscale.
 		if y := m.snapshot().Notices; len(y) == 0 || y[0].ID != before[1].ID {
 			t.Errorf("tras cerrarlo: %+v; antes: %+v", y, before)
 		}
-		b.shutDown() // tampoco vuelve al reiniciar
+		b.shutDown() // it does not come back on restarting either
 		b.trun("status")
 		b.until("vuelve el panel", 10*time.Second, func() bool { return m.responds() })
 	}
@@ -727,7 +729,7 @@ func (n *browser) responds() bool {
 	return x.StatusCode == 200
 }
 
-// CA-13: la sesión sigue valiendo cuando trund vuelve.
+// CA-13: the session is still good when trund comes back.
 func TestPanelVuelve(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
@@ -751,13 +753,13 @@ func TestPanelVuelve(t *testing.T) {
 	a.until("la sesión vale", 10*time.Second, n.responds)
 }
 
-// CA-11 y CA-23: los ajustes valen en todos al momento; uno imposible no se guarda; y nada
-// se borra por guardar menos días hasta que lo confirma una persona.
+// CA-11 and CA-23: settings hold on all of them at once; an impossible one is not stored; and
+// nothing is deleted for keeping fewer days until a person confirms it.
 func TestPanelAjustes(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	for i, e := range []*pc{a, b, b} { // salidas de hace 90 días, y de hace 5
+	for i, e := range []*pc{a, b, b} { // outputs from 90 days ago, and from 5 days ago
 		e.trun("sh", "-c", "echo hola").es(t, "un trabajo", 0)
 		_ = i
 	}
@@ -809,11 +811,12 @@ func TestPanelAjustes(t *testing.T) {
 		var s string
 		return p.asks("PATCH", "/config", map[string]any{"ajustes": x}, &s), s
 	}
-	// Escribir 14 no pasa por 1: el panel solo manda el valor entero, y subir no pregunta.
+	// Typing 14 does not go through 1: the panel only sends the whole value, and raising asks
+	// nothing.
 	if code, s := adjusts(n, "dias_salidas", "14"); code != 204 {
 		t.Errorf("14: %d %s", code, s)
 	}
-	// Bajar a 3 sin confirmar queda pendiente; con el segundo clic, se borra.
+	// Lowering to 3 without confirming stays pending; with the second click, it is deleted.
 	var x struct {
 		Outputs int  `json:"salidas"`
 		Peers   int  `json:"equipos"`
@@ -850,7 +853,7 @@ func TestPanelAjustes(t *testing.T) {
 			e.until(what+" en "+e.name, 8*time.Second, func() bool { return value(e, k) == v })
 		}
 	}
-	// Los dos límites a la vez, desde el panel; desde `config set`; y a mano.
+	// Both limits at once, from the panel; from `config set`; and by hand.
 	if code, s := adjusts(n, "cpu", "[60, 40]"); code != 204 {
 		t.Fatalf("cpu: %d %s", code, s)
 	}
@@ -863,7 +866,7 @@ func TestPanelAjustes(t *testing.T) {
 	os.WriteFile(path, []byte(strings.Replace(good, "cpu_high = 90", "cpu_high = 95", 1)), 0o600)
 	en("a mano", "admision.cpu_high", "95")
 	good = reads(path)
-	// Vacío, roto o borrado: nadie cambia nada, y se avisa.
+	// Empty, broken or deleted: nobody changes anything, and there is a notice.
 	for _, bad := range []string{"", "[admision]\ncpu_high = = 3\n", "-"} {
 		if bad == "-" {
 			os.Remove(path)
@@ -885,7 +888,7 @@ func TestPanelAjustes(t *testing.T) {
 	}
 }
 
-// CA-23: lo que confirmó una persona vale para esa bajada, y no para otra que venga después.
+// CA-23: what a person confirmed holds for that lowering, and not for a later one.
 func TestPanelConfirmacionVieja(t *testing.T) {
 	adjusts := func(n *browser, confirms bool, days string) {
 		n.t.Helper()
@@ -949,7 +952,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		ea := oldOne(t, a)
 		a.agent(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "agente", 0)
 		a.until("queda pendiente", 8*time.Second, waits(n, n.key("a"), 3))
-		// Quien confirma otro ajuste no confirma este, que no ha visto.
+		// Whoever confirms another setting does not confirm this one, which they have not seen.
 		var s string
 		if code := n.asks("PATCH", "/config", map[string]any{"ajustes": map[string]string{"dias_copias": "20"}, "dias": []int{90, 20}}, &s); code == 204 || !strings.Contains(s, "han cambiado") {
 			t.Errorf("confirma lo que no se ha visto: %d %s", code, s)
@@ -966,7 +969,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		adjusts(n, true, "3")
 		a.until("confirmado", 5*time.Second, func() bool { l := n.snapshot().Peers[0].Cleanup; return l.Uses[0] == 3 && l.Asks == nil })
 	})
-	// Se confirma en b, sin conexión, mientras a mete en el grupo a c, que guarda más.
+	// It is confirmed on b, offline, while a brings c into the group, which keeps more.
 	t.Run("entra otro", func(t *testing.T) {
 		t.Parallel()
 		c := freshHome(t, "a", "b", "c")
@@ -1021,7 +1024,8 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 	})
 }
 
-// CA-11: con config.toml borrado, cambiar un ajuste no devuelve los demás a los de fábrica.
+// CA-11: with config.toml deleted, changing one setting does not take the others back to the
+// factory ones.
 func TestPanelConfigBorrado(t *testing.T) {
 	for name, changes := range map[string]func(a, b *pc, n *browser){
 		"config set": func(a, _ *pc, _ *browser) { a.trun("config", "set", "admision.admit_spacing_s", "2") },
@@ -1065,7 +1069,7 @@ func TestPanelConfigBorrado(t *testing.T) {
 	}
 }
 
-// CA-22: un corte sigue en su equipo aunque cambie de nombre y otro tome el que tenía.
+// CA-22: a cut stays with its machine even if it is renamed and another takes the name it had.
 func TestPanelCorteYNombres(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
@@ -1099,8 +1103,8 @@ func TestPanelCorteYNombres(t *testing.T) {
 	bars("con los nombres cambiados")
 }
 
-// CA-12: el aviso de Claude Code se pone en cada carpeta, una vez, sin tocar otros; donde no
-// hay Claude Code no se crea nada; y quitarlo lo deja como estaba.
+// CA-12: Claude Code's notice is put in each folder, once, without touching others; where there
+// is no Claude Code nothing is created; and removing it leaves everything as it was.
 func TestPanelAvisoClaude(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
@@ -1112,7 +1116,7 @@ func TestPanelAvisoClaude(t *testing.T) {
 	for _, f := range fs {
 		a.write(f, myOne)
 	}
-	for _, f := range []string{".profile", ".zshrc", ".zshenv", ".bash_profile"} { // el terminal de a usa otra carpeta
+	for _, f := range []string{".profile", ".zshrc", ".zshenv", ".bash_profile"} { // a's terminal uses another folder
 		a.write(filepath.Join(homeDir(a), f), "export CLAUDE_CONFIG_DIR="+relaunched+"\n")
 	}
 	c.linkTo("a", "b", "c")
@@ -1155,7 +1159,7 @@ func TestPanelAvisoClaude(t *testing.T) {
 	}
 }
 
-// CA-16: de un equipo que se va queda su resumen, y las cifras no cambian.
+// CA-16: of a machine that goes away its digest remains, and the figures do not change.
 func TestPanelSinConexion(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -1188,18 +1192,18 @@ func TestPanelSinConexion(t *testing.T) {
 	if code := n.asks("GET", "/jobs/"+kb+"/1/log", nil, &s); code != 503 {
 		t.Errorf("la salida: %d %s", code, s)
 	}
-	n.fine("POST", "/machines/"+kb+"/rename", map[string]string{"nombre": "viejo"}, nil) // su historial sigue siendo suyo
+	n.fine("POST", "/machines/"+kb+"/rename", map[string]string{"nombre": "viejo"}, nil) // its history is still its own
 	if y := n.job(kb, 1); y.ID != 1 || y.Exit == nil || *y.Exit != 3 {
 		t.Errorf("tras cambiarle el nombre: %+v", y)
 	}
 }
 
-// CA-21: una salida enorme se abre enseguida y se descarga entera.
+// CA-21: a huge output opens right away and is downloaded whole.
 func TestPanelSalidaEnorme(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
 	a := c.eq["a"]
-	const mb = 199 // más de 200, trun corta el registro
+	const mb = 199 // over 200, trun cuts the log
 	line := strings.Repeat("x", 99) + "\n"
 	a.write(filepath.Join(a.dir, "m.txt"), strings.Repeat(line, 1<<20/100+1))
 	x := a.cmd("sh", "-c", fmt.Sprintf("i=0; while [ $i -lt %d ]; do cat m.txt; i=$((i+1)); done; echo final", mb))
@@ -1237,7 +1241,7 @@ func TestPanelSalidaEnorme(t *testing.T) {
 	}
 }
 
-// La salida en directo llega entera, línea a línea, a dos pestañas a la vez.
+// The live output arrives whole, line by line, at two tabs at once.
 func TestPanelEnDirecto(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -1295,8 +1299,9 @@ func TestPanelEnDirecto(t *testing.T) {
 	x.Wait()
 }
 
-// CA-11: un config.toml escrito con «admision.cpu_high = …» se cambia sin estropearlo, y uno
-// que trun no sabe cambiar se queda como está. Y el aviso de que faltaba se quita solo.
+// CA-11: a config.toml written with "admision.cpu_high = …" is changed without spoiling it, and
+// one trun cannot change stays as it is. And the notice that it was missing goes away on its
+// own.
 func TestPanelConfigDeOtraForma(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -1323,7 +1328,8 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 	if v := strings.TrimSpace(a.trun("config", "get", "admision.admit_spacing_s").out); v != "4" || reads(f) != odd {
 		t.Errorf("en uso %s\n%s", v, reads(f))
 	}
-	// Lo que se cambia en el otro vale aquí igual, y al reiniciarse no vuelve lo del fichero.
+	// What is changed on the other one holds here all the same, and on restarting what the file
+	// said does not come back.
 	m := b.panel()
 	m.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "5", "cpu": "[60,40]"}}, nil)
 	a.until("vale en los dos", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[60,40]" })
@@ -1336,7 +1342,7 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 			t.Errorf("al reiniciar: %v\n%s", x.Settings, reads(f))
 		}
 	}
-	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[92,80]"}}, nil) // lo que ya dice el fichero
+	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[92,80]"}}, nil) // what the file already says
 	b.until("también se puede volver a eso", 5*time.Second, func() bool { return m.snapshot().Settings["cpu"] == "[92,80]" })
 	a.write(f, strings.Replace(odd, "= 92", "= 93", 1))
 	b.until("y lo que alguien cambia ahí, sí llega", 8*time.Second, func() bool { x := m.snapshot().Settings; return x["cpu"] == "[93,80]" && x["pausa_s"] == "5" })
@@ -1346,8 +1352,9 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 	a.until("se quita", 8*time.Second, func() bool { return n.snapshot().Config == "" && n.snapshot().Settings["pausa_s"] == "2" })
 }
 
-// CA-11: con una errata en config.toml, lo que se cambia en otro equipo no se pierde al
-// corregirla, aunque trun no sepa qué decía antes el fichero ni quede su grupo.json.
+// CA-11: with a typo in config.toml, what is changed on another machine is not lost on
+// correcting it, even if trun does not know what the file said before nor its grupo.json is
+// left.
 func TestPanelErrataYSinMemoria(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "z")
@@ -1390,12 +1397,13 @@ func TestPanelErrataYSinMemoria(t *testing.T) {
 	corrects()
 	are("al perder el grupo", n.snapshot())
 	b.shutDown()
-	c.linkTo("a", "z") // que nunca ha cambiado nada: mandan los de a
+	c.linkTo("a", "z") // one that has never changed anything: a's lead
 	a.until("llegan", 8*time.Second, func() bool { return c.eq["z"].panel().snapshot().Settings["pausa_s"] == "7" })
 	are("al vincularse", n.snapshot(), c.eq["z"].panel().snapshot())
 }
 
-// Dos equipos cambian ajustes a la vez: ninguno se pierde, y menos si se ha dicho «ya aplicado».
+// Two machines change settings at once: none is lost, and even less if "already applied" was
+// said.
 func TestPanelAjustesALaVez(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
@@ -1419,20 +1427,20 @@ func TestPanelAjustesALaVez(t *testing.T) {
 	}
 }
 
-// R-3: un script que corría en otro equipo cuando se paró trund consta como se le dijo a la
-// persona, cortado, y no como cancelado.
+// R-3: a script that was running on another machine when trund stopped is recorded as the person
+// was told, cut off, and not as cancelled.
 func TestPanelCortadoAlParar(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	n, m := a.panel(), c.eq["b"].panel()
 	ya := filepath.Join(t.TempDir(), "ya")
-	a.write(filepath.Join(a.dir, "lento", "x.sh"), "touch "+ya+"; sleep 60\n") // en el comando no: una ruta de fuera no sale
+	a.write(filepath.Join(a.dir, "lento", "x.sh"), "touch "+ya+"; sleep 60\n") // not in the command: a path from outside does not leave
 	x := a.en("lento", "--host", "b", "--cores", "1", "sh", "x.sh")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
 	a.until("corre", 10*time.Second, func() bool { ts := n.snapshot().Jobs; return len(ts) == 1 && ts[0].State == "ejecutando" })
-	a.until("ha empezado allí", 10*time.Second, func() bool { _, err := os.Stat(ya); return err == nil }) // sin empezar, se relanzaría
+	a.until("ha empezado allí", 10*time.Second, func() bool { _, err := os.Stat(ya); return err == nil }) // not started, it would be relaunched
 	id, ka := n.snapshot().Jobs[0].ID, n.key("a")
 	a.shutDown()
 	_ = x.Wait()
@@ -1445,14 +1453,14 @@ func TestPanelCortadoAlParar(t *testing.T) {
 	for _, q := range []*browser{n, m} {
 		a.until("consta cortado", 15*time.Second, func() bool { return q.job(ka, id).State == "cortado" })
 	}
-	time.Sleep(6 * time.Second) // ya se han cerrado los que quedaron a medias
+	time.Sleep(6 * time.Second) // the ones left halfway have been closed by now
 	if e := n.job(ka, id).State; e != "cortado" {
 		t.Errorf("acaba en %s", e)
 	}
 }
 
-// R-3 y R-9: lo que está en marcha cuando trund se reinicia sigue, también lo relanzado
-// desde el panel, y los demás equipos se enteran de cómo acabó y no de otra cosa.
+// R-3 and R-9: what is running when trund restarts goes on, also what was relaunched from the
+// panel, and the other machines find out how it ended and nothing else.
 func TestPanelReinicio(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -1470,7 +1478,7 @@ func TestPanelReinicio(t *testing.T) {
 	b.shutDown()
 	b.trun("status")
 	b.until("readoptado", 15*time.Second, func() bool { return len(b.state().Running) == 1 })
-	time.Sleep(7 * time.Second) // más de lo que trund espera a los que no vuelven
+	time.Sleep(7 * time.Second) // longer than trund waits for the ones that do not come back
 	before := len(reads(present("va")))
 	b.until("sigue", 5*time.Second, func() bool { return len(reads(present("va"))) > before })
 	if ts := n.finishedJobs(""); len(ts) != 1 {
@@ -1481,7 +1489,7 @@ func TestPanelReinicio(t *testing.T) {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID && x.State == "fallido" })
 	})
 	runs := func() bool { ts := m.snapshot().Jobs; return len(ts) == 1 && ts[0].State == "ejecutando" }
-	// Y el que no vuelve, porque se lo llevó un apagón, se cierra.
+	// And the one that does not come back, because a power cut took it, is closed.
 	os.Remove(present("fin"))
 	x := b.en("cosas", "--local", "sh", "-c", script)
 	if err := x.Start(); err != nil {
@@ -1496,7 +1504,7 @@ func TestPanelReinicio(t *testing.T) {
 	a.until("se da por cancelado", 20*time.Second, func() bool {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID+1 && x.State == "cancelado" })
 	})
-	// Y el que acaba justo mientras trund no está, consta como acabó.
+	// And the one that ends just while trund is not there is recorded as it ended.
 	os.Remove(present("fin"))
 	x = b.en("cosas", "--local", "sh", "-c", script)
 	if err := x.Start(); err != nil {
@@ -1512,8 +1520,8 @@ func TestPanelReinicio(t *testing.T) {
 	})
 }
 
-// R-22: quien pide la salida de un trabajo justo al volver trund, antes de que el trabajo se
-// haya dado de alta otra vez, la sigue recibiendo.
+// R-22: whoever asks for a job's output just as trund comes back, before the job has registered
+// again, goes on receiving it.
 func TestPanelSigueTrasReinicio(t *testing.T) {
 	t.Parallel()
 	a := freshHome(t, "a").eq["a"]

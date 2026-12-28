@@ -18,7 +18,7 @@ import (
 	"trun/internal/vincular"
 )
 
-// Colores del diseño, en los 256 del terminal. Sin color si se pide (NO_COLOR).
+// Colours of the design, in the terminal's 256. No colour if asked for (NO_COLOR).
 const (
 	dim   = "38;5;245"
 	offC  = "38;5;240"
@@ -35,7 +35,7 @@ func color(c, s string) string {
 	return "\x1b[" + c + "m" + s + "\x1b[0m"
 }
 
-// tecla que entiende la consola.
+// keyCode the console understands.
 type keyCode int
 
 const (
@@ -49,7 +49,7 @@ const (
 	leave
 )
 
-// teclado lee teclas sueltas. Se cierra al devolver el terminal a como estaba.
+// keyboard reads single keys. It is closed when the terminal is put back as it was.
 type keyboard struct {
 	fd     int
 	before *term.State
@@ -71,8 +71,7 @@ func (t *keyboard) shut() {
 
 var input chan byte
 
-// lector: uno solo para todo el proceso, o el que quedara a medias se comería la
-// siguiente tecla.
+// reader: a single one for the whole process, or the one left halfway would eat the next key.
 func reader() chan byte {
 	if input == nil {
 		input = make(chan byte, 64)
@@ -93,7 +92,7 @@ func reader() chan byte {
 	return input
 }
 
-// leer espera una tecla, como mucho max (0 = sin límite; entonces devuelve otra).
+// read waits for a key, at most max (0 = no limit; then it returns another).
 func (t *keyboard) read(max time.Duration) (k keyCode, letter byte) {
 	var deadline <-chan time.Time
 	if max > 0 {
@@ -145,7 +144,7 @@ func (t *keyboard) read(max time.Duration) (k keyCode, letter byte) {
 	return relaunched, c
 }
 
-// lienzo repinta un bloque de líneas en el mismo sitio.
+// canvas repaints a block of lines in the same place.
 type canvas struct{ n int }
 
 func (l *canvas) paint(s string) {
@@ -169,8 +168,7 @@ func (l *canvas) erase() {
 	l.n = 0
 }
 
-// cortarVisible recorta sin contar los colores: una línea que da la vuelta estropearía
-// el repintado.
+// cutVisible trims without counting the colours: a line that wraps would spoil the repainting.
 func cutVisible(s string, max int) string {
 	var b strings.Builder
 	n, inside := 0, false
@@ -190,7 +188,7 @@ func cutVisible(s string, max int) string {
 	return b.String()
 }
 
-// menuCorto es `trun` a secas (0002, R-25).
+// shortMenu is plain `trun` (0002, R-25).
 func shortMenu() int {
 	if !client.Person() {
 		fmt.Print(helpText)
@@ -287,7 +285,7 @@ func keyPause() {
 	}
 }
 
-// resumenEquipos pinta un cuadrado por núcleo, como el panel.
+// peersDigest paints one square per core, like the panel.
 func peersDigest(e *daemon.State) string {
 	var b strings.Builder
 	n, free, width := len(e.Running), 0, 0
@@ -330,7 +328,7 @@ func peersDigest(e *daemon.State) string {
 	return b.String()
 }
 
-// textoEstado es lo que hay que saber de un equipo, si hay algo.
+// stateText is what needs to be known about a machine, if anything.
 func stateText(m daemon.MachineState) string {
 	switch m.State {
 	case daemon.Down:
@@ -352,7 +350,7 @@ func stateText(m daemon.MachineState) string {
 	return ""
 }
 
-// ordenar cambia de sitio los equipos con las flechas.
+// sortBy moves the machines around with the arrows.
 func sortBy() {
 	e, err := snapshot()
 	if err != nil {
@@ -428,7 +426,7 @@ func sortBy() {
 	}
 }
 
-// contestarAvisos enseña lo que espera a una persona y deja contestarlo (R-10, R-26).
+// answerNotices shows what is waiting for a person and lets them answer it (R-10, R-26).
 func answerNotices() {
 	e, err := snapshot()
 	if err != nil {
@@ -476,7 +474,7 @@ func answerNotices() {
 
 const permissions = "Los equipos vinculados pueden ejecutar trabajos y copiarse el código unos de otros."
 
-// preguntar repite hasta tener una de las respuestas. ok es falso si se cancela.
+// query repeats until it has one of the answers. ok is false if it is cancelled.
 func query(what string, validOnes ...string) (string, bool) {
 	for {
 		fmt.Print(what)
@@ -501,7 +499,7 @@ func query(what string, validOnes ...string) (string, bool) {
 	}
 }
 
-// linea lee una línea del mismo lector que las teclas.
+// line reads a line from the same reader as the keys.
 func line() (string, error) {
 	var b []byte
 	for c := range reader() {

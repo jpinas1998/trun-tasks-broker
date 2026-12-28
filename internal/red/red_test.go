@@ -57,7 +57,7 @@ func listener(t *testing.T, dir string) string {
 	return l.Addr().String()
 }
 
-// CA-3: se va por la wifi; si deja de responder, por Tailscale; y vuelve.
+// CA-3: it goes over the Wi-Fi; if that stops answering, over Tailscale; and back.
 func TestMarcar(t *testing.T) {
 	ownOnes([]string{"127.0.0.1"})
 	defer ownOnes(nil)
@@ -73,7 +73,7 @@ func TestMarcar(t *testing.T) {
 		t.Fatalf("%s %v", r, err)
 	}
 	c.Close()
-	// Una wifi que se despierta tarde gana igual a un Tailscale que ya contesta.
+	// A Wi-Fi that wakes up late still beats a Tailscale that already answers.
 	takes := func(_ context.Context, c net.Conn) (net.Conn, error) {
 		if c.RemoteAddr().String() == wifi {
 			time.Sleep(200 * time.Millisecond)
@@ -84,7 +84,7 @@ func TestMarcar(t *testing.T) {
 		t.Fatalf("%s %v", r, err)
 	}
 	c.Close()
-	// CA-4: en la dirección local hay otro con otra clave.
+	// CA-4: at the local address there is another one with another key.
 	impostor := func(_ context.Context, c net.Conn) (net.Conn, error) {
 		if c.RemoteAddr().String() == wifi {
 			return nil, errors.New("la clave no es la suya")
@@ -99,7 +99,8 @@ func TestMarcar(t *testing.T) {
 	}
 }
 
-// CA-12: el mismo rango con otro router no es la misma wifi, y si no se sabe no se dice.
+// CA-12: the same range with another router is not the same Wi-Fi, and if unknown it is not
+// said.
 func TestMismaRed(t *testing.T) {
 	a := Local{Ranges: []string{"192.168.1.0/24"}, Router: normalizeMAC("0:1a:2:3:4:5")}
 	for _, c := range []struct {

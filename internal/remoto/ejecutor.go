@@ -31,21 +31,21 @@ import (
 )
 
 const (
-	grace            = 10 * time.Second // entre SIGTERM y SIGKILL, al cancelar
-	cutGrace         = 3 * time.Second  // y si se ha perdido a quien lanzó: en 20 s no queda nada (R-23)
+	grace            = 10 * time.Second // between SIGTERM and SIGKILL, when cancelling
+	cutGrace         = 3 * time.Second  // and if whoever launched it has been lost: in 20 s nothing is left (R-23)
 	maxInstallOutput = 256 << 10
 )
 
-// ejecutor corre un trabajo de otro equipo. Es un proceso aparte del servicio: si trund
-// muere, pierde la entrada y termina lo que lanzó.
+// executor runs a job from another machine. It is a process apart from the service: if trund
+// dies, it loses its input and terminates what it launched.
 type executor struct {
 	t      *Pipe
 	a      HostInfo
 	o      Order
 	d      mirror.Target
-	folder string // la copia, sin enlaces
+	folder string // the copy, without links
 	env    []string
-	input  struct { // la que se le da al comando si la de aquí es una tubería callada
+	input  struct { // the one given to the command if the one here is a silent pipe
 		sync.Mutex
 		w         *os.File
 		closedOne bool
@@ -54,15 +54,15 @@ type executor struct {
 
 	mu      sync.Mutex
 	p       *process.Process
-	stopped bool // hay que terminar lo que corra
+	stopped bool // whatever is running has to be terminated
 	grace   time.Duration
-	data    chan []byte // trozos del paquete; nil cierra uno
+	data    chan []byte // chunks of the package; nil closes one
 	copies  chan Copy
 	bye     chan struct{}
 	goOn    chan struct{}
 }
 
-// Ejecutar atiende un trabajo por la entrada y la salida estándar (`trun ejecutor`).
+// Execute serves a job over standard input and output (`trun ejecutor`).
 func Execute(input io.Reader, output io.Writer) error {
 	e := &executor{t: NewPipe(input, output), data: make(chan []byte), copies: make(chan Copy, 1), bye: make(chan struct{}), goOn: make(chan struct{}, 1), grace: grace}
 	for _, x := range []struct {
@@ -82,8 +82,8 @@ func Execute(input io.Reader, output io.Writer) error {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	// Si el servicio se para, el sistema puede mandar la señal a los dos a la vez: el
-	// trabajo no puede quedar suelto. Y una salida que ya no lee nadie no lo mata a medias.
+	// If the service stops, the system may send the signal to both at once: the job must not be
+	// left loose. And an output nobody reads any more does not kill it halfway.
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
@@ -100,14 +100,14 @@ func Execute(input io.Reader, output io.Writer) error {
 	if err := e.t.SendJSON(TEnd, e.end); err != nil {
 		return err
 	}
-	select { // que lo último llegue antes de cerrar
+	select { // let the last of it arrive before closing
 	case <-e.bye:
 	case <-time.After(time.Minute):
 	}
 	return nil
 }
 
-// escuchar atiende lo que manda quien lanza. Si se pierde, se termina todo.
+// listen serves what whoever launches sends. If they are lost, everything is terminated.
 func (e *executor) listen(stop func()) {
 	defer close(e.bye)
 	for {
@@ -179,7 +179,7 @@ func (e *executor) job(ctx context.Context) error {
 	if err := os.MkdirAll(e.d.Folder, 0o700); err != nil {
 		return e.noCopy(err)
 	}
-	for _, f := range []string{e.d.Folder, e.d.Store} { // para la limpieza de R-15
+	for _, f := range []string{e.d.Folder, e.d.Store} { // for the clean-up of R-15
 		_ = os.Chtimes(f, time.Now(), time.Now())
 	}
 	var err error
@@ -211,8 +211,8 @@ func (e *executor) noCopy(err error) error {
 	return nil
 }
 
-// copiar deja la carpeta como la de quien lanza. Si algo falla se pide otra vez, entera
-// (R-22).
+// copyFrom leaves the folder like the one of whoever launches. If something fails it is asked
+// for again, whole (R-22).
 func (e *executor) copyFrom(ctx context.Context) error {
 	lacks := Has{Commit: e.d.Latest(ctx)}
 	for {
@@ -255,7 +255,7 @@ func (e *executor) receive(ctx context.Context, c Copy) error {
 	doneCh := make(chan error, 1)
 	go func() {
 		err := e.d.Receive(ctx, r, c.Excludes)
-		r.CloseWithError(errors.New("git ha terminado")) // si aún escriben, que no se queden esperando
+		r.CloseWithError(errors.New("git ha terminado")) // if they are still writing, they must not be left waiting
 		doneCh <- err
 	}()
 	for {
@@ -265,7 +265,7 @@ func (e *executor) receive(ctx context.Context, c Copy) error {
 				w.Close()
 				return <-doneCh
 			}
-			_, _ = w.Write(b) // si falla, lo cuenta Recibir; el resto se tira
+			_, _ = w.Write(b) // if it fails, Receive tells; the rest is dropped
 		case <-ctx.Done():
 			w.CloseWithError(ctx.Err())
 			<-doneCh
@@ -274,7 +274,7 @@ func (e *executor) receive(ctx context.Context, c Copy) error {
 	}
 }
 
-// tirar lee lo que ya viene de camino.
+// discard reads what is already on its way.
 func (e *executor) discard(ctx context.Context) error {
 	for {
 		select {
@@ -288,8 +288,8 @@ func (e *executor) discard(ctx context.Context) error {
 	}
 }
 
-// entorno junta el del terminal de este equipo, lo que viaja y lo que pone trun, con las
-// herramientas del proyecto delante (R-13 y R-17).
+// environ joins that of this machine's terminal, what travels and what trun sets, with the
+// project's tools in front (R-13 and R-17).
 func (e *executor) environ() {
 	n := strconv.Itoa(e.o.Cores)
 	mineOnes := []string{"TRUN_JOB=" + strconv.Itoa(e.o.ID), "TRUN_CORES=" + n, "PYTEST_XDIST_AUTO_NUM_WORKERS=" + n,
@@ -324,15 +324,15 @@ func dirs(ds []profile.Dependency) (r []string) {
 	return r
 }
 
-// busca dice si un programa está en el PATH del trabajo.
+// finds says whether a program is in the job's PATH.
 func (e *executor) finds(prog, dir string) bool { return process.Find(prog, dir, e.env) != "" }
 
-// instalar pone las dependencias si ha cambiado algún lockfile (R-14).
+// install puts the dependencies in place if any lockfile has changed (R-14).
 func (e *executor) install(ctx context.Context) error {
 	notesFile := filepath.Join(e.d.Store, "dependencias.json")
 	type doneTask struct {
 		Fingerprint string   `json:"huella"`
-		Leaves      []string `json:"deja,omitempty"` // carpetas de dependencias que había al acabar
+		Leaves      []string `json:"deja,omitempty"` // dependency folders there were at the end
 	}
 	doneOnes := map[string]doneTask{}
 	if b, err := os.ReadFile(notesFile); err == nil {
@@ -354,8 +354,8 @@ func (e *executor) install(ctx context.Context) error {
 			}
 		}
 		fingerprint := hex.EncodeToString(h.Sum(nil)[:12])
-		which := d.Dir + " " + strings.Join(d.Install, " ") // en una carpeta puede haber más de una
-		missing := func(n string) bool {                    // un trabajo pudo borrarla
+		which := d.Dir + " " + strings.Join(d.Install, " ") // there may be more than one in a folder
+		missing := func(n string) bool {                    // a job may have deleted it
 			_, err := os.Stat(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
 			return err != nil
 		}
@@ -384,11 +384,11 @@ func (e *executor) install(ctx context.Context) error {
 			}
 			return nil
 		}
-		leaves, err := e.d.Installed(ctx) // tras cada una: la siguiente puede fallar
+		leaves, err := e.d.Installed(ctx) // after each one: the next one may fail
 		if err != nil {
 			return e.noCopy(err)
 		}
-		mine := "" // las de su carpeta: otra instalación tendrá las suyas
+		mine := "" // those of its folder: another installation will have its own
 		if d.Dir != "." && d.Dir != "" {
 			mine = filepath.ToSlash(filepath.Clean(d.Dir)) + "/"
 		}
@@ -405,8 +405,8 @@ func (e *executor) install(ctx context.Context) error {
 	return nil
 }
 
-// abrirEntrada da al comando una tubería tan callada como la de quien lo lanzó. Con la
-// entrada cerrada, un comando que la lee creería que no había datos.
+// openInput gives the command a pipe as silent as that of whoever launched it. With the input
+// closed, a command that reads it would believe there was no data.
 func (e *executor) openInput() (*os.File, error) {
 	e.input.Lock()
 	defer e.input.Unlock()
@@ -427,7 +427,7 @@ func (e *executor) closeInput() {
 	}
 }
 
-// cola guarda solo el final de lo que se escribe, por las dos salidas a la vez.
+// queue keeps only the end of what is written, over both outputs at once.
 type queue struct {
 	mu  sync.Mutex
 	b   []byte
@@ -452,7 +452,7 @@ func (c *queue) Write(b []byte) (int, error) {
 
 var reMissing = regexp.MustCompile(`(?m)(?:command not found: (\S+)|(\S+): (?:command )?not found|env: [‘'"]?([^\s:’'"]+)[’'"]?: No such file)`)
 
-// quienFalta saca de un «command not found» el nombre del programa.
+// whoIsMissing gets the name of the program from a "command not found".
 func whoIsMissing(b []byte) string {
 	ms := reMissing.FindAllSubmatch(b, -1)
 	if len(ms) == 0 {
@@ -467,7 +467,7 @@ func (e *executor) missing(prog string) error {
 	return nil
 }
 
-// limite es el prefijo que pone los límites de este equipo.
+// limit is the prefix that sets this machine's limits.
 func (e *executor) limit(suffix string) []string {
 	p := slices.Clone(e.a.Limit.Prefix)
 	for i, x := range p {
@@ -478,7 +478,7 @@ func (e *executor) limit(suffix string) []string {
 	return p
 }
 
-// lanzar corre un comando y espera a que acabe, sin dejar nada detrás.
+// launch runs a command and waits for it to end, leaving nothing behind.
 func (e *executor) launch(ctx context.Context, o process.Options) (int, error) {
 	e.mu.Lock()
 	if e.stopped {
@@ -503,7 +503,7 @@ func (e *executor) launch(ctx context.Context, o process.Options) (int, error) {
 	}
 	e.p = nil
 	e.mu.Unlock()
-	proc.Terminate(p.Cmd.Process.Pid, m) // lo que siga en segundo plano usa la copia
+	proc.Terminate(p.Cmd.Process.Pid, m) // whatever goes on in the background uses the copy
 	return p.Code(), ctx.Err()
 }
 
@@ -516,7 +516,7 @@ func (e *executor) runCmd(ctx context.Context) error {
 	if err := e.t.SendJSON(TPhase, Phase{Phase: PhaseRunning, SyncMS: e.end.SyncMS, DepsMS: e.end.DepsMS}); err != nil {
 		return err
 	}
-	if !e.o.Repeats { // que quien lanza lo sepa antes: si se corta ahora, no se repite
+	if !e.o.Repeats { // whoever launches must know first: if it is cut off now, it is not repeated
 		select {
 		case <-e.goOn:
 		case <-ctx.Done():
@@ -541,7 +541,7 @@ func (e *executor) runCmd(ctx context.Context) error {
 	stdout.Drain()
 	bad.Drain()
 	e.end.Code, e.end.MS = code, time.Since(t0).Milliseconds()
-	if code == 127 && e.o.Repeats { // un script pudo hacer cosas antes: vale su código (R-25)
+	if code == 127 && e.o.Repeats { // a script may have done things before: its code counts (R-25)
 		e.end.Stage, e.end.Missing, e.end.Detail = StageMissing, whoIsMissing(final.final()), "el comando terminó con 127"
 		return nil
 	}

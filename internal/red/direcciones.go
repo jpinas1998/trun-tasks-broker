@@ -21,7 +21,7 @@ var (
 	tsIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 
 	muOwn         sync.Mutex
-	ownIPs        []string // las que Tailscale dio a este equipo
+	ownIPs        []string // the ones Tailscale gave this machine
 	uninteresting = []string{"lo", "docker", "br-", "veth", "virbr", "utun", "tailscale", "tun", "bridge", "vmnet", "vboxnet", "awdl", "llw", "anpi", "ap", "nan"}
 	envTests      = "TRUN_RED_PRUEBA"
 	hostMask      = 32
@@ -33,7 +33,7 @@ func ownOnes(ips []string) {
 	muOwn.Unlock()
 }
 
-// DeTailscale dice si una dirección es de Tailscale; las demás son la red local.
+// OfTailscale says whether an address is Tailscale's; the rest are the local network.
 func OfTailscale(host string) bool {
 	h, _ := portOf(host)
 	a, err := netip.ParseAddr(strings.Trim(h, "[]"))
@@ -56,15 +56,15 @@ func Name(address string) string {
 	return Wifi
 }
 
-// Local es la red en la que está este equipo ahora.
+// Local is the network this machine is on now.
 type Local struct {
-	Addresses []string `json:"direcciones,omitempty"` // con su puerto, sin las de Tailscale
+	Addresses []string `json:"direcciones,omitempty"` // with their port, without Tailscale's
 	Ranges    []string `json:"rangos,omitempty"`
-	Router    string   `json:"router,omitempty"` // su dirección física
+	Router    string   `json:"router,omitempty"` // its physical address
 }
 
-// AquiLocal mira las interfaces. Las de Docker, máquinas virtuales y túneles no
-// sirven para llegar desde otro equipo.
+// HereLocal looks at the interfaces. Those of Docker, virtual machines and tunnels are no good
+// for arriving from another machine.
 func HereLocal(port int) Local {
 	if f := os.Getenv(envTests); f != "" {
 		var l Local
@@ -113,12 +113,12 @@ func localName() string {
 	return h + ".local"
 }
 
-// MismaRed exige el mismo rango y el mismo router. Si no se sabe, no se afirma (R-12).
+// SameNetwork requires the same range and the same router. If unknown, it is not claimed (R-12).
 func (l Local) SameNetwork(o Local) bool {
 	return l.Router != "" && l.Router == o.Router && slices.ContainsFunc(l.Ranges, func(r string) bool { return slices.Contains(o.Ranges, r) })
 }
 
-// EnRangoLocal dice si una dirección cae en una de las redes de este equipo.
+// InLocalRange says whether an address falls in one of this machine's networks.
 func (l Local) InLocalRange(address string) bool {
 	h, _ := portOf(address)
 	a, err := netip.ParseAddr(h)
@@ -128,7 +128,7 @@ func (l Local) InLocalRange(address string) bool {
 	})
 }
 
-// normalizarMAC iguala 0:1a:2 (macOS) y 00:1a:02 (Linux).
+// normalizeMAC makes 0:1a:2 (macOS) and 00:1a:02 (Linux) equal.
 func normalizeMAC(s string) string {
 	ps := strings.Split(strings.ToLower(s), ":")
 	if len(ps) != 6 {

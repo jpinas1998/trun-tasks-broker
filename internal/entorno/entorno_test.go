@@ -40,7 +40,7 @@ func TestLeer(t *testing.T) { // R-17
 	if slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "GIT_") || strings.HasPrefix(v, "SHLVL=") }) {
 		t.Errorf("sobra algo: %q", env)
 	}
-	// Un perfil que no termina no deja colgado al servicio.
+	// A profile that never ends does not leave the service hanging.
 	if err := os.WriteFile(filepath.Join(h, ".bash_profile"), []byte("sleep 60\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

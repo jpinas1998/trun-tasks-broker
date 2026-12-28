@@ -26,20 +26,20 @@ const (
 	onlyWithHost  = plan.ByOrder
 )
 
-// Variables de tu terminal que viajan (R-13): ninguna lleva secretos.
+// Variables of your terminal that travel (R-13): none holds secrets.
 var travel = []string{"LANG", "LC_ALL", "TZ", "CI", "TERM", "COLUMNS", "NO_COLOR", "FORCE_COLOR",
 	"CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CODEX_CI"}
 
-// quieto es por qué un trabajo no sale de este equipo.
+// staying is why a job does not leave this machine.
 type staying struct {
 	why   string
-	how   string // qué declarar para que salga
-	hard  bool   // ni con --host (R-8)
-	sayIt bool   // el resumen lo cuenta aunque no haya nada que declarar
+	how   string // what to declare for it to leave
+	hard  bool   // not even with --host (R-8)
+	sayIt bool   // the summary tells it even if there is nothing to declare
 }
 
-// saludar pregunta a trund qué equipos hay y decide si el trabajo puede salir de este. cod
-// es distinto de cero si no se puede cumplir lo que se ha pedido.
+// greet asks trund which machines there are and decides whether the job can leave this one. code
+// is other than zero if what was asked for cannot be met.
 func (e *execution) greet() (code int) {
 	e.ped = e.request()
 	e.ped.Requires = append(slices.Clone(e.ped.Requires), profile.Needs(e.argv, e.cwd)...)
@@ -49,7 +49,7 @@ func (e *execution) greet() (code int) {
 			e.s.Error(r.Code, err.Error())
 			return ExitUsage
 		}
-		if e.o.Local || strings.EqualFold(e.o.Host, system.Name()) { // sin trund, este equipo sí se sabe cuál es
+		if e.o.Local || strings.EqualFold(e.o.Host, system.Name()) { // without trund, which one this machine is is still known
 			e.ped.Here = onlyWithHost
 		}
 		e.noTrund = err
@@ -64,7 +64,7 @@ func (e *execution) greet() (code int) {
 	case e.o.Host != "":
 		e.ped.Host = r.Key
 	case e.others == 0 && !e.ped.Forbid:
-		e.ped.Host = r.Key // uno que se vincule mientras espera no lo cambia
+		e.ped.Host = r.Key // one that gets linked while it waits does not change it
 	}
 	if e.o.Reason != "" {
 		e.remark("Solo en este equipo, con --local: %s", e.censor.Redact(e.o.Reason))
@@ -74,11 +74,12 @@ func (e *execution) greet() (code int) {
 			if e.staysHere(r.Stays).why == "" {
 				e.s.Notice("LOCAL_FORCED", "se queda en este equipo porque lleva --local, y podría ir a otro")
 			}
-			e.quiet, e.outputs, e.known = false, nil, false // corre aquí igual que sin preguntarlo
+			e.quiet, e.outputs, e.known = false, nil, false // it runs here just as if it had not been asked
 		}
 		return e.missingHere()
 	}
-	// Lo que este equipo no puede hacer sale aunque no se sepa qué deja, como con --host.
+	// What this machine cannot do leaves even if it is not known what it leaves behind, as with
+	// --host.
 	e.staying = e.staysHere(r.Stays)
 	if e.staying.why != "" && !e.staying.hard && (e.o.Host != "" || r.NotHere != "") {
 		e.blindly = true
@@ -109,15 +110,15 @@ func (e *execution) greet() (code int) {
 	return 0
 }
 
-// deVerdad escribe las rutas del proyecto como son, sin los enlaces por los que se llegó.
+// resolved writes the project's paths as they are, without the links they were reached through.
 func (e *execution) resolved(ps []string) []string {
-	for _, a := range slices.Backward(slices.Sorted(maps.Keys(e.alias))) { // la más larga antes
+	for _, a := range slices.Backward(slices.Sorted(maps.Keys(e.alias))) { // the longest one first
 		ps = remote.Translate(ps, a, e.alias[a])
 	}
 	return ps
 }
 
-// faltaAqui: solo va a correr aquí, así que el programa tiene que estar.
+// missingHere: it is only going to run here, so the program has to be there.
 func (e *execution) missingHere() int {
 	if exists(e.argv[0], e.vars) {
 		return 0
@@ -126,7 +127,7 @@ func (e *execution) missingHere() int {
 	return ExitNotFound
 }
 
-// seQueda aplica R-8 y R-9.
+// staysHere applies R-8 and R-9.
 func (e *execution) staysHere(stays string) staying {
 	ctx := context.Background()
 	withHost := e.o.Host != ""
@@ -144,7 +145,7 @@ func (e *execution) staysHere(stays string) staying {
 	if p := profile.StaysHere(e.argv, e.vars, e.cwd, e.root); p != "" {
 		return staying{why: p, hard: true}
 	}
-	// Con git también: hay quien guarda así su configuración.
+	// With git too: some people keep their configuration that way.
 	if h, err := os.UserHomeDir(); err == nil && (resolvedDir(h) == e.root || strings.HasPrefix(resolvedDir(h), strings.TrimSuffix(e.root, "/")+"/")) {
 		return staying{why: "es tu carpeta personal, no un proyecto", hard: true}
 	}
@@ -161,8 +162,8 @@ func (e *execution) staysHere(stays string) staying {
 	return e.perOutputs(ctx, stays)
 }
 
-// usaDeAqui dice cuál de esas variables lleva puesta el trabajo, vacía si ninguna (R-8). Lo
-// que dice el comando, también dentro de un `sh -c`, manda sobre el terminal.
+// usesFromHere says which of those variables the job has set, empty if none (R-8). What the
+// command says, also inside a `sh -c`, takes precedence over the terminal.
 func usesFromHere(names, command []string) string {
 	putOn := func(v string) bool {
 		return !slices.Contains([]string{"", "0", "false", "no", "off"}, strings.ToLower(v))
@@ -183,7 +184,7 @@ func usesFromHere(names, command []string) string {
 	return ""
 }
 
-// porSalidas decide qué ficheros vuelven, y si por ellos el trabajo no puede salir.
+// perOutputs decides which files come back, and whether because of them the job cannot leave.
 func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 	declaredOnes := e.class.Outputs != nil
 	if declaredOnes {
@@ -212,7 +213,7 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 		e.known = true
 	}
 	for _, s := range e.outputs {
-		if e.known && e.origin.WithRepo(s) { // al sustituirla se perdería
+		if e.known && e.origin.WithRepo(s) { // it would be lost when replaced
 			return staying{why: "hay un repositorio en " + s, hard: true}
 		}
 		if ns, err := e.origin.Tracked(ctx, s); err != nil || len(ns) > 0 {
@@ -227,7 +228,7 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 	return staying{}
 }
 
-// declarar escribe la línea de .trun.toml que dice qué ficheros deja este trabajo.
+// declare writes the .trun.toml line that says which files this job leaves.
 func (e *execution) declare(list string) string {
 	where := "[perfil." + e.class.Name + "]"
 	if e.taskName != "" {
@@ -240,8 +241,8 @@ func (e *execution) include(fs []string) string {
 	return fmt.Sprintf("`incluir = %s` en [copia] de .trun.toml", e.toToml(fs[:min(len(fs), 3)]))
 }
 
-// enToml escribe una lista de rutas del proyecto como van en .trun.toml: relativas a su
-// carpeta. Una cadena de JSON también lo es de TOML.
+// toToml writes a list of the project's paths as they go in .trun.toml: relative to its folder.
+// A JSON string is also a TOML one.
 func (e *execution) toToml(fs []string) string {
 	var r []string
 	for _, f := range fs {
@@ -256,8 +257,8 @@ func (e *execution) toToml(fs []string) string {
 	return "[" + strings.Join(r, ", ") + "]"
 }
 
-// dependencias son las instalaciones que hacen falta allí: las del proyecto, si las
-// declara, o las que trun reconoce (R-14).
+// dependencies are the installations needed there: the project's, if it declares them, or the
+// ones trun recognises (R-14).
 func (e *execution) dependencies() []profile.Dependency {
 	ds := profile.Dependencies(e.argv, e.cwd, e.root)
 	if e.projConfig == nil {
@@ -286,7 +287,8 @@ func (e *execution) dependencies() []profile.Dependency {
 	return []profile.Dependency{d}
 }
 
-// huellas del lockfile y de .trun.toml: al cambiar, un equipo marcado vuelve a contar.
+// fingerprints of the lockfile and of .trun.toml: when they change, a marked machine counts
+// again.
 func (e *execution) fingerprints() (lock, toml string) {
 	var b []byte
 	for _, d := range e.deps {
@@ -305,7 +307,7 @@ func (e *execution) fingerprints() (lock, toml string) {
 	return lock, toml
 }
 
-// queViaja son las variables que van con el trabajo.
+// whatTravels are the variables that go with the job.
 func (e *execution) whatTravels() (r []string) {
 	ns := slices.Concat(travel, e.cfg.Copy.Travel)
 	if e.projConfig != nil {
@@ -321,8 +323,8 @@ func (e *execution) whatTravels() (r []string) {
 
 var notName = regexp.MustCompile(`[^\p{L}\p{N}._@-]+`)
 
-// copiaDe es el nombre de la carpeta en el otro equipo: se entiende al verlo, y la huella
-// evita que dos carpetas compartan copia (R-12).
+// mirrorOf is the name of the folder on the other machine: it can be understood at a glance, and
+// the fingerprint prevents two folders from sharing a copy (R-12).
 func (e *execution) mirrorOf() string {
 	return strings.TrimLeft(notName.ReplaceAllString(e.repo.Name+"@"+e.repo.Tree, "-"), ".-") + "-" + mirror.Fingerprint(e.root)
 }
@@ -333,7 +335,7 @@ func mask() int {
 	return m
 }
 
-// pedido es lo que trund necesita para elegir equipo.
+// request is what trund needs to choose a machine.
 func (e *execution) request() daemon.Request {
 	conc, name := e.cfg.Admission.Concurrency, ""
 	if e.projConfig != nil {
@@ -349,7 +351,7 @@ func (e *execution) request() daemon.Request {
 		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
 }
 
-// lista nombra unos cuantos ficheros y cuenta el resto.
+// list names a few files and counts the rest.
 func list(ns []string) string {
 	const n = 5
 	if len(ns) <= n {

@@ -12,7 +12,7 @@ import (
 	"trun/internal/plan"
 )
 
-// CA-30: las copias sin uso se borran solas; la que tiene un trabajo, no.
+// CA-30: unused copies are deleted on their own; the one that has a job, not.
 func TestLimpiarCopias(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	cfg, _ := config.Load()
@@ -26,7 +26,7 @@ func TestLimpiarCopias(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// Las cachés de Go y de otros dejan carpetas de solo lectura.
+		// The caches of Go and others leave read-only folders.
 		_ = os.WriteFile(filepath.Join(c, "dentro", "f"), nil, 0o400)
 		_ = os.Chmod(filepath.Join(c, "dentro"), 0o500)
 		t.Cleanup(func() { _ = os.Chmod(filepath.Join(c, "dentro"), 0o700) })

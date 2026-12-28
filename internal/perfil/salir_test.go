@@ -19,7 +19,7 @@ func homeWith(t *testing.T, fs map[string]string) string {
 	return d
 }
 
-// CA-16: lo que en otro equipo saldría mal se queda, y se dice por qué.
+// CA-16: what would go wrong on another machine stays, and it says why.
 func TestNoSale(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","test:snap":"vitest run -u","test:rama":"jest --changedSince=main","test:mira":"jest --watch","test:ve":"vitest watch",
 		"pretest:pre":"eslint --fix .","test:pre":"jest","lint":"eslint src"}}`, "web/a.test.ts": ""})
@@ -61,7 +61,7 @@ func TestNoSale(t *testing.T) {
 	}
 }
 
-// CA-6: las rutas del proyecto escritas de otra forma se reconocen.
+// CA-6: the project's paths written another way are recognised.
 func TestAlias(t *testing.T) {
 	d := homeWith(t, map[string]string{"web/a.py": "", "package.json": `{"scripts":{"test":"jest /no/existe"}}`})
 	e := filepath.Join(t.TempDir(), "enlace")
@@ -91,7 +91,8 @@ func TestDependenciasYHerramientas(t *testing.T) {
 		{"npm test", "apps/web", "pnpm install --frozen-lockfile", ".", "node npm pnpm"},
 		{"uv run pytest", "api", "uv sync --frozen", "api", "uv"},
 		{"pytest", "viejo", pip(".venv"), "viejo", "python"},
-		// El entorno se llama allí como lo llama el comando, y está donde él lo busca.
+		// The environment has the name the command gives it there, and is where the command
+		// looks for it.
 		{"python manage.py test", "viejo", pip(".venv"), "viejo", "python"},
 		{"venv/bin/python manage.py test", "viejo", pip("venv"), "viejo", "python"},
 		{"venv/bin/pytest -n 2", "viejo", pip("venv"), "viejo", "python"},
@@ -104,7 +105,7 @@ func TestDependenciasYHerramientas(t *testing.T) {
 		{"npm test", "npm", "npm install --no-package-lock --no-audit --no-fund", "npm", "node npm"},
 		{"go test ./...", "", "", "", "go"}, {"make check", "", "", "", "make"}, {"bash x.sh", "", "", "", ""},
 	}
-	// Un package.json sin lockfile propio usa el de más arriba.
+	// A package.json without a lockfile of its own uses the one further up.
 	os.Remove(filepath.Join(d, "x"))
 	for _, c := range cases {
 		argv, cwd := strings.Fields(c.cmd), filepath.Join(d, c.dir)
@@ -137,7 +138,7 @@ func TestDependenciasYHerramientas(t *testing.T) {
 	}
 }
 
-// R-14: npm instala con la versión que fija el proyecto, si es una y exacta.
+// R-14: npm installs with the version the project pins, if it is one and exact.
 func TestVersionDeNpm(t *testing.T) {
 	ci := "ci --no-audit --no-fund"
 	for pkg, q := range map[string]string{
@@ -165,7 +166,7 @@ func TestVersionDeNpm(t *testing.T) {
 	}
 }
 
-// R-9: qué deja un build.
+// R-9: what a build leaves.
 func TestDeja(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"build":"tsc && vite build","build:web":"cd apps/web && next build","build:raro":"node gen.js && next build",
 		"build:env":"cross-env NODE_ENV=production next build","prebuild:pre":"node antes.js","build:pre":"next build","types":"tsc -p web",
@@ -190,7 +191,7 @@ func TestDeja(t *testing.T) {
 	}
 }
 
-// CA-26: los ficheros que nombra el comando.
+// CA-26: the files the command names.
 func TestInformes(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run --coverage"}}`})
 	for cmd, q := range map[string]string{

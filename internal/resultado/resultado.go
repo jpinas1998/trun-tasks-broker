@@ -1,5 +1,5 @@
-// Package resultado lee la salida de pytest, Django, Vitest y Jest para sacar los
-// recuentos y los fallos (RF-63 a RF-65).
+// Package outcome reads the output of pytest, Django, Vitest and Jest to get the counts and the
+// failures (RF-63 to RF-65).
 package outcome
 
 import (
@@ -23,19 +23,19 @@ type Digest struct {
 	Failures []Failure `json:"fallos,omitempty"`
 }
 
-// Cero indica que el runner no llegó a ejecutar ningún test.
+// Zero says that the runner did not get to run any test.
 func (r *Digest) Zero() bool { return r.OK+r.Failed == 0 }
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07]*\x07")
 
 var parsers = map[string]func([]string) *Digest{"pytest": pytest, "vitest": vitest, "jest": jest, "django": django}
 
-// Conoce dice si trun sabe leer el resumen de ese runner. Si lo conoce y no hay resumen, es
-// que no llegó a correr.
+// Knows says whether trun can read that runner's summary. If it can and there is no summary, it
+// did not get to run.
 func Knows(runner string) bool { return parsers[runner] != nil }
 
-// Analizar devuelve nil si la salida no trae un resumen reconocible. Con runner
-// vacío o desconocido los prueba todos.
+// Parse returns nil if the output has no recognisable summary. With an empty or unknown runner
+// it tries them all.
 func Parse(runner, output string) *Digest {
 	output = strings.ReplaceAll(ansi.ReplaceAllString(output, ""), "\r\n", "\n")
 	l := strings.Split(output, "\n")
@@ -67,7 +67,7 @@ var (
 	djSum     = regexp.MustCompile(`([a-z ]+)=(\d+)`)
 	djFailure = regexp.MustCompile(`^(?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) \(([^\s()]+)\)(.*)$`)
 	djPlace   = regexp.MustCompile(`^  File "([^"]+)", line (\d+)`)
-	djObject  = regexp.MustCompile(` \[<object object at 0x[0-9a-f]+>\]`) // un subtest en paralelo
+	djObject  = regexp.MustCompile(` \[<object object at 0x[0-9a-f]+>\]`) // a parallel subtest
 	countOfJS = regexp.MustCompile(`(\d+) (passed|failed|skipped|todo|pending)`)
 )
 
@@ -96,7 +96,7 @@ func pytest(l []string) *Digest {
 	if end < 0 {
 		return nil
 	}
-	// Línea de cada fallo: la última mención a su fichero dentro de su bloque.
+	// Line of each failure: the last mention of its file inside its block.
 	places := map[string][][2]string{}
 	head := ""
 	for _, x := range l[:end] {
@@ -128,7 +128,7 @@ func pytest(l []string) *Digest {
 	return r
 }
 
-// django lee el resumen de `manage.py test`, que es el de unittest.
+// django reads the summary of `manage.py test`, which is unittest's.
 func django(l []string) *Digest {
 	r := &Digest{Runner: "django"}
 	end, state := -1, []string(nil)
@@ -139,7 +139,7 @@ func django(l []string) *Digest {
 			state = m
 		}
 	}
-	if end < 0 || state == nil { // lo cortaron antes de acabar
+	if end < 0 || state == nil { // it was cut off before the end
 		return nil
 	}
 	for _, c := range djSum.FindAllStringSubmatch(state[1], -1) {
@@ -151,14 +151,14 @@ func django(l []string) *Digest {
 			r.Skipped += n
 		}
 	}
-	badOnes := map[string]bool{} // un test puede fallar varias veces, una por subtest
+	badOnes := map[string]bool{} // a test can fail several times, once per subtest
 	for i := 1; i < end; i++ {
 		m := djFailure.FindStringSubmatch(l[i])
 		if m == nil || !strings.HasPrefix(l[i-1], "=====") && !strings.HasPrefix(l[i-1], "UNEXPECTED SUCCESS: ") {
 			continue
 		}
 		f := djangoFailure(m)
-		if !strings.HasPrefix(m[1], "setUp") && !strings.HasPrefix(m[1], "tearDown") { // estos no cuentan como test
+		if !strings.HasPrefix(m[1], "setUp") && !strings.HasPrefix(m[1], "tearDown") { // these do not count as a test
 			badOnes[m[1]+m[2]] = true
 		}
 		trace := false
@@ -167,7 +167,7 @@ func django(l []string) *Digest {
 				break
 			}
 			if p := djPlace.FindStringSubmatch(x); p != nil {
-				trace, f.Msg = true, "" // vale el de la última excepción de la cadena
+				trace, f.Msg = true, "" // the one of the last exception in the chain counts
 				if strings.HasSuffix("/"+p[1], "/"+f.File) {
 					f.Line, _ = strconv.Atoi(p[2])
 				}
@@ -186,11 +186,12 @@ func django(l []string) *Digest {
 	return r
 }
 
-// falloDjango saca el fichero y el nombre de «test_x (app.tests.test_a.Clase.test_x)». Antes
-// de Python 3.11 el nombre no se repetía: así sale igual en dos equipos con otra versión.
+// djangoFailure gets the file and the name from "test_x (app.tests.test_a.Class.test_x)". Before
+// Python 3.11 the name was not repeated: this way it comes out the same on two machines with
+// different versions.
 func djangoFailure(m []string) Failure {
 	name, path := m[1], strings.TrimSuffix(m[2], "."+m[1])
-	if strings.HasPrefix(path, "unittest.loader._FailedTest") { // no se pudo cargar
+	if strings.HasPrefix(path, "unittest.loader._FailedTest") { // it could not be loaded
 		return Failure{File: strings.ReplaceAll(name, ".", "/") + ".py"}
 	}
 	if i := strings.LastIndex(path, "."); i >= 0 && !strings.HasSuffix(name, "Module") {

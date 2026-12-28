@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// Con la mitad de los núcleos quemando, la medida no puede decir que la CPU está
-// libre, tampoco con dos lectores a la vez.
+// With half the cores burning, the measure cannot say that the CPU is free, not even with two
+// readers at once.
 func TestMedirCPUConCarga(t *testing.T) {
 	var end atomic.Bool
 	defer end.Store(true)

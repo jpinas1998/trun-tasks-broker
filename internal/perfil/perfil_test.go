@@ -11,7 +11,7 @@ import (
 
 func rules() []Rule { return Rules(config.Default(), nil) }
 
-// CA-08: reescritura de flags. N = 4 núcleos concedidos.
+// CA-08: rewriting of flags. N = 4 granted cores.
 func TestAjustar(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{

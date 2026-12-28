@@ -58,7 +58,7 @@ func newer(t *testing.T, withGit bool) *probe {
 	return p
 }
 
-// lleva hace una copia completa y devuelve cuántos bytes han viajado.
+// carries makes a complete copy and returns how many bytes travelled.
 func (p *probe) carries() int {
 	p.Helper()
 	f, err := p.o.TakeSnapshot(ctx)
@@ -89,7 +89,7 @@ func (p *probe) carries() int {
 	return n
 }
 
-// arbol lee una carpeta entera, con nombres, contenido y permisos.
+// tree reads a whole folder, with names, content and permissions.
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	r := map[string]string{}
@@ -127,7 +127,7 @@ func (p *probe) present(want ...string) {
 	}
 }
 
-// CA-3: cambios sin commitear y ficheros nuevos, sin tocar nada del repositorio.
+// CA-3: uncommitted changes and new files, without touching anything in the repository.
 func TestTalComoEstaEnElDisco(t *testing.T) {
 	p := newer(t, true)
 	r := p.o.Root
@@ -142,7 +142,7 @@ func TestTalComoEstaEnElDisco(t *testing.T) {
 	os.Remove(filepath.Join(r, "sobra.txt"))
 	os.Chmod(filepath.Join(r, "guion.sh"), 0o755)
 	os.Symlink("a.txt", filepath.Join(r, "enlace"))
-	// Un gancho que avisaría si alguien lo ejecutara, y ajustes que alterarían la copia.
+	// A git hook that would tell if anyone ran it, and settings that would alter the copy.
 	writes(t, r, map[string]string{".git/hooks/post-index-change": "#!/bin/sh\ntouch \"" + r + "/../gancho\"\n"})
 	os.Chmod(filepath.Join(r, ".git/hooks/post-index-change"), 0o755)
 	gitOne(t, r, "config", "core.autocrlf", "true")
@@ -204,7 +204,7 @@ func TestByteAByte(t *testing.T) {
 	if _, ok := there["otro.log"]; ok {
 		t.Error("ha viajado un fichero ignorado")
 	}
-	// Renombrado solo en mayúsculas entre dos copias.
+	// Renamed only in letter case between two copies.
 	if err := os.Rename(filepath.Join(r, "Foo.ts"), filepath.Join(r, "foo.ts")); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestByteAByte(t *testing.T) {
 	p.present(".gitattributes", ".gitignore", "ajuste.json", "crlf.txt", "foo.ts", "grande.bin", "seguido.log", "t.u16", "v.id")
 }
 
-// R-11: la segunda vez solo viaja lo que cambia, y nada si no cambia nada.
+// R-11: the second time only what changes travels, and nothing if nothing changes.
 func TestSoloLoQueCambia(t *testing.T) {
 	p := newer(t, true)
 	big := make([]byte, 400_000)
@@ -233,7 +233,7 @@ func TestSoloLoQueCambia(t *testing.T) {
 	if n := p.carries(); n == 0 || n > 20_000 {
 		t.Errorf("con un byte cambiado han viajado %d", n)
 	}
-	// CA-29: si allí se pierde algo, la siguiente va entera y llega bien.
+	// CA-29: if something gets lost there, the next one goes whole and arrives fine.
 	if err := p.d.Forget(); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestSoloLoQueCambia(t *testing.T) {
 	}
 }
 
-// CA-29: un envío cortado a la mitad se nota, no deja la copia a medias.
+// CA-29: a transfer cut halfway is noticed, it does not leave the copy half done.
 func TestEnvioCortado(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{"a.txt": "uno"})
@@ -268,7 +268,8 @@ func TestEnvioCortado(t *testing.T) {
 	}
 }
 
-// CA-15: lo que git ignora no viaja, salvo lo declarado; y deja de viajar si se ignora después.
+// CA-15: what git ignores does not travel, except what is declared; and it stops travelling if
+// it is ignored later.
 func TestSecretos(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n", ".env": "CLAVE=1", ".env.test": "X=1", "local/a.json": "a", "local/b.txt": "b", "tarde.key": "s", "a": "a"})
@@ -284,12 +285,12 @@ func TestSecretos(t *testing.T) {
 	p.o.Include = nil
 	p.carries()
 	p.present(".gitignore", "a")
-	p.o.Include = []string{"../*"} // de fuera del proyecto, nada
+	p.o.Include = []string{"../*"} // nothing from outside the project
 	p.carries()
 	p.present(".gitignore", "a")
 }
 
-// CA-8 y R-12: se conservan dependencias y cachés, y se quita lo que dejó el anterior.
+// CA-8 and R-12: dependencies and caches are kept, and what the previous job left is removed.
 func TestDestinoLimpio(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": "node_modules\ndist\n.next\nsrc/generado\n*.tsbuildinfo\n", "src/a.ts": "a", "package.json": "{}", "viejo/x.ts": "x"})
@@ -317,7 +318,7 @@ func TestDestinoLimpio(t *testing.T) {
 	if d, err = p.d.Look(ctx); err != nil || len(d.Changed)+len(d.Added)+len(d.Ignored) > 0 {
 		t.Errorf("recién puesta: %+v %v", d, err)
 	}
-	// La copia entera tampoco pierde las dependencias.
+	// The whole copy does not lose the dependencies either.
 	if err := p.d.Forget(); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +328,7 @@ func TestDestinoLimpio(t *testing.T) {
 	}
 }
 
-// RF-37: la copia es un git desechable: los mismos ficheros que aquí y ningún commit.
+// RF-37: the copy is a disposable git: the same files as here and no commits.
 func TestRepositorioDeLaCopia(t *testing.T) {
 	p := newer(t, true)
 	add := func() {
@@ -370,7 +371,7 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 	fails("log")
 	fails("describe", "--always")
 
-	// Lo que le haga el trabajo no engaña a trun ni llega al siguiente.
+	// Whatever the job does to it neither fools trun nor reaches the next one.
 	writes(t, p.d.Folder, map[string]string{"a.txt": "tocado", "dist/y.js": "y"})
 	gitOne(t, p.d.Folder, "add", "-A")
 	gitOne(t, p.d.Folder, "commit", "-qm", "allí")
@@ -385,7 +386,7 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 		t.Error("queda algo del trabajo anterior")
 	}
 
-	// Fuera de una rama, y sin git.
+	// Off any branch, and without git.
 	gitOne(t, p.o.Root, "stash", "-qu")
 	gitOne(t, p.o.Root, "checkout", "-q", "--detach")
 	add()
@@ -398,7 +399,8 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 	}
 }
 
-// CA-39 y R-8: un worktree dentro no impide salir y no se copia; otro repositorio, sí.
+// CA-39 and R-8: a worktree inside does not prevent leaving and is not copied; another
+// repository does.
 func TestRepositoriosDentro(t *testing.T) {
 	p := newer(t, true)
 	r := p.o.Root
@@ -412,7 +414,7 @@ func TestRepositoriosDentro(t *testing.T) {
 	}
 	p.carries()
 	p.present("a")
-	// Desde el worktree: su propia copia, con el mismo .git común.
+	// From the worktree: its own copy, with the same common .git.
 	w := newer(t, false)
 	w.o.Root, w.o.Common = filepath.Join(r, ".claude/worktrees/una rama"), p.o.Common
 	writes(t, w.o.Root, map[string]string{"b": "b"})
@@ -429,7 +431,7 @@ func TestRepositoriosDentro(t *testing.T) {
 	}
 }
 
-// R-8 y RF-44: una carpeta sin git se copia igual, sin dependencias ni .env.
+// R-8 and RF-44: a folder without git is copied all the same, without dependencies or .env.
 func TestSinGit(t *testing.T) {
 	p := newer(t, false)
 	writes(t, p.o.Root, map[string]string{"a.py": "a", "node_modules/x": "x", ".venv/bin/python": "p", ".env": "S=1", "sub/__pycache__/a.pyc": "c", "datos.csv": strings.Repeat("1,2\n", 1000)})
@@ -444,7 +446,8 @@ func TestSinGit(t *testing.T) {
 	p.o.Include = []string{".env"}
 	p.carries()
 	p.present("a.py", "datos.csv", ".env")
-	// Sin git no se sabe si vendor o target son dependencias: viajan, salvo el target de Cargo.
+	// Without git nobody knows whether vendor or target are dependencies: they travel, except
+	// Cargo's target.
 	writes(t, p.o.Root, map[string]string{"vendor/lib.php": "v", "target/x": "t"})
 	p.carries()
 	p.present("a.py", "datos.csv", ".env", "vendor/lib.php", "target/x")
@@ -458,7 +461,7 @@ func TestSinGit(t *testing.T) {
 	}
 }
 
-// Un nombre con acentos escrito de otra forma, o con otras mayúsculas, llega una vez.
+// A name with accents written in another form, or in another letter case, arrives once.
 func TestNombresDelDisco(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("solo en discos que no distinguen mayúsculas")
@@ -467,7 +470,7 @@ func TestNombresDelDisco(t *testing.T) {
 	r := p.o.Root
 	writes(t, r, map[string]string{"Informe.LOG": "i", ".gitignore": "*.log\n*.LOG\n", "cafe\u0301.txt": "c", "Carpeta/x": "x"})
 	gitOne(t, r, "add", "-f", ".")
-	os.Rename(filepath.Join(r, "Informe.LOG"), filepath.Join(r, "informe.log")) // en el índice sigue con el nombre viejo
+	os.Rename(filepath.Join(r, "Informe.LOG"), filepath.Join(r, "informe.log")) // in the index it still has the old name
 	p.carries()
 	p.present(".gitignore", "informe.log", "cafe\u0301.txt", "Carpeta/x")
 	os.Rename(filepath.Join(r, "Carpeta"), filepath.Join(r, "carpeta"))
@@ -475,7 +478,7 @@ func TestNombresDelDisco(t *testing.T) {
 	p.present(".gitignore", "informe.log", "cafe\u0301.txt", "carpeta/x")
 }
 
-// Los .env que git ignora se nombran si nadie los ha declarado (R-9 y R-13).
+// The .env files that git ignores are named if nobody has declared them (R-9 and R-13).
 func TestSecretosSinDeclarar(t *testing.T) {
 	for _, withGit := range []bool{true, false} {
 		p := newer(t, withGit)
@@ -493,7 +496,7 @@ func TestSecretosSinDeclarar(t *testing.T) {
 	}
 }
 
-// También en una carpeta que git ignora entera, que él cuenta como una sola.
+// Also in a folder that git ignores whole, which it counts as a single one.
 func TestSecretosEscondidos(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": "config/local/\n.worktrees\n", "a": "a", "config/local/x/.env": "x", "config/local/y": "y", "config/local/node_modules/.env": "x",
@@ -504,7 +507,7 @@ func TestSecretosEscondidos(t *testing.T) {
 	}
 }
 
-// R-30: `build/` se abre si dentro está lo que se esperaba.
+// R-30: `build/` is opened if what was expected is inside.
 func TestAbrir(t *testing.T) {
 	d := Target{Folder: t.TempDir()}
 	writes(t, d.Folder, map[string]string{"build/client/a.js": "", "otra/x": "", "mezcla/dist/a": "", "mezcla/resto/b": "", "mezcla/node_modules/c": ""})
@@ -516,7 +519,7 @@ func TestAbrir(t *testing.T) {
 	}
 }
 
-// La ficha recuerda dónde hay copias, para borrarlas cuando la carpeta ya no exista.
+// The card remembers where there are copies, to delete them when the folder no longer exists.
 func TestFichas(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{"a": "x"})
@@ -536,7 +539,7 @@ func TestFichas(t *testing.T) {
 	if n := p.carries(); n != 0 {
 		t.Errorf("tras compactar viajan %d bytes", n)
 	}
-	// Una carpeta que no se puede leer no es una carpeta borrada.
+	// A folder that cannot be read is not a deleted folder.
 	parent := filepath.Dir(p.o.Root)
 	_ = os.Chmod(parent, 0)
 	if fs[0].Surplus() && os.Getuid() != 0 {
@@ -554,9 +557,9 @@ func TestFichas(t *testing.T) {
 	}
 }
 
-// R-8: un repositorio que git ignora, o el que hay en una carpeta sin git, no viajaría: si
-// dentro hay tests, allí faltarían sin que nada fallara. Y sustituir una salida que lo es
-// perdería lo que no se haya subido.
+// R-8: a repository that git ignores, or one inside a folder without git, would not travel: if
+// there are tests inside, they would be missing there without anything failing. And replacing an
+// output that is one would lose whatever has not been pushed.
 func TestRepositoriosQueNoSeVen(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": "/api/\n/dist/\nnode_modules\n", "a": "a", "dist/index.html": "h", "build/x": "x"})
@@ -589,7 +592,7 @@ func TestRepositoriosQueNoSeVen(t *testing.T) {
 	}
 }
 
-// Con miles de rutas no se pueden pasar todas a git de una vez.
+// With thousands of paths they cannot all be passed to git at once.
 func TestMuchasRutas(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{"datos/uno.json": "1", "datos/otro.json": "2", "dir/a/b": "3"})
@@ -605,7 +608,7 @@ func TestMuchasRutas(t *testing.T) {
 	}
 }
 
-// Ctrl-C mientras otro trun de la misma carpeta la está leyendo.
+// Ctrl-C while another trun of the same folder is reading it.
 func TestCerrojoAtiende(t *testing.T) {
 	p := newer(t, true)
 	release, err := p.o.git().lockFile(ctx)

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Siguen son los ficheros que git sigue en esas rutas: no se sobrescriben.
+// Tracked are the files that git tracks in those paths: they are not overwritten.
 func (o Origin) Tracked(ctx context.Context, paths ...string) ([]string, error) {
 	if o.Common == "" || len(paths) == 0 {
 		return nil, nil
@@ -20,10 +20,10 @@ func (o Origin) Tracked(ctx context.Context, paths ...string) ([]string, error) 
 	return ofPaths(paths, func(args ...string) ([]byte, error) { return o.own(ctx, args...) })
 }
 
-const maxLook = 20000 // de una carpeta ignorada entera no se miran más ficheros
+const maxLook = 20000 // no more files are looked at in a folder that is ignored whole
 
-// Secretos son los .env del proyecto que no viajan: git los ignora y nadie los ha
-// declarado (R-9 y R-13).
+// Secrets are the project's .env files that do not travel: git ignores them and nobody has
+// declared them (R-9 and R-13).
 func (o Origin) Secrets(ctx context.Context) (r []string) {
 	looks := func(n string) {
 		if b := path.Base(n); (b == ".env" || strings.HasPrefix(b, ".env.")) && b != ".env.example" && !o.includes(n) {
@@ -43,7 +43,7 @@ func (o Origin) Secrets(ctx context.Context) (r []string) {
 				if rel, err := filepath.Rel(o.Root, file); err == nil {
 					looks(filepath.ToSlash(rel))
 				}
-			case file != o.Root && (IsCache(filepath.ToSlash(file)) || lacks(file, ".git")): // otro worktree tiene los suyos
+			case file != o.Root && (IsCache(filepath.ToSlash(file)) || lacks(file, ".git")): // another worktree has its own
 				return fs.SkipDir
 			}
 			return nil
@@ -64,7 +64,7 @@ func (o Origin) Secrets(ctx context.Context) (r []string) {
 	if len(r) == 0 {
 		return nil
 	}
-	// Una carpeta puede salir por lo que ignora dentro, y su .env no ser de eso.
+	// A folder may come out because of what it ignores inside, and its .env not be part of that.
 	b, _ = o.ownWith(ctx, toZeros(r), "check-ignore", "-z", "--stdin")
 	return slices.Compact(slices.Sorted(slices.Values(zeros(b))))
 }
@@ -79,17 +79,17 @@ func (o Origin) includes(n string) bool {
 	return false
 }
 
-// Ficha apunta de qué carpeta es un almacén y en qué equipos hay copia (R-15).
+// Card records which folder a store belongs to and which machines have a copy (R-15).
 type Card struct {
 	Root   string            `json:"raiz"`
 	Used   time.Time         `json:"usada"`
-	Copies map[string]string `json:"copias"` // clave del equipo → nombre de la copia allí
+	Copies map[string]string `json:"copias"` // key of the machine → name of the copy there
 	Store  string            `json:"-"`
 }
 
 func (o Origin) card() string { return strings.TrimSuffix(o.Store, ".git") + ".json" }
 
-// Apuntar recuerda que ese equipo tiene una copia de esta carpeta.
+// Note remembers that that machine has a copy of this folder.
 func (o Origin) Note(ctx context.Context, peer, name string) error {
 	release, err := o.git().lockFile(ctx)
 	if err != nil {
@@ -125,7 +125,7 @@ func (f Card) save(path string) error {
 	return os.Rename(path+".nueva", path)
 }
 
-// Fichas son los almacenes que hay en una carpeta.
+// Cards are the stores there are in a folder.
 func Cards(dir string) (r []Card) {
 	fs, _ := filepath.Glob(filepath.Join(literalGlob(dir), "*.json"))
 	for _, f := range fs {
@@ -134,13 +134,14 @@ func Cards(dir string) (r []Card) {
 	return r
 }
 
-// Sobra dice si la carpeta de origen ya no existe. No poder leerla no es que no exista.
+// Surplus says whether the folder of origin no longer exists. Not being able to read it does not
+// mean it does not exist.
 func (f Card) Surplus() bool {
 	_, err := os.Lstat(f.Root)
 	return f.Root != "" && os.IsNotExist(err)
 }
 
-// Olvidar borra el almacén y su ficha. Los ficheros de la persona no se tocan.
+// Forget deletes the store and its card. The person's files are not touched.
 func (f Card) Forget() error {
 	if err := Remove(f.Store); err != nil {
 		return err
@@ -149,13 +150,13 @@ func (f Card) Forget() error {
 	return os.Remove(strings.TrimSuffix(f.Store, ".git") + ".json")
 }
 
-// Compactar junta lo que se ha ido guardando en un almacén y tira lo que ya no usa nadie.
+// Compact joins what has been piling up in a store and drops what nobody uses any more.
 func Compact(ctx context.Context, store string) error {
 	_, err := git{dir: store}.do(ctx, "gc", "-q", "--prune=1.hour.ago")
 	return err
 }
 
-// Quitar borra una carpeta entera, aunque tenga dentro otras de solo lectura.
+// Remove deletes a whole folder, even if it has read-only ones inside.
 func Remove(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil

@@ -14,8 +14,8 @@ import (
 	"trun/internal/config"
 )
 
-// CA-2: un código vale una vez y medio minuto; la llave no está en el disco; la sesión
-// sobrevive a un reinicio, y la que hace veintiuna echa a la más vieja.
+// CA-2: a code is good once and for half a minute; the token is not on disk; the session
+// survives a restart, and the twenty-first one throws out the oldest.
 func TestLlaves(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	l, err := openKeys()
@@ -59,8 +59,8 @@ func TestLlaves(t *testing.T) {
 	}
 }
 
-// CA-3 y CA-17: las pantallas no piden nada fuera, no convierten texto en HTML y caben en
-// menos de 1 MB.
+// CA-3 and CA-17: the screens ask for nothing outside, do not turn text into HTML and fit in
+// less than 1 MB.
 func TestPantallasSinNadaDeFuera(t *testing.T) {
 	away := regexp.MustCompile(`(?:https?:)?//[a-z0-9-]+\.[a-z0-9.-]+[^\s'"` + "`" + `)]*`)
 	links := map[string]bool{"http://www.w3.org/2000/svg": true, "https://tailscale.com/download": true, "https://login.tailscale.com/admin/machines": true}
@@ -90,7 +90,7 @@ func TestPantallasSinNadaDeFuera(t *testing.T) {
 	}
 }
 
-// El token se vuelve a hacer si el fichero se estropea.
+// The token is made again if the file gets damaged.
 func TestTokenRoto(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	if err := config.WriteAtomic(tokenPath(), []byte("\n"), 0o600); err != nil {
@@ -101,8 +101,8 @@ func TestTokenRoto(t *testing.T) {
 	}
 }
 
-// CA-9: si se corta lo que llega de otro equipo, la página lo sabe y la vuelve a pedir; no lo
-// toma por el final.
+// CA-9: if what comes from another machine is cut off, the page knows and asks for it again; it
+// does not take it as the end.
 func TestEnDirecto(t *testing.T) {
 	for name, x := range map[string]struct {
 		reads io.Reader

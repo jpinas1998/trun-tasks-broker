@@ -1,5 +1,5 @@
-// Package vincular une y separa tus equipos y mantiene la conexión entre ellos
-// (0002, R-4 a R-24). No sabe de terminal ni de HTTP: lo usan la consola y el panel.
+// Package link links and separates your machines and keeps the connection between them (0002,
+// R-4 to R-24). It knows nothing of terminals or HTTP: the console and the panel use it.
 package link
 
 import (
@@ -28,7 +28,7 @@ import (
 	"trun/internal/red"
 )
 
-// Protocolo entre equipos. Sube cuando deja de entenderse con el anterior.
+// Protocol between machines. It goes up when it stops understanding the previous one.
 const Protocol = 1
 
 const (
@@ -37,31 +37,32 @@ const (
 	retryAt    = 8 * time.Second
 )
 
-// Gestor lleva el grupo de este equipo.
+// Manager runs this machine's group.
 type Manager struct {
 	Dir     string // ~/.trun
 	Version string
 	Factory group.Factory
 	Log     func(string, ...any)
 
-	// Lo que cuenta de este equipo en cada latido, y qué hacer con lo de los demás.
+	// What it tells about this machine in each heartbeat, and what to do with what the others
+	// tell.
 	State       func() any
 	OnHeartbeat func(key string, state json.RawMessage)
 	OnMessage   func(key, kind string, body json.RawMessage)
-	OnChange    func()                      // cambió el grupo: equipos, orden o ajustes
-	OnDrop      func(key string)            // se perdió la conexión con un equipo
-	Serve       func(*channel.Conn, Header) // abre un trabajo o una copia
-	Delete      func()                      // borrar las copias de código de los demás
-	OnLeave     func()                      // este equipo ya no es de su grupo
-	Install     http.Handler                // la línea de R-1
+	OnChange    func()                      // the group changed: machines, order or settings
+	OnDrop      func(key string)            // the connection with a machine was lost
+	Serve       func(*channel.Conn, Header) // opens a job or a copy
+	Delete      func()                      // delete the others' copies of the code
+	OnLeave     func()                      // this machine no longer belongs to its group
+	Install     http.Handler                // the line of R-1
 
-	// En las pruebas se cambian: lo normal es preguntar a Tailscale y al sistema.
+	// They are changed in tests: the normal thing is to ask Tailscale and the system.
 	Account  func(context.Context) network.Account
 	Who      func(context.Context, string) (network.PeerNode, error)
 	Local    func(port int) network.Local
-	Name     string                // si Tailscale no da otro
-	Taking   func(port int) string // qué programa tiene cogido el puerto
-	Deadline time.Duration         // para aceptar una vinculación
+	Name     string                // if Tailscale gives no other
+	Taking   func(port int) string // which program has taken the port
+	Deadline time.Duration         // to accept a link
 
 	id     *channel.Identity
 	server *channel.Server
@@ -70,35 +71,35 @@ type Manager struct {
 
 	mu         sync.Mutex
 	m          memory
-	before     map[string]group.Before // por vinculación (R-10)
+	before     map[string]group.Before // because of a link (R-10)
 	port       int
-	failure    error // el puerto no se pudo abrir
+	failure    error // the port could not be opened
 	account    network.Account
 	local      network.Local
 	controls   map[string]*control
-	chases     map[string]chan struct{} // un aviso para volver a probar ya
+	chases     map[string]chan struct{} // a notice to try again now
 	areWaiting map[string]chan *channel.Conn
 	askedOnes  map[string]*LinkRequest
-	one        chan struct{}          // una vinculación a la vez
-	openedOnes map[*channel.Conn]bool // trabajos y copias: se cortan si el otro deja el grupo
-	guests     map[string]bool        // están en el grupo, pero ellos aún no conocen a este
+	one        chan struct{}          // one link at a time
+	openedOnes map[*channel.Conn]bool // jobs and copies: they are cut off if the other one leaves the group
+	guests     map[string]bool        // they are in the group, but they do not know this one yet
 
-	opening sync.Mutex // de una en una: abrir el puerto
+	opening sync.Mutex // one at a time: opening the port
 }
 
-// memoria es grupo.json: el documento del grupo y lo que es solo de este equipo.
+// memory is grupo.json: the group's document and what belongs only to this machine.
 type memory struct {
 	Doc       *group.Doc          `json:"doc"`
-	Installer string              `json:"instalador,omitempty"` // el equipo que lo instaló (R-26)
-	Tried     bool                `json:"estrenado,omitempty"`  // ya se ha vinculado alguna vez
-	Closed    bool                `json:"cerrado,omitempty"`    // «No he sido yo»: no acepta hasta vincular desde aquí
-	SeenOnes  []string            `json:"vistos,omitempty"`     // avisos que alguien cerró
-	Farewells map[string][]string `json:"despedidas,omitempty"` // a quién falta decirle que este salió
+	Installer string              `json:"instalador,omitempty"` // the machine that installed it (R-26)
+	Tried     bool                `json:"estrenado,omitempty"`  // it has been linked at some point
+	Closed    bool                `json:"cerrado,omitempty"`    // "It wasn't me": it accepts none until linking from here
+	SeenOnes  []string            `json:"vistos,omitempty"`     // notices somebody closed
+	Farewells map[string][]string `json:"despedidas,omitempty"` // who still has to be told that this one left
 	Notices   []Notice            `json:"avisos,omitempty"`
-	Last      *group.Doc          `json:"ultimo,omitempty"` // el grupo del que salió, para la despedida
+	Last      *group.Doc          `json:"ultimo,omitempty"` // the group it left, for the goodbye
 }
 
-// Aviso que se queda hasta que una persona lo cierra.
+// Notice that stays until a person closes it.
 type Notice struct {
 	ID    string `json:"id"`
 	Kind  string `json:"tipo"` // vinculado, solicitud, desvinculado
@@ -114,7 +115,7 @@ const (
 	NoticeUnlinked = "desvinculado"
 )
 
-// Solicitud es otro equipo de la cuenta que pide vincularse con este.
+// LinkRequest is another machine of the account that asks to be linked with this one.
 type LinkRequest struct {
 	Key, Name string
 	since     time.Time
@@ -129,8 +130,8 @@ func random(n int) string {
 
 func (g *Manager) path(n string) string { return filepath.Join(g.Dir, n) }
 
-// Preparar lee la clave y el grupo, sin tocar la red. ajustes son los comunes de
-// config.toml: si alguno cambió con trun parado, vale como un cambio hecho ahora.
+// Prepare reads the key and the group, without touching the network. settings are the common
+// ones of config.toml: if one changed while trun was stopped, it holds as a change made now.
 func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[string]string) error {
 	if g.Account == nil {
 		g.Account = network.MyAccount
@@ -157,7 +158,7 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	}
 	b, err := os.ReadFile(g.path("grupo.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err // un fallo del disco no puede dejar a este equipo sin su grupo
+		return err // a disk failure must not leave this machine without its group
 	}
 	if err == nil {
 		err = json.Unmarshal(b, &g.m)
@@ -166,7 +167,8 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	case err == nil && g.m.Doc != nil:
 		g.m.Doc = g.m.Doc.Clone()
 	case err != nil && !errors.Is(err, os.ErrNotExist):
-		// Lo que no se entiende no se pisa sin más: se aparta para poder mirarlo.
+		// What cannot be understood is not simply overwritten: it is put aside so that it can be
+		// looked at.
 		g.Log("grupo.json no se puede leer (%v): se aparta y este equipo empieza solo", err)
 		_ = os.Rename(g.path("grupo.json"), g.path("grupo.roto.json"))
 		g.m = memory{}
@@ -192,8 +194,7 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	return nil
 }
 
-// Arrancar abre el puerto y busca a los demás. Sigue hasta que termina el ctx de
-// Preparar.
+// Start opens the port and looks for the others. It goes on until Prepare's ctx ends.
 func (g *Manager) Start() {
 	g.lookNetwork(true)
 	g.share(false)
@@ -211,17 +212,17 @@ func (g *Manager) card(c network.Account, l network.Local) group.Card {
 	return f
 }
 
-// Yo es la clave de este equipo.
+// Yo is the key of this machine.
 func (g *Manager) Yo() string { return g.yo }
 
-// Doc es una copia de lo que sabe este equipo del grupo.
+// Doc is a copy of what this machine knows about the group.
 func (g *Manager) Doc() *group.Doc {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.m.Doc.Clone()
 }
 
-// guardar escribe grupo.json. Con g.mu tomado.
+// save writes grupo.json. With g.mu held.
 func (g *Manager) save() {
 	b, err := json.MarshalIndent(g.m, "", " ")
 	if err == nil {
@@ -238,7 +239,7 @@ func (g *Manager) save() {
 	}
 }
 
-// cambiar modifica el grupo, lo guarda y lo reparte.
+// replace modifies the group, stores it and shares it.
 func (g *Manager) replace(f func(m *memory)) {
 	g.mu.Lock()
 	before := g.m.Doc.Clone()
@@ -250,8 +251,8 @@ func (g *Manager) replace(f func(m *memory)) {
 	g.share(changedCh)
 }
 
-// recuperar devuelve el orden y los ajustes de antes si se deshizo la vinculación por
-// la que este equipo entró. Con g.mu tomado.
+// recover gives back the order and the settings from before if the link through which this
+// machine came in was undone. With g.mu held.
 func (g *Manager) recover() {
 	for _, u := range g.m.Doc.Unions {
 		if a, ok := g.before[u.ID]; ok && u.Undone {
@@ -261,8 +262,8 @@ func (g *Manager) recover() {
 	}
 }
 
-// adoptar sustituye el documento por uno que ya incluye el de este equipo, y guarda
-// cómo estaba si con eso entra en un grupo. Con g.mu tomado.
+// adopt replaces the document with one that already includes this machine's, and stores how it
+// was if that makes it join a group. With g.mu held.
 func (g *Manager) adopt(d *group.Doc) {
 	for k, u := range d.Unions {
 		if g.m.Doc.Unions[k] == nil && !u.Undone && slices.Contains(u.Joining, g.yo) {
@@ -283,7 +284,7 @@ func (g *Manager) adopt(d *group.Doc) {
 	}
 }
 
-// repartir pone las conexiones de acuerdo con el grupo.
+// share brings the connections into agreement with the group.
 func (g *Manager) share(changedCh bool) {
 	g.mu.Lock()
 	doc := g.m.Doc.Clone()
@@ -327,7 +328,7 @@ func (g *Manager) share(changedCh bool) {
 	for _, c := range away {
 		go func() {
 			if m := refusals[c.e.Key]; m != nil && c.e.Send(m) == nil {
-				select { // hablar cierra al llegar el «enterado»
+				select { // speak closes when the "enterado" arrives
 				case <-c.end:
 				case <-time.After(5 * time.Second):
 				}
@@ -346,7 +347,7 @@ func (g *Manager) share(changedCh bool) {
 	}
 }
 
-// reconoce dice qué hacer con una clave que llama (R-8 y R-17).
+// recognizes says what to do with a key that calls (R-8 and R-17).
 func (g *Manager) recognizes(key string) channel.Treatment {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -359,7 +360,7 @@ func (g *Manager) recognizes(key string) channel.Treatment {
 	return channel.Unknown
 }
 
-// rechazo dice por qué una clave ya no está. Con g.mu tomado.
+// refusal says why a key no longer belongs. With g.mu held.
 func (g *Manager) refusal(key string) (group.Rejection, bool) {
 	if _, ok := g.m.Farewells[key]; ok {
 		return group.Rejection{Reason: group.Output}, true
@@ -367,8 +368,8 @@ func (g *Manager) refusal(key string) (group.Rejection, bool) {
 	return g.m.Doc.Why(g.yo, key)
 }
 
-// escuchar abre el puerto: solo por Tailscale mientras no haya nadie vinculado, y en
-// todas las redes cuando lo hay (R-18).
+// listen opens the port: only over Tailscale while nobody is linked, and on every network once
+// somebody is (R-18).
 func (g *Manager) listen() {
 	g.opening.Lock()
 	defer g.opening.Unlock()
@@ -404,7 +405,7 @@ func (g *Manager) listen() {
 	g.mu.Unlock()
 }
 
-// Puerto en el que escucha, y por qué no puede, si no puede.
+// Port it listens on, and why it cannot, if it cannot.
 func (g *Manager) Port() (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -422,14 +423,14 @@ func (g *Manager) ChangePort(p int) {
 	}
 }
 
-// Red es la cuenta y la red local que ve este equipo ahora.
+// Network is the account and the local network this machine sees now.
 func (g *Manager) Network() (network.Account, network.Local) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.account, g.local
 }
 
-// mirarRed pone al día las direcciones propias. Dice si cambió la red.
+// lookNetwork brings its own addresses up to date. It says whether the network changed.
 func (g *Manager) lookNetwork(withAccount bool) bool {
 	g.mu.Lock()
 	c, port := g.account, g.port
@@ -440,7 +441,7 @@ func (g *Manager) lookNetwork(withAccount bool) bool {
 	l := g.Local(port)
 	g.mu.Lock()
 	changes := !slices.Equal(l.Addresses, g.local.Addresses) || l.Router != g.local.Router || !slices.Equal(c.Yo.IPs, g.account.Yo.IPs)
-	if c.Missing != "" && g.account.Yo.ID != "" { // Tailscale parado: sigue siendo el mismo equipo
+	if c.Missing != "" && g.account.Yo.ID != "" { // Tailscale stopped: it is still the same machine
 		c.Yo.ID = g.account.Yo.ID
 	}
 	g.account, g.local = c, l
@@ -449,7 +450,7 @@ func (g *Manager) lookNetwork(withAccount bool) bool {
 		f.PeerNode = g.m.Doc.Peers[g.yo].Card.V.PeerNode
 	}
 	myOne := g.m.Doc.Peers[g.yo]
-	if len(c.Yo.IPs) == 0 { // Tailscale parado: sus direcciones no cambian, y harán falta al volver
+	if len(c.Yo.IPs) == 0 { // Tailscale stopped: its addresses do not change, and they will be needed when it comes back
 		for _, d := range myOne.Card.V.Addresses {
 			if ip, _, err := net.SplitHostPort(d); err == nil && network.OfTailscale(d) {
 				f.Addresses = append(f.Addresses, net.JoinHostPort(ip, strconv.Itoa(port)))
@@ -512,7 +513,7 @@ func warn(ch chan struct{}) {
 	}
 }
 
-// Cambios que cualquiera puede hacer en el grupo.
+// Changes that anyone can make in the group.
 
 func (g *Manager) Sort(keys []string, mode string) {
 	g.replace(func(m *memory) {
@@ -550,8 +551,8 @@ func (g *Manager) Colour(project string) {
 	}
 }
 
-// ConfirmarLimpieza deja que se borre lo que sobra con menos días. Solo lo pide una
-// persona, y vale para todos los equipos del grupo de ahora.
+// ConfirmCleanup lets what is surplus with fewer days be deleted. Only a person asks for it, and
+// it holds for all the machines in the group now.
 func (g *Manager) ConfirmCleanup(seenList map[string]string) {
 	g.replace(func(m *memory) { m.Doc.Confirm(g.yo, seenList) })
 }
@@ -562,7 +563,7 @@ func (g *Manager) Confirmed(setting string) string {
 	return g.m.Doc.Confirmed(g.yo, setting)
 }
 
-// Renombrar cambia el nombre de un equipo del grupo (R-14).
+// Rename changes the name of a machine of the group (R-14).
 func (g *Manager) Rename(key, name string) error {
 	name = strings.TrimSpace(name)
 	if n := len([]rune(name)); n == 0 || n > 40 || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
@@ -576,7 +577,7 @@ func (g *Manager) Rename(key, name string) error {
 	return nil
 }
 
-// Quitar desvincula un equipo de todos. Si es este mismo, sale del grupo (R-16).
+// Remove unlinks a machine from all of them. If it is this one, it leaves the group (R-16).
 func (g *Manager) Remove(key string, erase bool) {
 	if key != g.yo {
 		g.Log("se desvincula %s", key)
@@ -593,7 +594,8 @@ func (g *Manager) Remove(key string, erase bool) {
 				m.Farewells[e.Key] = e.Card.V.Addresses
 			}
 		}
-		// Se despide con lo que sabe: puede que presentara a dos que aún no se conocen.
+		// It says goodbye with what it knows: it may have introduced two that do not know each
+		// other yet.
 		m.Last = m.Doc.Clone()
 		g.remainAlone(m, 0)
 	})
@@ -602,7 +604,7 @@ func (g *Manager) Remove(key string, erase bool) {
 	}
 }
 
-// quedarSolo vacía la lista. baja es el contador con el que lo dieron de baja.
+// remainAlone empties the list. removal is the counter it was removed with.
 func (g *Manager) remainAlone(m *memory, removal int64) {
 	m.Doc = m.Doc.Drain(g.yo)
 	e := m.Doc.Peers[g.yo]
@@ -610,12 +612,12 @@ func (g *Manager) remainAlone(m *memory, removal int64) {
 	g.before = map[string]group.Before{}
 }
 
-// quitado: el equipo de esta clave dice que se ha desvinculado a este.
+// removed: the machine with this key says that this one has been unlinked.
 func (g *Manager) removed(key string, r group.Rejection) {
 	applied := false
 	g.replace(func(m *memory) {
 		if m.Doc.Member(g.yo, key) == nil || r.Removal < m.Doc.Peers[g.yo].Joined {
-			return // ya lo sabía, o es una baja de antes de volver a vincularse
+			return // it already knew, or it is a removal from before linking again
 		}
 		applied = true
 		g.remainAlone(m, r.Removal)
@@ -633,8 +635,7 @@ func (g *Manager) removed(key string, r group.Rejection) {
 	}
 }
 
-// NoHeSidoYo deshace una vinculación entera y no acepta más hasta que se vincule
-// desde aquí (R-10).
+// WasNotMe undoes a whole link and accepts no more until linking from here (R-10).
 func (g *Manager) WasNotMe(union string) {
 	g.Log("se deshace la vinculación %s", union)
 	g.replace(func(m *memory) {
@@ -643,7 +644,7 @@ func (g *Manager) WasNotMe(union string) {
 	})
 }
 
-// Avisos que esperan a una persona, los más nuevos primero.
+// Notices waiting for a person, the newest first.
 func (g *Manager) Notices() []Notice {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -653,7 +654,7 @@ func (g *Manager) Notices() []Notice {
 		if u.Copy > 0 || u.Undone || !slices.Contains(u.Side, g.yo) || slices.Contains(g.m.SeenOnes, u.ID) || len(names) < 2 {
 			continue
 		}
-		// Quien los unió pudo salir después: el aviso sigue hasta que alguien lo cierre.
+		// Whoever joined them may have left later: the notice stays until somebody closes it.
 		who := names[u.De]
 		if e := g.m.Doc.Peers[u.De]; who == "" && e != nil {
 			who = e.Name.V
@@ -676,7 +677,7 @@ func (g *Manager) DismissNotice(id string) {
 	})
 }
 
-// Responder contesta a un equipo que pide vincularse con este (R-26).
+// Answer replies to a machine that asks to be linked with this one (R-26).
 func (g *Manager) Answer(id string, si bool) bool {
 	g.mu.Lock()
 	s := g.askedOnes[id]
