@@ -92,7 +92,7 @@ func (e *execution) greet() (code int) {
 			e.s.Error(plan.NoFallback, "it cannot leave ("+e.staying.why+"), and `local_fallback = \"forbid\"` does not let it run here")
 			return ExitRetry
 		}
-		e.ped.Here = e.staying.why
+		e.ped.Here = e.censor.Redact(e.staying.why)
 		return e.missingHere()
 	}
 	e.deps = e.dependencies()

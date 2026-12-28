@@ -3,6 +3,7 @@ package plan
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -123,6 +124,14 @@ func (p *Plan) wasted(t *Job, taken map[string]*Job, now time.Time) string {
 
 var causeText = map[Cause]string{CauseResource: "uses the same as another job", CauseFolder: "uses the same folder as another job"}
 
+// kind is a reason without what is only of that job, which goes after a colon or in brackets.
+func kind(reason string) string {
+	if i := strings.IndexAny(reason, ":("); i > 0 {
+		reason = reason[:i]
+	}
+	return strings.TrimSpace(reason)
+}
+
 // whyNot is the reason without names or numbers: it is added up with that of other jobs.
 func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 	switch {
@@ -133,11 +142,11 @@ func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 	case t.Here == ByOrder && !m.Self:
 		return "can only run here: " + cmp.Or(t.LocalReason, "--local")
 	case t.Here != "" && !m.Self:
-		return "can only run here: " + t.Here
+		return "can only run here: " + kind(t.Here)
 	case t.Forbid && m.Self:
 		return "cannot run where it was launched"
 	case t.Avoid[m.Key] != "":
-		return t.Avoid[m.Key]
+		return kind(t.Avoid[m.Key])
 	case m.NotTaking != "":
 		return m.NotTaking
 	}
@@ -145,7 +154,10 @@ func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 		return "missing " + f
 	}
 	if k := t.mark(m, now); k != nil {
-		return k.Reason
+		if k.Fingerprint != "" { // its reason says how many tests fail
+			return "it comes out worse there"
+		}
+		return kind(k.Reason)
 	}
 	c := CauseTurn
 	if o := occupies(m, t); o != nil {

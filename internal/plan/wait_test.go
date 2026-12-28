@@ -147,6 +147,41 @@ func TestWaitWithRoom(t *testing.T) {
 	same(t, "both full", wait(4, "mac", "nuc").WithRoom)
 }
 
+// 0005, R-5: the reasons of many jobs add up, so they do not say which path or how many tests.
+func TestReasonsThatAddUp(t *testing.T) {
+	_, n, _, _ := group(4, 0, 0)
+	x := tr(1, "a", 2)
+	for here, want := range map[string]string{
+		"it names a path outside the project: /tmp/x1.py": "can only run here: it names a path outside the project",
+		"it rewrites files of the project (--fix)":        "can only run here: it rewrites files of the project",
+		"it receives data on standard input":              "can only run here: it receives data on standard input",
+	} {
+		if x.Here = here; x.whyNot(n, false, t0) != want {
+			t.Errorf("%q", x.whyNot(n, false, t0))
+		}
+	}
+	x.Here, x.Fingerprint = "", "h"
+	n.Marks = []Mark{{Project: "a", Fingerprint: "h", Only: true, Reason: "there it fails 3 tests and here it passes"}}
+	if s := x.whyNot(n, false, t0); s != "it comes out worse there" {
+		t.Errorf("%q", s)
+	}
+}
+
+// 0005, R-4: a stopped queue wins also over a request without an answer.
+func TestStoppedWinsOverTheReply(t *testing.T) {
+	p, _, _, _ := group(4, 0, 4)
+	p.Enqueue(tr(1, "a", 2))
+	p.Evaluate(t0)
+	x := p.Queue[0]
+	if !x.Reserving || x.Cause.Cause != CauseReply {
+		t.Fatalf("%+v", x)
+	}
+	p.Paused = true
+	if p.Evaluate(t0.Add(time.Second)); x.Cause.Cause != CauseStopped {
+		t.Errorf("%+v", x.Cause)
+	}
+}
+
 // 0005, R-3: a job that comes back after a restart gets its place in the queue back.
 func TestBackToItsPlace(t *testing.T) {
 	p, _ := newOne(6)

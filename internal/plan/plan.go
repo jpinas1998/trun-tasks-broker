@@ -339,8 +339,9 @@ func (p *Plan) next(now time.Time) *Job {
 			reason = justStarted
 		}
 		for _, t := range p.Queue {
+			t.Cause, t.roomReason = Wait{Cause: CauseStopped}, ""
 			if !t.Reserving {
-				t.Reason, t.Cause, t.roomReason = reason, Wait{Cause: CauseStopped}, ""
+				t.Reason = reason
 			}
 		}
 		return nil
