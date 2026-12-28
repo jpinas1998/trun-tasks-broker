@@ -204,13 +204,28 @@ func (s *streak) Read(b []byte) (int, error) {
 			return 0, s.ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		// When the job is repeated, the log starts again.
-		if st, err := s.f.Stat(); err == nil {
-			if p, err := s.f.Seek(0, io.SeekCurrent); err == nil && p > st.Size() {
-				_, _ = s.f.Seek(0, io.SeekStart)
-			}
+		if f := Replaced(s.f); f != nil {
+			s.f.Close()
+			s.f = f
 		}
 	}
+}
+
+// Replaced opens again a log that is being followed if it has started again, in another file,
+// because its job is being repeated; nil if it has not.
+func Replaced(f *os.File) *os.File {
+	is, err := os.Stat(f.Name())
+	if err != nil {
+		return nil
+	}
+	if was, err := f.Stat(); err != nil || os.SameFile(was, is) {
+		return nil
+	}
+	n, err := os.Open(f.Name())
+	if err != nil {
+		return nil
+	}
+	return n
 }
 
 func (s *streak) Close() error { return s.f.Close() }

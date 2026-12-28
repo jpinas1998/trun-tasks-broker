@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/history"
 	"trun/internal/outcome"
@@ -48,6 +47,7 @@ type round struct {
 	ended       remote.End
 	collected   remote.Collected
 	commit      string
+	sameCode    bool    // here: the code was the same as in the one that came from another machine
 	data        bool    // data came through a pipe that looked empty
 	startMark   bool    // the command got to start
 	met         *around // nil if it is not known, or it does not matter
@@ -91,7 +91,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 		p.end, p.used = time.Now(), p.ended.Used
 		e.ran(p)
 	}()
-	path := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
+	path := logPath(m.ID)
 	p.joined = e.reRegister(p, path, waits)
 	t, err := openTunnel(m.ID)
 	if err != nil {
@@ -105,7 +105,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	_ = c.Send(daemon.Msg{T: "phase", Phase: "copying", CmdFinal: p.cmd, Log: path})
 	var stdout, bad io.Writer = os.Stdout, os.Stderr
 	firstRun := e.isHeld(m.FirstRun)
-	if firstRun || e.crowded == nil && e.holdsHere() {
+	if firstRun || e.holdsHere() {
 		stdout, bad = e.hold(p)
 	}
 
@@ -238,6 +238,8 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			case p.err == nil:
 				if p.code, p.state = p.ended.Code, "failed"; p.code == 0 {
 					p.state = "ok"
+				} else if e.interrupted.Load() {
+					p.state = "cancelled"
 				}
 			}
 			return p

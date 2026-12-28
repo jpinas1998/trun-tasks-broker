@@ -348,7 +348,7 @@ func logs(a []string, _ bool) int {
 	if err != nil {
 		return failure(err)
 	}
-	defer f.Close()
+	defer func() { f.Close() }()
 	for {
 		finished := !r.Job.End.IsZero() // it is looked at before copying so as not to lose the end
 		if _, err := io.Copy(os.Stdout, f); err != nil || !follow || finished {
@@ -357,6 +357,11 @@ func logs(a []string, _ bool) int {
 		time.Sleep(300 * time.Millisecond)
 		if r, err = client.Ask(daemon.Msg{T: "job", ID: id}); err != nil {
 			return failure(err)
+		}
+		if n := daemon.Replaced(f); n != nil {
+			f.Close()
+			f = n
+			fmt.Fprintf(os.Stderr, "[trun] #%d is repeated: its output starts again\n", id)
 		}
 	}
 }

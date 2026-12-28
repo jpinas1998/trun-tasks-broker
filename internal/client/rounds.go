@@ -116,7 +116,7 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 	}
 	var alone <-chan time.Time
 	if e.crowded != nil {
-		alone = time.After(aloneWait)
+		alone = time.After(time.Until(e.aloneUntil)) // trund may have restarted meanwhile
 	}
 	reason := m.Reason
 	for {
@@ -153,10 +153,10 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 		case <-alone:
 			return m, finished, e.noGap(c, "there was no gap in "+text.Duration(aloneWait))
 		case <-limit:
-			if e.crowded != nil {
+			if e.exhausted = true; e.crowded != nil {
 				return m, finished, e.noGap(c, "there was no waiting time left")
 			}
-			if e.exhausted = true; e.earlier != nil { // there is no time to check it: the one there counts (R-29)
+			if e.earlier != nil { // there is no time to check it: the one there counts (R-29)
 				return m, finished, e.unchecked(c, "there was no waiting time left to repeat it here")
 			}
 			_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: ExitRetry, Job: e.gone()})
@@ -245,6 +245,9 @@ func (e *execution) afterAway(p *round) bool {
 	case p.state == "cancelled" || p.state == "timeout":
 		if v := e.notAlone(); v != nil {
 			v.collected.Discard()
+			if p.state == "cancelled" {
+				v.output.show() // it is the only whole one
+			}
 			e.settle(v, p, true)
 		}
 		if p.output.show(); p.collected.Error == nil {
@@ -253,7 +256,7 @@ func (e *execution) afterAway(p *round) bool {
 		return true
 	case p.data:
 		e.because(history.NotKnown)
-		e.ped.Here = "it receives data on standard input"
+		e.ped.Here, e.stdin.data = "it receives data on standard input", true
 		e.s.phase("notice", fields{"id": m.ID, "detail": e.ped.Here}, "↩ #%d %s: it runs here", m.ID, e.ped.Here)
 		return false
 	case errors.As(p.err, &here):
@@ -487,6 +490,9 @@ func (e *execution) unchecked(c *Connection, why string) int {
 // came out on another. end is false if it has to be repeated alone.
 func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits time.Duration) (code int, end bool) {
 	if !exists(e.argv[0], e.vars) {
+		if e.crowded != nil {
+			return e.noGap(c, e.argv[0]+" is no longer there"), true
+		}
 		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound, Job: &history.Job{Measures: e.measures(process.Used{})}})
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
@@ -494,9 +500,11 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 		e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
 		return ExitNotFound, true
 	}
-	equal, same := true, true
+	equal := true
+	var changed []string
+	var unknown error
 	if v := e.crowded; v != nil {
-		if same = !e.changedSince(v); v.admission.Last {
+		if changed, unknown = e.changedSince(v); v.admission.Last {
 			m.Last, m.Before = true, v.admission.Before
 		}
 	}
@@ -507,13 +515,14 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 		}
 	}
 	p := e.runHere(c, ch, m, waits)
+	p.sameCode = equal
 	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	e.look(p)
 	if v := e.crowded; v != nil {
 		if p.state == "cancelled" {
 			v.output.show()
 		}
-		e.settle(e.notAlone(), p, same)
+		e.settle(e.notAlone(), p, unknown == nil && e.sameCode(changed, p))
 	} else if why := e.suspicion(p); why == "" {
 		e.wentWell(p)
 	} else if e.repeatAlone(p, why) {
@@ -523,6 +532,12 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 	if v := e.earlier; v != nil {
 		e.compare(v, p, equal)
 	}
+	e.whyHere(m)
+	return e.finish(c, p), true
+}
+
+// whyHere says why it ran on this machine, if it was meant to leave.
+func (e *execution) whyHere(m daemon.Msg) {
 	if m.Last && e.class.LocalFallback == "warn" {
 		e.remark("Not equivalent: it ran here because no other machine could (%s).", m.Before)
 	}
@@ -534,7 +549,6 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 	} else if q.sayIt && !e.o.Local {
 		e.remark("It did not leave this machine: %s.", q.why)
 	}
-	return e.finish(c, p), true
 }
 
 func (p *round) show() {
@@ -669,7 +683,7 @@ func (e *execution) finish(c *Connection, p *round) int {
 		e.remarksFromAway(p)
 	}
 	end := daemon.Msg{T: "done", State: p.state, Exit: p.code, Tests: p.res, Job: e.doneCh(p)}
-	if !c.Terminate(end) {
+	if c == nil || !c.Terminate(end) {
 		defer p.note(end)
 	}
 	e.digest(p)

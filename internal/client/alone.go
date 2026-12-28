@@ -71,21 +71,36 @@ func (e *execution) holdsHere() bool {
 }
 
 // stdin is what is known of the standard input before running.
-type stdin struct{ data, quiet bool }
+type stdin struct {
+	data, quiet bool
+	written     time.Time // when the pipe was last written to
+}
 
 func lookStdin() stdin {
 	d, q := inputWithin(0)
-	return stdin{d, q}
+	return stdin{d, q, pipeWritten()}
 }
 
-// received says whether something may have come through the standard input: the second run would
-// no longer have it.
+// pipeWritten is when something was last put into the pipe of the standard input, whether or not
+// anybody has read it since; zero if it is not a pipe.
+func pipeWritten() time.Time {
+	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeNamedPipe != 0 {
+		return st.ModTime()
+	}
+	return time.Time{}
+}
+
+// received says whether something has come through the standard input: the second run would no
+// longer have it.
 func (s stdin) received() bool {
 	if s.data || !s.quiet {
 		return s.data
 	}
+	if !s.written.IsZero() {
+		return !pipeWritten().Equal(s.written)
+	}
 	d, q := inputWithin(0)
-	return d || !q // it was open and it is not any more: it may have brought something
+	return d || !q // a socket that was open and is not any more: it may have brought something
 }
 
 // Around is what the trund of this machine knows of what a job ran next to: one of its own, or that
@@ -121,7 +136,7 @@ func (e *execution) look(p *round) {
 	if len(p.met.with) == 0 && e.crowded == nil {
 		return
 	}
-	if f, err := os.Open(config.Path("logs", fmt.Sprintf("%d.log", p.admission.ID))); err == nil {
+	if f, err := os.Open(logPath(p.admission.ID)); err == nil {
 		p.met.signs = outcome.Signs(f)
 		f.Close()
 	}
@@ -152,12 +167,12 @@ func (e *execution) suspicion(p *round) string {
 // false if it cannot be repeated: then it is only said.
 func (e *execution) repeatAlone(p *round, why string) bool {
 	m := p.admission
-	if !e.mayRepeatAlone() || e.stdin.received() || p.output.spilled() {
+	if !e.mayRepeatAlone() || e.stdin.received() || e.typed.Load() || p.output.spilled() {
 		e.remark("It overlapped with %s, and %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
 		e.alone = history.Unchecked
 		return false
 	}
-	e.crowded, e.ped.Alone = p, true
+	e.crowded, e.ped.Alone, e.ped.Again, e.aloneUntil = p, true, true, time.Now().Add(aloneWait)
 	if p.away {
 		e.hostBefore, e.ped.Host = e.ped.Host, m.Key
 	} else if e.hereBefore = e.ped.Here; e.ped.Here == "" {
@@ -175,7 +190,7 @@ func (e *execution) notAlone() (v *round) {
 	if v = e.crowded; v == nil {
 		return nil
 	}
-	e.crowded, e.ped.Alone = nil, e.o.Alone
+	e.crowded, e.ped.Alone, e.ped.Again = nil, e.o.Alone, false
 	if v.away {
 		e.ped.Host = e.hostBefore
 	} else {
@@ -187,13 +202,17 @@ func (e *execution) notAlone() (v *round) {
 // noGap: it could not be repeated alone, and the last result counts (R-8).
 func (e *execution) noGap(c *Connection, why string) int {
 	p := e.notAlone()
-	if p.away {
-		e.putInto(p, true)
+	e.logBack(p.admission.ID)
+	if p.away && !e.putInto(p, true) { // it cannot be run again, and without its files it is no good
+		p.code, p.state = max(1, p.code), "failed"
 	}
 	p.output.show()
 	if v := e.earlier; v != nil {
 		v.collected.Discard()
-		e.compare(v, p, true)
+		e.compare(v, p, p.sameCode)
+	}
+	if !p.away {
+		e.whyHere(p.admission)
 	}
 	e.alone = history.Unchecked
 	e.remark("Unchecked: it overlapped with %s, and it could not be repeated alone: %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
@@ -203,6 +222,7 @@ func (e *execution) noGap(c *Connection, why string) int {
 // settle learns from having repeated alone, q, what had come out with others around, v (R-9). q always
 // counts.
 func (e *execution) settle(v, q *round, equal bool) {
+	_ = os.Remove(aside(v.admission.ID))
 	who, digest := v.met.names(), fmt.Sprintf("together %s and alone %s", v.went(), q.went())
 	x := &daemon.Together{ID: v.admission.ID, Before: true}
 	better, known, _ := e.betterHere(v, q)
@@ -234,7 +254,7 @@ func (e *execution) settle(v, q *round, equal bool) {
 		e.remark("Repeated alone: it clashed with %s (%s): %s. From now on they do not run at once on %s.", who, gone[0], digest, v.admission.Machine)
 	case better:
 		x.How, e.alone = daemon.Flaky, history.Flaky
-		e.remark("Repeated alone because it overlapped with %s: %s. There is no sign of a clash: it may be a flaky test.", who, digest)
+		e.remark("Repeated alone because it overlapped with %s: %s. Nothing says that it was because of them: it may be a flaky test.", who, digest)
 	case known:
 		x.How, e.alone = daemon.Same, history.SameAlone
 		e.remark("Repeated alone because it overlapped with %s: it comes out the same.", who)
@@ -252,9 +272,31 @@ func (e *execution) wentWell(p *round) {
 	}
 }
 
-// changedSince says whether the project has changed since a run began.
-func (e *execution) changedSince(p *round) bool {
+// changedSince are the files of the project that have changed since a run began.
+func (e *execution) changedSince(p *round) ([]string, error) {
 	return e.origin.ChangedSince(context.Background(), p.began, slices.Concat(e.reports, e.outputs, profile.Reports(e.argv, e.cwd, e.root)))
+}
+
+// sameCode says whether the project was the same in two runs here. before are the files that had
+// changed when the second one began: the ones that it writes again are not somebody's changes.
+func (e *execution) sameCode(before []string, second *round) bool {
+	if len(before) == 0 {
+		return true
+	}
+	written, err := e.changedSince(second)
+	return err == nil && !slices.ContainsFunc(before, func(f string) bool { return !slices.Contains(written, f) })
+}
+
+// aside is where the output of the first run waits while it is repeated alone: if it cannot be, it
+// is the one that counts, and `trun logs` has to show it (R-12).
+func aside(id int) string { return config.Path("logs", fmt.Sprintf("%d.first.log", id)) }
+
+func logPath(id int) string { return config.Path("logs", fmt.Sprintf("%d.log", id)) }
+
+func (e *execution) logBack(id int) {
+	if _, err := os.Stat(aside(id)); err == nil {
+		_ = os.Rename(aside(id), logPath(id))
+	}
 }
 
 // didNotRun says whether the other machine did not get to give a result.

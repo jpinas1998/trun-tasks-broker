@@ -117,6 +117,15 @@ var repeats = map[string]string{
 	history.NotKnown:    "it is not known",
 }
 
+// together is how a job in doubt after running next to another one of its project ended up.
+var together = map[string]string{
+	history.Clash:       "clashed: repeated alone, it goes better",
+	history.Flaky:       "go better alone, with no sign of a clash",
+	history.SameAlone:   "come out the same alone",
+	history.CodeChanged: "say nothing, because the code changed meanwhile",
+	history.Unchecked:   "left unchecked",
+}
+
 // say uses the words of a person if there are any: another machine may be ahead of this one.
 func say[K ~string](m map[K]string, k K) string { return cmp.Or(m[k], string(k)) }
 
@@ -190,6 +199,18 @@ func summary(s *history.Summary) string {
 	line("Sent", "%s%s", away(n), before(away))
 	for _, c := range n.RepeatedFor {
 		fmt.Fprintf(b, "  %-10s   %9d  %s\n", "", c.N, say(repeats, c.What))
+	}
+	doubt := func(p *history.Period) (n int) {
+		for _, c := range p.Alone {
+			n += c.N
+		}
+		return n
+	}
+	if doubt(n)+doubt(was) > 0 {
+		line("In doubt", "%d for having run next to another one of their project%s", doubt(n), before(func(p *history.Period) string { return strconv.Itoa(doubt(p)) }))
+	}
+	for _, c := range n.Alone {
+		fmt.Fprintf(b, "  %-10s   %9d  %s (%.1f %% of the jobs)\n", "", c.N, say(together, c.What), 100*float64(c.N)/float64(max(1, n.Jobs)))
 	}
 	line("--local", "%d%s", n.Local, before(func(p *history.Period) string { return strconv.Itoa(p.Local) }))
 	for _, c := range n.LocalReasons {

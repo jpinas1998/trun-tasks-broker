@@ -3,6 +3,7 @@
 package client
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -112,10 +113,13 @@ type execution struct {
 	crowded        *round // the one with others of its project around, that is being repeated alone (alone.go)
 	hostBefore     string // what the request said before that
 	hereBefore     string
+	aloneUntil     time.Time // when it stops waiting to be alone
 	stdin          stdin
-	alone          string // how it ended up, if it overlapped (0006)
-	earlier        *round // the one from another machine that is being checked here
-	pending        *round // the last one that could not run, in case there is no other
+	interrupted    atomic.Bool // Ctrl-C was typed in the command's terminal: trun gets no signal
+	typed          atomic.Bool // somebody has answered it there, as with pytest --pdb
+	alone          string      // how it ended up, if it overlapped (0006)
+	earlier        *round      // the one from another machine that is being checked here
+	pending        *round      // the last one that could not run, in case there is no other
 	relaunchedFrom string
 	repeatedFrom   string
 	fallback       string // why it ran here if it was meant to leave
@@ -543,7 +547,7 @@ func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, wa
 	e.s.phase("run", fields{"id": m.ID, "profile": e.class.Name, "machine": m.Machine, "cores": m.Cores, "os_limit": m.Limit.TextLine, "command_line": p.cmd},
 		"▶ #%d %s · %s · %s · %s · waited %s%s", m.ID, e.class.Name, m.Machine, text.Plural(m.Cores, "core", "cores"), m.Limit.TextLine, text.Duration(waits), changedCh)
 
-	path := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
+	path := logPath(m.ID)
 	reg, shut := e.openLog(path)
 	cancelJob := make(chan struct{})
 	p.joined = e.reRegister(p, path, waits)
@@ -676,6 +680,9 @@ func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan str
 				return code, state, used
 			case code == 0:
 				return code, "ok", used
+			case e.interrupted.Load():
+				proc.Terminate(p.Cmd.Process.Pid, 0)
+				return code, "cancelled", used
 			}
 			return code, "failed", used
 		case s := <-e.signalsOf:
@@ -693,6 +700,12 @@ func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan str
 
 func (e *execution) openLog(path string) (io.Writer, func()) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	// Another file, and not the same one emptied: whoever is following it can tell.
+	if e.crowded != nil {
+		_ = os.Rename(path, aside(e.crowded.admission.ID))
+	} else {
+		_ = os.Remove(path)
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return io.Discard, func() {}
@@ -706,7 +719,7 @@ var numbers = regexp.MustCompile(`[0-9]+`)
 // parse reads the end of the log: summaries always come at the end. The fingerprint is that of
 // the output without colours or numbers, which change from one time to another.
 func (e *execution) parse(id int) (r *outcome.Digest, fingerprint string) {
-	f, err := os.Open(config.Path("logs", fmt.Sprintf("%d.log", id)))
+	f, err := os.Open(logPath(id))
 	if err != nil {
 		return nil, ""
 	}
@@ -784,6 +797,9 @@ func (e *execution) digest(p *round) {
 // noDaemon runs locally with low priority when trund does not answer: trun must never leave an
 // agent blocked (RF-11, RNF-06).
 func (e *execution) noDaemon() int {
+	if e.crowded != nil { // nobody can say when it would be alone: what there is counts (0006, R-8)
+		return e.noGap(nil, "trund does not answer")
+	}
 	switch {
 	case e.o.Host != "" && e.ped.Here == "":
 		e.s.Error("DAEMON_UNAVAILABLE", "without trund it cannot be sent to "+e.o.Host)
@@ -792,14 +808,12 @@ func (e *execution) noDaemon() int {
 		e.s.Error(plan.NoFallback, "without trund it cannot be sent to another machine, and `local_fallback = \"forbid\"` does not let it run here")
 		return ExitRetry
 	}
-	if code := e.missingHere(); code != 0 {
-		return code
-	}
 	if e.earlier != nil {
 		e.earlier.collected.Discard()
 	}
-	if v := e.notAlone(); v != nil { // it runs again, without anybody saying who is around
-		v.collected.Discard()
+	if code := e.missingHere(); code != 0 {
+		e.earlier.show()
+		return code
 	}
 	n := max(1, min(e.requested(), e.cfg.CoresBudget(config.Logical())))
 	argv := e.final(n)
@@ -824,7 +838,7 @@ func (e *execution) noDaemon() int {
 	if err != nil {
 		t.ID = -os.Getpid()
 	}
-	t.Log = config.Path("logs", fmt.Sprintf("%d.log", t.ID))
+	t.Log = logPath(t.ID)
 	e.s.phase("run", fields{"id": t.ID, "profile": e.class.Name, "machine": t.Machine, "cores": n, "os_limit": l.TextLine, "command_line": t.CmdFinal},
 		"▶ #%d %s · %s · %s · %s · no queue", t.ID, e.class.Name, t.Machine, text.Plural(n, "core", "cores"), l.TextLine)
 	reg, shut := e.openLog(t.Log)
@@ -849,8 +863,18 @@ type keyboard struct {
 }
 
 // raw passes every key to the command, Ctrl-C included, until it is restored.
-func (e *execution) raw(a func([]byte)) (restore func()) {
+func (e *execution) raw(to func([]byte)) (restore func()) {
 	comesBack := process.RawMode()
+	e.interrupted.Store(false)
+	a := func(b []byte) {
+		if bytes.ContainsAny(b, "\x03\x1c") { // Ctrl-C and Ctrl-\: what fails after them is not repeated
+			e.interrupted.Store(true)
+		}
+		if b[0] != '\x1b' { // what starts like that is often the terminal itself, answering where the cursor is
+			e.typed.Store(true)
+		}
+		to(b)
+	}
 	e.keystrokes.a.Store(&a)
 	e.keystrokes.once.Do(func() {
 		go func() {

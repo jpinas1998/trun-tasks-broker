@@ -214,7 +214,12 @@ type terminal struct {
 
 func (e *pc) terminal(args ...string) *terminal {
 	e.t.Helper()
-	x := &terminal{t: e.t, c: e.cmd(args...), f: make(chan struct{})}
+	return e.onTerminal(e.cmd(args...))
+}
+
+func (e *pc) onTerminal(c *exec.Cmd) *terminal {
+	e.t.Helper()
+	x := &terminal{t: e.t, c: c, f: make(chan struct{})}
 	x.c.Env = append(x.c.Env, "NO_COLOR=1", "TERM=xterm")
 	p, err := pty.StartWithSize(x.c, &pty.Winsize{Rows: 40, Cols: 160})
 	if err != nil {

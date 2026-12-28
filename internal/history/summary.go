@@ -39,7 +39,8 @@ type Period struct {
 	Away         int     `json:"away"` // the ones another machine was given
 	Repeated     int     `json:"repeated"`
 	RepeatedFor  []Count `json:"repeated_for"`
-	Local        int     `json:"local"` // with --local
+	Alone        []Count `json:"alone,omitempty"` // how the ones in doubt after running next to another of their project ended up (0006)
+	Local        int     `json:"local"`           // with --local
 	LocalReasons []Count `json:"local_reasons"`
 	CPUUsedH     float64 `json:"cpu_used_h"`
 	CPUInvalidH  float64 `json:"cpu_invalid_h"` // of what did not count
@@ -220,7 +221,7 @@ func (x *Material) period(ts []Job, queued int) Period {
 	p := Period{Jobs: len(ts), Queued: queued}
 	var waits []time.Duration
 	causes, room := shares{}, shares{}
-	repeated, local := map[string]int{}, map[string]int{}
+	repeated, local, alone := map[string]int{}, map[string]int{}, map[string]int{}
 	for i := range ts {
 		t := &ts[i]
 		m := t.Measures
@@ -240,6 +241,9 @@ func (x *Material) period(ts []Job, queued int) Period {
 			p.Repeated++
 			repeated[m.RepeatedFor]++
 		}
+		if m.Alone != "" {
+			alone[m.Alone]++
+		}
 		if m.LocalReason != nil {
 			p.Local++
 			local[*m.LocalReason]++
@@ -250,7 +254,7 @@ func (x *Material) period(ts []Job, queued int) Period {
 	slices.Sort(waits)
 	p.WaitP50S, p.WaitP95S, p.WaitMaxS = quantile(waits, 0.5).Seconds(), quantile(waits, 0.95).Seconds(), quantile(waits, 1).Seconds()
 	p.Causes, p.WithRoom = causes.sorted(), room.sorted()
-	p.RepeatedFor, p.LocalReasons = counts(repeated, len(repeated)), counts(local, 3)
+	p.RepeatedFor, p.LocalReasons, p.Alone = counts(repeated, len(repeated)), counts(local, 3), counts(alone, len(alone))
 	return p
 }
 
