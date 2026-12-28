@@ -553,7 +553,7 @@ func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, wa
 	p.joined = e.reRegister(p, path, waits)
 	conn := &conn{c: c, ch: ch, request: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
 	var stdout, stderr io.Writer = os.Stdout, os.Stderr
-	if e.crowded == nil && e.holdsHere() {
+	if e.holdsHere() { // also when repeated: if it is cancelled, the first one is shown
 		stdout, stderr = e.hold(p)
 		e.saysHeld(m.ID)
 	}
@@ -647,7 +647,14 @@ func live(log io.Writer) channels { return channels{os.Stdout, os.Stderr, log} }
 func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan struct{}, onStart func(int)) (code int, state string, used process.Used) {
 	restore := func() {}
 	defer func() { restore() }()
-	p, err := process.Spawn(process.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: os.Stdin,
+	input := os.Stdin
+	if e.crowded != nil && e.stdin.unknown() {
+		if f, err := os.Open(os.DevNull); err == nil {
+			defer f.Close()
+			input = f
+		}
+	}
+	p, err := process.Spawn(process.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: input,
 		Output: io.MultiWriter(to.stdout, mute{to.log}), Error: io.MultiWriter(to.stderr, mute{to.log})})
 	if err != nil {
 		e.s.Error("COMMAND_NOT_FOUND", err.Error())

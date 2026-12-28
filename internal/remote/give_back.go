@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 
 	_ "modernc.org/sqlite"
@@ -264,6 +266,12 @@ func Look(root string, patterns []string) Before {
 	return a
 }
 
+// The folders where this process keeps what comes back.
+var (
+	kept atomic.Int64
+	ours sync.Map
+)
+
 // collect keeps apart what comes back. tracked says which files git tracks: they are not
 // touched.
 func collect(root string, roots []string, whole bool, before Before, stillGoing func([]string) ([]string, error), r io.Reader) (collected Collected, err error) {
@@ -294,12 +302,17 @@ func collect(root string, roots []string, whole bool, before Before, stillGoing 
 	defer base.Close()
 	remains, _ := filepath.Glob(filepath.Join(literalGlob(root), ".trun-[0-9]*"))
 	for _, x := range remains { // what one that died halfway may have left
-		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(x), ".trun-"))
-		if err == nil && (n == os.Getpid() || syscall.Kill(n, 0) == syscall.ESRCH) {
-			_ = base.RemoveAll(filepath.Base(x))
+		name := filepath.Base(x)
+		pid, _, _ := strings.Cut(strings.TrimPrefix(name, ".trun-"), "-")
+		n, err := strconv.Atoi(pid)
+		_, own := ours.Load(name)
+		if err == nil && !own && (n == os.Getpid() || syscall.Kill(n, 0) == syscall.ESRCH) {
+			_ = base.RemoveAll(name)
 		}
 	}
-	collected.apart = fmt.Sprintf(".trun-%d", os.Getpid())
+	// One of its own each time: a job that is repeated has two until it is known which one counts.
+	collected.apart = fmt.Sprintf(".trun-%d-%d", os.Getpid(), kept.Add(1))
+	ours.Store(collected.apart, true)
 	if err := base.Mkdir(collected.apart, 0o700); err != nil {
 		return collected, err
 	}

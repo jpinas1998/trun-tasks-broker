@@ -432,7 +432,7 @@ As in "Diseño". What is not seen there:
   count is held in memory, up to 32 MB; beyond that it is released, and it says so.
 - What each machine knows of each project (what has passed there, skipped tests, marks and reason) lives in
   `internal/daemon/learned.go` and travels with its state. A mark also goes if what failed there now works.
-- What comes back waits in `.trun-<pid>/`, in the project and outside git, until it is known to count; what a dead trun
+- What comes back waits in `.trun-<pid>-<n>/`, in the project and outside git, until it is known to count; what a dead trun
   left behind is cleaned up by itself.
 - The header of each job and `trun --dry-run` say why it did not go to the first on your list.
 - A job waits up to 5 s for the previous one of its folder to close on its machine, instead of going to another.

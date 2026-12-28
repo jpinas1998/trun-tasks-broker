@@ -77,8 +77,9 @@ type stdin struct {
 }
 
 func lookStdin() stdin {
+	w := pipeWritten() // before looking, so that nothing gets in between
 	d, q := inputWithin(0)
-	return stdin{d, q, pipeWritten()}
+	return stdin{d, q, w}
 }
 
 // pipeWritten is when something was last put into the pipe of the standard input, whether or not
@@ -102,6 +103,10 @@ func (s stdin) received() bool {
 	d, q := inputWithin(0)
 	return d || !q // a socket that was open and is not any more: it may have brought something
 }
+
+// unknown: an open socket, which is what Node gives as a pipe, does not say whether it has brought
+// anything. The command is repeated with nothing to read, instead of waiting for what it already read.
+func (s stdin) unknown() bool { return s.quiet && s.written.IsZero() }
 
 // Around is what the trund of this machine knows of what a job ran next to: one of its own, or that
 // of the machine with that key.
@@ -217,6 +222,15 @@ func (e *execution) noGap(c *Connection, why string) int {
 	e.alone = history.Unchecked
 	e.remark("Unchecked: it overlapped with %s, and it could not be repeated alone: %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
 	return e.finish(c, p)
+}
+
+// cancelledAlone: the first run is the only whole one, and it is what is shown.
+func (e *execution) cancelledAlone(v, p *round) {
+	e.logBack(v.admission.ID)
+	if v.output != nil {
+		v.output.show()
+		p.output = nil
+	}
 }
 
 // settle learns from having repeated alone, q, what had come out with others around, v (R-9). q always

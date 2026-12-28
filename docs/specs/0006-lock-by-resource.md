@@ -266,7 +266,7 @@ Settings and what is seen:
 | CA-9 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
 | CA-10 | `e2e/clash_test.go`, `e2e/clash_more_test.go` and `internal/daemon/overlaps_test.go` |
 | CA-11 | `e2e/clash_test.go` |
-| CA-12 | `e2e/clash_test.go` |
+| CA-12 | `e2e/clash_test.go` and `e2e/clash_more_test.go` |
 | CA-13 | `e2e/clash_test.go` and `e2e/clash_more_test.go` |
 | CA-14 | `e2e/clash_test.go` |
 | CA-15 | `internal/plan/share_test.go`, `internal/daemon/overlaps_test.go`, `e2e/clash_test.go` and `e2e/clash_more_test.go` |
@@ -378,6 +378,9 @@ None.
 - **D-26** (al programar) What of the turn when the machine that keeps it restarts? → It is lost and asked for again: the one that waits asks every few seconds (R-6).
   - Por qué: storing it would be one more thing on disk, for a wait of seconds.
   - Otras opciones: B) store it.
+- **D-27** (al programar) What if its input is a socket that stays open, which is what Node gives? → It is repeated, with nothing to read (R-11).
+  - Por qué: a socket does not say whether it brought anything. Almost no test reads its input, and waiting for what was already read would hang it.
+  - Otras opciones: B) not repeat it: every job launched by an agent made with Node would be left "unchecked".
 
 ## Solución
 

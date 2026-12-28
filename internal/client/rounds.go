@@ -246,7 +246,7 @@ func (e *execution) afterAway(p *round) bool {
 		if v := e.notAlone(); v != nil {
 			v.collected.Discard()
 			if p.state == "cancelled" {
-				v.output.show() // it is the only whole one
+				e.cancelledAlone(v, p)
 			}
 			e.settle(v, p, true)
 		}
@@ -518,9 +518,10 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 	p.sameCode = equal
 	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	e.look(p)
+	stopped := e.crowded != nil && p.state == "cancelled"
 	if v := e.crowded; v != nil {
-		if p.state == "cancelled" {
-			v.output.show()
+		if stopped {
+			e.cancelledAlone(v, p)
 		}
 		e.settle(e.notAlone(), p, unknown == nil && e.sameCode(changed, p))
 	} else if why := e.suspicion(p); why == "" {
@@ -529,7 +530,7 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 		return 0, false
 	}
 	p.output.show()
-	if v := e.earlier; v != nil {
+	if v := e.earlier; v != nil && !stopped {
 		e.compare(v, p, equal)
 	}
 	e.whyHere(m)

@@ -235,6 +235,9 @@ func follow(ctx context.Context, path string, since int64, goOn func() bool) (io
 	if err != nil {
 		return nil, err
 	}
+	if st, err := f.Stat(); err == nil && since > st.Size() { // it has started again since it was read
+		since = 0
+	}
 	if _, err := f.Seek(since, io.SeekStart); err != nil {
 		f.Close()
 		return nil, err

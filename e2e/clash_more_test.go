@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -264,4 +265,108 @@ func TestClashWhatChanged(t *testing.T) {
 	repeated("types and a test", 1, func() {}, "Repeated alone", "sh", "-c", "tsc --noEmit; jest")
 	repeated("it writes a file of its own", 0, func() {}, "may be a flaky test", "pytest")
 	repeated("a file is deleted", 0, func() { os.Remove(filepath.Join(d, "jest.sh")) }, "The code changed between the two", "pytest")
+}
+
+// R-11: what Node gives as a pipe is a socket, and it does not say whether it brought anything. The
+// second run has nothing to read, instead of waiting for what the first one already read.
+func TestClashSocket(t *testing.T) {
+	t.Parallel()
+	e, q := overlapping(t), t.TempDir()
+	e.clones(map[string]string{"vitest.sh": holding(q), "pytest.sh": "echo x >> " + q + "/runs\nread a; " + failing}, "one", "two")
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w := os.NewFile(uintptr(fds[0]), "r"), os.NewFile(uintptr(fds[1]), "w")
+	defer w.Close()
+	syscall.CloseOnExec(fds[1])
+	e.around(q, "one", func() {
+		x := e.en("two", "--cores", "1", "pytest")
+		x.Stdin = r
+		l := e.starts(x)
+		e.runs("the first run", q+"/runs")
+		w.Write([]byte("yes\n"))
+		e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+		e.write(q+"/go", "")
+		l.ends(t).es(t, "repeated", 1, "it comes out the same")
+	})
+}
+
+// twoOf are two clones of a project of a, with fake runners, and around is one of them running.
+func twoOf(a *pc, name string, files map[string]string) {
+	for _, n := range []string{"-1", "-2"} {
+		a.git(a.project(name+n, files), "remote", "add", "origin", "https://github.com/acme/"+name+".git")
+	}
+}
+
+// remoteAround launches args in the second clone while the first one holds on, and lets both go on
+// once it waits to be repeated.
+func (e *pc) remoteAround(q, name string, holder, args []string, meanwhile func(*exec.Cmd)) output {
+	e.t.Helper()
+	for _, f := range []string{"/hold", "/go", "/second"} {
+		os.Remove(q + f)
+	}
+	h := e.starts(e.en(name+"-1", append(holder, "--cores", "1", "vitest", "run")...))
+	e.runs("the other one", q+"/hold")
+	x := e.en(name+"-2", args...)
+	r := e.starts(x)
+	e.until("it waits to be repeated", 30*time.Second, func() bool { return len(e.state().Queue) == 1 })
+	e.write(q+"/go", "")
+	if meanwhile != nil {
+		meanwhile(x)
+	}
+	o := r.ends(e.t)
+	h.ends(e.t)
+	return o
+}
+
+// CA-12 (0006): what comes back from another machine is that of the run that counts.
+func TestRemoteClashFiles(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	for _, e := range c.eq {
+		e.program("vitest", `exec sh ./vitest.sh "$@"`)
+	}
+	q := t.TempDir()
+	for name, exit := range map[string]string{"passes": "0", "fails": "1"} {
+		twoOf(a, name, map[string]string{".gitignore": ".next\nnext-env.d.ts\n", "vitest.sh": holding(q),
+			"next.sh": "mkdir -p .next; [ -e " + q + "/go ] || { echo first > .next/who; echo EADDRINUSE; exit " + exit + "; }; echo second > .next/who; echo fine\n"})
+		d := filepath.Join(a.dir, name+"-2")
+		a.write(filepath.Join(d, ".next", "who"), "old\n")
+		a.remoteAround(q, name, []string{"--host", "b"}, []string{"--host", "b", "--cores", "1", "next", "build"}, nil).es(t, name, 0, "Repeated alone")
+		if s := reads(filepath.Join(d, ".next", "who")); s != "second\n" {
+			t.Errorf("%s: what came back is %q", name, s)
+		}
+		if m, _ := filepath.Glob(filepath.Join(d, ".trun-*")); len(m) > 0 {
+			t.Errorf("%s: left behind: %v", name, m)
+		}
+	}
+}
+
+// R-12: if the second run is cancelled, only the first one is shown, which is whole.
+func TestRemoteClashCancelled(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	for _, e := range c.eq {
+		e.program("vitest", `exec sh ./vitest.sh "$@"`)
+	}
+	q := t.TempDir()
+	second := "[ -e " + q + "/go ] && { echo halfway; echo in > " + q + "/second; while :; do sleep 0.05; done; }\n"
+	first := "echo whole; echo EADDRINUSE; echo '2 failed in 0.01s'; exit 1\n"
+	twoOf(a, "there", map[string]string{"vitest.sh": holding(q), "pytest.sh": second + first})
+	twoOf(a, "both", map[string]string{"vitest.sh": holding(q), "pytest.sh": "[ $MACHINE = b ] && { echo from b; echo '1 failed in 0.01s'; exit 1; }\n" + second + first})
+	stop := func(x *exec.Cmd) {
+		a.runs("the second run", q+"/second")
+		time.Sleep(200 * time.Millisecond)
+		_ = x.Process.Signal(syscall.SIGINT)
+	}
+	for name, where := range map[string][]string{"there": {"--host", "b"}, "both": {}} {
+		holder := where
+		if len(where) == 0 {
+			holder = []string{"--local", "--reason", "the test"}
+		}
+		if r := a.remoteAround(q, name, holder, append(where, "--cores", "1", "pytest"), stop); r.code != 130 || r.out != "whole\nEADDRINUSE\n2 failed in 0.01s\n" {
+			t.Errorf("%s: exit %d\n%s\n%s", name, r.code, r.out, r.err)
+		}
+	}
 }
