@@ -28,6 +28,7 @@ func (e *execution) enqueue() int {
 	if code := e.greet(); code != 0 {
 		return code
 	}
+	e.stdin = lookStdin()
 	for {
 		c, m, err := (*Connection)(nil), daemon.Msg{}, e.noTrund
 		if err == nil {
@@ -62,9 +63,11 @@ const (
 // rounds takes the job to its result. finished is false if trund was lost.
 func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 	ch := listen(c)
+	first := m
 	for {
 		t0 := time.Now()
-		m, q, code := e.await(c, ch, m)
+		m, q, code := e.await(c, ch, first)
+		first = daemon.Msg{} // in the next round it would be taken for a new turn
 		waits := time.Since(t0)
 		e.waited += waits
 		switch q {
@@ -86,11 +89,18 @@ func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 			e.s.phase("notice", fields{"id": m.ID, "detail": m.Notice}, "⚠ %s", m.Notice)
 		}
 		if !m.Away {
-			return e.here(c, ch, m, waits), true
-		}
-		p := e.runAway(c, ch, m, waits)
-		if e.afterAway(p) {
-			return e.finish(c, p), true
+			if code, end := e.here(c, &ch, m, waits); end {
+				return code, true
+			}
+		} else {
+			p := e.runAway(c, ch, m, waits)
+			if e.crowded != nil && p.didNotRun() { // it was being repeated alone: what there was counts
+				p.collected.Discard()
+				return e.noGap(c, m.Machine+" could not run it again"), true
+			}
+			if e.afterAway(p) {
+				return e.finish(c, p), true
+			}
 		}
 		if e.lost || c.Send(daemon.Msg{T: "again", Request: &e.ped}) != nil {
 			return 0, false
@@ -103,6 +113,10 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 	var limit <-chan time.Time
 	if e.o.MaxWait >= 0 { // it only counts what it waits, not what it runs
 		limit = time.After(max(0, e.o.MaxWait-e.waited))
+	}
+	var alone <-chan time.Time
+	if e.crowded != nil {
+		alone = time.After(aloneWait)
 	}
 	reason := m.Reason
 	for {
@@ -136,7 +150,12 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 				return m, lost, 0
 			}
 			m = r.m
+		case <-alone:
+			return m, finished, e.noGap(c, "there was no gap in "+text.Duration(aloneWait))
 		case <-limit:
+			if e.crowded != nil {
+				return m, finished, e.noGap(c, "there was no waiting time left")
+			}
 			if e.exhausted = true; e.earlier != nil { // there is no time to check it: the one there counts (R-29)
 				return m, finished, e.unchecked(c, "there was no waiting time left to repeat it here")
 			}
@@ -153,7 +172,11 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 // out on the other machine is shown (R-31).
 func (e *execution) giveUp(c *Connection, state string, code int) int {
 	_ = c.Send(daemon.Msg{T: "done", State: state, Exit: code, Job: e.gone()})
-	if e.earlier != nil {
+	if v := e.crowded; v != nil {
+		v.collected.Discard()
+		v.output.show()
+		e.s.phase("notice", fields{"id": e.id, "checked": false}, "  what is above overlapped with %s and was never repeated alone", v.met.names())
+	} else if e.earlier != nil {
 		e.earlier.collected.Discard()
 		e.earlier.output.show()
 		e.s.phase("notice", fields{"id": e.id, "checked": false}, "  what is above comes from %s and was never checked here", e.earlier.admission.Machine)
@@ -171,7 +194,7 @@ func (e *execution) ran(p *round) {
 // measures is what the daemon does not know of the job. valid is what the execution that counts
 // used.
 func (e *execution) measures(valid process.Used) *history.Measures {
-	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor}
+	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor, Alone: e.alone}
 	if e.o.Local {
 		m.LocalReason = &e.ped.LocalReason
 	}
@@ -220,6 +243,10 @@ func (e *execution) afterAway(p *round) bool {
 	var here remote.ErrHere
 	switch {
 	case p.state == "cancelled" || p.state == "timeout":
+		if v := e.notAlone(); v != nil {
+			v.collected.Discard()
+			e.settle(v, p, true)
+		}
 		if p.output.show(); p.collected.Error == nil {
 			_ = p.collected.Put()
 		}
@@ -246,8 +273,21 @@ func (e *execution) afterAway(p *round) bool {
 	}
 	p.res, p.fingerprint = e.parse(p.admission.ID)
 	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
+	e.look(p)
+	wasAlone := e.crowded != nil
+	if v := e.notAlone(); v != nil {
+		v.collected.Discard()
+		e.settle(v, p, v.commit == p.commit)
+	}
 	doubt := e.doubt(p)
 	holds := doubt == "" || !e.canRepeat() // if it is going to be repeated, nothing is put in the project
+	if holds && !wasAlone {
+		if why := e.suspicion(p); why == "" {
+			e.wentWell(p)
+		} else if e.repeatAlone(p, why) {
+			return false
+		}
+	}
 	if !e.putInto(p, holds) {
 		return false
 	}
@@ -255,7 +295,7 @@ func (e *execution) afterAway(p *round) bool {
 		if doubt != "" {
 			e.remark("First time on %s, unchecked: %s.", m.Machine, doubt)
 		} else if p.state == "ok" {
-			e.note(daemon.Learned{Peer: m.Key, Good: true, Skipped: trial(p).Skipped, Uses: e.uses()})
+			e.note(daemon.Learned{Peer: m.Key, Good: true, Skipped: trial(p).Skipped, Uses: e.programs()})
 		}
 		p.output.show()
 		return true
@@ -408,6 +448,9 @@ func (e *execution) avoid(key, reason string) {
 
 // noRoom: no machine is going to be able to do the job.
 func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
+	if e.crowded != nil {
+		return e.noGap(c, m.Reason)
+	}
 	if e.earlier != nil { // this machine cannot check it (R-29)
 		return e.unchecked(c, m.Reason)
 	}
@@ -441,17 +484,22 @@ func (e *execution) unchecked(c *Connection, why string) int {
 }
 
 // here runs on this machine: because it is its turn, because nothing else can or to check what
-// came out on another.
-func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) int {
+// came out on another. end is false if it has to be repeated alone.
+func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits time.Duration) (code int, end bool) {
 	if !exists(e.argv[0], e.vars) {
 		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound, Job: &history.Job{Measures: e.measures(process.Used{})}})
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
 		}
 		e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
-		return ExitNotFound
+		return ExitNotFound, true
 	}
-	equal := true
+	equal, same := true, true
+	if v := e.crowded; v != nil {
+		if same = !e.changedSince(v); v.admission.Last {
+			m.Last, m.Before = true, v.admission.Before
+		}
+	}
 	if v := e.earlier; v != nil {
 		v.collected.Discard() // what came from there is not mixed with what is here
 		if f, err := e.origin.TakeSnapshot(context.Background()); err == nil {
@@ -460,6 +508,18 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 	}
 	p := e.runHere(c, ch, m, waits)
 	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
+	e.look(p)
+	if v := e.crowded; v != nil {
+		if p.state == "cancelled" {
+			v.output.show()
+		}
+		e.settle(e.notAlone(), p, same)
+	} else if why := e.suspicion(p); why == "" {
+		e.wentWell(p)
+	} else if e.repeatAlone(p, why) {
+		return 0, false
+	}
+	p.output.show()
 	if v := e.earlier; v != nil {
 		e.compare(v, p, equal)
 	}
@@ -474,7 +534,7 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 	} else if q.sayIt && !e.o.Local {
 		e.remark("It did not leave this machine: %s.", q.why)
 	}
-	return e.finish(c, p)
+	return e.finish(c, p), true
 }
 
 func (p *round) show() {
@@ -493,24 +553,11 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.remark("What came from %s was never checked here.", where)
 		return
 	}
-	good := daemon.Learned{Peer: there.admission.Key, Good: true, Uses: e.uses()}
+	good := daemon.Learned{Peer: there.admission.Key, Good: true, Uses: e.programs()}
 	if there.res != nil {
 		good.Skipped = there.res.Skipped
 	}
-	what := func(p *round) string {
-		switch {
-		case p.state == "timeout":
-			return "it runs out of time"
-		case p.res != nil && p.res.Failed > 0:
-			return "it fails " + text.Plural(p.res.Failed, "test", "tests")
-		case p.code != 0:
-			return fmt.Sprintf("it exits %d", p.code)
-		case p.res != nil && p.res.Skipped > 0:
-			return fmt.Sprintf("it passes, with %s", text.Plural(p.res.Skipped, "skipped test", "skipped tests"))
-		}
-		return "it passes"
-	}
-	digest := fmt.Sprintf("there %s and here %s", what(there), what(here))
+	digest := fmt.Sprintf("there %s and here %s", there.went(), here.went())
 	better, knowledge, stays := e.betterHere(there, here)
 	switch {
 	case stays != "" && here.state == "ok":
@@ -522,6 +569,10 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.remark("Repeated here: %s.", digest)
 	case !knowledge:
 		e.remark("Repeated here: %s, and it is not known whether it is for the same reason. Next time it is checked again.", digest)
+	case better && there.met != nil && len(there.met.with) > 0 && there.met.sign() != "": // the overlap is to blame, and not the machine (0006, R-10)
+		why, e.alone = history.NotKnown, history.Clash
+		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
+		e.remark("Repeated here: %s. There it clashed with %s (%s): from now on they do not run at once on %s.", digest, there.met.names(), there.met.sign(), where)
 	case better:
 		if why = history.WorseThere; there.state != "ok" && notLoaded(e.class.Runner, there.res) {
 			why = history.NotLoaded
@@ -599,8 +650,8 @@ func (e *execution) betterHere(there, here *round) (better, knowledge bool, stay
 	return b.Failed < a.Failed, true, ""
 }
 
-// uses are the programs of the command, to remove the mark that one was missing.
-func (e *execution) uses() []string {
+// programs are the ones of the command, to remove the mark that one was missing.
+func (e *execution) programs() []string {
 	return append(slices.Clone(e.ped.Tools), filepath.Base(e.argv[0]))
 }
 

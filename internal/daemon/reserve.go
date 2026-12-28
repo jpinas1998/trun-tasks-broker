@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"trun/internal/config"
 	"trun/internal/group"
 	"trun/internal/link"
 	"trun/internal/plan"
@@ -37,6 +38,8 @@ type givesRoom struct {
 
 	Cause plan.Wait   `json:"cause,omitzero"` // why not (0005, R-4)
 	Held  []plan.Wait `json:"held,omitempty"` // how long the request was held, by cause
+
+	Uses []string `json:"uses,omitempty"` // what it shares there, with the variables of that machine
 }
 
 // seenFrom names the jobs in an answer as this machine does: the other one leaves out the
@@ -57,8 +60,11 @@ func (d *Daemon) reserve(t *job, key string) {
 	d.mu.Lock()
 	p, id := *t.request, t.reg.ID
 	p.Folder = d.network.Self() + ":" + p.Folder // the same path on two machines is two folders
+	p.UsualMS = t.plan.Usual.Milliseconds()
+	p.Mode, p.Max = t.plan.Mode, t.plan.Max // the setting may have changed while it waited
 	x := asksRoom{Request: &p, RunningJob: RunningJob{ID: id, Project: p.Project, Folder: p.Folder, Repo: t.reg.Repo, Worktree: t.reg.Worktree,
-		Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal}}
+		Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Writes: t.plan.Writes, Kind: t.plan.Kind,
+		Toml: p.Toml, UsualMS: t.plan.Usual.Milliseconds()}}
 	for n, o := range d.jobs {
 		if n != id && o.plan.Machine == key && (o.alive != nil || o.plan.Reserving) {
 			x.Alive = append(x.Alive, n)
@@ -113,10 +119,14 @@ func (d *Daemon) reserve(t *job, key string) {
 		return
 	}
 	d.plan.Confirm(t.plan, r.Cores, r.Held, now)
+	t.plan.Uses = r.Uses
 	t.alive = e.Live()
 	d.admit(t, m, system.Limit{TextLine: r.Limit}, e.Network, r.FirstRun)
 	d.evaluate()
 }
+
+// NoGap: it is not worth waiting to run alone (0006, R-8).
+const NoGap = "NO_GAP"
 
 // admit tells whoever launched it. With d.mu held.
 func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string, firstRun *FirstRun) {
@@ -170,9 +180,22 @@ func (t *job) release() {
 // again gives back to the queue a job that had already left: it was cut off, something was
 // missing there or it has to be checked here. With d.mu held.
 func (d *Daemon) again(t *job, p *Request) {
+	if p.Alone { // it ran with others of its project around it, and is repeated alone (0006, R-8)
+		m := d.local
+		if x := d.plan.Machine(p.Host); x != nil && p.Here == "" {
+			m = x
+		}
+		if why := d.noGap(t.plan, m); why != "" {
+			t.release()
+			t.cx.send(Msg{T: "none", ID: t.reg.ID, Code: NoGap, Reason: why})
+			return
+		}
+	}
 	t.release()
 	t.request, t.pid = p, 0
 	p.putInto(t.plan)
+	d.cap(t.plan)
+	t.plan.Usual = d.usual(p)
 	t.reg.State, t.position, t.ranUntil = "queued", -1, time.Now()
 	d.plan.Requeue(t.plan)
 	d.save(t)
@@ -183,7 +206,7 @@ func (d *Daemon) again(t *job, p *Request) {
 // setMachines passes the planner the last thing known about each machine, in the group's order.
 // With d.mu held.
 func (d *Daemon) setMachines() {
-	d.local.Marks = d.knowledge.Marks
+	d.local.Marks, d.local.FreeRAM, d.local.Apart = d.knowledge.Marks, freeRAM(), apartOnes(d.knowledge.keptApart(time.Now()))
 	d.plan.Waits = time.Duration(d.cfg.Admission.MachineWaitS * float64(time.Second))
 	if d.network == nil {
 		return
@@ -193,7 +216,7 @@ func (d *Daemon) setMachines() {
 	for _, e := range d.machines() {
 		m := d.plan.Machine(e.Key)
 		if m == nil {
-			m = &plan.Machine{Key: e.Key}
+			m = &plan.Machine{Key: e.Key, FreeRAM: -1} // it says so itself when it is asked for room
 			d.plan.Add(m)
 		}
 		m.Name, m.SwitchedOff = e.Name, !e.Use
@@ -201,7 +224,7 @@ func (d *Daemon) setMachines() {
 		if e.Self {
 			continue
 		}
-		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capabilities(e.Capabilities)
+		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities, m.Apart = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capabilities(e.Capabilities), apartOnes(e.Apart)
 		m.Offline = false
 		switch e.State {
 		case Down:
@@ -212,11 +235,28 @@ func (d *Daemon) setMachines() {
 		m.Guests = nil
 		for _, c := range e.RunningJobs {
 			if c.Origin != d.local.Key { // the ones from here are already counted
-				m.Guests = append(m.Guests, &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores})
+				m.Guests = append(m.Guests, c.job())
 			}
 		}
 	}
 	d.plan.Machines = ms
+}
+
+// freeRAM is the % of the memory that is available, looked at when it is asked (0006, R-13);
+// negative if it is not known.
+func freeRAM() float64 {
+	total, used := system.Memory()
+	if total <= 0 {
+		return -1
+	}
+	return 100 * float64(total-used) / float64(total)
+}
+
+// cap puts the common setting on a job whose project does not have its own (0006, R-15).
+func (d *Daemon) cap(t *plan.Job) {
+	if !t.OwnMode {
+		t.Mode, t.Max, _ = config.Concurrency(d.cfg.Admission.Concurrency)
+	}
 }
 
 // tellOthers tells the others that something has changed here, without waiting for the

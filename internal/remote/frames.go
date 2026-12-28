@@ -105,7 +105,8 @@ func (t *Pipe) Writer(kind byte) io.Writer { return writer{t, kind} }
 
 // HostInfo is what the machine that runs it provides.
 type HostInfo struct {
-	Peer    string       `json:"peer"` // key of whoever launches
+	Peer    string       `json:"peer"` // the folder of whoever launches
+	Key     string       `json:"key"`
 	Limit   system.Limit `json:"limit"`
 	Threads bool         `json:"threads"` // a single thread in the numeric libraries (RF-27)
 	Environ []string     `json:"environ"`
@@ -185,4 +186,6 @@ type End struct {
 	NoFallback   string   `json:"no_fallback,omitempty"`   // the command ended, but what it leaves could not be sent
 
 	Used process.Used `json:"used,omitzero"` // by the command, without the installation
+
+	Around json.RawMessage `json:"around,omitempty"` // what trund knows of the ones it ran next to (0006, R-7)
 }

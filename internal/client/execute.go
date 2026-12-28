@@ -55,6 +55,7 @@ type Options struct {
 	Local       bool
 	Reason      string // why --local (RF-08)
 	Host        string
+	Alone       bool // with no other job of its project on that machine
 	NoRewrite   bool
 	DryRun      bool
 	JSON        bool
@@ -85,6 +86,10 @@ type execution struct {
 	root     string
 	origin   mirror.Origin
 	taskName string
+	taskUses []string      // what the task says it uses; nil if it does not
+	usage    profile.Usage // where it is launched
+	away     profile.Usage // on another machine
+	use      *daemon.Use
 	repeats  bool // it can be launched twice: a test, a build, or a script that says so (R-25)
 	others   int  // how many other machines there are
 	ped      daemon.Request
@@ -104,6 +109,11 @@ type execution struct {
 	waited         time.Duration
 	cuttings       int
 	notHere        bool   // it could not be repeated here: something is missing
+	crowded        *round // the one with others of its project around, that is being repeated alone (alone.go)
+	hostBefore     string // what the request said before that
+	hereBefore     string
+	stdin          stdin
+	alone          string // how it ended up, if it overlapped (0006)
 	earlier        *round // the one from another machine that is being checked here
 	pending        *round // the last one that could not run, in case there is no other
 	relaunchedFrom string
@@ -249,7 +259,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 	if t.LocalFallback != "" {
 		e.class.LocalFallback = t.LocalFallback
 	}
-	e.requires = append(slices.Clone(e.requires), t.Requires...)
+	e.requires, e.taskUses = append(slices.Clone(e.requires), t.Requires...), t.Uses
 	return 0
 }
 
@@ -342,6 +352,9 @@ func (o Options) args() (r []string) {
 	if o.Host != "" {
 		r = append(r, "--host", o.Host)
 	}
+	if o.Alone {
+		r = append(r, "--alone")
+	}
 	if o.NoRewrite {
 		r = append(r, "--no-rewrite")
 	}
@@ -405,6 +418,11 @@ func (e *execution) dryRun() int {
 			mach = system.Name()
 		}
 	}
+	u := e.usage
+	if r.Away {
+		u = e.away
+	}
+	uses := e.shares(u)
 	limit := "those of that machine"
 	if r.Limit != nil {
 		limit = r.Limit.TextLine
@@ -420,10 +438,24 @@ func (e *execution) dryRun() int {
 		}
 	}
 	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores,
-		"os_limit": limit, "command_line": cmd, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
-		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d\n       limit     %s\n       command   %s\n       reason    %s%s",
-		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), r.Reason, extra)
+		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
+		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
+		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
 	return 0
+}
+
+// shares says what a command uses and where that comes from (0006, R-18).
+func (e *execution) shares(u profile.Usage) string {
+	s := "nothing in common with others of the project"
+	if slices.Contains(u.Resources, profile.Common) {
+		s = "what is common in the project"
+	} else if len(u.Resources) > 0 {
+		s = strings.Join(u.Resources, ", ")
+	}
+	if s += " (" + u.From + ")"; e.use.Writes {
+		s += ", and it writes in its folder"
+	}
+	return s
 }
 
 // nested: we are already inside an admitted job (RF-12).
@@ -444,7 +476,7 @@ func (e *execution) nested() int {
 			return ExitNotFound
 		}
 	}
-	code, _, _ := e.runCmd(argv, e.environ(id, n), io.Discard, nil, nil)
+	code, _, _ := e.runCmd(argv, e.environ(id, n), live(io.Discard), nil, nil)
 	return code
 }
 
@@ -467,7 +499,7 @@ func (e *execution) interactive() int {
 	e.s.phase("run", fields{"profile": e.class.Name, "os_limit": l.TextLine}, "▶ interactive · no queue · %s", l.TextLine)
 	signal.Reset()
 	if e.o.Timeout > 0 {
-		code, _, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
+		code, _, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), live(io.Discard), nil, nil)
 		return code
 	}
 	if err := process.ReplaceSelf(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars)); err != nil {
@@ -495,8 +527,9 @@ func listen(c *Connection) <-chan response {
 	return ch
 }
 
-// runHere runs on this machine a job that already has room.
-func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) *round {
+// runHere runs on this machine a job that already has room. If trund restarts, c and ch end up being
+// those of the new one.
+func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, waits time.Duration) *round {
 	argv := e.final(m.Cores)
 	p := &round{admission: m, began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
 	e.s.phase("admission", fields{"id": m.ID, "machine": m.Machine, "cores": m.Cores, "reason": m.Reason, "wait_ms": waits.Milliseconds()}, "")
@@ -514,11 +547,16 @@ func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, wai
 	reg, shut := e.openLog(path)
 	cancelJob := make(chan struct{})
 	p.joined = e.reRegister(p, path, waits)
-	conn := &conn{c: c, request: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
-	p.code, p.state, p.used = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), reg, cancelJob, func(pid int) {
+	conn := &conn{c: c, ch: ch, request: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
+	var stdout, stderr io.Writer = os.Stdout, os.Stderr
+	if e.crowded == nil && e.holdsHere() {
+		stdout, stderr = e.hold(p)
+		e.saysHeld(m.ID)
+	}
+	p.code, p.state, p.used = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), channels{stdout, stderr, reg}, cancelJob, func(pid int) {
 		_ = c.Send(daemon.Msg{T: "phase", Phase: "running", PID: pid, CmdFinal: p.cmd, Log: path})
 		conn.request.PID = pid
-		go conn.watch(ch)
+		go conn.watch()
 	})
 	p.end = time.Now()
 	e.ran(p)
@@ -542,20 +580,21 @@ func (e *execution) reRegister(p *round, path string, waits time.Duration) *daem
 // registers again.
 type conn struct {
 	c         *Connection
+	ch        *<-chan response
 	request   *daemon.Msg
 	cancelJob chan struct{}
 	end       chan struct{} // the command ended
-	released  chan struct{} // watch no longer uses c
+	released  chan struct{} // watch no longer uses c nor ch
 }
 
-func (l *conn) watch(ch <-chan response) {
+func (l *conn) watch() {
 	defer close(l.released)
 	warnedAt := false
 	for {
 		select {
 		case <-l.end:
 			return
-		case r := <-ch:
+		case r := <-*l.ch:
 			if r.err == nil {
 				if r.m.T == "cancel" && !warnedAt {
 					warnedAt = true
@@ -577,7 +616,7 @@ func (l *conn) watch(ch <-chan response) {
 			}
 			l.request.Adopt = true
 			if c.Send(*l.request) == nil {
-				*l.c, ch = *c, listen(c) // whoever launched it goes on with the same connection
+				*l.c, *l.ch = *c, listen(c) // whoever launched it goes on with the same connection
 				break
 			}
 			c.Close()
@@ -593,13 +632,19 @@ func (l *conn) shut() {
 	}
 }
 
+// channels is where the output of a command goes.
+type channels struct{ stdout, stderr, log io.Writer }
+
+// live shows it as it comes out.
+func live(log io.Writer) channels { return channels{os.Stdout, os.Stderr, log} }
+
 // runCmd launches the command and waits for it to end, attending to signals, timeout and
 // cancellation.
-func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan struct{}, onStart func(int)) (code int, state string, used process.Used) {
+func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan struct{}, onStart func(int)) (code int, state string, used process.Used) {
 	restore := func() {}
 	defer func() { restore() }()
 	p, err := process.Spawn(process.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: os.Stdin,
-		Output: io.MultiWriter(os.Stdout, mute{reg}), Error: io.MultiWriter(os.Stderr, mute{reg})})
+		Output: io.MultiWriter(to.stdout, mute{to.log}), Error: io.MultiWriter(to.stderr, mute{to.log})})
 	if err != nil {
 		e.s.Error("COMMAND_NOT_FOUND", err.Error())
 		return ExitNotFound, "failed", used
@@ -753,6 +798,9 @@ func (e *execution) noDaemon() int {
 	if e.earlier != nil {
 		e.earlier.collected.Discard()
 	}
+	if v := e.notAlone(); v != nil { // it runs again, without anybody saying who is around
+		v.collected.Discard()
+	}
 	n := max(1, min(e.requested(), e.cfg.CoresBudget(config.Logical())))
 	argv := e.final(n)
 	l := system.Limiting(e.cfg.OS, 0, n, os.Getpid())
@@ -780,7 +828,7 @@ func (e *execution) noDaemon() int {
 	e.s.phase("run", fields{"id": t.ID, "profile": e.class.Name, "machine": t.Machine, "cores": n, "os_limit": l.TextLine, "command_line": t.CmdFinal},
 		"▶ #%d %s · %s · %s · %s · no queue", t.ID, e.class.Name, t.Machine, text.Plural(n, "core", "cores"), l.TextLine)
 	reg, shut := e.openLog(t.Log)
-	code, state, used := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), reg, nil, nil)
+	code, state, used := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), live(reg), nil, nil)
 	e.spent.Add(used)
 	shut()
 	res, _ := e.parse(t.ID)

@@ -70,7 +70,7 @@ func (b *bench) runs(argv ...string) (End, Collected, error) {
 	r2, w2 := io.Pipe()
 	doneCh := make(chan struct{})
 	go func() {
-		_ = Execute(r1, w2)
+		_ = Execute(r1, w2, nil)
 		w2.Close()
 		r1.Close()
 		close(doneCh)

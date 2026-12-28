@@ -146,7 +146,7 @@ func cancelJob(a []string, _ bool) int {
 
 // executor is the internal command trund runs a job from another machine with.
 func executor([]string, bool) int {
-	if err := remote.Execute(os.Stdin, os.Stdout); err != nil {
+	if err := remote.Execute(os.Stdin, os.Stdout, client.Around); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

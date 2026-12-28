@@ -110,6 +110,10 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 		}
 	}
 	dependingOn(d.configError != "", PanelNotice{ID: "config", Kind: "config", TextLine: "config.toml has an error", Detail: "The previous settings still apply. " + d.configError})
+	for _, n := range d.twoWithName() {
+		putInto(PanelNotice{ID: "name:" + n, Kind: "name", TextLine: "Two of your projects are called " + n, Detail: "What config.toml says of it holds for neither. trun --dry-run shows the full name to use there."})
+	}
+	dependingOn(d.moved(), PanelNotice{ID: "at-once", Kind: "at_once", TextLine: "Jobs of the same project can now run at once", Detail: "On one machine, only those that get in each other's way wait."})
 	others, respond := 0, 0
 	for _, m := range ms {
 		if m.Self {

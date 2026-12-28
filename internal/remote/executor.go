@@ -63,8 +63,9 @@ type executor struct {
 	goOn    chan struct{}
 }
 
-// Execute serves a job over standard input and output (`trun executor`).
-func Execute(input io.Reader, output io.Writer) error {
+// Execute serves a job over standard input and output (`trun executor`). around asks trund what the
+// job of a machine, by its key and its number, ran next to.
+func Execute(input io.Reader, output io.Writer, around func(key string, id int) json.RawMessage) error {
 	e := &executor{t: NewPipe(input, output), data: make(chan []byte), copies: make(chan Copy, 1), bye: make(chan struct{}), goOn: make(chan struct{}, 1), grace: grace}
 	for _, x := range []struct {
 		kind byte
@@ -97,6 +98,9 @@ func Execute(input io.Reader, output io.Writer) error {
 	e.end.System = runtime.GOOS
 	if err := e.job(ctx); err != nil {
 		return err
+	}
+	if e.end.Stage == "" && around != nil {
+		e.end.Around = around(e.a.Key, e.o.ID)
 	}
 	if err := e.t.SendJSON(TEnd, e.end); err != nil {
 		return err

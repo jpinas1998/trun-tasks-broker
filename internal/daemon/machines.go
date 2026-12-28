@@ -105,6 +105,7 @@ func (d *Daemon) groupChanges() {
 			delete(d.updating, k)
 		}
 	}
+	d.moveAtOnce()
 	d.evaluate()
 	d.mu.Unlock()
 	d.adjustDays()
@@ -141,8 +142,8 @@ func (d *Daemon) heartbeat() MachineState {
 // myState with d.mu held.
 func (d *Daemon) myState() MachineState {
 	e := MachineState{Name: d.local.Name, System: network.System(), CPU: d.local.CPU, InUse: d.local.InUse(), Budget: d.local.Budget,
-		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full()}
-	e.Key, e.Marks = d.local.Key, d.knowledge.marks(time.Now())
+		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full(), ByResource: true}
+	e.Key, e.Marks, e.Apart = d.local.Key, d.knowledge.marks(time.Now()), d.knowledge.keptApart(time.Now())
 	if d.local.HeldBack {
 		e.State, e.HeldBack = HeldBack, true
 	}
@@ -157,7 +158,8 @@ func (d *Daemon) myState() MachineState {
 			e.RunningJobs = append(e.RunningJobs, a.runs)
 		} else if t := d.jobs[p.ID]; t != nil && p.Origin == "" {
 			e.RunningJobs = append(e.RunningJobs, RunningJob{Origin: e.Key, Since: e.Name, ID: p.ID, Project: p.Project, Folder: e.Key + ":" + p.Folder, Repo: t.reg.Repo,
-				Worktree: t.reg.Worktree, Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Cores: p.Granted, StartedAt: t.reg.StartedAt})
+				Worktree: t.reg.Worktree, Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Cores: p.Granted, StartedAt: t.reg.StartedAt,
+				Uses: p.UsesHere, Writes: p.Writes, Kind: p.Kind, Toml: p.Toml, UsualMS: p.Usual.Milliseconds()})
 		}
 	}
 	d.setExtras(&e)
@@ -198,6 +200,14 @@ func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
 		d.comesBack(key)
 	}
 	d.remotePeers[key] = l
+	d.moveAtOnce()
+	var queued []int
+	for _, x := range e.LaunchedJobs {
+		if x.State == "queued" {
+			queued = append(queued, x.ID)
+		}
+	}
+	d.plan.KeepTurns(key, queued, time.Now()) // the rest run somewhere or are gone: their place here is free (0006, R-6)
 	if e.Version == version.Full() {
 		delete(d.updateFailures, key)
 		delete(d.updating, key)
@@ -214,6 +224,7 @@ func (d *Daemon) peerDrops(key string) {
 	}
 	l.since = time.Now()
 	d.itDrops(key)
+	d.plan.KeepTurns(key, nil, time.Now())
 	d.saveSeen()
 }
 
@@ -235,6 +246,9 @@ func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 	case "learned":
 		var a Learned
 		if json.Unmarshal(body, &a) == nil && a.Project != "" {
+			if a.Together != nil {
+				a.Together.Origin = key
+			}
 			d.learn(a)
 		}
 	case "retry":
@@ -368,6 +382,7 @@ func (d *Daemon) reload() {
 	var changing map[string]string
 	if err == nil && d.network != nil {
 		changing = d.readDone(g.Shared())
+		d.notYet(changing)
 	}
 	d.evaluate()
 	d.mu.Unlock()

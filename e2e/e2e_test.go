@@ -517,7 +517,7 @@ func TestCA17And18Results(t *testing.T) {
 		}
 		phases = append(phases, m["phase"].(string))
 	}
-	if !slices.Equal(phases, []string{"admission", "run", "result"}) {
+	if !slices.Equal(phases, []string{"admission", "run", "notice", "result"}) { // the notice says how to see it meanwhile (0006, R-12)
 		t.Errorf("phases %v", phases)
 	}
 	if r.out != outputOf("pytest_failures") {

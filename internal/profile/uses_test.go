@@ -49,6 +49,8 @@ func TestUses(t *testing.T) {
 		{cmd: "sh -c '. ./other.sh && pytest'", want: "common|.+pytest|writes"},
 		{cmd: "true", want: "|script|"},
 		{cmd: "sh -c ''", want: "common|script|writes"},
+		{cmd: "sleep 5", want: "common|script|writes"},
+		{cmd: "sh -c 'while [ ! -e x ]; do sleep 1; done; vitest run'", want: "common|vitest|writes"},
 		// R-3: a database.
 		{cmd: "pytest", env: "DATABASE_URL=postgres://x", want: "common|pytest|repeatable"},
 		{cmd: "pytest", env: "DATABASE_URL=sqlite://", want: "|pytest|open repeatable"},

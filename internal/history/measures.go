@@ -38,7 +38,17 @@ type Measures struct {
 	RAMMB       int64       `json:"ram_mb,omitempty"`       // the most its whole tree took
 	LocalReason *string     `json:"local_reason,omitempty"` // of --local; nil without it
 	RepeatedFor string      `json:"repeated_for,omitempty"`
+	Alone       string      `json:"alone,omitempty"` // how it ended up, if it overlapped with others of its project and it was in doubt (0006)
 }
+
+// How a job that overlapped with others of its project ended up.
+const (
+	Clash       = "clash"     // repeated alone, it goes better, and there was a sign
+	Flaky       = "flaky"     // the same, without a sign
+	SameAlone   = "same"      // it comes out the same
+	CodeChanged = "changed"   // the code changed between the two runs
+	Unchecked   = "unchecked" // it could not be repeated
+)
 
 // Wait is all the time it spent in the queue, except for a cause that is left out.
 func (m *Measures) Wait(except plan.Cause) (d time.Duration) {

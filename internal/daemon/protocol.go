@@ -68,6 +68,7 @@ type Msg struct {
 	Stays  string `json:"stays,omitempty"`  // that build no longer leaves here, and what to declare (R-30)
 
 	Learned *Learned `json:"learned,omitempty"` // mark
+	Overlap *Overlap `json:"overlap,omitempty"` // with whom it ran at the same time (0006, R-7)
 
 	// status and stats
 	Days    int              `json:"days,omitempty"`
@@ -110,6 +111,24 @@ type Request struct {
 	NotHere     string            `json:"not_here,omitempty"`
 	OwnWait     bool              `json:"own_wait,omitempty"`
 	Loose       bool              `json:"loose,omitempty"` // neither git nor .trun.toml: it does not belong to any project
+
+	OwnMode bool  `json:"own_mode,omitempty"` // Mode and Max are the project's, and not the common setting
+	Alone   bool  `json:"alone,omitempty"`    // with no other of its project on that machine (0006, R-8)
+	Use     *Use  `json:"use,omitempty"`      // nil: it comes from an earlier version
+	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; trund fills it in for the others
+}
+
+// Use is what a job shares with others of its project, as whoever launches it sees it (0006,
+// R-1 to R-5).
+type Use struct {
+	Here   []string `json:"here,omitempty"`   // on the machine that launches it, with its terminal
+	Away   []string `json:"away,omitempty"`   // on the others, with what travels
+	Says   bool     `json:"says,omitempty"`   // the project declares it
+	Open   bool     `json:"open,omitempty"`   // on the others, a variable of theirs could make it use what is common
+	Names  []string `json:"names,omitempty"`  // the variables of that kind it brings, which hold over theirs
+	Writes bool     `json:"writes,omitempty"` // in its folder
+	Kind   string   `json:"kind"`             // the runners of all its parts
+	Types  bool     `json:"types,omitempty"`  // it only checks types: it reads its folder and nothing else
 }
 
 func (p *Request) plan(id int) *plan.Job {
@@ -123,6 +142,12 @@ func (p *Request) putInto(t *plan.Job) {
 	t.Host, t.Here, t.LocalReason, t.Forbid, t.Requires, t.Tools = p.Host, p.Here, p.LocalReason, p.Forbid, p.Requires, p.Tools
 	t.Lock, t.Toml, t.Avoid, t.Recheck, t.WasMissing = p.Lock, p.Toml, p.Avoid, p.Recheck, p.WasMissing
 	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
+	t.OwnMode, t.Alone, t.Says, t.Usual = p.OwnMode, p.Alone, false, time.Duration(p.UsualMS)*time.Millisecond
+	if u := p.Use; u != nil {
+		t.UsesHere, t.Uses, t.Says, t.Writes, t.Kind, t.Types = u.Here, u.Away, u.Says, u.Writes, u.Kind, u.Types
+	} else { // whoever does not say it could use anything
+		t.UsesHere, t.Uses, t.Writes, t.Kind, t.OwnMode = []string{plan.Common}, []string{plan.Common}, true, p.Runner, true
+	}
 }
 
 // FirstRun says whether that command has already passed on the machine that is going to run it,
@@ -145,6 +170,7 @@ type Learned struct {
 	Skipped     int        `json:"skipped,omitempty"`
 	Mark        *plan.Mark `json:"mark,omitempty"`
 	Stays       string     `json:"stays,omitempty"`
+	Together    *Together  `json:"together,omitempty"` // how it ended, if it overlapped with others of its project
 }
 
 // RunningJob is a job running on a machine, as it tells the others.
@@ -160,6 +186,23 @@ type RunningJob struct {
 	CommandLine string    `json:"command_line"`
 	Cores       int       `json:"cores"`
 	StartedAt   time.Time `json:"started_at"`
+
+	Uses   []string `json:"uses,omitempty"` // what it shares there with others of its project (0006)
+	Writes bool     `json:"writes,omitempty"`
+	Kind   string   `json:"kind,omitempty"` // the runners of all its parts; empty in an earlier version
+	Toml   string   `json:"toml,omitempty"`
+
+	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; 0, it is not known
+}
+
+// job is how the planner sees it.
+func (c RunningJob) job() *plan.Job {
+	t := &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores, Runner: c.Runner, Uses: c.Uses, UsesHere: c.Uses, Writes: c.Writes, Kind: c.Kind,
+		Toml: c.Toml, Usual: time.Duration(c.UsualMS) * time.Millisecond, Started: c.StartedAt}
+	if c.Kind == "" {
+		t.Uses, t.UsesHere, t.Writes, t.Kind = []string{plan.Common}, []string{plan.Common}, true, c.Runner
+	}
+	return t
 }
 
 // State is the full snapshot of the daemon: what status and top show.
@@ -230,6 +273,7 @@ type MachineState struct {
 
 	RunningJobs []RunningJob `json:"running_jobs,omitempty"`
 	Marks       []plan.Mark  `json:"marks,omitempty"`
+	Apart       []ApartPair  `json:"apart,omitempty"`      // runners that do not overlap there, because they clashed (0006, R-9)
 	NotTaking   string       `json:"not_taking,omitempty"` // why it takes no jobs from others
 	DiskGB      float64      `json:"disk_gb,omitempty"`    // free
 
@@ -242,7 +286,8 @@ type MachineState struct {
 	Startup      string     `json:"startup,omitempty"`    // how it starts on power-up
 	Cleanup      *Cleanup   `json:"cleanup,omitempty"`
 	Claude       Claude     `json:"claude"`
-	Clock        int64      `json:"clock,omitempty"` // its time, to compare its times with the one here
+	Clock        int64      `json:"clock,omitempty"`       // its time, to compare its times with the one here
+	ByResource   bool       `json:"by_resource,omitempty"` // it understands concurrency = "resource" (0006, R-16)
 
 	Updating bool `json:"updating,omitempty"` // it was asked for from here and has not been applied yet
 }

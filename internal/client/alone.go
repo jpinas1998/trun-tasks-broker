@@ -1,0 +1,289 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"trun/internal/config"
+	"trun/internal/daemon"
+	"trun/internal/history"
+	"trun/internal/outcome"
+	"trun/internal/profile"
+	"trun/internal/text"
+)
+
+// Two jobs of a project that run at once may get in each other's way without anybody having said
+// so. This file decides when what came out has to be repeated alone, and what is learnt from it
+// (0006, R-7 to R-12).
+
+const aloneWait = 5 * time.Minute // to repeat it alone, at most (R-8)
+
+// around is what a run had around it.
+type around struct {
+	with   []daemon.Met // of its project, without the ones that only check types
+	others bool         // of other projects
+	signs  []string     // of a clash, in its output
+	muted  []string     // the ones that do not count for this command
+}
+
+func (a *around) sign() string {
+	if a == nil {
+		return ""
+	}
+	for _, s := range a.signs {
+		if !slices.Contains(a.muted, s) {
+			return s
+		}
+	}
+	return ""
+}
+
+func (a *around) unproven() bool {
+	return a != nil && slices.ContainsFunc(a.with, func(m daemon.Met) bool { return !m.Proven })
+}
+
+// names are the ones it overlapped with.
+func (a *around) names() string {
+	var r []string
+	for _, m := range a.with {
+		r = append(r, m.Name)
+	}
+	if len(r) > 1 {
+		return strings.Join(r[:len(r)-1], ", ") + " and " + r[len(r)-1]
+	}
+	return strings.Join(r, "")
+}
+
+// kinds are the runners it overlapped with.
+func (a *around) kinds() string {
+	var r []string
+	for _, m := range a.with {
+		if !slices.Contains(r, m.Kind) {
+			r = append(r, m.Kind)
+		}
+	}
+	return strings.Join(r, ", ")
+}
+
+// mayRepeatAlone says whether this job, as it is, can be run twice where it is (R-11).
+func (e *execution) mayRepeatAlone() bool {
+	return (e.usage.Repeatable || e.class.Repeat) && !e.usage.Types && !e.o.Alone
+}
+
+// holdsHere: until it is known which run counts, an agent does not see two outputs (R-12). With
+// one job at a time per project there is nothing to overlap with.
+func (e *execution) holdsHere() bool {
+	return e.mayRepeatAlone() && !e.stdin.data && (e.agent || !e.terminal.Output) && (e.ped.Mode != "repo" || e.ped.Max > 1)
+}
+
+// stdin is what is known of the standard input before running.
+type stdin struct{ data, quiet bool }
+
+func lookStdin() stdin {
+	d, q := inputWithin(0)
+	return stdin{d, q}
+}
+
+// received says whether something may have come through the standard input: the second run would
+// no longer have it.
+func (s stdin) received() bool {
+	if s.data || !s.quiet {
+		return s.data
+	}
+	d, q := inputWithin(0)
+	return d || !q // it was open and it is not any more: it may have brought something
+}
+
+// Around is what the trund of this machine knows of what a job ran next to: one of its own, or that
+// of the machine with that key.
+func Around(key string, id int) json.RawMessage {
+	r, err := Ask(daemon.Msg{T: "overlap", ID: id, Key: key})
+	if err != nil || r.Overlap == nil {
+		return nil
+	}
+	b, _ := json.Marshal(r.Overlap)
+	return b
+}
+
+// look finds out what a run that got to the end had around it.
+func (e *execution) look(p *round) {
+	if p.state != "ok" && p.state != "failed" || e.usage.Types || p.met != nil {
+		return
+	}
+	o := p.ended.Around // the other machine says it with the result
+	if !p.away {
+		o = Around("", p.admission.ID)
+	}
+	var ran daemon.Overlap
+	if len(o) == 0 || json.Unmarshal(o, &ran) != nil {
+		return
+	}
+	p.met = &around{others: ran.Others, muted: ran.Muted}
+	for _, m := range ran.With {
+		if !m.Types {
+			p.met.with = append(p.met.with, m)
+		}
+	}
+	if len(p.met.with) == 0 && e.crowded == nil {
+		return
+	}
+	if f, err := os.Open(config.Path("logs", fmt.Sprintf("%d.log", p.admission.ID))); err == nil {
+		p.met.signs = outcome.Signs(f)
+		f.Close()
+	}
+}
+
+// suspicion says why what came out may be because of the others (R-7); empty if it is not.
+func (e *execution) suspicion(p *round) string {
+	if p.met == nil || len(p.met.with) == 0 {
+		return ""
+	}
+	why := ""
+	if s := p.met.sign(); s != "" {
+		why = "its output speaks of " + s
+	} else if p.state == "failed" && p.met.unproven() {
+		why = "it failed, and it is not known whether they can run at once"
+	}
+	// What fails the same on the machine it came from and here is its own fault, unless in both
+	// places it had around it something it is not known to get on with (R-10).
+	if v := e.earlier; why != "" && v != nil && v.state == "failed" && p.state == "failed" && p.met.sign() == "" {
+		if better, known, _ := e.betterHere(v, p); known && !better && !(v.met.unproven() && p.met.unproven()) {
+			return ""
+		}
+	}
+	return why
+}
+
+// repeatAlone prepares the second run of what came out with others around, on the same machine. It is
+// false if it cannot be repeated: then it is only said.
+func (e *execution) repeatAlone(p *round, why string) bool {
+	m := p.admission
+	if !e.mayRepeatAlone() || e.stdin.received() || p.output.spilled() {
+		e.remark("It overlapped with %s, and %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
+		e.alone = history.Unchecked
+		return false
+	}
+	e.crowded, e.ped.Alone = p, true
+	if p.away {
+		e.hostBefore, e.ped.Host = e.ped.Host, m.Key
+	} else if e.hereBefore = e.ped.Here; e.ped.Here == "" {
+		e.ped.Here = "it is repeated alone where it overlapped"
+	}
+	e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "detail": why, "with": p.met.names(), "repeats": true, "alone": true},
+		"⟲ #%d it overlapped with %s, and %s: it is repeated alone, and that is what counts", m.ID, p.met.names(), why)
+	return true
+}
+
+func (e *execution) aloneCommand() string { return "trun --alone " + e.censor.Redact(e.original) }
+
+// notAlone gives back the request to how it was before repeating.
+func (e *execution) notAlone() (v *round) {
+	if v = e.crowded; v == nil {
+		return nil
+	}
+	e.crowded, e.ped.Alone = nil, e.o.Alone
+	if v.away {
+		e.ped.Host = e.hostBefore
+	} else {
+		e.ped.Here = e.hereBefore
+	}
+	return v
+}
+
+// noGap: it could not be repeated alone, and the last result counts (R-8).
+func (e *execution) noGap(c *Connection, why string) int {
+	p := e.notAlone()
+	if p.away {
+		e.putInto(p, true)
+	}
+	p.output.show()
+	if v := e.earlier; v != nil {
+		v.collected.Discard()
+		e.compare(v, p, true)
+	}
+	e.alone = history.Unchecked
+	e.remark("Unchecked: it overlapped with %s, and it could not be repeated alone: %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
+	return e.finish(c, p)
+}
+
+// settle learns from having repeated alone, q, what had come out with others around, v (R-9). q always
+// counts.
+func (e *execution) settle(v, q *round, equal bool) {
+	who, digest := v.met.names(), fmt.Sprintf("together %s and alone %s", v.went(), q.went())
+	x := &daemon.Together{ID: v.admission.ID, Before: true}
+	better, known, _ := e.betterHere(v, q)
+	var gone []string
+	if q.met != nil {
+		for _, s := range v.met.signs {
+			switch {
+			case slices.Contains(v.met.muted, s):
+			case !slices.Contains(q.met.signs, s):
+				gone = append(gone, s)
+			case !q.met.others:
+				x.Mute = append(x.Mute, s)
+			}
+		}
+	}
+	switch {
+	case q.state == "cancelled":
+		e.remark("It was being repeated alone because it overlapped with %s.", who)
+		return
+	case q.state == "timeout" || q.met == nil:
+		e.remark("Repeated alone because it overlapped with %s: %s.", who, digest)
+		return
+	case !equal:
+		e.alone = history.CodeChanged
+		e.remark("Repeated alone because it overlapped with %s: %s. The code changed between the two, so it says nothing about them.", who, digest)
+		return
+	case len(gone) > 0:
+		x.How, x.Sign, e.alone = daemon.Clashed, gone[0], history.Clash
+		e.remark("Repeated alone: it clashed with %s (%s): %s. From now on they do not run at once on %s.", who, gone[0], digest, v.admission.Machine)
+	case better:
+		x.How, e.alone = daemon.Flaky, history.Flaky
+		e.remark("Repeated alone because it overlapped with %s: %s. There is no sign of a clash: it may be a flaky test.", who, digest)
+	case known:
+		x.How, e.alone = daemon.Same, history.SameAlone
+		e.remark("Repeated alone because it overlapped with %s: it comes out the same.", who)
+	default:
+		e.alone = history.SameAlone
+		e.remark("Repeated alone because it overlapped with %s: %s, and it is not known whether it is for the same reason.", who, digest)
+	}
+	e.note(daemon.Learned{Peer: v.admission.Key, Together: x})
+}
+
+// wentWell counts in favour of the ones it overlapped with.
+func (e *execution) wentWell(p *round) {
+	if p.state == "ok" && p.met != nil && len(p.met.with) > 0 {
+		e.note(daemon.Learned{Peer: p.admission.Key, Together: &daemon.Together{ID: p.admission.ID, How: daemon.WentWell}})
+	}
+}
+
+// changedSince says whether the project has changed since a run began.
+func (e *execution) changedSince(p *round) bool {
+	return e.origin.ChangedSince(context.Background(), p.began, slices.Concat(e.reports, e.outputs, profile.Reports(e.argv, e.cwd, e.root)))
+}
+
+// didNotRun says whether the other machine did not get to give a result.
+func (p *round) didNotRun() bool {
+	return p.state != "cancelled" && p.state != "timeout" && (p.data || p.err != nil || p.ended.Stage != "")
+}
+
+// went says how a run went, in a few words.
+func (p *round) went() string {
+	switch {
+	case p.state == "timeout":
+		return "it runs out of time"
+	case p.res != nil && p.res.Failed > 0:
+		return "it fails " + text.Plural(p.res.Failed, "test", "tests")
+	case p.code != 0:
+		return fmt.Sprintf("it exits %d", p.code)
+	case p.res != nil && p.res.Skipped > 0:
+		return fmt.Sprintf("it passes, with %s", text.Plural(p.res.Skipped, "skipped test", "skipped tests"))
+	}
+	return "it passes"
+}

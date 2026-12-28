@@ -44,6 +44,7 @@ type Declares struct {
 var (
 	ownKinds = []string{"pytest", "vitest", "jest", "tsc", "vue-tsc"} // with nothing in common, as they come
 	noCount  = []string{"cd", "echo", "true", "rm"}
+	ofShell  = []string{"[", "[[", ":", "{", "}", "(", ")", "test", "do", "done", "then", "else", "fi", "esac", "exit", "set", "trap", "wait", "sleep", "printf", "read"} // they count, but name nothing
 	known    = []string{"pytest", "vitest", "jest", "playwright", "django", "flutter", "dart", "tsc", "vue-tsc", "next", "vite"}
 	ofBase   = regexp.MustCompile(`POSTGRES|MYSQL|MONGO`)
 )
@@ -60,7 +61,7 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 		}
 	}
 	set := slices.Clone(vars)
-	ps := parts(argv, cwd, 0)
+	ps, unnamed := parts(argv, cwd, 0), false
 	for _, o := range ps {
 		w := normalize(o.word)
 		switch n := w[0]; {
@@ -76,7 +77,9 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 			continue
 		}
 		runner, kind, alone := what(o, w)
-		if !slices.Contains(u.Runners, runner) {
+		if slices.Contains(ofShell, runner) {
+			unnamed = true
+		} else if !slices.Contains(u.Runners, runner) {
 			u.Runners = append(u.Runners, runner)
 		}
 		types := kind == Build && alone
@@ -101,7 +104,9 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 			u.From = "the variable " + v
 		}
 	}
-	if len(u.Runners) == 0 { // `rm -rf dist`, or nothing that can be understood
+	if len(u.Runners) == 0 && unnamed {
+		u.Runners = []string{Script}
+	} else if len(u.Runners) == 0 { // `rm -rf dist`, or nothing that can be understood
 		u.Runners, u.Repeatable, u.Types = []string{Script}, false, false
 		if len(ps) == 0 && d.Task == nil {
 			u.Writes = true

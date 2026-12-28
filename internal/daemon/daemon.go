@@ -118,7 +118,10 @@ type Daemon struct {
 	guests         map[plan.Key]*guest
 	serial         int
 	knowledge      *knowledge
-	environ        []string // what the person's terminal sees; nil until it is read
+	overlaps       map[string]*Overlap // who ran with whom here, by machine/number
+	names          map[string][]string // the projects of each short name
+	wantsResource  bool                // somebody wrote it in config.toml, and one machine does not understand it yet
+	environ        []string            // what the person's terminal sees; nil until it is read
 	disk           int64
 	changedCh      chan struct{}
 	reread         chan struct{} // the terminal's environment, without waiting for the hour
@@ -166,7 +169,7 @@ func ServeAll() error {
 
 	converted := legacy.Home(config.Dir()) // before anything is read
 	d := &Daemon{cards: map[string]chan int{}, downPeers: map[string]drop{}, jobs: map[int]*job{}, plan: &plan.Plan{}, end: make(chan struct{}), startup: time.Now(), remotePeers: map[string]*remotePeer{},
-		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
+		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), overlaps: readOverlaps(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
 		reg: &logFile{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
 	d.local = &plan.Machine{Name: system.Name(), Self: true}
 	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // until the terminal's environment is read
@@ -188,6 +191,7 @@ func ServeAll() error {
 		defer d.hist.Shut()
 		d.noteUsage(time.Now()) // before anybody asks for it
 	}
+	d.readNames()
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
@@ -396,7 +400,8 @@ func (d *Daemon) use(g config.Global) {
 	d.cfg = g
 	d.local.Budget = g.CoresBudget(config.Logical())
 	d.plan.U = plan.Thresholds{High: g.Admission.CPUHigh, Low: g.Admission.CPULow,
-		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second))}
+		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second)), FreeRAM: g.Admission.FreeRAMPct}
+	d.plan.EachJob(d.cap) // also for the ones already in the queue
 }
 
 // evaluate admits whatever fits and tells the ones that wait. With d.mu held.
@@ -415,13 +420,14 @@ func (d *Daemon) evaluate() {
 		case p.Reserving:
 			go d.reserve(t, p.Machine)
 		default:
+			d.getsIn(p, false)
 			d.admit(t, d.local, system.Limiting(d.cfg.OS, d.local.CPU, p.Granted, p.ID), "", nil)
 		}
 	}
 	for i, p := range d.plan.Queue {
 		t := d.jobs[p.ID]
 		pos := i + 1
-		if p.Reserving {
+		if p.Reserving && !p.Knocks() {
 			// Asking for room takes milliseconds: it is only said that the request was received.
 			if pos = 0; t.position >= 0 && now.Sub(t.warnedAt) < warnQueueEvery {
 				continue
@@ -646,11 +652,19 @@ func (c *connection) reply(v any, err error) {
 // planFor passes a request to the planner, with how long it usually takes (R-4).
 func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 	t := p.plan(id)
-	if d.hist != nil && d.cfg.Admission.LocalPreference > 0 && len(d.plan.Machines) > 1 {
-		lasts, ok := d.hist.Usual(p.Project, p.Fingerprint)
-		t.Short = ok && lasts.Seconds() < d.cfg.Admission.LocalPreference
-	}
+	d.cap(t)
+	t.Usual = d.usual(p)
+	t.Short = t.Usual > 0 && len(d.plan.Machines) > 1 && t.Usual.Seconds() < d.cfg.Admission.LocalPreference
 	return t
+}
+
+// usual is how long a command usually takes; 0, it is not known.
+func (d *Daemon) usual(p *Request) time.Duration {
+	if d.hist == nil {
+		return 0
+	}
+	n, _ := d.hist.Usual(p.Project, p.Fingerprint)
+	return n
 }
 
 func (d *Daemon) enqueue(c *connection, m Msg) *job {
@@ -661,10 +675,15 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 			return nil
 		}
 		t.plan = m.Request.plan(t.reg.ID)
+		d.cap(t.plan)
 		t.plan.Granted = t.reg.CoresGranted
 		t.pid, t.startMark = m.PID, proc.StartedAt(m.PID)
 		d.jobs[t.reg.ID] = t
 		d.plan.Adopt(t.plan, d.local)
+		if t.reg.Key == "" || t.reg.Key == d.local.Key {
+			t.plan.Started = t.reg.StartedAt
+			d.getsIn(t.plan, true)
+		}
 		d.reg.Printf("#%d taken back after restarting trund", t.reg.ID)
 		d.stillMissing = slices.DeleteFunc(d.stillMissing, func(id int) bool { return id == t.reg.ID })
 		if d.plan.StillMissing && len(d.stillMissing) == 0 {
@@ -684,6 +703,9 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		t.plan = d.planFor(t.reg.ID, m.Request)
 	}
 	d.jobs[t.reg.ID] = t
+	if !m.Request.Loose {
+		d.nameIt(t.reg.Repo, m.Request.Project)
+	}
 	d.plan.Enqueue(t.plan)
 	d.evaluate()
 	d.tellOthers()
@@ -804,6 +826,8 @@ func (d *Daemon) reply(m Msg) Msg {
 			r.NotHere = m.Request.plan(0).Missing(d.local)
 		}
 		return r
+	case "overlap": // of a job that ran here, launched by the machine with that key; without one, by this one
+		return Msg{T: "ok", Overlap: d.overlapOf(m.Key, m.ID)}
 	case "job":
 		if t := d.jobs[m.ID]; t != nil {
 			return Msg{T: "ok", Job: &t.reg}

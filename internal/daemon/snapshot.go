@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"trun/internal/config"
 	"trun/internal/history"
 	"trun/internal/link"
 	"trun/internal/plan"
@@ -38,7 +39,8 @@ type Snapshot struct {
 	Config   string            `json:"config,omitempty"` // what is wrong in config.toml
 	Port     string            `json:"port,omitempty"`   // why the machines' one cannot be opened
 	Settings map[string]string `json:"settings"`
-	Changes  int               `json:"changes"` // another number: there is something new in the history
+	Behind   []string          `json:"behind,omitempty"` // machines that do not understand concurrency = "resource" yet
+	Changes  int               `json:"changes"`          // another number: there is something new in the history
 }
 
 // Snapshot carries nothing that changes without what is seen changing: two equal ones are the
@@ -48,7 +50,7 @@ func (d *Daemon) Snapshot() *Snapshot {
 	defer d.mu.Unlock()
 	ms := d.machines()
 	f := &Snapshot{Self: d.local.Key, Version: version.Full(), Paused: d.plan.Paused, Mode: "order", Config: d.configError, Colours: map[string]int{},
-		Settings: d.cfg.Shared(), Changes: d.finishedJobs, Notices: d.panelNotices(ms), Jobs: []Launched{}, Peers: ms}
+		Settings: d.cfg.Shared(), Behind: d.behind(false), Changes: d.finishedJobs, Notices: d.panelNotices(ms), Jobs: []Launched{}, Peers: ms}
 	if d.network != nil {
 		doc := d.network.Doc()
 		f.Mode = doc.Mode.V
@@ -307,6 +309,9 @@ func (d *Daemon) adjust(changesList map[string]string, seenList [2]int) error {
 	defer d.settings.Unlock()
 	d.mu.Lock()
 	n, err := d.cfg.Try(changesList)
+	if late := d.behind(false); changesList[config.SettingAtOnce] == byResource && len(late) > 0 {
+		err = errors.New(strings.Join(late, " and ") + " has to be updated first")
+	}
 	remain, yes := asSettings([2]int{n.Cleanup.LogTTLDays, n.Cleanup.WorkTTLDays}), map[string]string{}
 	for i, k := range ofCleanup {
 		if seenList[i] == 0 {

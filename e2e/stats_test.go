@@ -90,7 +90,7 @@ func TestStatsLeft(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	end := a.holds("p", "--local", "--cores", "1")
-	gone := a.en("p", "--local", "--cores", "1", "sh", "-c", "true")
+	gone := a.en("p", "--local", "--cores", "1", "sh", "-c", "sleep 0")
 	gone.Start()
 	a.queued(1)
 	time.Sleep(3 * time.Second)
@@ -162,7 +162,7 @@ func TestStatsQueueRestart(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	b.kills()
 	b.queued(3)
-	b.until("the one running is back", 10*time.Second, func() bool { return strings.Contains(b.state().Queue[0].Reason, "another job") })
+	b.until("the one running is back", 10*time.Second, func() bool { return strings.Contains(b.state().Queue[0].Reason, "waits for #1 (script)") })
 	time.Sleep(2 * time.Second)
 	b.shutDown()
 	b.queued(3)
@@ -185,7 +185,7 @@ func TestStatsQueueRestart(t *testing.T) {
 		sum += c.S
 	}
 	near(t, "the causes add up", sum, p.WaitS, 0.1)
-	if share(p.Causes, "stopped").S == 0 || share(p.Causes, "resource").S < 5 {
+	if share(p.Causes, "stopped").S == 0 || share(p.Causes, "folder").S < 5 {
 		t.Errorf("%+v", p.Causes)
 	}
 	if r := b.row("p"); r.Runs != 4 || r.FailuresPct != 0 {
@@ -222,7 +222,7 @@ func TestStatsCauses(t *testing.T) {
 	c, a := sharing(t, "a", "b")
 	same := a.holds("p", "--local", "--cores", "1") // #1
 	other := a.holds("q", "--local", "--cores", "1")
-	x := a.en("p", "--local", "--reason", "one", "--cores", "1", "true")
+	x := a.en("p", "--local", "--reason", "one", "--cores", "1", "sleep", "0")
 	x.Start()
 	a.queued(1)
 	time.Sleep(4 * time.Second)
@@ -264,7 +264,7 @@ func TestStatsCauses(t *testing.T) {
 	// It waits for one that uses the same, with free cores here.
 	same = a.holds("p", "--local", "--cores", "1")
 	before := share(a.summary().Now.WithRoom, "uses the same as another job").S
-	x = a.en("p", "--local", "--cores", "1", "true")
+	x = a.en("p", "--local", "--cores", "1", "sleep", "0")
 	x.Start()
 	a.queued(1)
 	time.Sleep(3 * time.Second)

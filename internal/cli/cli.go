@@ -36,6 +36,7 @@ Options:
   --local          only here, if it needs something on this machine; otherwise trun chooses
   --reason TEXT    with --local, what it needs from this machine; an agent has to say it
   --host NAME      only on that machine
+  --alone          with no other job of its project on that machine, to check a failure
   --no-rewrite     does not adjust the runner's workers
   --dry-run        says what it would do, without running anything
   --json           trun's messages in JSON, on stderr
@@ -128,6 +129,8 @@ func Main(args []string) int {
 			o.Reason, ok = take()
 			o.Reason = strings.TrimSpace(o.Reason)
 			ok = ok && o.Reason != ""
+		case "--alone":
+			o.Alone = true
 		case "--no-rewrite":
 			o.NoRewrite = true
 		case "--dry-run":

@@ -48,9 +48,10 @@ type round struct {
 	ended       remote.End
 	collected   remote.Collected
 	commit      string
-	data        bool   // data came through a pipe that looked empty
-	startMark   bool   // the command got to start
-	fingerprint string // of the output, to compare two without a parser
+	data        bool    // data came through a pipe that looked empty
+	startMark   bool    // the command got to start
+	met         *around // nil if it is not known, or it does not matter
+	fingerprint string  // of the output, to compare two without a parser
 
 	joined *daemon.Msg  // what it registers again with, if trund restarts
 	used   process.Used // zero if it could not be measured
@@ -103,11 +104,9 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	defer shut()
 	_ = c.Send(daemon.Msg{T: "phase", Phase: "copying", CmdFinal: p.cmd, Log: path})
 	var stdout, bad io.Writer = os.Stdout, os.Stderr
-	if e.isHeld(m.FirstRun) {
-		p.output = &heldRun{onFull: func() {
-			e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine}, "  the output goes over %d MB: it is shown now, without knowing whether it counts", maxHeld>>20)
-		}}
-		stdout, bad = p.output.channel(os.Stdout), p.output.channel(os.Stderr)
+	firstRun := e.isHeld(m.FirstRun)
+	if firstRun || e.crowded == nil && e.holdsHere() {
+		stdout, bad = e.hold(p)
 	}
 
 	pipe := remote.NewPipe(t, t)
@@ -143,7 +142,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 				p.startMark = true
 				e.s.phase("sync", fields{"id": m.ID, "machine": m.Machine, "ms": f.SyncMS, "done": true}, "")
 				e.s.phase("dependencies", fields{"id": m.ID, "machine": m.Machine, "ms": f.DepsMS, "done": true}, "")
-				e.begins(p, waits, f)
+				e.begins(p, waits, f, firstRun)
 				close(starts)
 			}
 		}}
@@ -247,7 +246,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 }
 
 // begins tells that the command is already running on another machine.
-func (e *execution) begins(p *round, waits time.Duration, f remote.Phase) {
+func (e *execution) begins(p *round, waits time.Duration, f remote.Phase, firstRun bool) {
 	m := p.admission
 	changedCh := ""
 	if p.cmd != e.censor.Redact(e.original) {
@@ -259,9 +258,24 @@ func (e *execution) begins(p *round, waits time.Duration, f remote.Phase) {
 	e.s.phase("run", fields{"id": m.ID, "profile": e.class.Name, "machine": m.Machine, "network": m.Network, "cores": m.Cores, "os_limit": m.Limit.TextLine, "command_line": p.cmd},
 		"▶ #%d %s · %s · %s · %s · waited %s · copy %s%s%s", m.ID, e.class.Name, p.where(), text.Plural(m.Cores, "core", "cores"), m.Limit.TextLine,
 		text.Duration(waits), text.Duration(time.Duration(f.SyncMS)*time.Millisecond), withDeps(f.DepsMS), changedCh)
-	if p.output != nil {
+	if firstRun {
 		e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "first_run": true}, "  first time on %s: the output is shown at the end, once it is known which one counts", m.Machine)
+	} else if p.output != nil {
+		e.saysHeld(m.ID)
 	}
+}
+
+// hold keeps the output of a run until it is known whether it counts.
+func (e *execution) hold(p *round) (stdout, stderr io.Writer) {
+	m := p.admission
+	p.output = &heldRun{onFull: func() {
+		e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine}, "  the output goes over %d MB: it is shown now, without knowing whether it counts", maxHeld>>20)
+	}}
+	return p.output.channel(os.Stdout), p.output.channel(os.Stderr)
+}
+
+func (e *execution) saysHeld(id int) {
+	e.s.phase("notice", fields{"id": id, "held": true}, "  the output is shown at the end; meanwhile: trun logs %d -f", id)
 }
 
 func withDeps(ms int64) string {
@@ -278,7 +292,18 @@ type heldRun struct {
 	chunks []chunk
 	n      int
 	letGo  bool
+	over   bool // it did not fit, and part of it has already been seen
 	onFull func()
+}
+
+// spilled says whether part of it was seen before knowing if it counted.
+func (g *heldRun) spilled() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.over
 }
 
 type chunk struct {
@@ -301,7 +326,7 @@ func (c heldChannel) Write(b []byte) (int, error) {
 	}
 	c.g.chunks = append(c.g.chunks, chunk{c.a, bytes.Clone(b)})
 	if c.g.n += len(b); c.g.n > maxHeld { // no more is kept: from here on it is seen live
-		if c.g.onFull != nil {
+		if c.g.over = true; c.g.onFull != nil {
 			c.g.onFull()
 		}
 		c.g.release()

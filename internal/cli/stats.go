@@ -97,6 +97,7 @@ var causes = map[plan.Cause]string{
 	plan.CauseFolder:   "another job uses its folder",
 	plan.CauseCores:    "no free cores",
 	plan.CauseCPU:      "the CPU is busy",
+	plan.CauseMemory:   "little memory is left",
 	plan.CausePause:    "the pause between two jobs",
 	plan.CauseTurn:     "another one goes ahead",
 	plan.CauseReply:    "another machine had not answered",

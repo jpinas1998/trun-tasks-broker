@@ -11,6 +11,11 @@ import (
 // input says what there is on standard input: whether it already brings data, or whether it is a
 // pipe that has not sent anything yet and has not been closed (R-8).
 func input() (data, quiet bool) {
+	// What is to the left of the pipe may take an instant to write.
+	return inputWithin(50 * time.Millisecond)
+}
+
+func inputWithin(waits time.Duration) (data, quiet bool) {
 	st, err := os.Stdin.Stat()
 	switch {
 	case err != nil, st.Mode()&os.ModeCharDevice != 0:
@@ -19,8 +24,7 @@ func input() (data, quiet bool) {
 		n, err := os.Stdin.Seek(0, io.SeekCurrent)
 		return err == nil && st.Size() > n, false
 	}
-	// What is to the left of the pipe may take an instant to write.
-	return hasData(50 * time.Millisecond)
+	return hasData(waits)
 }
 
 func hasData(waits time.Duration) (data, quiet bool) {

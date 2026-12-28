@@ -576,3 +576,29 @@ func (o Origin) Weighs(maximum int64) (total int64) {
 	})
 	return total
 }
+
+// ChangedSince says whether a file of the project was written after a moment, without looking at
+// what git ignores nor at what is in except, relative to the root. Without git it is not known,
+// and it says no.
+func (o Origin) ChangedSince(ctx context.Context, when time.Time, except []string) bool {
+	if o.Common == "" {
+		return false
+	}
+	b, err := o.own(ctx, "ls-files", "-z", "-c", "-o", "--exclude-standard")
+	if err != nil {
+		return true
+	}
+	for _, n := range zeros(b) {
+		st, err := os.Lstat(filepath.Join(o.Root, n))
+		if err != nil || st.IsDir() || !st.ModTime().After(when) || IsCache(n) {
+			continue
+		}
+		if !slices.ContainsFunc(except, func(x string) bool {
+			x = strings.TrimSuffix(x, "/")
+			return n == x || strings.HasPrefix(n, x+"/")
+		}) {
+			return true
+		}
+	}
+	return false
+}

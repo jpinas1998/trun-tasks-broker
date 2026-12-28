@@ -422,15 +422,17 @@ func TestRemoteCopies(t *testing.T) {
 	a.launches("q", "pytest").es(t, "low on disk", 0, "runs on c")
 }
 
-// CA-8: two clones of the same project launched from two machines.
+// CA-8: two clones of the same project launched from two machines. They wait for each other
+// because of what they use, and not for being of the same project (0006, R-5).
 func TestRemoteClones(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	z := c.eq["c"]
 	q := t.TempDir()
+	const uses = "[uses]\npytest = [\"db\"]\n"
 	g := "cat who; echo enters >> " + q + "/l; sleep 1; echo leaves >> " + q + "/l\n" + passes
-	a.git(a.project("one", map[string]string{"pytest.sh": g, "who": "I am from a\n"}), "remote", "add", "origin", "https://github.com/Acme/API.git")
-	z.git(z.project("two", map[string]string{"pytest.sh": g, "who": "I am from c\n"}), "remote", "add", "origin", "git@github.com:acme/api")
+	a.git(a.project("one", map[string]string{"pytest.sh": g, "who": "I am from a\n", ".trun.toml": uses}), "remote", "add", "origin", "https://github.com/Acme/API.git")
+	z.git(z.project("two", map[string]string{"pytest.sh": g, "who": "I am from c\n", ".trun.toml": uses}), "remote", "add", "origin", "git@github.com:acme/api")
 	var w sync.WaitGroup
 	w.Go(func() { a.launches("one", "--host", "b", "--cores", "1", "pytest").es(t, "a", 0, "I am from a") })
 	w.Go(func() { z.launches("two", "--host", "b", "--cores", "1", "pytest").es(t, "c", 0, "I am from c") })

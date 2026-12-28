@@ -104,7 +104,7 @@ func (e *execution) greet() (code int) {
 			e.ped.NotHere = b
 		}
 	}
-	e.ped.Lock, e.ped.Toml = e.fingerprints()
+	e.ped.Lock = e.lockfiles()
 	e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
 	e.reports = profile.Reports(e.resolved(e.argv), e.cwd, e.root)
 	return 0
@@ -287,9 +287,18 @@ func (e *execution) dependencies() []profile.Dependency {
 	return []profile.Dependency{d}
 }
 
-// fingerprints of the lockfile and of .trun.toml: when they change, a marked machine counts
-// again.
-func (e *execution) fingerprints() (lock, toml string) {
+// toml is the fingerprint of what the project says of itself: when it changes, what was learnt with
+// it no longer holds.
+func (e *execution) toml() string {
+	if e.projConfig == nil {
+		return ""
+	}
+	c, _ := os.ReadFile(filepath.Join(e.projConfig.Root, ".trun.toml"))
+	return mirror.Fingerprint(string(c) + e.projConfig.Section)
+}
+
+// lockfiles is the fingerprint of the ones there are: when they change, a marked machine counts again.
+func (e *execution) lockfiles() string {
 	var b []byte
 	for _, d := range e.deps {
 		for _, l := range d.Lockfiles {
@@ -297,14 +306,10 @@ func (e *execution) fingerprints() (lock, toml string) {
 			b = append(append(b, l...), c...)
 		}
 	}
-	if len(b) > 0 {
-		lock = mirror.Fingerprint(string(b))
+	if len(b) == 0 {
+		return ""
 	}
-	if e.projConfig != nil {
-		c, _ := os.ReadFile(filepath.Join(e.projConfig.Root, ".trun.toml"))
-		toml = mirror.Fingerprint(string(c))
-	}
-	return lock, toml
+	return mirror.Fingerprint(string(b))
 }
 
 // whatTravels are the variables that go with the job.
@@ -345,10 +350,27 @@ func (e *execution) request() daemon.Request {
 		}
 	}
 	mode, n, _ := config.Concurrency(concurrency)
+	e.uses()
 	rel, _ := filepath.Rel(e.root, e.cwd)
 	return daemon.Request{Project: e.repo.Project(name), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Runner: e.class.Runner,
-		Loose: e.projConfig == nil && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
+		OwnMode: e.projConfig != nil && e.projConfig.Project.Concurrency != nil, Alone: e.o.Alone, Use: e.use, Toml: e.toml(),
+		Loose: (e.projConfig == nil || !e.projConfig.File) && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
 		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
+}
+
+// uses looks at what the command shares with others of its project, here and on another machine
+// (0006, R-2 to R-5).
+func (e *execution) uses() {
+	d := profile.Declares{Task: e.taskUses, Vars: e.cfg.Copy.StayHere}
+	if e.projConfig != nil {
+		d.Runners = e.projConfig.Uses
+	}
+	away := e.whatTravels()
+	e.usage = profile.Uses(e.argv, e.vars, os.Environ(), e.cwd, d)
+	e.away = profile.Uses(e.argv, e.vars, away, e.cwd, d)
+	e.use = &daemon.Use{Here: e.usage.Resources, Away: e.away.Resources, Says: e.usage.From == profile.Declared, Open: e.away.Open,
+		Names: profile.NamesOf(slices.Concat(away, e.vars), d.Vars), Kind: e.usage.Runner(), Types: e.usage.Types,
+		Writes: e.usage.Writes || len(e.class.Outputs) > 0 || len(profile.Reports(e.argv, e.cwd, e.root)) > 0}
 }
 
 // list names a few files and counts the rest.

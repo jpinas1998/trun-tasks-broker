@@ -23,6 +23,7 @@ import (
 	"trun/internal/plan"
 	"trun/internal/proc"
 	"trun/internal/process"
+	"trun/internal/profile"
 	"trun/internal/remote"
 	"trun/internal/system"
 )
@@ -44,6 +45,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	k := plan.Key{Origin: e.Key, ID: x.RunningJob.ID}
 	p := x.Request.plan(k.ID)
 	p.Origin = e.Key
+	looked := false // at what the variables of this machine make it use
 	var r givesRoom
 	var a remote.HostInfo
 	var held []plan.Wait
@@ -69,7 +71,14 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 			r.Reason, r.Cause = "it is low on disk", plan.Wait{Cause: plan.CauseMachine}
 		default:
 			d.setMachines()
-			if w := d.finishing(k, x); w != nil && time.Now().Before(limit) {
+			if u := x.Request.Use; !looked && u != nil && u.Open {
+				if v := profile.OfMachine(d.environ, d.cfg.Copy.StayHere, u.Names); v != "" {
+					p.Uses = []string{plan.Common}
+					d.reg.Printf("#%d from %s uses what is common here, because of %s", k.ID, d.name(e.Key), v)
+				}
+			}
+			looked = true
+			if w := d.finishing(k, p, x); w != nil && time.Now().Before(limit) {
 				r.Reason, r.Waits, r.Cause = "it is finishing the previous job", true, *w
 				break
 			}
@@ -79,10 +88,12 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 		if r.Cores > 0 {
 			d.serial++ // the name of the systemd unit must not clash with that of one of our own
 			lim := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 1_000_000+d.serial)
+			r.Uses, x.RunningJob.Uses = p.Uses, p.Uses
 			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
 			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
 			d.guests[k] = &guest{x.RunningJob, e}
-			a = remote.HostInfo{Peer: folderOf(x.RunningJob.Since, e.Key), Limit: lim, Threads: d.cfg.OS.OneBlasThread, Environ: d.environ}
+			d.getsIn(p, false)
+			a = remote.HostInfo{Peer: folderOf(x.RunningJob.Since, e.Key), Key: e.Key, Limit: lim, Threads: d.cfg.OS.OneBlasThread, Environ: d.environ}
 			d.reg.Printf("#%d from %s: %d of %d cores, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
 				x.RunningJob.Repo, x.RunningJob.Worktree, x.RunningJob.Runner)
 			d.tellOthers()
@@ -116,13 +127,13 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 // finishing is what holds back a job when the one that asks already gave another as done:
 // between two in a row there is a moment when the first is still closing here. Nil if nothing
 // does. Call it with d.mu held.
-func (d *Daemon) finishing(k plan.Key, x asksRoom) *plan.Wait {
+func (d *Daemon) finishing(k plan.Key, p *plan.Job, x asksRoom) *plan.Wait {
 	for o, a := range d.guests {
 		if o.Origin != k.Origin || o == k || slices.Contains(x.Alive, o.ID) {
 			continue
 		}
 		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origin, ID: o.ID, Project: a.runs.Project}
-		if a.runs.Project == x.RunningJob.Project {
+		if d.local.InTheWay(p, o) {
 			return w
 		}
 		if d.local.Budget-d.local.InUse() < min(x.Request.Cores, d.local.Budget) {
@@ -361,13 +372,16 @@ func (d *Daemon) note(a Learned) {
 	if a.Stays != "" || a.Peer == d.local.Key {
 		d.saveKnown()
 	}
+	if a.Together != nil && a.Peer == d.local.Key {
+		d.together(*a.Together)
+	}
 	if l := d.remotePeers[a.Peer]; l != nil && a.Mark != nil { // without waiting for its next heartbeat
 		m := *a.Mark
 		m.When = time.Now()
 		l.state.Marks = append(l.state.Marks, m)
 	}
 	d.mu.Unlock()
-	if d.network == nil || a.Peer == "" || a.Peer == d.network.Self() || a.Mark == nil && !a.Good && !a.DidInstall {
+	if d.network == nil || a.Peer == "" || a.Peer == d.network.Self() || a.Mark == nil && !a.Good && !a.DidInstall && a.Together == nil {
 		return
 	}
 	if err := d.network.Send(a.Peer, "learned", a); err != nil {
@@ -380,6 +394,9 @@ func (d *Daemon) learn(a Learned) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.knowledge.note(a, time.Now())
+	if a.Together != nil {
+		d.together(*a.Together)
+	}
 	if a.Mark != nil {
 		d.reg.Printf("this machine is marked for %s: %s", a.Project, a.Mark.Reason)
 	}

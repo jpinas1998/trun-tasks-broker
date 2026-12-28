@@ -542,10 +542,10 @@ func TestRemoteOrder(t *testing.T) {
 	if s := where("l"); s != "c" {
 		t.Errorf("with the new order it goes to %s", s)
 	}
-	// Queued because of the same project: it runs with whatever is on disk when it starts.
+	// Queued because of the same folder, whose copy is for one at a time: it runs with whatever is on disk when it starts.
 	r := launches(a, "p1", "m", "--host", "c")
 	a.until("queued", 5*time.Second, func() bool { return len(a.state().Queue) == 1 })
-	contains(t, a.state().Queue[0].Reason, "another job of the same project on c")
+	contains(t, a.state().Queue[0].Reason, "on c: its copy there is for one job at a time")
 	a.write(filepath.Join(a.dir, "p1", "datum"), "afterwards\n")
 	goOn("l", "m")
 	w.Wait()
