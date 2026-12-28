@@ -164,8 +164,8 @@ Cleaning up:
   needed.
 - **R-21** What a job or a trial is using is never deleted, nor what was used in the last hour. What the person has in
   their folders is never touched.
-- **R-22** `every_days` holds for all the machines (0004, R-15), and `deps_max_gb`, for each one. Lowering the maximum
-  deletes nothing until a person confirms it, as with the copies (0004, R-25). Nor does it the first time, on
+- **R-22** `every_days` holds for all the machines, like the other shared settings (0004, R-15), and `deps_max_gb`, for
+  each one. Lowering the maximum deletes nothing until a person confirms it, as with the copies (0004, R-25). Nor does it the first time, on
   updating: the panel says how much would be deleted.
 - **R-23** `trun prune` cleans at once, with the same rules, and `trun prune --dry-run` says what it would delete and
   how much it takes up. The first is still for a person; an agent can use the second.

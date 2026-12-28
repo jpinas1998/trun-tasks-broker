@@ -29,8 +29,8 @@ for comparing rules, not as a promise.
 
 **The risk** is that two jobs that do get in each other's way run at once. If one fails, the agent would try to fix a
 failure that does not exist; and if it tests the other one's server, it can pass without testing anything. There are no
-cases in the history that rule it out, because today they never overlap. It is covered by R-2 to R-12, with a gap that
-is told in D-4.
+cases in the history that rule it out, because today they never overlap. It is covered by R-2 to R-12, with two gaps
+that are told in D-4.
 
 **Discarded:** `concurrency = 2` for everyone, which already exists. It removes more wait in the simulation (down to
 7.7 h), but it would put together two tests with the same database without noticing.
@@ -289,7 +289,7 @@ None.
   - Otras opciones: B) leave it and let each project change it; C) two at once for everyone, which waits less but puts together those that clash.
 - **D-2** (al escribirla) Are those that share something split by kind (database, browser, scripts)? → No: all of them one at a time (R-2).
   - Por qué: a script can use anything. Splitting them would save about 7 h more of wait in the simulation. It is the next step if 0005 says it is worth it, and each project can already do it with `[uses]`.
-  - Otras opciones: B) split them from the start: that is the figure of 22 h I gave you in the analysis, with more risk of clashes.
+  - Otras opciones: B) split them from the start: that is the figure of 22 h I gave you in the conversation, with more risk of clashes.
 - **D-3** (al escribirla) And pytest, which sometimes uses a database? → It runs at once, unless a variable says that it uses one (R-2, R-3).
   - Por qué: the two projects that use it go with SQLite in memory. In caefy, pytest is what waits the most: 9.8 h.
   - Otras opciones: B) one at a time, like Django, and let each project release it.
