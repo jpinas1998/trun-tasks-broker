@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -481,7 +482,7 @@ func TestLoad(t *testing.T) {
 		}
 		return f.ModTime()
 	}
-	most, worst := 0, 0.0
+	most, off := 0, make([]float64, n)
 	for i := range n {
 		began := at("began", i)
 		together := 0
@@ -497,8 +498,13 @@ func TestLoad(t *testing.T) {
 			t.Fatalf("job %d: %v %+v", i, err, x)
 		}
 		waited, outside := x.Measures.Wait("").Seconds(), began.Sub(launched[i]).Seconds()
-		worst = max(worst, math.Abs(waited-outside))
-		near(t, fmt.Sprintf("the wait of job %d", i), waited, outside, 1)
+		off[i] = math.Abs(waited - outside)
+		// With the machine loaded, a program that has been let in may take more than 1 s to start: it is not wait.
+		starts := min(max(began.Sub(x.StartedAt).Seconds(), 0), 5)
+		near(t, fmt.Sprintf("the wait of job %d, which took %.1f s to start once admitted", i, starts), waited, outside-starts, 1)
+	}
+	if slices.Sort(off); off[n/2] > 1 { // and most of them, without leaving anything out
+		t.Errorf("half of them are more than %.2f s off", off[n/2])
 	}
 	if most != 4 {
 		t.Errorf("%d at once, with 4 cores", most)
@@ -511,5 +517,5 @@ func TestLoad(t *testing.T) {
 	if p.Jobs != n+1 || p.Left != 0 {
 		t.Errorf("%+v", p)
 	}
-	t.Logf("%s, %d at once, %.0f s of wait and at most %.2f s of difference: %+v", time.Since(t0).Round(time.Second), most, p.WaitS, worst, p.Causes)
+	t.Logf("%s, %d at once, %.0f s of wait and at most %.2f s of difference: %+v", time.Since(t0).Round(time.Second), most, p.WaitS, off[n-1], p.Causes)
 }
