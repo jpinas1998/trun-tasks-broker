@@ -194,6 +194,7 @@ func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
 	defer d.mu.Unlock()
 	if before := d.remotePeers[key]; before == nil || !before.since.IsZero() {
 		go d.askDigests(key)
+		go d.askMeasures(key)
 		d.comesBack(key)
 	}
 	d.remotePeers[key] = l
@@ -248,6 +249,17 @@ func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 		go d.cleanCopies(context.Background())
 	case "finished":
 		go d.askDigests(key)
+		go d.askMeasures(key)
+	case "give_measures":
+		var turn int64
+		if json.Unmarshal(body, &turn) == nil {
+			go d.giveMeasures(key, turn)
+		}
+	case "measures":
+		var r measured
+		if json.Unmarshal(body, &r) == nil && d.hist != nil {
+			go d.measuresArrive(key, r)
+		}
 	case "give":
 		var turn int64
 		if json.Unmarshal(body, &turn) == nil {

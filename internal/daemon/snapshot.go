@@ -68,6 +68,9 @@ func (d *Daemon) Snapshot() *Snapshot {
 		m.CPU, m.MS = math.Round(m.CPU), math.Ceil(m.MS)
 		m.RAMUsed, m.DiskGB = math.Round(m.RAMUsed*10)/10, math.Round(m.DiskGB)
 	}
+	for i := range f.Jobs {
+		f.Jobs[i].Measures = nil
+	}
 	slices.SortStableFunc(f.Jobs, func(a, b Launched) int {
 		return cmp.Or(a.QueuedAt.Compare(b.QueuedAt), strings.Compare(a.From, b.From), a.ID-b.ID)
 	})

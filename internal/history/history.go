@@ -60,6 +60,9 @@ type Job struct {
 	Repeatable    bool      `json:"repeatable,omitempty"` // relaunching it does not do the same thing twice
 	Loose         bool      `json:"loose,omitempty"`      // of a folder without a project
 	Relaunch      *Relaunch `json:"-"`
+
+	Measures *Measures `json:"measures,omitempty"` // what it waited and used (0005); nil in those of earlier versions
+	seen     time.Time // in the queue, the last time it was known
 }
 
 // Relaunch is what it takes to launch it again. It does not leave this machine.
@@ -116,7 +119,7 @@ func (d *DB) extend() error {
 	if err := errors.Join(f.Err(), f.Close()); err != nil {
 		return err
 	}
-	for _, c := range columns {
+	for _, c := range slices.Concat(columns, measureColumns) {
 		n, _, _ := strings.Cut(c, " ")
 		if !present[n] {
 			if _, err := d.db.Exec(`ALTER TABLE jobs ADD COLUMN ` + c); err != nil {
@@ -124,7 +127,7 @@ func (d *DB) extend() error {
 			}
 		}
 	}
-	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);` + peersSchema)
+	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);` + peersSchema + measuresSchema)
 	return err
 }
 
@@ -174,9 +177,15 @@ func ms(t time.Time) any {
 
 // Create reserves the id of a new job.
 func (d *DB) Create(t *Job) error {
-	r, err := d.db.Exec(`INSERT INTO jobs (origin, repo, worktree, cwd, profile, runner, cmd_original, cores_requested, state, t_queued, project, fingerprint, needs, repeatable, relaunch, loose)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
-		toJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, toJSON(t.Relaunch, t.Relaunch != nil), t.Loose)
+	var waited, reason any
+	if t.Measures != nil {
+		if waited = "[]"; t.Measures.LocalReason != nil {
+			reason = *t.Measures.LocalReason
+		}
+	}
+	r, err := d.db.Exec(`INSERT INTO jobs (origin, repo, worktree, cwd, profile, runner, cmd_original, cores_requested, state, t_queued, project, fingerprint, needs, repeatable, relaunch, loose,
+		wait_causes, local_reason, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
+		toJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, toJSON(t.Relaunch, t.Relaunch != nil), t.Loose, waited, reason, ms(t.QueuedAt))
 	if err != nil {
 		return err
 	}
@@ -195,36 +204,56 @@ func (d *DB) Save(t *Job) error {
 	if t.ExitCode != nil {
 		output = *t.ExitCode
 	}
-	// The turn always goes up, even if the clock changes: that way nobody misses one when
-	// catching up.
-	var closing any
-	if !t.End.IsZero() {
-		closing = time.Now().UnixMilli()
+	// The turn goes up every time it closes, opens again or ends in another way, and always, even
+	// if the clock changes: that way nobody misses one when catching up.
+	set, args := "", []any(nil)
+	if t.Measures != nil {
+		set, args = saveMeasures+", ", t.Measures.values()
 	}
-	err := d.db.QueryRow(`UPDATE jobs SET runner=?, cmd_final=?, machine=?, cores_granted=?, os_limit=?, state=?, t_start=?, t_end=?,
+	err := d.db.QueryRow(`UPDATE jobs SET `+set+`runner=?, cmd_final=?, machine=?, cores_granted=?, os_limit=?, state=?, t_start=?, t_end=?,
 		t_sync_ms=?, t_deps_ms=?, exit_code=?, tests_ok=?, tests_failed=?, tests_skipped=?, failures=?, local_fallback=?, fallback_reason=?,
 		snapshot=?, log=?, machine_key=?, network=?, relaunched_from=?, repeated_from=?, journey=?, cancelled_from=?,
-		turn=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(turn, MAX(?, (SELECT COALESCE(MAX(turn),0)+1 FROM jobs))) END
+		turn=CASE WHEN (t_end IS NOT NULL)=? AND (t_end IS NULL OR state=?) THEN turn ELSE MAX(?, (SELECT COALESCE(MAX(turn),0)+1 FROM jobs)) END
 		WHERE id=? RETURNING COALESCE(turn,0)`,
-		t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
-		output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
-		t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, closing, closing, t.ID).Scan(&t.Turn)
+		append(args, t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
+			output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
+			t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, !t.End.IsZero(), t.State, time.Now().UnixMilli(), t.ID)...).Scan(&t.Turn)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // it was deleted by hand while running
 	}
 	return err
 }
 
-// Orphans closes the jobs left halfway by a power cut: all but the ones that go on. It says how
-// many there were.
-func (d *DB) Orphans(stillGoing []int) (int64, error) {
+// TrundStopped is what the journey says of a job that was running then and never came back.
+const TrundStopped = "trund stopped while it was running"
+
+// Seen is the last time it was known to be in the queue.
+func (t *Job) Seen() time.Time { return t.seen }
+
+// Orphans closes the jobs left halfway by a power cut: all but the ones that go on. The ones in
+// the queue left it the last time they were seen (0005, R-3). It says how many there were.
+func (d *DB) Orphans(stillGoing []int) (n int, err error) {
 	b, _ := json.Marshal(append([]int{}, stillGoing...))
-	r, err := d.db.Exec(`UPDATE jobs SET state='cancelled', t_end=COALESCE(t_start, t_queued), turn=?+id
-		WHERE t_end IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, time.Now().UnixMilli(), string(b))
+	ts, err := d.read(`WHERE t_end IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, string(b))
 	if err != nil {
 		return 0, err
 	}
-	return r.RowsAffected()
+	for i := range ts {
+		t := &ts[i]
+		if t.StartedAt.IsZero() {
+			if t.State, t.End = "abandoned", t.seen; t.End.Before(t.QueuedAt) {
+				t.End = t.QueuedAt
+			}
+		} else {
+			t.State, t.End = "cancelled", t.StartedAt
+			t.Journey = append(t.Journey, Stage{Phase: "note", TextLine: TrundStopped})
+		}
+		if err := d.Save(t); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 // StillRunning are the ones that were running on this machine when trund stopped.
@@ -255,7 +284,8 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		exit_code, tests_ok, tests_failed, tests_skipped, COALESCE(failures,''), COALESCE(fallback_reason,''), COALESCE(log,''),
 		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(project,''), COALESCE(fingerprint,''), COALESCE(machine_key,''), COALESCE(network,''),
 		COALESCE(relaunched_from,''), COALESCE(repeated_from,''), COALESCE(journey,''), COALESCE(turn,t_end,0), COALESCE(needs,''), COALESCE(cancelled_from,''),
-		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0) FROM jobs `+where, args...)
+		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0),
+		`+selectMeasures+` FROM jobs `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -266,11 +296,15 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		var encoded, first, end int64
 		var output, ok, bad, om sql.NullInt64
 		var failures, journey, needs, relaunchJob string
-		if err := f.Scan(&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Profile, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
+		var m readMeasures
+		if err := f.Scan(append([]any{&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Profile, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
 			&t.CoresRequested, &t.CoresGranted, &t.OSLimit, &t.State, &encoded, &first, &end, &output, &ok, &bad, &om, &failures, &t.LocalFallback, &t.Log,
 			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Network, &t.RelaunchedFrom, &t.RepeatedFrom, &journey,
-			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose); err != nil {
+			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose}, m.targets()...)...); err != nil {
 			return nil, err
+		}
+		if t.Measures = m.measures(); m.seen.Valid {
+			t.seen = time.UnixMilli(m.seen.Int64)
 		}
 		t.QueuedAt = time.UnixMilli(encoded)
 		if first > 0 {

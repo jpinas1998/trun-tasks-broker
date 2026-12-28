@@ -117,6 +117,7 @@ func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string
 	p, now := t.plan, time.Now()
 	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, lim.TextLine
 	t.reg.State, t.reg.StartedAt = "running", now
+	d.save(t) // before telling it: if trund stops now, the others still know how it ends (0005, R-2)
 	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
 		lim.TextLine, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
 	t.cx.send(Msg{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Away: !m.Self, Network: network, Cores: p.Granted, Reason: p.Assigned,
@@ -168,6 +169,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	p.putInto(t.plan)
 	t.reg.State, t.position = "queued", -1
 	d.plan.Requeue(t.plan)
+	d.save(t)
 	d.reg.Printf("#%d goes back to the queue: check here %v, without %d machines", t.reg.ID, p.Recheck, len(p.Avoid))
 	d.evaluate()
 }

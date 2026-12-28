@@ -241,6 +241,13 @@ func (p *Plan) Adopt(t *Job, m *Machine) {
 	m.jobs[t.key()] = t
 }
 
+// Settle counts what a job has waited up to now, before it leaves the queue or is written down.
+func (p *Plan) Settle(t *Job, now time.Time) {
+	if slices.Contains(p.Queue, t) {
+		t.tally(now)
+	}
+}
+
 // Remove takes a job out of the queue or frees its cores.
 func (p *Plan) Remove(c Key) {
 	p.Queue = slices.DeleteFunc(p.Queue, func(t *Job) bool { return t.key() == c })

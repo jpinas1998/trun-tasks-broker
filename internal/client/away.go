@@ -18,6 +18,7 @@ import (
 	"trun/internal/daemon"
 	"trun/internal/history"
 	"trun/internal/outcome"
+	"trun/internal/process"
 	"trun/internal/remote"
 	"trun/internal/shell"
 	"trun/internal/text"
@@ -51,7 +52,8 @@ type round struct {
 	startMark   bool   // the command got to start
 	fingerprint string // of the output, to compare two without a parser
 
-	joined *daemon.Msg // what it registers again with, if trund restarts
+	joined *daemon.Msg  // what it registers again with, if trund restarts
+	used   process.Used // zero if it could not be measured
 }
 
 // where it ran, with the network if it was not here (R-19).
@@ -84,7 +86,10 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	p := &round{admission: m, away: true, began: time.Now()}
 	argv := e.final(m.Cores)
 	p.cmd = e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))
-	defer func() { p.end = time.Now() }()
+	defer func() {
+		p.end, p.used = time.Now(), p.ended.Used
+		e.ran(p)
+	}()
 	path := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
 	p.joined = e.reRegister(p, path, waits)
 	t, err := openTunnel(m.ID)

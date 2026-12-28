@@ -29,6 +29,7 @@ type Msg struct {
 	Request *Request     `json:"request,omitempty"` // also in again and hello
 	Host    string       `json:"host,omitempty"`    // hello: the name that was written
 	Adopt   bool         `json:"adopt,omitempty"`   // it was already running when the daemon went down
+	LostMS  int64        `json:"lost_ms,omitempty"` // it asks for a turn again under its number: how long it has been without a daemon
 
 	Relaunch *history.Relaunch `json:"relaunch,omitempty"`
 	Card     string            `json:"card,omitempty"` // the panel launched it, and it waits to know its number
@@ -69,9 +70,11 @@ type Msg struct {
 	Learned *Learned `json:"learned,omitempty"` // mark
 
 	// status and stats
-	Days int           `json:"days,omitempty"`
-	All  *State        `json:"all,omitempty"`
-	Rows []history.Row `json:"rows,omitempty"`
+	Days    int              `json:"days,omitempty"`
+	All     *State           `json:"all,omitempty"`
+	Rows    []history.Row    `json:"rows,omitempty"`
+	SumUp   bool             `json:"sum_up,omitempty"` // also the summary (0005, R-8)
+	Summary *history.Summary `json:"summary,omitempty"`
 
 	// machines: what the console and the panel do (machines.go)
 	Action  string          `json:"action,omitempty"`
@@ -94,6 +97,7 @@ type Request struct {
 	Runner      string            `json:"runner,omitempty"`
 	Host        string            `json:"host,omitempty"` // key
 	Here        string            `json:"here,omitempty"`
+	LocalReason string            `json:"local_reason,omitempty"` // what --reason said
 	Forbid      bool              `json:"forbid,omitempty"`
 	Requires    []string          `json:"requires,omitempty"`
 	Tools       []string          `json:"tools,omitempty"`
@@ -116,7 +120,7 @@ func (p *Request) plan(id int) *plan.Job {
 
 func (p *Request) putInto(t *plan.Job) {
 	t.Project, t.Folder, t.Mode, t.Max = p.Project, p.Folder, p.Mode, p.Max
-	t.Host, t.Here, t.Forbid, t.Requires, t.Tools = p.Host, p.Here, p.Forbid, p.Requires, p.Tools
+	t.Host, t.Here, t.LocalReason, t.Forbid, t.Requires, t.Tools = p.Host, p.Here, p.LocalReason, p.Forbid, p.Requires, p.Tools
 	t.Lock, t.Toml, t.Avoid, t.Recheck, t.WasMissing = p.Lock, p.Toml, p.Avoid, p.Recheck, p.WasMissing
 	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
 }
@@ -262,6 +266,8 @@ type Launched struct {
 	Reason      string    `json:"reason,omitempty"` // why it waits
 	QueuedAt    time.Time `json:"queued_at"`
 	StartedAt   time.Time `json:"started_at,omitzero"`
+
+	Measures *history.Measures `json:"measures,omitempty"` // what it has waited, while it is in the queue (0005)
 }
 
 // Claude says in how many Claude Code folders of a machine the notice is (R-16).

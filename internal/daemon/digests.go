@@ -58,17 +58,20 @@ func (d *Daemon) keepsSince() time.Time {
 	return time.Now().AddDate(0, 0, -max(7, d.days[0]))
 }
 
-func (d *Daemon) digestsArrive(key string, r digests) {
+// skewOf is what has to be added to the times of a machine to get the ones here.
+func (d *Daemon) skewOf(key string) time.Duration {
 	d.mu.Lock()
-	skew := time.Duration(0)
+	defer d.mu.Unlock()
 	if l := d.remotePeers[key]; l != nil {
-		skew = l.skew
+		return l.skew
 	}
-	d.mu.Unlock()
-	if skew != 0 { // its clock does not match the one here
+	return 0
+}
+
+func (d *Daemon) digestsArrive(key string, r digests) {
+	if skew := d.skewOf(key); skew != 0 {
 		for i := range r.Jobs {
-			t := &r.Jobs[i]
-			t.QueuedAt, t.StartedAt, t.End = t.QueuedAt.Add(skew), t.StartedAt.Add(skew), t.End.Add(skew)
+			r.Jobs[i].Shift(skew)
 		}
 	}
 	if err := d.hist.Receive(key, r.Jobs); err != nil {
@@ -151,6 +154,7 @@ func (d *Daemon) launched() []Launched {
 	for i, p := range d.plan.Queue {
 		l := one(d.jobs[p.ID])
 		l.State, l.Peer, l.Cores, l.Position, l.Reason, l.StartedAt = "queued", "", 0, i+1, p.Reason, time.Time{}
+		l.Measures = d.jobs[p.ID].waiting()
 		r = append(r, l)
 	}
 	return r

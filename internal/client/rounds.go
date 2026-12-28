@@ -15,6 +15,7 @@ import (
 	"trun/internal/history"
 	"trun/internal/outcome"
 	"trun/internal/plan"
+	"trun/internal/process"
 	"trun/internal/profile"
 	"trun/internal/remote"
 	"trun/internal/text"
@@ -38,6 +39,7 @@ func (e *execution) enqueue() int {
 		}
 		e.lost = false
 		code, finished := e.rounds(c, m)
+		e.lostAt = time.Now()
 		c.Close()
 		if finished {
 			return code
@@ -135,10 +137,10 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			}
 			m = r.m
 		case <-limit:
-			if p := e.earlier; p != nil { // there is no time to check it: the one there counts (R-29)
+			if e.exhausted = true; e.earlier != nil { // there is no time to check it: the one there counts (R-29)
 				return m, finished, e.unchecked(c, "there was no waiting time left to repeat it here")
 			}
-			_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: ExitRetry})
+			_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: ExitRetry, Job: e.gone()})
 			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d is still queued after %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
 			return m, finished, ExitRetry
 		case s := <-e.signalsOf:
@@ -150,7 +152,7 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 // giveUp ends a job that was waiting in the queue. If it was waiting to be checked, what came
 // out on the other machine is shown (R-31).
 func (e *execution) giveUp(c *Connection, state string, code int) int {
-	_ = c.Send(daemon.Msg{T: "done", State: state, Exit: code})
+	_ = c.Send(daemon.Msg{T: "done", State: state, Exit: code, Job: e.gone()})
 	if e.earlier != nil {
 		e.earlier.collected.Discard()
 		e.earlier.output.show()
@@ -158,6 +160,40 @@ func (e *execution) giveUp(c *Connection, state string, code int) int {
 	}
 	e.s.phase("result", fields{"id": e.id, "state": state, "exit_code": code}, "■ #%d %s in the queue", e.id, text.State(state))
 	return code
+}
+
+// ran adds up what an execution used, whether or not it ends up counting.
+func (e *execution) ran(p *round) {
+	e.latest = p
+	e.spent.Add(p.used)
+}
+
+// measures is what the daemon does not know of the job. valid is what the execution that counts
+// used.
+func (e *execution) measures(valid process.Used) *history.Measures {
+	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor}
+	if e.o.Local {
+		m.LocalReason = &e.ped.LocalReason
+	}
+	return m
+}
+
+// gone is what is known of a job that leaves the queue: if it had already run, that was how long
+// it took, and not what it has waited since.
+func (e *execution) gone() *history.Job {
+	t := &history.Job{Measures: e.measures(process.Used{})}
+	if p := e.latest; p != nil {
+		t.StartedAt, t.End = p.began, p.end
+	}
+	return t
+}
+
+// because notes why the job ends up on another machine than the one it was given to. A fault of
+// that machine weighs more than what came after it.
+func (e *execution) because(why string) {
+	if !history.Fault(e.repeatedFor) {
+		e.repeatedFor = why
+	}
 }
 
 // isHeld: while it is not known which one counts, an agent does not see two outputs (R-31).
@@ -189,6 +225,7 @@ func (e *execution) afterAway(p *round) bool {
 		}
 		return true
 	case p.data:
+		e.because(history.NotKnown)
 		e.ped.Here = "it receives data on standard input"
 		e.s.phase("notice", fields{"id": m.ID, "detail": e.ped.Here}, "↩ #%d %s: it runs here", m.ID, e.ped.Here)
 		return false
@@ -241,6 +278,7 @@ func (e *execution) putInto(p *round, ya bool) bool {
 	p.collected.Discard()
 	e.s.Notice("SYNC_FAILED", "the files it leaves could not be written here: "+err.Error())
 	if e.earlier == nil && e.canRepeat() {
+		e.because(history.CopyFailed)
 		e.ped.Here = "the files it left could not be written here, from " + p.admission.Machine
 		return false
 	}
@@ -302,6 +340,7 @@ func (e *execution) cutOff(p *round) bool {
 		e.avoid(m.Key, "the connection was cut off")
 	}
 	e.cuttings++
+	e.because(history.CutOff)
 	what := "it is launched again"
 	if runs == nil {
 		what += "; what is above no longer counts"
@@ -320,6 +359,7 @@ func (e *execution) noCopy(p *round, detail string, here bool) bool {
 		p.code, p.state = 1, "failed"
 		return true
 	}
+	e.because(history.CopyFailed)
 	if here {
 		e.ped.Here = "the project cannot be copied"
 		return false
@@ -350,6 +390,7 @@ func (e *execution) missing(p *round) {
 	e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.ended.Missing, Lock: e.ped.Lock}})
 	e.avoid(m.Key, reason)
 	e.ped.WasMissing = true
+	e.because(history.LackedThere)
 	e.pending = p
 }
 
@@ -384,7 +425,7 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 			why, code = plan.NoFallback, ExitRetry
 		}
 	}
-	_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: code})
+	_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: code, Job: e.gone()})
 	e.s.Error(why, fmt.Sprintf("#%d could not run: %s", e.id, m.Reason))
 	return code
 }
@@ -403,7 +444,7 @@ func (e *execution) unchecked(c *Connection, why string) int {
 // came out on another.
 func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) int {
 	if !exists(e.argv[0], e.vars) {
-		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound})
+		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound, Job: &history.Job{Measures: e.measures(process.Used{})}})
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
 		}
@@ -445,7 +486,8 @@ func (p *round) show() {
 // compare decides, with the two executions, whether the other machine is any good for this job
 // (R-20 and R-27). The one here always counts.
 func (e *execution) compare(there, here *round, equal bool) {
-	where := there.admission.Machine
+	where, why := there.admission.Machine, history.NotKnown
+	defer func() { e.because(why) }()
 	if here.state == "cancelled" {
 		there.output.show()
 		e.remark("What came from %s was never checked here.", where)
@@ -481,6 +523,9 @@ func (e *execution) compare(there, here *round, equal bool) {
 	case !knowledge:
 		e.remark("Repeated here: %s, and it is not known whether it is for the same reason. Next time it is checked again.", digest)
 	case better:
+		if why = history.WorseThere; there.state != "ok" && notLoaded(e.class.Runner, there.res) {
+			why = history.NotLoaded
+		}
 		only := there.state != "ok" && onlyThatOne(e.class.Runner, there.res)
 		e.note(daemon.Learned{Peer: there.admission.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}})
 		what := e.class.Runner + " of this project"
@@ -492,6 +537,9 @@ func (e *execution) compare(there, here *round, equal bool) {
 			e.remark("It may be because of %s, which is not copied: declare %s.", env[0], e.include(env))
 		}
 	default:
+		if why = history.SameFailure; here.state == "ok" {
+			why = history.Matched
+		}
 		e.note(good)
 		e.remark("Repeated here: the result is the same as on %s, which is taken as good for this command.", where)
 	}
@@ -617,7 +665,8 @@ func (e *execution) doneCh(p *round) *history.Job {
 	}
 	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores,
 		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.ended.SyncMS, DepsMS: p.ended.DepsMS, SnapshotID: p.commit, LocalFallback: e.fallback,
-		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey}
+		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey,
+		Measures: e.measures(p.used)}
 }
 
 // remarksFromAway tells what has to be known about a result that comes from another machine.

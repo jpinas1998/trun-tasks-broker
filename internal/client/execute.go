@@ -111,6 +111,13 @@ type execution struct {
 	fallback       string // why it ran here if it was meant to leave
 	remarks        []string
 	journey        []history.Stage
+
+	// What it used and why it moved (0005)
+	lostAt      time.Time    // when trund was lost
+	latest      *round       // the last one that ran
+	spent       process.Used // by all of them together
+	exhausted   bool         // --max-wait ran out
+	repeatedFor string       // why it ended up elsewhere
 }
 
 // Execute launches a command or a task and returns the exit code.
@@ -270,7 +277,16 @@ func (e *execution) petitionMsg(t string) daemon.Msg {
 	if e.projConfig != nil && e.projConfig.Project.Name != "" {
 		name = e.projConfig.Project.Name
 	}
-	return daemon.Msg{T: t, Request: &e.ped, Card: card, Relaunch: &e.relaunched, Job: &history.Job{Origin: origin(), Repo: name, Worktree: e.repo.Tree, Cwd: e.cwd,
+	m := &history.Measures{}
+	if e.o.Local {
+		e.ped.LocalReason = e.censor.Redact(e.o.Reason)
+		m.LocalReason = &e.ped.LocalReason
+	}
+	lost := int64(0)
+	if e.id > 0 && !e.lostAt.IsZero() {
+		lost = time.Since(e.lostAt).Milliseconds()
+	}
+	return daemon.Msg{T: t, Request: &e.ped, Card: card, Relaunch: &e.relaunched, LostMS: lost, Job: &history.Job{ID: max(0, e.id), Measures: m, Origin: origin(), Repo: name, Worktree: e.repo.Tree, Cwd: e.cwd,
 		Profile: e.class.Name, Runner: e.class.Runner, CmdOriginal: e.censor.Redact(e.original), CoresRequested: e.ped.Cores,
 		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
 }
@@ -424,7 +440,7 @@ func (e *execution) nested() int {
 			return ExitNotFound
 		}
 	}
-	code, _ := e.runCmd(argv, e.environ(id, n), io.Discard, nil, nil)
+	code, _, _ := e.runCmd(argv, e.environ(id, n), io.Discard, nil, nil)
 	return code
 }
 
@@ -447,7 +463,7 @@ func (e *execution) interactive() int {
 	e.s.phase("run", fields{"profile": e.class.Name, "os_limit": l.TextLine}, "▶ interactive · no queue · %s", l.TextLine)
 	signal.Reset()
 	if e.o.Timeout > 0 {
-		code, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
+		code, _, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
 		return code
 	}
 	if err := process.ReplaceSelf(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars)); err != nil {
@@ -495,12 +511,13 @@ func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, wai
 	cancelJob := make(chan struct{})
 	p.joined = e.reRegister(p, path, waits)
 	conn := &conn{c: c, request: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
-	p.code, p.state = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), reg, cancelJob, func(pid int) {
+	p.code, p.state, p.used = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), reg, cancelJob, func(pid int) {
 		_ = c.Send(daemon.Msg{T: "phase", Phase: "running", PID: pid, CmdFinal: p.cmd, Log: path})
 		conn.request.PID = pid
 		go conn.watch(ch)
 	})
 	p.end = time.Now()
+	e.ran(p)
 	shut()
 	p.res, p.fingerprint = e.parse(m.ID)
 	conn.shut()
@@ -574,14 +591,14 @@ func (l *conn) shut() {
 
 // runCmd launches the command and waits for it to end, attending to signals, timeout and
 // cancellation.
-func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan struct{}, onStart func(int)) (code int, state string) {
+func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan struct{}, onStart func(int)) (code int, state string, used process.Used) {
 	restore := func() {}
 	defer func() { restore() }()
 	p, err := process.Spawn(process.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: os.Stdin,
 		Output: io.MultiWriter(os.Stdout, mute{reg}), Error: io.MultiWriter(os.Stderr, mute{reg})})
 	if err != nil {
 		e.s.Error("COMMAND_NOT_FOUND", err.Error())
-		return ExitNotFound, "failed"
+		return ExitNotFound, "failed", used
 	}
 	if t := e.terminal; t.Output || t.Error {
 		if t.Input {
@@ -596,22 +613,22 @@ func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan s
 	if e.o.Timeout > 0 {
 		deadline = time.After(e.o.Timeout)
 	}
-	terminate := func() { go proc.Terminate(p.Cmd.Process.Pid, 10*time.Second) }
+	terminate := func() { go p.Terminate(10 * time.Second) }
 	for {
 		select {
 		case <-p.End:
-			code = p.Code()
+			code, used = p.Code(), p.Used()
 			switch {
 			case state == "timeout":
 				proc.Terminate(p.Cmd.Process.Pid, 0) // grandchildren that outlived their parent
-				return ExitTimeout, state
+				return ExitTimeout, state, used
 			case state != "":
 				proc.Terminate(p.Cmd.Process.Pid, 0)
-				return code, state
+				return code, state, used
 			case code == 0:
-				return code, "ok"
+				return code, "ok", used
 			}
-			return code, "failed"
+			return code, "failed", used
 		case s := <-e.signalsOf:
 			state = "cancelled"
 			p.Forward(s.(syscall.Signal))
@@ -735,14 +752,22 @@ func (e *execution) noDaemon() int {
 	n := max(1, min(e.requested(), e.cfg.CoresBudget(config.Logical())))
 	argv := e.final(n)
 	l := system.Limiting(e.cfg.OS, 0, n, os.Getpid())
-	t := e.petitionMsg("run").Job
-	t.State, t.QueuedAt, t.StartedAt = "running", time.Now(), time.Now()
+	t, now := e.petitionMsg("run").Job, time.Now()
+	t.State, t.QueuedAt, t.StartedAt = "running", now, now
 	t.Machine, t.CoresGranted, t.OSLimit = system.Name(), n, l.TextLine
 	t.CmdFinal, t.LocalFallback = e.censor.Redact(shell.Join(argv)), "trund does not answer"
 	h, err := history.Open()
 	if err == nil {
 		defer h.Shut()
-		err = h.Create(t)
+		if was, _ := h.One(t.ID); t.ID > 0 && was != nil && was.CmdOriginal == t.CmdOriginal { // it was already in the queue: it is the same job (0005, R-3)
+			t.QueuedAt, t.Measures.WithRoom = was.QueuedAt, nil
+			if was.Measures != nil && was.StartedAt.IsZero() {
+				t.Measures.Waited = plan.AddWait(was.Measures.Waited, plan.Wait{Cause: plan.CauseStopped, MS: now.Sub(was.Seen()).Milliseconds()})
+			}
+			err = h.Save(t)
+		} else {
+			err = h.Create(t)
+		}
 	}
 	if err != nil {
 		t.ID = -os.Getpid()
@@ -751,10 +776,12 @@ func (e *execution) noDaemon() int {
 	e.s.phase("run", fields{"id": t.ID, "profile": e.class.Name, "machine": t.Machine, "cores": n, "os_limit": l.TextLine, "command_line": t.CmdFinal},
 		"▶ #%d %s · %s · %s · %s · no queue", t.ID, e.class.Name, t.Machine, text.Plural(n, "core", "cores"), l.TextLine)
 	reg, shut := e.openLog(t.Log)
-	code, state := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), reg, nil, nil)
+	code, state, used := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), reg, nil, nil)
+	e.spent.Add(used)
 	shut()
 	res, _ := e.parse(t.ID)
 	t.State, t.ExitCode, t.Tests, t.End = state, &code, res, time.Now()
+	e.measures(used).Into(t.Measures)
 	if err == nil {
 		_ = h.Save(t)
 	}

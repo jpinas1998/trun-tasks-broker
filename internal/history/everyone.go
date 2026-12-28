@@ -18,7 +18,7 @@ const maxCommand = 400
 // Digest is what the other machines are told about a job: not the output, nor the messages of
 // the failures, nor where the log is.
 func (t Job) Digest() Job {
-	t.Log, t.Cwd, t.Fingerprint, t.SnapshotID, t.OSLimit, t.CmdFinal, t.Relaunch = "", "", "", "", "", "", nil
+	t.Log, t.Cwd, t.Fingerprint, t.SnapshotID, t.OSLimit, t.CmdFinal, t.Relaunch, t.Measures = "", "", "", "", "", "", nil, nil
 	if r := []rune(t.CmdOriginal); len(r) > maxCommand {
 		t.CmdOriginal = string(r[:maxCommand]) + "…"
 	}
@@ -28,6 +28,15 @@ func (t Job) Digest() Job {
 		t.Tests = &x
 	}
 	return t
+}
+
+// Shift moves its times: the clock of the machine that tells it does not match the one here.
+func (t *Job) Shift(d time.Duration) {
+	for _, x := range []*time.Time{&t.QueuedAt, &t.StartedAt, &t.End} {
+		if !x.IsZero() {
+			*x = x.Add(d)
+		}
+	}
 }
 
 // ClosedSince are the ones that ended after a turn, in order. The ones earlier than since are
@@ -69,14 +78,18 @@ func (d *DB) Receive(from string, ts []Job) error {
 
 // ForgetPeers deletes what the others told: this machine has left its group (R-23).
 func (d *DB) ForgetPeers() error {
-	_, err := d.db.Exec(`DELETE FROM digests`)
+	_, err := d.db.Exec(`DELETE FROM digests; DELETE FROM measures; DELETE FROM usage WHERE owner<>''`)
 	return err
 }
 
 // Forget deletes what one machine told.
 func (d *DB) Forget(from string) error {
-	_, err := d.db.Exec(`DELETE FROM digests WHERE owner=?`, from)
-	return err
+	for _, t := range []string{"digests", "measures", "usage"} {
+		if _, err := d.db.Exec(`DELETE FROM `+t+` WHERE owner=?`, from); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Guest is the digest of a job from another machine.
@@ -89,7 +102,11 @@ func (d *DB) Guest(from string, id int) (*Job, error) {
 }
 
 func (d *DB) readPeers(where string, args ...any) ([]Job, error) {
-	f, err := d.db.Query(`SELECT job FROM digests `+where, args...)
+	return d.jobsIn(`SELECT job FROM digests `+where, args...)
+}
+
+func (d *DB) jobsIn(query string, args ...any) ([]Job, error) {
+	f, err := d.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -159,41 +176,83 @@ type Row struct {
 	MeanS         float64 `json:"mean_s"`
 	MaxS          float64 `json:"max_s"`
 	FailuresPct   float64 `json:"failures_pct"`
-	ReservedHours float64 `json:"cpu_hours"`
+	ReservedHours float64 `json:"cpu_hours"` // cores granted by time, used or not
 	WaitS         float64 `json:"mean_wait_s"`
+
+	Left      int      `json:"left"` // without starting (0005, R-9)
+	WaitP50S  float64  `json:"wait_p50_s"`
+	WaitP95S  float64  `json:"wait_p95_s"`
+	UsedHours *float64 `json:"cpu_used_h,omitempty"` // of the ones that were measured; nil if none was
+	Measured  int      `json:"cpu_measured_runs,omitempty"`
+	MaxRAMMB  int64    `json:"ram_max_mb,omitempty"`
 }
 
-// Stats of the jobs of every machine, from most to least CPU. Each one counts once.
+// Stats of the jobs of every machine, from the most to the least cores reserved. Each one counts
+// once.
 func (d *DB) Stats(since time.Time) ([]Row, error) {
 	ts, err := d.Finished(Filter{Since: since})
 	if err != nil {
 		return nil, err
 	}
-	by := map[[2]string]*Row{}
-	var r []*Row
+	measured, err := d.Measured(since, time.Now().Add(time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	type key struct {
+		from string
+		id   int
+	}
+	measures := map[key]*Measures{}
+	for _, t := range measured {
+		measures[key{t.From, t.ID}] = t.Measures
+	}
+	type row struct {
+		Row
+		waits []time.Duration
+	}
+	by := map[[2]string]*row{}
+	var r []*row
+	of := func(t Job) [2]string { return [2]string{cmp.Or(t.Project, t.Repo), t.Runner} }
 	for _, t := range ts {
-		k := [2]string{cmp.Or(t.Project, t.Repo), t.Runner}
-		f := by[k]
+		f := by[of(t)]
 		if f == nil {
-			f = &Row{Project: t.Project, Repo: t.Repo, Runner: t.Runner}
-			by[k], r = f, append(r, f)
+			f = &row{Row: Row{Project: t.Project, Repo: t.Repo, Runner: t.Runner}}
+			by[of(t)], r = f, append(r, f)
 		}
-		lasts := t.End.Sub(t.StartedAt).Seconds()
+		lasts, wait := t.End.Sub(t.StartedAt).Seconds(), max(0, t.StartedAt.Sub(t.QueuedAt))
+		if m := measures[key{t.From, t.ID}]; m != nil {
+			wait, f.MaxRAMMB = m.Wait(""), max(f.MaxRAMMB, m.RAMMB)
+			if m.CPUMS > 0 {
+				if f.Measured++; f.UsedHours == nil {
+					f.UsedHours = new(float64)
+				}
+				*f.UsedHours += float64(m.CPUMS) / 3.6e6
+			}
+		}
 		f.Runs++
 		f.MeanS += lasts
 		f.MaxS = max(f.MaxS, lasts)
 		f.ReservedHours += lasts * float64(t.CoresGranted) / 3600
-		f.WaitS += max(0, t.StartedAt.Sub(t.QueuedAt).Seconds())
+		f.WaitS += wait.Seconds()
+		f.waits = append(f.waits, wait)
 		if t.Bad() {
 			f.FailuresPct++
 		}
 	}
-	slices.SortStableFunc(r, func(a, b *Row) int { return cmp.Compare(b.ReservedHours, a.ReservedHours) })
+	for _, t := range measured { // the ones that left the queue waited too
+		if f := by[of(t)]; f != nil && t.StartedAt.IsZero() {
+			f.Left++
+			f.waits = append(f.waits, t.Measures.Wait(""))
+		}
+	}
+	slices.SortStableFunc(r, func(a, b *row) int { return cmp.Compare(b.ReservedHours, a.ReservedHours) })
 	rows := make([]Row, 0, len(r))
 	for _, f := range r {
 		n := float64(f.Runs)
 		f.MeanS, f.WaitS, f.FailuresPct = f.MeanS/n, f.WaitS/n, 100*f.FailuresPct/n
-		rows = append(rows, *f)
+		slices.Sort(f.waits)
+		f.WaitP50S, f.WaitP95S = quantile(f.waits, 0.5).Seconds(), quantile(f.waits, 0.95).Seconds()
+		rows = append(rows, f.Row)
 	}
 	return rows, nil
 }

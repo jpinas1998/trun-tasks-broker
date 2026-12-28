@@ -36,6 +36,7 @@ const (
 	tick           = 500 * time.Millisecond // RF-13 to RF-16: how often it is re-evaluated
 	comeBack       = 10                     // ticks that what was running is waited for
 	warnQueueEvery = 15 * time.Second       // RF-03
+	saveWaitEvery  = 15 * time.Second       // and when the cause changes (0005, R-3)
 )
 
 type job struct {
@@ -50,6 +51,16 @@ type job struct {
 	position int // the last one that was said; -1, none
 	warnedAt time.Time
 	reason   string // last reason recorded
+
+	savedAt    time.Time // when its wait was last stored, and what it was waiting for
+	savedCause plan.Wait
+}
+
+// waits puts in its row what it has waited so far.
+func (t *job) waits() {
+	if m := t.reg.Measures; m != nil {
+		m.Waited, m.WithRoom = slices.Clone(t.plan.Waited), slices.Clone(t.plan.WithRoom)
+	}
 }
 
 type connection struct {
@@ -130,6 +141,8 @@ type Daemon struct {
 	dismissed    map[string]bool // notices somebody has closed
 	downPeers    map[string]drop
 	openPanel    func() (string, error)
+	stopped      bool // nothing new starts or is stored: the history is about to be closed
+	usage        usage
 }
 
 func Socket() string { return config.Path("trun.sock") }
@@ -171,6 +184,9 @@ func ServeAll() error {
 		d.reg.Printf("no history: %v", err)
 	} else {
 		defer d.hist.Shut()
+		if err := d.hist.FillUsage(time.Now()); err != nil {
+			d.reg.Printf("how much this machine is used could not be saved: %v", err)
+		}
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
@@ -249,6 +265,7 @@ func ServeAll() error {
 			d.mu.Lock()
 			d.measure()
 			d.evaluate()
+			d.noteUsage(time.Now())
 			edited := n%4 == 0 && markOf(config.Path("config.toml")) != d.configMark
 			if n%4 == 0 && len(d.dismissed) > 0 {
 				d.panelNotices(d.machines()) // it forgets the closed ones that have been fixed
@@ -267,6 +284,9 @@ func ServeAll() error {
 				d.mu.Unlock()
 				d.closeOrphans()
 			}
+			if n%int(askEvery/tick) == 0 {
+				go d.askAllMeasures()
+			}
 			if n%60 == 0 {
 				d.lookDisk()
 				go d.lookInstallation()
@@ -274,12 +294,18 @@ func ServeAll() error {
 		case <-cleanup.C:
 			d.cleanLogs()
 			d.countCleanup()
+			if d.hist != nil {
+				if err := d.hist.ForgetOldMeasures(time.Now()); err != nil {
+					d.reg.Printf("old measures could not be deleted: %v", err)
+				}
+			}
 		case <-signalsOf:
 			d.reg.Printf("trund ends")
 			d.onStop()
 			return nil
 		case <-d.end:
 			d.reg.Printf("trund stops on request")
+			d.onStop()
 			return nil
 		}
 	}
@@ -308,11 +334,47 @@ func (d *Daemon) closeOrphans() {
 	}
 }
 
-// onStop stores the last thing known about the others.
+// onStop stores what is halfway: the last thing known about the others and what each job has
+// waited. From then on nothing starts and nothing is written: whoever launched a job will store
+// its end, or ask for its turn again (0005, R-2 and R-3).
 func (d *Daemon) onStop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.stop()
+}
+
+// stop with d.mu held.
+func (d *Daemon) stop() {
+	if d.stopped {
+		return
+	}
 	d.saveSeen()
+	now := time.Now()
+	for _, p := range d.plan.Queue {
+		d.plan.Settle(p, now)
+	}
+	d.saveWaits(now, true)
+	d.saveUsage()
+	d.stopped = true
+}
+
+// saveWaits stores what the ones in the queue have waited, if it is time or their cause has
+// changed. With d.mu held.
+func (d *Daemon) saveWaits(now time.Time, every bool) {
+	if d.hist == nil || d.stopped {
+		return
+	}
+	var ts []*history.Job
+	for _, p := range d.plan.Queue {
+		if t := d.jobs[p.ID]; t != nil && (every || p.Cause != t.savedCause || now.Sub(t.savedAt) >= saveWaitEvery) {
+			t.savedCause, t.savedAt = p.Cause, now
+			t.waits()
+			ts = append(ts, &t.reg)
+		}
+	}
+	if err := d.hist.SaveWaits(ts, now); err != nil {
+		d.reg.Printf("what the ones in the queue have waited could not be saved: %v", err)
+	}
 }
 
 // measure says whether there was a new measure; if not, the previous one stays.
@@ -339,6 +401,9 @@ func (d *Daemon) use(g config.Global) {
 
 // evaluate admits whatever fits and tells the ones that wait. With d.mu held.
 func (d *Daemon) evaluate() {
+	if d.stopped {
+		return
+	}
 	now := time.Now()
 	d.setMachines()
 	for _, p := range d.plan.Evaluate(now) {
@@ -370,6 +435,7 @@ func (d *Daemon) evaluate() {
 			t.cx.send(Msg{T: "queued", ID: p.ID, Position: pos, Reason: p.Reason, CPU: d.local.CPU, Running: d.runningDigest()})
 		}
 	}
+	d.saveWaits(now, false)
 }
 
 func (d *Daemon) notices() []link.Notice {
@@ -425,6 +491,9 @@ func (d *Daemon) serve(c *connection) {
 		}
 		d.mu.Lock()
 		switch {
+		case d.stopped: // whoever it is will see that the connection closes
+			d.mu.Unlock()
+			return
 		case m.T == "run" && myOne == nil && m.Job != nil && m.Request != nil:
 			myOne = d.enqueue(c, m)
 		case m.T == "phase" && myOne != nil:
@@ -478,9 +547,18 @@ func (m Msg) Record(r *history.Job) {
 	if x == nil {
 		return
 	}
+	if x.Measures != nil && r.Measures != nil { // the wait is counted by the daemon
+		x.Measures.Into(r.Measures)
+	}
+	if !x.StartedAt.IsZero() && !x.End.IsZero() { // of the execution that counts, not of the last one
+		r.StartedAt, r.End = x.StartedAt, x.End
+	}
+	if x.Machine == "" {
+		return // it left the queue
+	}
 	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
 	if x.Key != "" && x.Key != r.Key { // what the other machine says counts, not the last execution
-		r.Key, r.Machine, r.Network, r.StartedAt, r.End, r.CoresGranted, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.StartedAt, x.End, x.CoresGranted, x.OSLimit, x.CmdFinal
+		r.Key, r.Machine, r.Network, r.CoresGranted, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.CoresGranted, x.OSLimit, x.CmdFinal
 	}
 }
 
@@ -505,6 +583,16 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 			d.note(*m.Learned)
 		}
 		c.send(Msg{T: "ok"})
+	case "stats":
+		r := Msg{T: "ok"}
+		var err error
+		if r.Rows, err = d.Stats(time.Now().AddDate(0, 0, -max(1, m.Days))); err == nil && m.SumUp {
+			r.Summary, err = d.Summary(max(1, m.Days))
+		}
+		if err != nil {
+			r = Msg{T: "error", Error: err.Error()}
+		}
+		c.send(r)
 	case "cancel":
 		if m.Host == "" {
 			return false
@@ -575,12 +663,14 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		d.tellOthers()
 		return t
 	}
-	t.reg.State, t.reg.QueuedAt = "queued", time.Now()
-	if d.hist == nil || d.hist.Create(&t.reg) != nil {
-		d.lastID--
-		t.reg.ID = d.lastID // negative: it does not clash with those of the history
+	if !d.takesBack(t, m) {
+		t.reg.State, t.reg.QueuedAt = "queued", time.Now()
+		if d.hist == nil || d.hist.Create(&t.reg) != nil {
+			d.lastID--
+			t.reg.ID = d.lastID // negative: it does not clash with those of the history
+		}
+		t.plan = d.planFor(t.reg.ID, m.Request)
 	}
-	t.plan = d.planFor(t.reg.ID, m.Request)
 	d.jobs[t.reg.ID] = t
 	d.plan.Enqueue(t.plan)
 	d.evaluate()
@@ -595,7 +685,38 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 	return t
 }
 
+// takesBack puts back in its place a job that was already in the queue when trund stopped: it is
+// the same one, with its number and what it had waited (0005, R-3). It is false if it is new.
+func (d *Daemon) takesBack(t *job, m Msg) bool {
+	id := t.reg.ID
+	if id <= 0 || d.hist == nil || d.jobs[id] != nil {
+		return false
+	}
+	was, err := d.hist.One(id)
+	if err != nil || was == nil || was.Measures == nil || was.CmdOriginal != t.reg.CmdOriginal || was.Cwd != t.reg.Cwd {
+		return false
+	}
+	gap := time.Duration(m.LostMS) * time.Millisecond
+	if was.State == "queued" || was.StartedAt.IsZero() { // nothing is known since the last time it was stored
+		gap = time.Since(was.Seen())
+	}
+	mine := t.reg
+	t.reg = *was
+	t.reg.State, t.reg.End, t.reg.ExitCode, t.reg.Relaunch = "queued", time.Time{}, nil, mine.Relaunch
+	t.plan = d.planFor(id, m.Request)
+	t.plan.QueuedAt = was.QueuedAt
+	t.plan.Waited = plan.AddWait(was.Measures.Waited, plan.Wait{Cause: plan.CauseStopped, MS: max(0, gap.Milliseconds())})
+	t.plan.WithRoom = was.Measures.WithRoom
+	d.save(t)
+	d.reg.Printf("#%d comes back to the queue after restarting trund", id)
+	return true
+}
+
 func (d *Daemon) save(t *job) (err error) {
+	if d.stopped {
+		return errStopping
+	}
+	t.waits()
 	if d.hist != nil {
 		if err = d.hist.Save(&t.reg); err != nil {
 			d.reg.Printf("#%d could not be saved: %v", t.reg.ID, err)
@@ -604,7 +725,13 @@ func (d *Daemon) save(t *job) (err error) {
 	return err
 }
 
+var errStopping = errors.New("trund is stopping")
+
 func (d *Daemon) shut(t *job, state string) error {
+	if d.stopped {
+		return errStopping
+	}
+	d.plan.Settle(t.plan, time.Now())
 	if t.reg.State = state; t.reg.End.IsZero() {
 		t.reg.End = time.Now()
 	}
@@ -623,9 +750,7 @@ func (d *Daemon) shut(t *job, state string) error {
 	d.finishedJobs++
 	d.evaluate()
 	d.tellOthers()
-	if !t.reg.StartedAt.IsZero() { // what never got to start does not count (R-10)
-		go d.announce()
-	}
+	go d.announce()
 	return err
 }
 
@@ -667,15 +792,6 @@ func (d *Daemon) reply(m Msg) Msg {
 			r.NotHere = m.Request.plan(0).Missing(d.local)
 		}
 		return r
-	case "stats":
-		if d.hist == nil {
-			return Msg{T: "error", Error: "there is no history"}
-		}
-		f, err := d.hist.Stats(time.Now().AddDate(0, 0, -max(1, m.Days)))
-		if err != nil {
-			return Msg{T: "error", Error: err.Error()}
-		}
-		return Msg{T: "ok", Rows: f}
 	case "job":
 		if t := d.jobs[m.ID]; t != nil {
 			return Msg{T: "ok", Job: &t.reg}
@@ -707,7 +823,7 @@ func (d *Daemon) reply(m Msg) Msg {
 		select {
 		case <-d.end:
 		default:
-			d.saveSeen() // before answering: afterwards it no longer writes anything
+			d.stop() // before answering: afterwards it no longer writes anything
 			close(d.end)
 		}
 		return Msg{T: "ok"}

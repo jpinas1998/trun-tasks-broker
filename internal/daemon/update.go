@@ -220,5 +220,10 @@ func (d *Daemon) renew(key string) error {
 			env = append(env, v)
 		}
 	}
-	return syscall.Exec(exe, []string{exe, "daemon"}, env)
+	d.onStop()
+	err = syscall.Exec(exe, []string{exe, "daemon"}, env)
+	d.mu.Lock()
+	d.stopped = false // it goes on being this one
+	d.mu.Unlock()
+	return err
 }
