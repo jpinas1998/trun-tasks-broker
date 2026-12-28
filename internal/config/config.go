@@ -30,7 +30,7 @@ type Admission struct {
 	MachineWaitS    float64 `toml:"machine_wait_s"` // for a machine that is not taking jobs and is the only one that can
 }
 
-type SO struct {
+type OS struct {
 	MacPolicy          string  `toml:"mac_policy"`
 	MacBackgroundAbove float64 `toml:"mac_background_above"`
 	LinuxPolicy        string  `toml:"linux_policy"`
@@ -84,7 +84,7 @@ type Task struct {
 
 type Global struct {
 	Admission Admission          `toml:"admission"`
-	SO        SO                 `toml:"os"`
+	OS        OS                 `toml:"os"`
 	Cleanup   Cleanup            `toml:"cleanup"`
 	Watchdog  Watchdog           `toml:"watchdog"`
 	Panel     Panel              `toml:"panel"`
@@ -132,7 +132,7 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Dir()},
 func Default() Global {
 	return Global{
 		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "repo", LocalPreference: 20, MachineWaitS: 600},
-		SO:        SO{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
+		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
 		Cleanup:   Cleanup{WorkTTLDays: 30, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
 			AllowList: []string{"Google Chrome", "Safari", "Camtasia", "Code", "trund"}},
@@ -245,20 +245,20 @@ func (g Global) validate() error {
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case !validDays(g.Cleanup.LogTTLDays) || !validDays(g.Cleanup.WorkTTLDays):
-		return fmt.Errorf("limpieza: days go from 1 to %d", maxDays)
+		return fmt.Errorf("cleanup: days go from 1 to %d", maxDays)
 	case !validPort(g.Network.Port) || !validPort(g.Panel.Port) || g.Network.Port == g.Panel.Port:
 		return fmt.Errorf("network.port and panel.port must be different and between 1024 and 65535")
-	case g.SO.Nice < 0 || g.SO.Nice > 20:
+	case g.OS.Nice < 0 || g.OS.Nice > 20:
 		return fmt.Errorf("os.nice must be between 0 and 20")
 	}
 	if _, _, err := Concurrency(a.Concurrency); err != nil {
 		return err
 	}
-	if !one(g.SO.MacPolicy, "auto", "background", "nice", "none") {
-		return fmt.Errorf("os.mac_policy: %q is not auto, background, nice or none", g.SO.MacPolicy)
+	if !one(g.OS.MacPolicy, "auto", "background", "nice", "none") {
+		return fmt.Errorf("os.mac_policy: %q is not auto, background, nice or none", g.OS.MacPolicy)
 	}
-	if !one(g.SO.LinuxPolicy, "auto", "background", "systemd", "nice", "none") {
-		return fmt.Errorf("os.linux_policy: %q is not auto, background, systemd, nice or none", g.SO.LinuxPolicy)
+	if !one(g.OS.LinuxPolicy, "auto", "background", "systemd", "nice", "none") {
+		return fmt.Errorf("os.linux_policy: %q is not auto, background, systemd, nice or none", g.OS.LinuxPolicy)
 	}
 	return validateProfiles(g.Profiles)
 }

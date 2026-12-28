@@ -553,16 +553,16 @@ HTTP en `127.0.0.1:7878` (RNF-11). Las rutas `/api/…` exigen una de dos cabece
 | `POST /api/machines/{equipo}/unlink` | Desvincula una máquina. |
 | `POST /api/watch/{pid}/restore` | Deshace la bajada de prioridad de un proceso vigilado. |
 
-Los clientes locales (`trun`) usan el socket Unix con mensajes JSON por línea: `run`, `queued`, `admit`, `phase`, `done`, `status`, `reload` y `stop`, entre otros (`internal/daemon/protocolo.go`). La concesión local dura lo que dure la conexión (RF-20).
+Los clientes locales (`trun`) usan el socket Unix con mensajes JSON por línea: `run`, `queued`, `admit`, `phase`, `done`, `status`, `reload` y `stop`, entre otros (`internal/daemon/protocol.go`). La concesión local dura lo que dure la conexión (RF-20).
 
 ### 7.4 Protocolo entre equipos
 
 - **Transporte:** el canal propio, en el puerto 7879. TLS 1.3 con un certificado por equipo y la clave del otro fijada al vincular. Una conexión de control por pareja, con JSON por línea, y una más por cada trabajo (con su copia), consulta del panel o programa que se actualiza. La abre cualquiera de los dos.
 - **Vincular:** solo por la dirección de Tailscale. Quien recibe comprueba con su propio Tailscale (`whois`) que la conexión es de su misma cuenta, y entonces se intercambian las claves públicas.
 - **Mensajes de control:** `latido` (el estado del equipo, sus trabajos y su versión; se contesta con `eco`, que dice si el otro está y cuánto tarda), `grupo` (equipos, orden, ajustes y colores), `marca` (pide al otro que abra él la conexión, si este no puede), `mensaje` (lo que un `trund` pide o cuenta a otro: cancelar, actualizarse, volver a probar, limpiar, soltar núcleos y los resúmenes de lo terminado), `baja` y `enterado` (desvincular).
-- **Un trabajo** va por su propia conexión, en tramas (`internal/remoto/tramas.go`): la orden, qué copia hay ya, la copia, la fase, la salida, las teclas y el tamaño del terminal, las señales, lo que vuelve y el final.
+- **Un trabajo** va por su propia conexión, en tramas (`internal/remote/frames.go`): la orden, qué copia hay ya, la copia, la fase, la salida, las teclas y el tamaño del terminal, las señales, lo que vuelve y el final.
 - **Sincronización:** un paquete de git con lo que falta, por el canal, al espejo; de ahí pasa al directorio de trabajo y, si cambió un lockfile, se instalan las dependencias.
-- **Dos formas de ejecutar (RNF-21):** `internal/cliente` lanza en este equipo e `internal/remoto` en otro; las dos usan `internal/proceso` para el terminal, los límites y el fin del árbol de procesos.
+- **Dos formas de ejecutar (RNF-21):** `internal/client` lanza en este equipo e `internal/remote` en otro; las dos usan `internal/process` para el terminal, los límites y el fin del árbol de procesos.
 
 ### 7.5 Códigos de salida y de error
 

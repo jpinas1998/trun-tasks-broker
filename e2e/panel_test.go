@@ -48,12 +48,12 @@ func (e *pc) panel() *browser {
 	root, code, ok := strings.Cut(e.address(), "/#c=")
 	n := &browser{t: e.t, root: root}
 	var r struct {
-		Lockkey string `json:"key"`
+		Key string `json:"key"`
 	}
-	if !ok || n.asks("POST", "/session", map[string]string{"code": code}, &r) != 200 || r.Lockkey == "" {
+	if !ok || n.asks("POST", "/session", map[string]string{"code": code}, &r) != 200 || r.Key == "" {
 		e.t.Fatalf("%s cannot be entered", root)
 	}
-	n.token = r.Lockkey
+	n.token = r.Key
 	return n
 }
 
@@ -112,7 +112,7 @@ func (n *browser) fine(method, path string, body, v any) {
 }
 
 type panelSnapshot struct {
-	Yo      string `json:"self"`
+	Self    string `json:"self"`
 	Config  string
 	Mode    string         `json:"mode"`
 	Paused  bool           `json:"paused"`
@@ -154,7 +154,7 @@ type panelPeer struct {
 }
 
 type panelJob struct {
-	De         string `json:"from"`
+	From       string `json:"from"`
 	State      string `json:"state"`
 	Repo       string
 	Runner     string
@@ -252,9 +252,9 @@ func (n *browser) arrives(ch <-chan sseEvent, what string, max time.Duration, f 
 }
 
 // job reads one, with everything known about it.
-func (n *browser) job(de string, id int) (t panelJob) {
+func (n *browser) job(from string, id int) (t panelJob) {
 	n.t.Helper()
-	n.fine("GET", fmt.Sprintf("/jobs/%s/%d", de, id), nil, &t)
+	n.fine("GET", fmt.Sprintf("/jobs/%s/%d", from, id), nil, &t)
 	return t
 }
 
@@ -293,12 +293,12 @@ func TestPanelEnter(t *testing.T) {
 		var s string
 		return n.sends(r, &s), s
 	}
-	con := map[string]string{"X-Trun-Token": token}
+	with := map[string]string{"X-Trun-Token": token}
 	key := func() string {
-		_, s := asks("GET", "/api/status", con, nil)
+		_, s := asks("GET", "/api/status", with, nil)
 		var f panelSnapshot
 		json.Unmarshal([]byte(s), &f)
-		return f.Yo
+		return f.Self
 	}()
 	if key == "" {
 		t.Fatal("with the token one can look")
@@ -320,7 +320,7 @@ func TestPanelEnter(t *testing.T) {
 		{"POST", "/api/link/cancel", nil}, {"POST", "/api/machines/" + key + "/unlink", nil}, {"POST", "/api/machines/" + key + "/update", nil}, {"POST", "/api/hook", map[string]any{"yes": true}},
 		{"POST", "/api/machines/" + key + "/hook", map[string]any{"yes": true}}, {"POST", "/api/cleanup", map[string]any{"yes": true}}, {"POST", "/api/notices/x/close", nil},
 		{"PATCH", "/api/config", map[string]any{"settings": map[string]string{"log_days": "1"}, "days": []int{1, 30}}}} {
-		if code, s := asks(r.method, r.path, con, r.body); code != 403 || !strings.Contains(s, "person") {
+		if code, s := asks(r.method, r.path, with, r.body); code != 403 || !strings.Contains(s, "person") {
 			t.Errorf("%s with the token: %d %s", r.path, code, s)
 		}
 	}
@@ -331,25 +331,25 @@ func TestPanelEnter(t *testing.T) {
 	}
 	code, s := enters(invite)
 	var x struct {
-		Lockkey string `json:"key"`
+		Key string `json:"key"`
 	}
 	json.Unmarshal([]byte(s), &x)
-	if code != 200 || x.Lockkey == "" {
+	if code != 200 || x.Key == "" {
 		t.Fatalf("it does not get in: %d %s", code, s)
 	}
 	if code, _ := enters(invite); code != 401 {
 		t.Errorf("the code is valid twice: %d", code)
 	}
-	mine := map[string]string{"X-Trun-Session": x.Lockkey}
+	mine := map[string]string{"X-Trun-Session": x.Key}
 	if code, _ := asks("GET", "/api/status", mine, nil); code != 200 {
 		t.Errorf("with the session: %d", code)
 	}
-	if b := reads(filepath.Join(a.home, "sessions.json")); strings.Contains(b, x.Lockkey) || b == "" {
+	if b := reads(filepath.Join(a.home, "sessions.json")); strings.Contains(b, x.Key) || b == "" {
 		t.Error("the key is on the disk")
 	}
 	// Another page of the same browser, and another name that leads to this machine.
 	for _, head := range []map[string]string{{"Origin": "http://127.0.0.1:9"}, {"Origin": "https://bad.example"}, {"Origin": "null"}, {"Host": "bad.example"}, {"Host": "bad.example:" + root[strings.LastIndex(root, ":")+1:]}} {
-		head["X-Trun-Session"] = x.Lockkey
+		head["X-Trun-Session"] = x.Key
 		if code, _ := asks("GET", "/api/status", head, nil); code != 403 {
 			t.Errorf("with %v: %d", head, code)
 		}
@@ -426,7 +426,7 @@ func TestPanelLive(t *testing.T) {
 	for range 8 { // eight tabs
 		chs = append(chs, n.sseEvents())
 	}
-	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/one; sleep 60")
+	x := b.en("things", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/one; sleep 60")
 	x.Start()
 	defer x.Process.Kill()
 	state := func(what func(panelSnapshot) bool) func(sseEvent) bool {
@@ -435,9 +435,9 @@ func TestPanelLive(t *testing.T) {
 			return s.kind == "state" && json.Unmarshal([]byte(s.datum), &f) == nil && what(f)
 		}
 	}
-	runs := func(de string) func(panelSnapshot) bool {
+	runs := func(from string) func(panelSnapshot) bool {
 		return func(f panelSnapshot) bool {
-			return slices.ContainsFunc(f.Jobs, func(t panelJob) bool { return t.De == de && t.State == "running" })
+			return slices.ContainsFunc(f.Jobs, func(t panelJob) bool { return t.From == from && t.State == "running" })
 		}
 	}
 	kb, ka := n.key("b"), n.key("a")
@@ -448,7 +448,7 @@ func TestPanelLive(t *testing.T) {
 			t.Errorf("it takes %s to show", s.t.Sub(t0))
 		}
 	}
-	y := a.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/two; sleep 60")
+	y := a.en("things", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/two; sleep 60")
 	y.Start()
 	defer y.Process.Kill()
 	other := pidOfPath(a.bench, filepath.Join(q, "two"))
@@ -464,7 +464,7 @@ func TestPanelLive(t *testing.T) {
 		t.Errorf("whoever launched it gets %d after %s", x.ProcessState.ExitCode(), d)
 	}
 	end := time.Now()
-	s := n.arrives(chs[7], "it ends in the last tab", 5*time.Second, state(func(f panelSnapshot) bool { return len(f.Jobs) == 1 && f.Jobs[0].De == ka }))
+	s := n.arrives(chs[7], "it ends in the last tab", 5*time.Second, state(func(f panelSnapshot) bool { return len(f.Jobs) == 1 && f.Jobs[0].From == ka }))
 	if s.t.Sub(end) > time.Second {
 		t.Errorf("it takes %s to show that it ended", s.t.Sub(end))
 	}
@@ -513,7 +513,7 @@ func TestPanelPauseAndOrder(t *testing.T) {
 	b := c.eq["b"]
 	n := a.panel()
 	q := t.TempDir()
-	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/one; sleep 3; echo end")
+	x := b.en("things", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/one; sleep 3; echo end")
 	var leavesTo strings.Builder
 	x.Stdout = &leavesTo
 	x.Start()
@@ -530,7 +530,7 @@ func TestPanelPauseAndOrder(t *testing.T) {
 		t.Errorf("after restarting b:\n%s", s)
 	}
 	for _, e := range c.eq {
-		e.launches("cosas", "--max-wait", "1", "sh", "-c", "echo $MACHINE > "+q+"/enters").es(t, "paused, on "+e.name, 75)
+		e.launches("things", "--max-wait", "1", "sh", "-c", "echo $MACHINE > "+q+"/enters").es(t, "paused, on "+e.name, 75)
 	}
 	if reads(filepath.Join(q, "enters")) != "" {
 		t.Error("one was admitted while paused")
@@ -575,9 +575,9 @@ func TestPanelResult(t *testing.T) {
 	ka := n.key("a")
 	fails := "echo '=== FAILURES ==='\necho '___ test_one ___'\necho 'tests/test_a.py:12: in test_one'\necho 'E   assert 402 == 200'\necho '___ test_two ___'\necho 'tests/test_b.py:7: in test_two'\necho \"E   KeyError: 'x'\"\n" +
 		"echo '=== short test summary info ==='\necho 'FAILED tests/test_a.py::test_one - assert 402 == 200'\necho \"FAILED tests/test_b.py::test_two - KeyError: 'x'\"\necho '2 failed, 5 passed, 1 skipped in 1.00s'\nexit 1\n"
-	a.project("p", map[string]string{"pytest.sh": "i=0; while [ $i -lt 6000 ]; do echo linea $i; i=$((i+1)); done\n" + fails, "flutter.sh": "echo compiling; echo it breaks here >&2; exit 65\n"})
+	a.project("p", map[string]string{"pytest.sh": "i=0; while [ $i -lt 6000 ]; do echo line $i; i=$((i+1)); done\n" + fails, "flutter.sh": "echo compiling; echo it breaks here >&2; exit 65\n"})
 	r := a.launches("p", "pytest")
-	r.es(t, "falla", 1)
+	r.es(t, "it fails", 1)
 	x := n.job(ka, 1)
 	if x.Tests == nil || x.Tests.Failed != 2 || x.Tests.Passed != 5 || len(x.Tests.Failures) != 2 || !x.Bad {
 		t.Fatalf("%+v", x)
@@ -606,8 +606,8 @@ func TestPanelResult(t *testing.T) {
 			TextLine string `json:"text"`
 		} `json:"lines"`
 	}
-	n.fine("GET", "/jobs/"+ka+"/1/log?q="+url.QueryEscape("LINEA 17"), nil, &h) // it is before what is shown
-	if h.Total != 111 || h.Lines[0].TextLine != "linea 17" || h.Lines[0].Line != 18 {
+	n.fine("GET", "/jobs/"+ka+"/1/log?q="+url.QueryEscape("LINE 17"), nil, &h) // it is before what is shown
+	if h.Total != 111 || h.Lines[0].TextLine != "line 17" || h.Lines[0].Line != 18 {
 		t.Errorf("search: %+v", h.Total)
 	}
 	var d struct {
@@ -649,7 +649,7 @@ func TestPanelRelaunch(t *testing.T) {
 	if x := n.job(ka, 1); !x.Repeatable || x.NoRelaunch != "" {
 		t.Errorf("a test is repeated without asking: %+v", x)
 	}
-	a.launches("cosas", "sh", "-c", "exit 0").es(t, "script", 0)
+	a.launches("things", "sh", "-c", "exit 0").es(t, "script", 0)
 	if x := n.job(ka, 3); x.Repeatable || x.NoRelaunch != "" {
 		t.Errorf("a script asks for another click: %+v", x)
 	}
@@ -661,7 +661,7 @@ func TestPanelRelaunch(t *testing.T) {
 			t.Errorf("%d can be relaunched (%d): %q %s", id, code, x.NoRelaunch, s)
 		}
 	}
-	a.launches("cosas", "sh", "-c", "true", "MI_TOKEN=hunter2secreto").es(t, "secreto", 0)
+	a.launches("things", "sh", "-c", "true", "MI_TOKEN=hunter2secreto").es(t, "secret", 0)
 	no(4, "secret")
 	a.launches("outside", "--local", "true").es(t, "folder", 0)
 	os.RemoveAll(filepath.Join(a.dir, "outside"))
@@ -715,15 +715,15 @@ func TestPanelLink(t *testing.T) {
 			return false
 		})
 	}
-	n.arrives(ch, "termina", 30*time.Second, func(s sseEvent) bool {
+	n.arrives(ch, "it ends", 30*time.Second, func(s sseEvent) bool {
 		var x struct {
-			Va    bool
-			Steps []struct {
+			Active bool `json:"active"`
+			Steps  []struct {
 				Phase string `json:"phase"`
 			} `json:"steps"`
 		}
 		json.Unmarshal([]byte(s.datum), &x)
-		return s.kind == "link.update" && !x.Va && len(x.Steps) == 2 && x.Steps[0].Phase == "done" && x.Steps[1].Phase == "done"
+		return s.kind == "link.update" && !x.Active && len(x.Steps) == 2 && x.Steps[0].Phase == "done" && x.Steps[1].Phase == "done"
 	})
 	for _, e := range c.eq {
 		e.until("they are all seen from "+e.name, 10*time.Second, func() bool { return len(e.machines()) == 3 && !strings.Contains(e.trun("status").out, "offline") })
@@ -735,14 +735,17 @@ func TestPanelLink(t *testing.T) {
 		Kind     string `json:"kind"`
 		TextLine string `json:"text"`
 	}
-	b.until("two notices", 8*time.Second, func() bool { before = m.snapshot().Notices; return len(before) >= 2 })
+	b.until("two notices", 8*time.Second, func() bool {
+		// Not a passing one, like the one about going over Tailscale: it would not be there later.
+		before = m.snapshot().Notices
+		return len(before) >= 2 && before[1].Kind == "config"
+	})
 	if before[0].Kind != "linked" {
 		t.Errorf("%+v", before)
 	}
 	m.fine("POST", "/notices/"+url.PathEscape(before[0].ID)+"/close", nil, nil)
 	for range 2 {
-		// Without counting them: there may be a passing one behind, like the one about going
-		// over Tailscale.
+		// Without counting them: there may be a passing one behind.
 		if y := m.snapshot().Notices; len(y) == 0 || y[0].ID != before[1].ID {
 			t.Errorf("after dismissing it: %+v; before: %+v", y, before)
 		}
@@ -966,7 +969,7 @@ func TestPanelOldConfirmation(t *testing.T) {
 		keeps(b, "90")
 		time.Sleep(time.Second)
 		ea, eb, kb := oldOne(t, a), oldOne(t, b), n.key("b")
-		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "agente", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "agent", 0)
 		a.until("it stays pending", 8*time.Second, waits(n, kb, 7))
 		c.linkTo("a", "c")
 		time.Sleep(3 * time.Second)
@@ -984,7 +987,7 @@ func TestPanelOldConfirmation(t *testing.T) {
 		keeps(a, "90")
 		time.Sleep(time.Second)
 		ea := oldOne(t, a)
-		a.agent(".", "config", "set", "cleanup.log_ttl_days", "3").es(t, "agente", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "3").es(t, "agent", 0)
 		a.until("it stays pending", 8*time.Second, waits(n, n.key("a"), 3))
 		// Whoever confirms another setting does not confirm this one, which they have not seen.
 		var s string
@@ -1048,7 +1051,7 @@ func TestPanelOldConfirmation(t *testing.T) {
 			return !slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Cleanup.Asks != nil || m.Cleanup.Uses[0] != 3 })
 		})
 		adjusts(n, false, "90")
-		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "agente", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "agent", 0)
 		b.trun("status")
 		a.until("it comes back and waits", 20*time.Second, waits(n, kb, 7))
 		time.Sleep(2 * time.Second)
@@ -1163,8 +1166,8 @@ func TestPanelClaudeNotice(t *testing.T) {
 		}
 		return -1, -1
 	}
-	theyAre := func(k string, con, de int) func() bool {
-		return func() bool { x, y := folders(k); return x == con && y == de }
+	theyAre := func(k string, with, from int) func() bool {
+		return func() bool { x, y := folders(k); return x == with && y == from }
 	}
 	a.until("the folders are seen", 40*time.Second, func() bool { return theyAre("a", 0, 2)() && theyAre("b", 0, 1)() && theyAre("c", 0, 0)() })
 	for range 2 {
@@ -1200,8 +1203,8 @@ func TestPanelOffline(t *testing.T) {
 	b := c.eq["b"]
 	n := a.panel()
 	kb := n.key("b")
-	b.launches("cosas", "--local", "sh", "-c", "echo hello; exit 3").es(t, "on b", 3)
-	a.launches("cosas", "--local", "true").es(t, "on a", 0)
+	b.launches("things", "--local", "sh", "-c", "echo hello; exit 3").es(t, "on b", 3)
+	a.launches("things", "--local", "true").es(t, "on a", 0)
 	a.until("the summary arrives", 5*time.Second, func() bool { return len(n.finishedJobs("")) == 2 })
 	var before, later string
 	n.fine("GET", "/stats", nil, nil)
@@ -1282,7 +1285,7 @@ func TestPanelLiveOutput(t *testing.T) {
 	b, n := c.eq["b"], a.panel()
 	kb := n.key("b")
 	step := filepath.Join(t.TempDir(), "go")
-	x := b.en("cosas", "--local", "sh", "-c", "echo one; while [ ! -f "+step+" ]; do sleep 0.1; done; echo two; printf three")
+	x := b.en("things", "--local", "sh", "-c", "echo one; while [ ! -f "+step+" ]; do sleep 0.1; done; echo two; printf three")
 	x.Start()
 	defer x.Process.Signal(syscall.SIGTERM)
 	var w sync.WaitGroup
@@ -1502,51 +1505,51 @@ func TestPanelRestart(t *testing.T) {
 	n, kb := a.panel(), ""
 	kb = n.key("b")
 	present := func(f string) string { return filepath.Join(q, f) }
-	script := "[ -f " + present("lento") + " ] && while [ ! -f " + present("fin") + " ]; do echo passes; echo passes >&2; echo x >> " + present("va") + "; sleep 0.1; done; exit 3"
-	b.launches("cosas", "--local", "sh", "-c", script).es(t, "one", 3)
-	a.write(present("lento"), "")
+	script := "[ -f " + present("slow") + " ] && while [ ! -f " + present("end") + " ]; do echo passes; echo passes >&2; echo x >> " + present("goes") + "; sleep 0.1; done; exit 3"
+	b.launches("things", "--local", "sh", "-c", script).es(t, "one", 3)
+	a.write(present("slow"), "")
 	m := b.panel()
 	var r struct{ ID int }
 	m.fine("POST", "/jobs/"+kb+"/1/rerun", nil, &r)
-	b.until("it runs", 10*time.Second, func() bool { return reads(present("va")) != "" })
+	b.until("it runs", 10*time.Second, func() bool { return reads(present("goes")) != "" })
 	b.shutDown()
 	b.trun("status")
 	b.until("taken back", 15*time.Second, func() bool { return len(b.state().Running) == 1 })
 	time.Sleep(7 * time.Second) // longer than trund waits for the ones that do not come back
-	before := len(reads(present("va")))
-	b.until("go", 5*time.Second, func() bool { return len(reads(present("va"))) > before })
+	before := len(reads(present("goes")))
+	b.until("go", 5*time.Second, func() bool { return len(reads(present("goes"))) > before })
 	if ts := n.finishedJobs(""); len(ts) != 1 {
 		t.Errorf("a considers finished what goes on: %+v", ts)
 	}
-	a.write(present("fin"), "")
+	a.write(present("end"), "")
 	a.until("a knows how it ended", 10*time.Second, func() bool {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID && x.State == "failed" })
 	})
 	runs := func() bool { ts := m.snapshot().Jobs; return len(ts) == 1 && ts[0].State == "running" }
 	// And the one that does not come back, because a power cut took it, is closed.
-	os.Remove(present("fin"))
-	x := b.en("cosas", "--local", "sh", "-c", script)
+	os.Remove(present("end"))
+	x := b.en("things", "--local", "sh", "-c", script)
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
 	b.until("it runs again", 10*time.Second, runs)
 	b.shutDown()
 	x.Process.Kill()
-	a.write(present("fin"), "")
+	a.write(present("end"), "")
 	_ = x.Wait()
 	b.trun("status")
 	a.until("it is considered cancelled", 20*time.Second, func() bool {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID+1 && x.State == "cancelled" })
 	})
 	// And the one that ends just while trund is not there is recorded as it ended.
-	os.Remove(present("fin"))
-	x = b.en("cosas", "--local", "sh", "-c", script)
+	os.Remove(present("end"))
+	x = b.en("things", "--local", "sh", "-c", script)
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
 	b.until("it runs again", 10*time.Second, runs)
 	b.shutDown()
-	a.write(present("fin"), "")
+	a.write(present("end"), "")
 	_ = x.Wait()
 	b.trun("status")
 	a.until("its exit code is recorded", 20*time.Second, func() bool {
@@ -1562,7 +1565,7 @@ func TestPanelGoesOnAfterRestart(t *testing.T) {
 	n, end := a.panel(), filepath.Join(t.TempDir(), "fin")
 	a.until("it has a name", 5*time.Second, func() bool { return n.snapshot().Peers[0].Name == "a" })
 	k := n.key("a")
-	x := a.en("cosas", "--local", "sh", "-c", "while [ ! -f "+end+" ]; do echo linea; sleep 0.1; done; echo ULTIMA")
+	x := a.en("things", "--local", "sh", "-c", "while [ ! -f "+end+" ]; do echo line; sleep 0.1; done; echo LAST")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}

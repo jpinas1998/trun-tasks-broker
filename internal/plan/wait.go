@@ -126,15 +126,15 @@ var causeText = map[Cause]string{CauseResource: "uses the same as another job", 
 // whyNot is the reason without names or numbers: it is added up with that of other jobs.
 func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 	switch {
-	case t.Recheck && !m.Yo:
+	case t.Recheck && !m.Self:
 		return "repeated where it was launched"
 	case t.Host != "" && m.Key != t.Host:
 		return "asked for a machine with --host"
-	case t.Here == ByOrder && !m.Yo:
+	case t.Here == ByOrder && !m.Self:
 		return "can only run here: " + cmp.Or(t.LocalReason, "--local")
-	case t.Here != "" && !m.Yo:
+	case t.Here != "" && !m.Self:
 		return "can only run here: " + t.Here
-	case t.Forbid && m.Yo:
+	case t.Forbid && m.Self:
 		return "cannot run where it was launched"
 	case t.Avoid[m.Key] != "":
 		return t.Avoid[m.Key]

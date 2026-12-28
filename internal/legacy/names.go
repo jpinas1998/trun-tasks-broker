@@ -62,12 +62,13 @@ var (
 		"copiando": "copying", "instalando": "installing", "ejecutando": "running",
 		"conectando": "connecting", "vinculando": "linking", "probando": "testing", "hecho": "done", "fallo": "failure"}
 	why    = map[string]string{"no_esta": "not_there", "sin_conexion": "offline", "borrada": "deleted"}
+	codes  = map[string]string{"no_esta": "not_there", "sin_conexion": "offline", "borrada": "deleted", "SIN_OTRO": "NO_OTHER"}
 	runner = map[string]string{"interactivo": "interactive"}
 )
 
 // values are the words with a meaning of their own, by the new name of the key they are in.
 var values = map[string]map[string]string{
-	"state": states, "phase": phases, "code": why, "no_output": why, "profile": runner, "runner": runner,
+	"state": states, "phase": phases, "code": codes, "no_output": why, "profile": runner, "runner": runner,
 	"kind": {"inversa": "inverse", "trabajo": "job", "consulta": "query", "programa": "program",
 		"cancela": "cancel", "apunte": "learned", "suelta": "release", "actualizate": "update", "no_actualizado": "not_updated", "probar": "retry",
 		"sobra": "surplus", "limpia": "clean", "terminados": "finished", "dame": "give", "resumenes": "digests",

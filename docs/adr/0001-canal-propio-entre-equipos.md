@@ -28,5 +28,5 @@ quién es un equipo en el primer contacto y llegar cuando no hay red local.
 ## Consecuencias
 
 - Un equipo vinculado puede ejecutar órdenes en los demás con tu usuario: vincular es siempre cosa de una persona.
-- El cifrado y las claves son responsabilidad de trun: `internal/canal` se cambia solo con sus pruebas delante.
+- El cifrado y las claves son responsabilidad de trun: `internal/channel` se cambia solo con sus pruebas delante.
 - Sin Tailscale no se puede vincular; ya vinculados, por la red local funciona aunque esté apagado.

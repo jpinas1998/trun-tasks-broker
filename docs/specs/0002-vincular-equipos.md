@@ -16,7 +16,7 @@ sistema operativo […] la idea sería poder linkear 2, 3, 4 dispositivos, Mac, 
 
 **Lo que hay hoy.** El núcleo local (H1) funciona en un solo equipo. No hay nada de red: ni conexión entre equipos ni
 cuentas. `[[maquina]]` se lee de `config.toml`
-(`internal/config/config.go:49`) y solo lo usa `trun doctor`, para probar SSH (`internal/instalar/doctor.go:65`). trun no se
+(`internal/config/config.go:49`) y solo lo usa `trun doctor`, para probar SSH (`internal/install/doctor.go:65`). trun no se
 ha ejecutado nunca en Linux ni se ha registrado de verdad como servicio (`docs/resultados/h1.md`).
 
 **Comprobado el 2026-12-25:**
@@ -205,14 +205,14 @@ Menú:
 
 ## Diseño
 
-- `internal/red`: equipos de la cuenta (`tailscale status` y `whois`, con `--json`), direcciones locales y elección de red.
+- `internal/network`: equipos de la cuenta (`tailscale status` y `whois`, con `--json`), direcciones locales y elección de red.
   La elección es una función pura sobre intentos de conexión, como `internal/plan`.
-- `internal/canal`: la conexión propia. TLS 1.3 de la biblioteca estándar con un certificado Ed25519 por equipo y la clave del
+- `internal/channel`: la conexión propia. TLS 1.3 de la biblioteca estándar con un certificado Ed25519 por equipo y la clave del
   otro fijada; nada de autoridades. La clave se comprueba en `VerifyConnection`, que Go ejecuta también al reanudar, y los
   tiques de sesión se desactivan: con `VerifyPeerCertificate` un equipo dado de baja podía volver a entrar (comprobado). Por pareja hay una conexión de control, con mensajes JSON por
   línea, y una por trabajo (con su copia). Si uno no puede marcar, pide por el control que marque el otro (R-22). El primer byte
   distingue TLS del instalador (HTTP), y este solo se atiende si `whois` dice que es de la cuenta.
-- `internal/grupo`: `~/.trun/grupo.json` (0600) con los equipos, sus claves, sus nombres, el orden y los ajustes que
+- `internal/group`: `~/.trun/grupo.json` (0600) con los equipos, sus claves, sus nombres, el orden y los ajustes que
   comparten. Se junta dato a dato (cada equipo, el orden, la pausa, el color de cada proyecto, cada ajuste, y los dos límites de CPU como uno solo) con un contador que sube en cada cambio, no
   con la hora; a igualdad, decide la clave del equipo. Si un equipo está o no en el grupo es un dato aparte de su nombre y de
   «Usar»: una baja gana a otro cambio y solo la supera un alta confirmada después. Al juntar dos grupos, todo lo que enseña
@@ -221,8 +221,8 @@ Menú:
   vinculación se recuerda como la unión de dos equipos: al deshacer una se quita esa unión y quedan dos lados, sin restaurar
   ninguna foto; al dar de baja a uno, los que él unía siguen unidos entre sí. El orden y los ajustes de antes de entrar se
   guardan en `~/.trun/grupo.antes.json`.
-- `internal/vincular`: los pasos de R-4 a R-17, sin terminal ni HTTP. Los usan la CLI y el panel.
-- `internal/instalar`: el guion de `/instalar`. `internal/programas`: los programas por sistema en `~/.trun/bin/`, con la
+- `internal/link`: los pasos de R-4 a R-17, sin terminal ni HTTP. Los usan la CLI y el panel.
+- `internal/install`: el guion de `/instalar`. `internal/programs`: los programas por sistema en `~/.trun/bin/`, con la
   versión de cada uno. Un `Makefile` nuevo compila Mac (arm64) y Linux (amd64 y arm64), con número de versión y fecha del
   commit (o la hora, si hay cambios sin commitear), y `make install` los deja ahí. El guion lleva la clave pública
   del equipo que lo sirve: así sabe el nuevo a quién aceptar sin preguntar (R-26).
@@ -242,31 +242,31 @@ CA-2, CA-3, CA-13 y CA-19 se prueban aquí con la prueba de conexión de R-12 y 
 |---|---|
 | CA-1 | manual: la Mac y el Ubuntu de verdad, cronometrado |
 | CA-2 | manual: contadores de la interfaz de Tailscale antes y después |
-| CA-3 | `internal/red/red_test.go` y `e2e/equipos_test.go`; y manual: apagar la wifi del Ubuntu |
-| CA-4 | `internal/canal/canal_test.go` |
-| CA-5 | `internal/vincular/vincular_test.go`, con un `whois` de prueba |
-| CA-6 | `internal/vincular/vincular_test.go` y `e2e/equipos_test.go`, con tres `trund` en puertos distintos; y `internal/grupo/azar_test.go`, con cambios al azar entre varios |
-| CA-7 | `internal/grupo/grupo_test.go` |
-| CA-8 | `internal/vincular/vincular_test.go`, `internal/vincular/bajas_test.go`, `internal/grupo/grupo_test.go` y `e2e/equipos_test.go` |
-| CA-9 | `internal/vincular/vincular_test.go` y `internal/vincular/bajas_test.go` |
-| CA-10 | `e2e/equipos_test.go` y `e2e/bajas_test.go`; la parte de la API, en la 0004 |
-| CA-11 | `internal/vincular/vincular_test.go` |
-| CA-12 | `internal/vincular/bajas_test.go`, `internal/red/red_test.go`, `e2e/equipos_test.go` y manual: con los dos equipos |
-| CA-13 | `e2e/equipos_test.go` y `e2e/bajas_test.go` |
-| CA-14 | `internal/vincular/bajas_test.go` e `internal/canal/canal_test.go` |
+| CA-3 | `internal/network/network_test.go` y `e2e/machines_test.go`; y manual: apagar la wifi del Ubuntu |
+| CA-4 | `internal/channel/channel_test.go` |
+| CA-5 | `internal/link/link_test.go`, con un `whois` de prueba |
+| CA-6 | `internal/link/link_test.go` y `e2e/machines_test.go`, con tres `trund` en puertos distintos; y `internal/group/random_test.go`, con cambios al azar entre varios |
+| CA-7 | `internal/group/group_test.go` |
+| CA-8 | `internal/link/link_test.go`, `internal/link/removals_test.go`, `internal/group/group_test.go` y `e2e/machines_test.go` |
+| CA-9 | `internal/link/link_test.go` y `internal/link/removals_test.go` |
+| CA-10 | `e2e/machines_test.go` y `e2e/removals_test.go`; la parte de la API, en la 0004 |
+| CA-11 | `internal/link/link_test.go` |
+| CA-12 | `internal/link/removals_test.go`, `internal/network/network_test.go`, `e2e/machines_test.go` y manual: con los dos equipos |
+| CA-13 | `e2e/machines_test.go` y `e2e/removals_test.go` |
+| CA-14 | `internal/link/removals_test.go` e `internal/channel/channel_test.go` |
 | CA-15 | manual: reiniciar el Ubuntu, avisando antes |
-| CA-16 | `e2e/instalar_test.go` |
-| CA-17 | `internal/grupo/grupo_test.go` |
-| CA-18 | `e2e/equipos_test.go` |
-| CA-19 | `e2e/equipos_test.go`, `e2e/remoto_test.go` y manual: con los dos equipos |
-| CA-20 | `internal/vincular/vincular_test.go`, `internal/vincular/bajas_test.go` y `e2e/bajas_test.go` |
-| CA-21 | `internal/grupo/grupo_test.go` |
-| CA-22 | `e2e/bajas_test.go` |
-| CA-23 | `e2e/equipos_test.go` |
-| CA-24 | `e2e/equipos_test.go` |
-| CA-25 | `internal/grupo/grupo_test.go` |
-| CA-26 | `internal/vincular/vincular_test.go` y `internal/vincular/bajas_test.go` |
-| CA-27 | `internal/grupo/grupo_test.go` |
+| CA-16 | `e2e/install_test.go` |
+| CA-17 | `internal/group/group_test.go` |
+| CA-18 | `e2e/machines_test.go` |
+| CA-19 | `e2e/machines_test.go`, `e2e/remote_test.go` y manual: con los dos equipos |
+| CA-20 | `internal/link/link_test.go`, `internal/link/removals_test.go` y `e2e/removals_test.go` |
+| CA-21 | `internal/group/group_test.go` |
+| CA-22 | `e2e/removals_test.go` |
+| CA-23 | `e2e/machines_test.go` |
+| CA-24 | `e2e/machines_test.go` |
+| CA-25 | `internal/group/group_test.go` |
+| CA-26 | `internal/link/link_test.go` y `internal/link/removals_test.go` |
+| CA-27 | `internal/group/group_test.go` |
 
 ## Impacto
 
@@ -318,7 +318,7 @@ Ninguna: las dudas están en «Decisiones», para verlas juntas en el informe.
 - **D-11** (ronda 4, delicada) ¿Qué deshace «No he sido yo»? → La vinculación entera, también si juntó dos grupos (R-10).
   - Por qué: si no, un equipo tuyo seguiría vinculado con quien no debe.
   - Otras opciones: B) no permitir juntar grupos.
-- **D-12** (ronda 4) ¿Y si se cambian cosas en dos equipos sin conexión entre ellos? → Se conservan los dos cambios; si es el mismo ajuste, el que más veces se haya cambiado, sin mirar el reloj (diseño de `internal/grupo`).
+- **D-12** (ronda 4) ¿Y si se cambian cosas en dos equipos sin conexión entre ellos? → Se conservan los dos cambios; si es el mismo ajuste, el que más veces se haya cambiado, sin mirar el reloj (diseño de `internal/group`).
   - Por qué: los relojes de dos equipos nunca van iguales, y un alta no se puede perder.
   - Otras opciones: B) mirar la hora y avisar si difieren.
 - **D-13** (ronda 5, delicada) Al vincular, ¿qué ajustes quedan? → Los del grupo que ya existe; si no hay grupo, los del equipo que tenga alguno cambiado; en la duda, los del equipo desde el que vinculas. Se dice antes (R-9).
@@ -350,7 +350,7 @@ Ninguna: las dudas están en «Decisiones», para verlas juntas en el informe.
 
 Como en «Diseño». Lo que no se ve en él:
 
-- El control vive en `internal/vincular/control.go`: cada equipo marca a los demás y, si se cruzan dos conexiones, los dos
+- El control vive en `internal/link/control.go`: cada equipo marca a los demás y, si se cruzan dos conexiones, los dos
   se quedan con la misma (la wifi antes que Tailscale y, si no, la que marcó el de clave menor).
 - Al vincular, el que inicia guarda la unión y espera el «ok» del otro; si no llega, la deshace. Si el otro sí la había
   guardado, se entera al hablar con él: no queda nada a medias sin necesidad de un tercero.
@@ -366,7 +366,7 @@ Como en «Diseño». Lo que no se ve en él:
   del grupo que todavía no se haya enterado de la baja, hasta que se entere (R-17). Con el programa normal no pasa.
 
 Al probar en Linux por primera vez apareció un fallo del H1: el `systemd` reciente cambia los `$` del comando. Arreglado
-en `internal/sistema/sistema.go`, con su prueba (`TestCommandUntouched`).
+en `internal/system/system.go`, con su prueba (`TestCommandUntouched`).
 
 ## Resultado
 

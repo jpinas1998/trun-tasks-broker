@@ -13,9 +13,9 @@ entonces un ambiente en el lugar donde van a correr las pruebas. Un ambiente no 
 completar el trabajo»; y «que […] tenga una especie de tarea que se ejecute cada un día, 2 días o cada cierto tiempo en configuración que
 se determine, que haga la limpieza de esos entornos de trabajo».
 
-**Lo que ya hay.** El equipo que lanza busca los lockfiles y manda la orden de instalar (`internal/perfil/salir.go`, `Dependencias`). El
-otro la ejecuta dentro del propio trabajo, en la copia de cada carpeta (`internal/remoto/ejecutor.go`, `instalar`). La limpieza corre una
-vez al día, sin poder cambiarlo, y borra las copias con 30 días sin uso (`internal/daemon/limpieza.go`).
+**Lo que ya hay.** El equipo que lanza busca los lockfiles y manda la orden de instalar (`internal/profile/leave.go`, `Dependencias`). El
+otro la ejecuta dentro del propio trabajo, en la copia de cada carpeta (`internal/remote/executor.go`, `instalar`). La limpieza corre una
+vez al día, sin poder cambiarlo, y borra las copias con 30 días sin uso (`internal/daemon/cleanup.go`).
 
 **Por qué falla.** Comprobado en el Mac el 28/12/2026, en copias desechables:
 
@@ -191,14 +191,14 @@ Lo que se ve:
 
 ## Diseño
 
-- `internal/receta`, nuevo: hace la receta de una carpeta. `Dependencias` pasa aquí. Elegir los requisitos (R-3) no ejecuta nada ni usa la red: se prueba con carpetas de ejemplo.
-- `internal/remoto`: `instalar` se queda, con R-5 y R-12. Hay una petición nueva, probar una receta, con la misma copia, los mismos límites y el mismo canal. La copia la sigue leyendo el
+- `internal/recipe`, nuevo: hace la receta de una carpeta. `Dependencias` pasa aquí. Elegir los requisitos (R-3) no ejecuta nada ni usa la red: se prueba con carpetas de ejemplo.
+- `internal/remote`: `instalar` se queda, con R-5 y R-12. Hay una petición nueva, probar una receta, con la misma copia, los mismos límites y el mismo canal. La copia la sigue leyendo el
   comando `trun`, nunca `trund` (ADR 0002). Si aquí cargaron los tests lo sabe `trund` por el resultado del trabajo, y se lo manda al otro equipo.
 - El estado de cada receta vive en `~/.trun/proyectos.json` del equipo que ejecuta, con la causa y la salida final, pasada por el censor, y viaja con el estado del equipo, como las marcas.
-- `internal/resultado`: dice qué ficheros de test no se pudieron importar, que hoy cuentan como tests fallidos (pytest, Django, Vitest y Jest).
+- `internal/outcome`: dice qué ficheros de test no se pudieron importar, que hoy cuentan como tests fallidos (pytest, Django, Vitest y Jest).
 - `internal/plan`: el estado es una condición más de los equipos, como las marcas, y probar tiene su causa de espera (0005, R-4).
 - En el equipo que lanza: `~/.trun/recetas.json`, la última receta buena de cada proyecto (R-6): nombres de ficheros, versión de Python y ruta del entorno. Ningún valor.
-- `internal/daemon/limpieza.go`: el intervalo y el máximo, sobre lo que ya hay.
+- `internal/daemon/cleanup.go`: el intervalo y el máximo, sobre lo que ya hay.
 - `.trun.toml`, y lo mismo en `config.toml` por proyecto:
 
   ```toml
@@ -216,28 +216,28 @@ Los `e2e` usan proyectos de ejemplo que repiten los casos de eco, caefy y voltia
 
 | CA | Prueba |
 |---|---|
-| CA-1 | `internal/receta`, prueba nueva, y `e2e/remoto_test.go` |
-| CA-2 | `internal/receta`, prueba nueva, y `e2e/remoto_test.go` |
-| CA-3 | `internal/receta`, prueba nueva |
-| CA-4 | `e2e/remoto_test.go` |
-| CA-5 | `e2e/remoto_test.go` |
-| CA-6 | `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
-| CA-7 | `e2e/remoto_test.go` |
-| CA-8 | `internal/remoto/remoto_test.go` |
-| CA-9 | `internal/receta`, prueba nueva, y `e2e/casos_test.go` |
-| CA-10 | `e2e/remoto_test.go` |
-| CA-11 | `internal/resultado`, sus pruebas, y `e2e/remoto_test.go` |
-| CA-12 | `e2e/remoto_test.go` |
-| CA-13 | `internal/remoto/remoto_test.go` |
-| CA-14 | `internal/daemon/limpieza_test.go` |
-| CA-15 | `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
-| CA-16 | `e2e/remoto_test.go` |
-| CA-17 | `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
-| CA-18 | `internal/daemon/limpieza_test.go` |
-| CA-19 | `internal/daemon/limpieza_test.go` |
-| CA-20 | `internal/daemon/limpieza_test.go` y `e2e/navegador_test.go` |
-| CA-21 | `e2e/casos_test.go` |
-| CA-22 | `e2e/remoto_test.go` |
+| CA-1 | `internal/recipe`, prueba nueva, y `e2e/remote_test.go` |
+| CA-2 | `internal/recipe`, prueba nueva, y `e2e/remote_test.go` |
+| CA-3 | `internal/recipe`, prueba nueva |
+| CA-4 | `e2e/remote_test.go` |
+| CA-5 | `e2e/remote_test.go` |
+| CA-6 | `internal/plan/plan_test.go` y `e2e/remote_test.go` |
+| CA-7 | `e2e/remote_test.go` |
+| CA-8 | `internal/remote/remote_test.go` |
+| CA-9 | `internal/recipe`, prueba nueva, y `e2e/cases_test.go` |
+| CA-10 | `e2e/remote_test.go` |
+| CA-11 | `internal/outcome`, sus pruebas, y `e2e/remote_test.go` |
+| CA-12 | `e2e/remote_test.go` |
+| CA-13 | `internal/remote/remote_test.go` |
+| CA-14 | `internal/daemon/cleanup_test.go` |
+| CA-15 | `internal/plan/plan_test.go` y `e2e/remote_test.go` |
+| CA-16 | `e2e/remote_test.go` |
+| CA-17 | `internal/plan/plan_test.go` y `e2e/remote_test.go` |
+| CA-18 | `internal/daemon/cleanup_test.go` |
+| CA-19 | `internal/daemon/cleanup_test.go` |
+| CA-20 | `internal/daemon/cleanup_test.go` y `e2e/browser_test.go` |
+| CA-21 | `e2e/cases_test.go` |
+| CA-22 | `e2e/remote_test.go` |
 | CA-23 | `e2e/e2e_test.go` |
 | CA-24 | manual: una semana de uso, con `trun stats --days 7` guardado en `docs/resultados/` |
 

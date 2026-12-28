@@ -19,17 +19,17 @@ import (
 	"syscall"
 	"time"
 
-	"trun/internal/canal"
+	"trun/internal/channel"
 	"trun/internal/config"
-	"trun/internal/historial"
+	"trun/internal/history"
 	"trun/internal/legacy"
+	"trun/internal/link"
 	"trun/internal/plan"
 	"trun/internal/proc"
-	"trun/internal/programas"
-	"trun/internal/sistema"
-	"trun/internal/texto"
+	"trun/internal/programs"
+	"trun/internal/system"
+	"trun/internal/text"
 	"trun/internal/version"
-	"trun/internal/vincular"
 )
 
 const (
@@ -93,7 +93,7 @@ type Daemon struct {
 	jobs    map[int]*job
 	hist    *history.DB
 	lastID  int // only if there is no history
-	reg     *registry
+	reg     *logFile
 	cpu     system.CPU
 	end     chan struct{}
 	startup time.Time
@@ -152,8 +152,8 @@ func ServeAll() error {
 	converted := legacy.Home(config.Dir()) // before anything is read
 	d := &Daemon{cards: map[string]chan int{}, downPeers: map[string]drop{}, jobs: map[int]*job{}, plan: &plan.Plan{}, end: make(chan struct{}), startup: time.Now(), remotePeers: map[string]*remotePeer{},
 		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
-		reg: &registry{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
-	d.local = &plan.Machine{Name: system.Name(), Yo: true}
+		reg: &logFile{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
+	d.local = &plan.Machine{Name: system.Name(), Self: true}
 	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // until the terminal's environment is read
 	d.plan.Add(d.local)
 	d.lookDisk()
@@ -239,13 +239,13 @@ func ServeAll() error {
 		}
 	}()
 	d.cleanLogs()
-	tic := time.NewTicker(tick)
-	defer tic.Stop()
+	ticker := time.NewTicker(tick)
+	defer ticker.Stop()
 	cleanup := time.NewTicker(6 * time.Hour)
 	defer cleanup.Stop()
 	for n := 1; ; n++ {
 		select {
-		case <-tic.C:
+		case <-ticker.C:
 			d.mu.Lock()
 			d.measure()
 			d.evaluate()
@@ -350,7 +350,7 @@ func (d *Daemon) evaluate() {
 		case p.Reserving:
 			go d.reserve(t, p.Machine)
 		default:
-			d.admit(t, d.local, system.Limiting(d.cfg.SO, d.local.CPU, p.Granted, p.ID), "", nil)
+			d.admit(t, d.local, system.Limiting(d.cfg.OS, d.local.CPU, p.Granted, p.ID), "", nil)
 		}
 	}
 	for i, p := range d.plan.Queue {
@@ -642,10 +642,10 @@ func (d *Daemon) reply(m Msg) Msg {
 		mach, n, reason := d.plan.Try(p, time.Now())
 		r := Msg{T: "ok", Reason: reason, CPU: d.local.CPU, Cores: min(p.Requested, d.local.Budget)}
 		if mach != nil {
-			r.Machine, r.Cores, r.Key, r.CPU, r.Away = mach.Name, n, mach.Key, mach.CPU, !mach.Yo
+			r.Machine, r.Cores, r.Key, r.CPU, r.Away = mach.Name, n, mach.Key, mach.CPU, !mach.Self
 		}
 		if !r.Away {
-			l := system.Limiting(d.cfg.SO, d.local.CPU, r.Cores, 0)
+			l := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 0)
 			r.Limit = &l
 		}
 		return r
@@ -660,7 +660,7 @@ func (d *Daemon) reply(m Msg) Msg {
 			r.Key, r.Away = k, k != d.local.Key
 		}
 		if d.network != nil {
-			r.Others = len(d.network.Doc().Members(d.network.Yo())) - 1
+			r.Others = len(d.network.Doc().Members(d.network.Self())) - 1
 		}
 		if m.Request != nil {
 			r.Stays = d.knowledge.Stay[ofCommand(m.Request.Project, m.Request.Fingerprint)]
@@ -681,7 +681,7 @@ func (d *Daemon) reply(m Msg) Msg {
 			return Msg{T: "ok", Job: &t.reg}
 		}
 		if d.hist != nil {
-			if t, _ := d.hist.Uno(m.ID); t != nil {
+			if t, _ := d.hist.One(m.ID); t != nil {
 				return Msg{T: "ok", Job: t}
 			}
 		}
@@ -733,8 +733,8 @@ func (d *Daemon) state() *State {
 	return e
 }
 
-// registry is daemon.log: 5 files of 10 MB at most (RNF-24).
-type registry struct {
+// logFile is daemon.log: 5 files of 10 MB at most (RNF-24).
+type logFile struct {
 	mu   sync.Mutex
 	path string
 	f    *os.File
@@ -747,25 +747,25 @@ const (
 )
 
 // Write records what an executor writes.
-func (r *registry) Write(b []byte) (int, error) {
+func (r *logFile) Write(b []byte) (int, error) {
 	if s := strings.TrimSpace(string(b)); s != "" {
 		r.Printf("executor: %s", s)
 	}
 	return len(b), nil
 }
 
-func (r *registry) Printf(f string, a ...any) {
+func (r *logFile) Printf(f string, a ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.f != nil && r.n > maxLog {
 		r.f.Close()
 		r.f = nil
 		for i := files - 1; i > 0; i-- {
-			de := r.path
+			from := r.path
 			if i > 1 {
-				de = fmt.Sprintf("%s.%d", r.path, i-1)
+				from = fmt.Sprintf("%s.%d", r.path, i-1)
 			}
-			_ = os.Rename(de, fmt.Sprintf("%s.%d", r.path, i))
+			_ = os.Rename(from, fmt.Sprintf("%s.%d", r.path, i))
 		}
 	}
 	if r.f == nil {

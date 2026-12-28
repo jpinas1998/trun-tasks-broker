@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"trun/internal/cliente"
+	"trun/internal/client"
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/hook"
-	"trun/internal/instalar"
+	"trun/internal/install"
 	"trun/internal/legacy"
 	"trun/internal/version"
 )
@@ -102,7 +102,7 @@ func Main(args []string) int {
 			if len(args) > i+1 && (args[i+1] == "--full" || args[i+1] == "--completa") { // the second is how an earlier version asks
 				fmt.Println("trun " + version.Full())
 			} else {
-				fmt.Println("trun " + version.Cuts(version.Full()))
+				fmt.Println("trun " + version.Short(version.Full()))
 			}
 			return 0
 		case "--cores":
@@ -221,6 +221,7 @@ func init() {
 		"panel":    openPanel,
 		"executor": executor,
 		"environ":  readEnviron,
+		"entorno":  readEnviron, // how a daemon of an earlier version asks until it restarts
 		"setup":    install.Setup,
 		"doctor":   install.Doctor,
 		"install":  install.Install,

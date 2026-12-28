@@ -10,12 +10,12 @@ import (
 
 	"golang.org/x/term"
 
-	"trun/internal/cliente"
+	"trun/internal/client"
 	"trun/internal/daemon"
-	"trun/internal/grupo"
-	"trun/internal/proceso"
-	"trun/internal/texto"
-	"trun/internal/vincular"
+	"trun/internal/group"
+	"trun/internal/link"
+	"trun/internal/process"
+	"trun/internal/text"
 )
 
 // Colours of the design, in the terminal's 256. No colour if asked for (NO_COLOR).
@@ -126,7 +126,7 @@ func (t *keyboard) read(max time.Duration) (k keyCode, letter byte) {
 			case x := <-t.ch:
 				s = append(s, x)
 			case <-time.After(50 * time.Millisecond):
-				return leave, 0 // Esc suelto
+				return leave, 0 // a lone Esc
 			}
 		}
 		switch s[1] {

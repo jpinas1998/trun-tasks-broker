@@ -22,14 +22,14 @@ func TestFrom(t *testing.T) {
 	os.MkdirAll(filepath.Join(api, "src", "x"), 0o755)
 	os.Mkdir(filepath.Join(d, "loose"), 0o755)
 
-	a, b := De(filepath.Join(api, "src", "x")), De(filepath.Join(d, "api-login"))
+	a, b := Of(filepath.Join(api, "src", "x")), Of(filepath.Join(d, "api-login"))
 	if a != (Repo{filepath.Join(api, ".git"), api, "api", "main"}) {
 		t.Errorf("%+v", a)
 	}
 	if b != (Repo{a.Common, filepath.Join(d, "api-login"), "api", "api-login"}) {
 		t.Errorf("the worktree must share the repo: %+v", b)
 	}
-	if s := De(filepath.Join(d, "loose")); s.Tree != "no git" || s.Name != "loose" {
+	if s := Of(filepath.Join(d, "loose")); s.Tree != "no git" || s.Name != "loose" {
 		t.Errorf("%+v", s)
 	}
 }
@@ -44,15 +44,15 @@ func TestProject(t *testing.T) { // CA-39 and R-28
 		if o, err := exec.Command("git", "-C", d, "remote", "add", "origin", url).CombinedOutput(); err != nil {
 			t.Fatal(string(o))
 		}
-		if p := De(d).Project(""); p != "acme/api" {
+		if p := Of(d).Project(""); p != "acme/api" {
 			t.Errorf("%s: %q", url, p)
 		}
-		if p := De(d).Project("mine"); p != "mine" {
+		if p := Of(d).Project("mine"); p != "mine" {
 			t.Errorf("the declared name takes precedence: %q", p)
 		}
 	}
 	d := t.TempDir()
-	if p := De(d).Project(""); p != filepath.Base(d) {
+	if p := Of(d).Project(""); p != filepath.Base(d) {
 		t.Error(p)
 	}
 }

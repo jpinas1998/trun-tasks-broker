@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"trun/internal/daemon"
-	"trun/internal/sistema"
+	"trun/internal/system"
 	"trun/internal/version"
 )
 
@@ -139,7 +139,7 @@ func (p *panel) paths() http.Handler {
 			return
 		}
 		h.Set("Cache-Control", "no-store")
-		if q := p.l.de(r); q == nobody && r.URL.Path != "/api/session" {
+		if q := p.l.from(r); q == nobody && r.URL.Path != "/api/session" {
 			failWith(w, http.StatusUnauthorized, "no_session", "open the panel with `trun panel`")
 			return
 		}
@@ -214,7 +214,7 @@ func failWith(w http.ResponseWriter, state int, code, text string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": text, "code": code})
 }
 
-var states = map[string]int{daemon.NotThere: http.StatusNotFound, daemon.Deleted: http.StatusGone, daemon.SinConexion: http.StatusServiceUnavailable}
+var states = map[string]int{daemon.NotThere: http.StatusNotFound, daemon.Deleted: http.StatusGone, daemon.NoConnection: http.StatusServiceUnavailable}
 
 // fails translates an error of the service to HTTP.
 func fails(w http.ResponseWriter, err error) {

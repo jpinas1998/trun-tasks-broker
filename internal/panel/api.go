@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"trun/internal/daemon"
-	"trun/internal/historial"
-	"trun/internal/instalar"
+	"trun/internal/history"
+	"trun/internal/install"
 )
 
 type object = map[string]any
@@ -25,7 +25,7 @@ type object = map[string]any
 func (p *panel) api() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		if q := p.l.de(r); q == nobody {
+		if q := p.l.from(r); q == nobody {
 			failWith(w, http.StatusUnauthorized, "no_session", "open the panel with `trun panel`")
 		} else {
 			reply(w, object{"person": q == person})
@@ -46,7 +46,7 @@ func (p *panel) api() http.Handler {
 		reply(w, object{"key": token, "expires_at": expires.UnixMilli()})
 	})
 	m.HandleFunc("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
-		if p.l.de(r) != person {
+		if p.l.from(r) != person {
 			failWith(w, http.StatusUnauthorized, "no_session", "there is no session to close")
 			return
 		}
@@ -61,7 +61,7 @@ func (p *panel) api() http.Handler {
 
 	m.HandleFunc("GET /api/jobs", p.jobs)
 	m.HandleFunc("GET /api/jobs/{peer}/{id}", p.job)
-	m.HandleFunc("GET /api/jobs/{peer}/{id}/log", p.registry)
+	m.HandleFunc("GET /api/jobs/{peer}/{id}/log", p.output)
 	m.HandleFunc("POST /api/jobs/{peer}/{id}/download", p.askDownload)
 	for path, what := range map[string]string{"cancel": "cancel", "bump": "bump", "rerun": "relaunch"} {
 		m.HandleFunc("POST /api/jobs/{peer}/{id}/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +119,7 @@ func (p *panel) api() http.Handler {
 		}
 	})
 	m.HandleFunc("POST /api/notices/{id}/close", func(w http.ResponseWriter, r *http.Request) {
-		if p.l.de(r) != person {
+		if p.l.from(r) != person {
 			fails(w, daemon.ErrPerson)
 			return
 		}
@@ -160,16 +160,16 @@ func answer(w http.ResponseWriter, v any, err error) {
 	reply(w, v)
 }
 
-func integer(r *http.Request, n string, si int) int {
+func integer(r *http.Request, n string, yes int) int {
 	if v, err := strconv.Atoi(r.URL.Query().Get(n)); err == nil {
 		return v
 	}
-	return si
+	return yes
 }
 
 // do asks the service for something, with the identity of whoever asks.
 func (p *panel) do(w http.ResponseWriter, r *http.Request, what string, c object) {
-	v, err := p.d.Action(r.Context(), what, c, p.l.de(r) == person)
+	v, err := p.d.Action(r.Context(), what, c, p.l.from(r) == person)
 	p.inV.look()
 	answer(w, v, err)
 }
@@ -233,12 +233,12 @@ func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 		fails(w, err)
 		return
 	}
-	yo, row := p.d.Yo(), []listedJob{}
+	self, row := p.d.Self(), []listedJob{}
 	for _, t := range ts {
 		if !es(t.Project, t.Repo) {
 			continue
 		}
-		t.De = cmp.Or(t.De, yo)
+		t.From = cmp.Or(t.From, self)
 		row = append(row, listedJob{t.Digest(), t.Bad()})
 	}
 	more := len(row) > n
@@ -254,13 +254,13 @@ func (p *panel) job(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _, err := p.d.QueryPeer(r.Context(), k, daemon.Query{What: "detail", ID: id})
 	var f *daemon.Failure
-	if errors.As(err, &f) && (f.Code == daemon.SinConexion || f.Code == daemon.NotThere) {
+	if errors.As(err, &f) && (f.Code == daemon.NoConnection || f.Code == daemon.NotThere) {
 		if t, _ := p.d.Guest(k, id); t != nil {
-			x := daemon.Detail{Job: *t, NoOutput: daemon.SinConexion, NoRelaunch: upperFirst(f.TextLine) + "."}
+			x := daemon.Detail{Job: *t, NoOutput: daemon.NoConnection, NoRelaunch: upperFirst(f.TextLine) + "."}
 			if f.Code == daemon.NotThere {
 				x.NoOutput = daemon.NotThere
 			}
-			x.De = k
+			x.From = k
 			reply(w, detail{&x, t.Bad()})
 			return
 		}
@@ -290,9 +290,9 @@ func upperFirst(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-// registry gives the end of the output; with q, the lines where a text appears; with follow=1,
+// output gives the end of the output; with q, the lines where a text appears; with follow=1,
 // whatever gets written.
-func (p *panel) registry(w http.ResponseWriter, r *http.Request) {
+func (p *panel) output(w http.ResponseWriter, r *http.Request) {
 	k, id, ok := p.which(w, r)
 	if !ok {
 		return
@@ -416,7 +416,7 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 			bad++
 		}
 		waits += max(0, t.StartedAt.Sub(t.QueuedAt).Seconds())
-		k := cmp.Or(t.Key, t.De, p.d.Yo())
+		k := cmp.Or(t.Key, t.From, p.d.Self())
 		i := slices.IndexFunc(ks, func(h doneCh) bool { return h.Key == k })
 		if i < 0 {
 			i = len(ks)
@@ -431,9 +431,9 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 	reply(w, object{"rows": rows, "today": object{"jobs": len(ts), "failures": bad, "wait_s": waits, "peers": ks}})
 }
 
-// Slash is a job on a machine, in the timeline.
-type Slash struct {
-	De        string `json:"from"`
+// Bar is a job on a machine, in the timeline.
+type Bar struct {
+	From      string `json:"from"`
 	ID        int    `json:"id"`
 	Project   string `json:"project"`
 	Loose     bool   `json:"loose,omitempty"`
@@ -463,9 +463,9 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 	for _, m := range f.Peers {
 		keys[m.Name], names[m.Key] = m.Key, m.Name
 	}
-	r1 := map[string][]Slash{}
+	r1 := map[string][]Bar{}
 	for _, t := range ts {
-		b := Slash{De: cmp.Or(t.De, f.Yo), ID: t.ID, Project: t.Project, Loose: t.Loose, Repo: t.Repo, Worktree: t.Worktree, Runner: t.Runner}
+		b := Bar{From: cmp.Or(t.From, f.Self), ID: t.ID, Project: t.Project, Loose: t.Loose, Repo: t.Repo, Worktree: t.Worktree, Runner: t.Runner}
 		for _, c := range cuttings(t) {
 			if k := cmp.Or(c.key, keys[c.peer]); k != "" && c.end.After(since) {
 				x := b
@@ -474,12 +474,12 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		b.StartedAt, b.End, b.State, b.Bad = t.StartedAt.UnixMilli(), t.End.UnixMilli(), t.State, t.Bad()
-		k := cmp.Or(t.Key, b.De)
+		k := cmp.Or(t.Key, b.From)
 		r1[k] = append(r1[k], b)
 	}
 	for _, l := range f.Jobs {
 		if l.Peer != "" && l.State != "queued" {
-			b := Slash{De: l.De, ID: l.ID, Project: l.Project, Loose: l.Loose, Repo: l.Repo, Worktree: l.Worktree, Runner: l.Runner, StartedAt: l.StartedAt.UnixMilli(), State: l.State}
+			b := Bar{From: l.From, ID: l.ID, Project: l.Project, Loose: l.Loose, Repo: l.Repo, Worktree: l.Worktree, Runner: l.Runner, StartedAt: l.StartedAt.UnixMilli(), State: l.State}
 			if l.StartedAt.IsZero() {
 				b.StartedAt = until.UnixMilli()
 			}

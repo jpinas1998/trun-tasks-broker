@@ -20,7 +20,7 @@ Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una 
   compilan el binario por su cuenta y Go daría por buena la última vez.
 - `go test -count=1 ./internal/...`: planificador, perfiles, hook, analizadores y configuración (segundos).
 - `go test -count=1 ./e2e -run 'TestRemote'`: criterios de aceptación con el binario real; cada prueba usa su propio
-  `TRUN_HOME`, y `e2e/remoto_test.go` hace de varios equipos con distintos programas.
+  `TRUN_HOME`, y `e2e/remote_test.go` hace de varios equipos con distintos programas.
 - `TRUN_SCREENSHOTS=carpeta go test -count=1 ./e2e -run TestBrowser`: el panel en un Chrome de verdad (`TRUN_CHROME`, o se
   salta), con una imagen de cada pantalla.
 - `python3 e2e/ca02.py …`: CPU con 4 suites a la vez (RNF-01); el criterio formal son 30 minutos.
@@ -31,9 +31,9 @@ Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una 
 ## Reglas que no se rompen
 
 - `docs/SPEC.md` es la fuente de verdad: un cambio de alcance se escribe allí (10.6) antes que en el código.
-- La salida y el exit code del comando no se alteran nunca; lo de trun va por stderr (`internal/cliente/salida.go`).
+- La salida y el exit code del comando no se alteran nunca; lo de trun va por stderr (`internal/client/output.go`).
 - Un fallo de trun no puede impedir trabajar: sin daemon se ejecuta en local, y el hook deja pasar si falla.
 - Vincular, desvincular y borrar son de una persona: ningún camino nuevo los deja a un agente (0002, R-6).
-- `internal/plan` y `internal/grupo` no tienen E/S ni reloj propio: lo que deciden se prueba allí.
+- `internal/plan` y `internal/group` no tienen E/S ni reloj propio: lo que deciden se prueba allí.
 - Nada se guarda en disco sin pasar por `texto.Censor` (RNF-14).
 - Un proceso se termina con `proc.Terminate`, que alcanza a los nietos; nunca con un `kill` suelto.

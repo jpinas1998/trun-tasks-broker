@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"trun/internal/config"
-	"trun/internal/perfil"
+	"trun/internal/profile"
 )
 
 // RF-58: the message says that trun chooses the machine.

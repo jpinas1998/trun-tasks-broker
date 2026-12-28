@@ -260,16 +260,16 @@ Si se corta a mitad:
   ni reloj. `elegir` deja de preferir el equipo propio; la separación hace esperar al elegido en vez de saltar a otro; y quien
   espera ya no frena a toda la cola.
 - `internal/repo`: la identidad pasa de la ruta de `.git` a la de R-28.
-- `internal/copia`: un almacén git propio por carpeta, fuera del repositorio
+- `internal/mirror`: un almacén git propio por carpeta, fuera del repositorio
   ([ADR 0002](../adr/0002-copia-con-un-almacen-git-propio.md)), probado con todos los casos de CA-23. Lee el proyecto y escribe
   las salidas el comando `trun`, con el permiso de tu terminal, nunca `trund` (CA-38).
-- `internal/remoto`: la conversación de cada trabajo, por tramas, sobre `internal/canal` (0002). Los dos lados lanzan con
-  `internal/proceso`: límites, terminal y fin del árbol de procesos.
+- `internal/remote`: la conversación de cada trabajo, por tramas, sobre `internal/channel` (0002). Los dos lados lanzan con
+  `internal/process`: límites, terminal y fin del árbol de procesos.
 - El entorno del terminal de cada equipo lo lee `trund`, y el trabajo se lanza con él y con la máscara de permisos de quien
   lanza, no con la del servicio.
 - En el destino: `~/.trun/work/<equipo>-<huella>/<proyecto>@<worktree>-<huella de la ruta>` y `~/.trun/mirrors/` igual. Las marcas de R-20 y R-21, en `~/.trun/proyectos.json` del equipo que ejecuta, que las
   anuncia con su estado.
-- `internal/cliente`: guardar la salida en la primera vez (R-20) y relanzar (R-24) viven aquí, junto a la vuelta a local que ya
+- `internal/client`: guardar la salida en la primera vez (R-20) y relanzar (R-24) viven aquí, junto a la vuelta a local que ya
   hay sin daemon.
 - `.trun.toml` gana `[copy]`, `outputs` y `repeat`. Orden nueva: `trun order [equipo…] [--free]`.
 
@@ -277,50 +277,50 @@ Si se corta a mitad:
 
 Los `e2e` arrancan varios `trund` en este mismo equipo, cada uno con su `TRUN_HOME`, su puerto, su nombre y su propio PATH, y
 lanzan desde carpetas distintas: si no, algunos criterios pasarían por casualidad. «Los dos `e2e`» son
-`e2e/remoto_test.go` y `e2e/casos_test.go`.
+`e2e/remote_test.go` y `e2e/cases_test.go`.
 
 | CA | Prueba |
 |---|---|
 | CA-1 | `internal/plan/plan_test.go` y los dos `e2e` |
 | CA-2 | `internal/plan/plan_test.go` |
-| CA-3 | `internal/copia/copia_test.go` y `e2e/remoto_test.go` |
-| CA-4 | `e2e/remoto_test.go` |
-| CA-5 | `e2e/remoto_test.go` |
-| CA-6 | `internal/remoto/rutas_test.go` y los dos `e2e` |
-| CA-7 | `internal/remoto/remoto_test.go` |
-| CA-8 | `internal/copia/copia_test.go`, `internal/plan/plan_test.go` y los dos `e2e` |
-| CA-9 | `e2e/remoto_test.go` y `e2e/casos_test.go` |
-| CA-10 | `internal/plan/plan_test.go`, `internal/daemon/sabe_test.go` y los dos `e2e` |
-| CA-11 | `e2e/remoto_test.go` y manual: apagar la wifi del Ubuntu |
-| CA-12 | `e2e/remoto_test.go` |
-| CA-13 | `internal/perfil/salir_test.go`, `internal/remoto/remoto_test.go` y los dos `e2e`; y manual: un proyecto de Next.js real |
-| CA-14 | `internal/remoto/remoto_test.go` y los dos `e2e` |
-| CA-15 | `internal/copia/copia_test.go` y `e2e/remoto_test.go` |
-| CA-16 | `internal/perfil/salir_test.go`, `internal/copia/copia_test.go` (submódulos, repositorios dentro y carpetas sin git) y `e2e/casos_test.go` |
+| CA-3 | `internal/mirror/mirror_test.go` y `e2e/remote_test.go` |
+| CA-4 | `e2e/remote_test.go` |
+| CA-5 | `e2e/remote_test.go` |
+| CA-6 | `internal/remote/paths_test.go` y los dos `e2e` |
+| CA-7 | `internal/remote/remote_test.go` |
+| CA-8 | `internal/mirror/mirror_test.go`, `internal/plan/plan_test.go` y los dos `e2e` |
+| CA-9 | `e2e/remote_test.go` y `e2e/cases_test.go` |
+| CA-10 | `internal/plan/plan_test.go`, `internal/daemon/learned_test.go` y los dos `e2e` |
+| CA-11 | `e2e/remote_test.go` y manual: apagar la wifi del Ubuntu |
+| CA-12 | `e2e/remote_test.go` |
+| CA-13 | `internal/profile/leave_test.go`, `internal/remote/remote_test.go` y los dos `e2e`; y manual: un proyecto de Next.js real |
+| CA-14 | `internal/remote/remote_test.go` y los dos `e2e` |
+| CA-15 | `internal/mirror/mirror_test.go` y `e2e/remote_test.go` |
+| CA-16 | `internal/profile/leave_test.go`, `internal/mirror/mirror_test.go` (submódulos, repositorios dentro y carpetas sin git) y `e2e/cases_test.go` |
 | CA-17 | `internal/plan/plan_test.go` |
-| CA-18 | `e2e/remoto_test.go` |
+| CA-18 | `e2e/remote_test.go` |
 | CA-19 | manual: con los dos equipos por la wifi |
-| CA-20 | `e2e/remoto_test.go` |
-| CA-21 | `internal/plan/plan_test.go`, `internal/historial/historial_test.go` y `e2e/casos_test.go` |
-| CA-22 | `internal/plan/plan_test.go` y `e2e/casos_test.go` |
-| CA-23 | `internal/copia/copia_test.go` |
-| CA-24 | `e2e/remoto_test.go` |
-| CA-25 | `e2e/remoto_test.go` |
-| CA-26 | `internal/perfil/salir_test.go`, `internal/remoto/remoto_test.go` y los dos `e2e` |
+| CA-20 | `e2e/remote_test.go` |
+| CA-21 | `internal/plan/plan_test.go`, `internal/history/history_test.go` y `e2e/cases_test.go` |
+| CA-22 | `internal/plan/plan_test.go` y `e2e/cases_test.go` |
+| CA-23 | `internal/mirror/mirror_test.go` |
+| CA-24 | `e2e/remote_test.go` |
+| CA-25 | `e2e/remote_test.go` |
+| CA-26 | `internal/profile/leave_test.go`, `internal/remote/remote_test.go` y los dos `e2e` |
 | CA-27 | `internal/plan/plan_test.go` y los dos `e2e` |
-| CA-28 | `internal/plan/plan_test.go` y `e2e/casos_test.go` |
-| CA-29 | `internal/copia/copia_test.go`, `internal/remoto/remoto_test.go` y `e2e/casos_test.go` |
-| CA-30 | `internal/daemon/limpieza_test.go`, `internal/plan/plan_test.go` y `e2e/casos_test.go` |
-| CA-31 | `internal/remoto/remoto_test.go` y `e2e/remoto_test.go` |
-| CA-32 | `e2e/remoto_test.go` |
-| CA-33 | `e2e/remoto_test.go` |
-| CA-34 | `e2e/remoto_test.go` y `e2e/casos_test.go` |
-| CA-35 | `internal/plan/plan_test.go` y `e2e/casos_test.go` |
-| CA-36 | `internal/remoto/remoto_test.go` y los dos `e2e` |
-| CA-37 | `e2e/remoto_test.go` y `e2e/casos_test.go` |
+| CA-28 | `internal/plan/plan_test.go` y `e2e/cases_test.go` |
+| CA-29 | `internal/mirror/mirror_test.go`, `internal/remote/remote_test.go` y `e2e/cases_test.go` |
+| CA-30 | `internal/daemon/cleanup_test.go`, `internal/plan/plan_test.go` y `e2e/cases_test.go` |
+| CA-31 | `internal/remote/remote_test.go` y `e2e/remote_test.go` |
+| CA-32 | `e2e/remote_test.go` |
+| CA-33 | `e2e/remote_test.go` |
+| CA-34 | `e2e/remote_test.go` y `e2e/cases_test.go` |
+| CA-35 | `internal/plan/plan_test.go` y `e2e/cases_test.go` |
+| CA-36 | `internal/remote/remote_test.go` y los dos `e2e` |
+| CA-37 | `e2e/remote_test.go` y `e2e/cases_test.go` |
 | CA-38 | manual: en la Mac, tras `trun setup` |
-| CA-39 | `internal/repo/repo_test.go` y `internal/copia/copia_test.go` |
-| CA-40 | `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
+| CA-39 | `internal/repo/repo_test.go` y `internal/mirror/mirror_test.go` |
+| CA-40 | `internal/plan/plan_test.go` y `e2e/remote_test.go` |
 
 ## Impacto
 
@@ -419,11 +419,11 @@ Ninguna.
 
 Como en «Diseño». Lo que no se ve en él:
 
-- `internal/cliente/vueltas.go` decide qué pasa después de cada intento (repetir aquí, relanzar en otro, marcar, dejarlo);
+- `internal/client/rounds.go` decide qué pasa después de cada intento (repetir aquí, relanzar en otro, marcar, dejarlo);
   `fuera.go`, un intento en otro equipo; `salir.go`, si el comando puede salir. La salida que aún no se sabe si vale se
   guarda en memoria, hasta 32 MB; a partir de ahí se suelta y se dice.
 - Lo que cada equipo sabe de cada proyecto (qué ha pasado allí, omitidos, marcas y motivo) vive en
-  `internal/daemon/sabe.go` y viaja con su estado. Una marca también se va si allí ya va bien lo que fallaba.
+  `internal/daemon/learned.go` y viaja con su estado. Una marca también se va si allí ya va bien lo que fallaba.
 - Lo que vuelve espera en `.trun-<pid>/`, dentro del proyecto y fuera de git, hasta saber si vale; lo que dejó un trun
   que murió se limpia solo.
 - La cabecera de cada trabajo y `trun --dry-run` dicen por qué no fue al primero de tu lista.
@@ -435,7 +435,7 @@ Como en «Diseño». Lo que no se ve en él:
 - «Volver a probar» solo está en el panel (0004): en la consola, `--host` manda sobre la marca y, si allí va bien la
   instalación que fallaba, la quita.
 
-Una sesión de Tailscale SSH no trae `XDG_RUNTIME_DIR`, y `systemd-run` fallaba: arreglado en `internal/sistema/sistema.go`.
+Una sesión de Tailscale SSH no trae `XDG_RUNTIME_DIR`, y `systemd-run` fallaba: arreglado en `internal/system/system.go`.
 
 ## Resultado
 

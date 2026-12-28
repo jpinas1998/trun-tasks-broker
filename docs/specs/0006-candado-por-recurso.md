@@ -175,15 +175,15 @@ Ajustes y lo que se ve:
 
 ## Diseño
 
-- `internal/perfil`: cada tipo de comando dice qué usa (R-2), junto a sus núcleos. Un comando compuesto suma lo de todas sus partes, en vez de
+- `internal/profile`: cada tipo de comando dice qué usa (R-2), junto a sus núcleos. Un comando compuesto suma lo de todas sus partes, en vez de
   quedarse con la primera o la última, como hace hoy al elegir el runner; `partes` deja de tirar las variables que encuentra dentro.
 - `internal/plan`: `Trabajo` gana qué usa y si escribe en su carpeta, y `ocupa` compara eso en vez de contar los del proyecto. El turno de R-6
   usa `tomadas`, que ya reserva sitio a quien va delante, pero solo frente a los que le estorban; `Ceder` deja de decir que no por tener cola propia:
   apunta el turno de quien pide, con la hora de este equipo, y manda el orden de llegada. `decidir` ya no descarta sin pedir al equipo que ve ocupado. El límite de memoria va en `sitio`, junto al de la CPU. Todo se prueba sin E/S.
 - `internal/daemon`: con quién coincidió cada trabajo se guarda en disco. Las parejas, probadas o separadas, son de cada equipo y van junto a las marcas
   (`sabe.go`). `Corre` lleva qué usa cada trabajo.
-- `internal/resultado`: las señales de choque de R-7, una lista corta con sus pruebas.
-- `internal/cliente`: la repetición a solas y guardar la salida son las piezas de 0003 R-20 y R-31, con otro motivo, también para los que corren aquí.
+- `internal/outcome`: las señales de choque de R-7, una lista corta con sus pruebas.
+- `internal/client`: la repetición a solas y guardar la salida son las piezas de 0003 R-20 y R-31, con otro motivo, también para los que corren aquí.
 - `internal/config`: la tabla `[usa]`, `usa` en las tareas, `[project."…"]` en la global y `concurrency = "recurso"`. La huella que suelta lo aprendido mira
   también esa sección. «Nunca cambió el ajuste» es que el contador del grupo está a cero y el valor es `"repo"`: un número puesto antes de vincularse no lo mueve.
 - El canal lleva qué usa cada trabajo, para que el equipo que lo recibe decida igual (0003, R-6).
@@ -195,24 +195,24 @@ Ajustes y lo que se ve:
 |---|---|
 | CA-1 | `internal/plan/plan_test.go` y `e2e/e2e_test.go` |
 | CA-2 | `internal/plan/plan_test.go` y `e2e/e2e_test.go` |
-| CA-3 | `internal/perfil/salir_test.go` |
-| CA-4 | `internal/perfil/salir_test.go`, `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
-| CA-5 | `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
+| CA-3 | `internal/profile/leave_test.go` |
+| CA-4 | `internal/profile/leave_test.go`, `internal/plan/plan_test.go` y `e2e/remote_test.go` |
+| CA-5 | `internal/plan/plan_test.go` y `e2e/remote_test.go` |
 | CA-6 | `internal/plan/plan_test.go` |
-| CA-7 | `internal/plan/plan_test.go` y `e2e/remoto_test.go` |
-| CA-8 | `e2e/remoto_test.go`, con dos tests que abren el mismo puerto |
+| CA-7 | `internal/plan/plan_test.go` y `e2e/remote_test.go` |
+| CA-8 | `e2e/remote_test.go`, con dos tests que abren el mismo puerto |
 | CA-9 | `e2e/e2e_test.go` |
 | CA-10 | `e2e/e2e_test.go` |
 | CA-11 | `e2e/e2e_test.go` |
-| CA-12 | `e2e/remoto_test.go` |
+| CA-12 | `e2e/remote_test.go` |
 | CA-13 | `e2e/e2e_test.go` |
 | CA-14 | `e2e/e2e_test.go` |
 | CA-15 | `internal/plan/plan_test.go` y `e2e/e2e_test.go` |
 | CA-16 | `internal/plan/plan_test.go` y `e2e/e2e_test.go` |
 | CA-17 | `internal/plan/plan_test.go` |
-| CA-18 | `internal/grupo`, prueba nueva, `e2e/equipos_test.go` y `e2e/navegador_test.go` |
+| CA-18 | `internal/group`, prueba nueva, `e2e/machines_test.go` y `e2e/browser_test.go` |
 | CA-19 | `e2e/e2e_test.go` |
-| CA-20 | `internal/simula`, la prueba de 0005 R-14 |
+| CA-20 | `internal/simulate`, la prueba de 0005 R-14 |
 | CA-21 | `e2e/e2e_test.go` |
 | CA-22 | manual: `trun stats --days 7` antes y después, guardado en `docs/resultados/` |
 

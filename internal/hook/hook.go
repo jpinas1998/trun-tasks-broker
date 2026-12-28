@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"trun/internal/config"
-	"trun/internal/perfil"
+	"trun/internal/profile"
 	"trun/internal/shell"
 )
 
@@ -119,13 +119,13 @@ func Execute(input io.Reader, stderr io.Writer, hasOthers func() bool) (code int
 	if ev.Cwd != "" {
 		p, _ = config.LoadProject(ev.Cwd)
 	}
-	c, si := Review(ev.Input.Command, profile.Rules(g, p), ev.Cwd)
-	if si {
+	c, yes := Review(ev.Input.Command, profile.Rules(g, p), ev.Cwd)
+	if yes {
 		fmt.Fprint(stderr, Msg(c))
 		code = 2
 	}
 	if NoReason(ev.Input.Command) && hasOthers() {
-		if si {
+		if yes {
 			fmt.Fprintln(stderr)
 		}
 		fmt.Fprint(stderr, localMessage)

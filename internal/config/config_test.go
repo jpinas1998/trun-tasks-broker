@@ -26,7 +26,7 @@ func TestInitialIsTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Admission != Default().Admission || g.SO != Default().SO || g.Panel != Default().Panel {
+	if g.Admission != Default().Admission || g.OS != Default().OS || g.Panel != Default().Panel {
 		t.Errorf("Initial and Default do not match: %+v", g)
 	}
 }
@@ -39,7 +39,7 @@ func TestSet(t *testing.T) {
 		}
 	}
 	g, err := Load()
-	if err != nil || g.Admission.CPUHigh != 80 || g.Admission.Concurrency != "worktree" || g.SO.Nice != 15 || *g.Profiles["test"].Cores != 3 {
+	if err != nil || g.Admission.CPUHigh != 80 || g.Admission.Concurrency != "worktree" || g.OS.Nice != 15 || *g.Profiles["test"].Cores != 3 {
 		t.Fatalf("%v %+v", err, g)
 	}
 	before, _ := os.ReadFile(Path("config.toml"))
@@ -91,7 +91,7 @@ func TestProject(t *testing.T) {
 	if _, n, _ := Concurrency(p.Project.Concurrency); n != 2 {
 		t.Errorf("concurrency = %d", n)
 	}
-	os.Mkdir(filepath.Join(d, "a", ".git"), 0o755) // otro repo: no hereda
+	os.Mkdir(filepath.Join(d, "a", ".git"), 0o755) // another repo: it does not inherit
 	if p, _ := LoadProject(filepath.Join(d, "a", "b")); p != nil {
 		t.Error("it must not leave the repo")
 	}

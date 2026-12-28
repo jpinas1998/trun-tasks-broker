@@ -47,6 +47,7 @@ func TestTranslate(t *testing.T) {
 		// The common settings: their names, and the values of one of them.
 		`{"ajustes":{"ceder":{"v":"discreto","m":{"n":1}},"a_la_vez":{"v":"\"repo\"","m":{"n":0}}},"confirmado":{"v":{"dias_salidas":{"dato":{"v":"3","m":{"n":2}},"estaban":{"k":[1,2]}}},"m":{"n":1}}}`: `{"settings":{"cede":{"v":"discreet","m":{"n":1}},"at_once":{"v":"\"repo\"","m":{"n":0}}},"confirmed":{"v":{"log_days":{"datum":{"v":"3","m":{"n":2}},"were":{"k":[1,2]}}},"m":{"n":1}}}`,
 		`{"origen":"agente: claude","motivo":"salida","nombre":"salida"}`: `{"origin":"agent: claude","reason":"left","name":"salida"}`,
+		`{"t":"none","codigo":"SIN_OTRO"}`:                                `{"t":"none","code":"NO_OTHER"}`,
 		`[{"fase":"espera","ms":1.50,"si":true,"baja":null},[]]`:          `[{"phase":"wait","ms":1.50,"yes":true,"removal":null},[]]`,
 	} {
 		if s := string(Modern([]byte(old))); s != newer {

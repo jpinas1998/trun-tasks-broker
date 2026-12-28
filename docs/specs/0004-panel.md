@@ -15,8 +15,8 @@ la aprobación»; y «hacerlo un poco más minimalista y moderno. Igual que el l
 **El diseño está aprobado:** [página «Para aprobar»](https://claude.ai/artifact/RwNqUz4MYHJyUAUVxHtYQZ), 23 láminas. Manda sobre
 la forma; esta spec dice qué hace cada cosa. Sustituye a la maqueta de noviembre y a la sección 8 de `docs/SPEC.md` 1.3.
 
-**Lo que había.** Ni panel ni API HTTP. El servicio contestaba por un socket local (`internal/daemon/protocolo.go:12`) con
-el estado, la cola y las acciones, y el historial estaba en SQLite (`internal/historial`). `trun top` ya pintaba lo mismo en el
+**Lo que había.** Ni panel ni API HTTP. El servicio contestaba por un socket local (`internal/daemon/protocol.go:12`) con
+el estado, la cola y las acciones, y el historial estaba en SQLite (`internal/history`). `trun top` ya pintaba lo mismo en el
 terminal.
 
 ## Alcance
@@ -251,8 +251,8 @@ Estados que no tienen lámina. Cada uno se enseña a la persona, en captura, ant
   que ha guardado el final de un trabajo; si no llega a decirlo, lo apunta quien lo lanzó.
 - «Que no se note»: «Automático» es `auto`; «Siempre lo más discreto», `background` en Mac y el peso más bajo de CPU en Linux; «A toda
   potencia», `none`. Cada sistema traduce a lo suyo (`mac_policy`, `linux_policy`).
-- `internal/instalar` da todas las carpetas de Claude Code (`carpetasClaude`), leídas del entorno del terminal y no del servicio.
-- `internal/grupo` (0002) reparte los ajustes; cada equipo los escribe en su `config.toml` con `config.Fijar`, que ya aplica en
+- `internal/install` da todas las carpetas de Claude Code (`carpetasClaude`), leídas del entorno del terminal y no del servicio.
+- `internal/group` (0002) reparte los ajustes; cada equipo los escribe en su `config.toml` con `config.Fijar`, que ya aplica en
   caliente. Los núcleos para trun son de cada equipo y no se reparten.
 - Letras Host Grotesk y JetBrains Mono, las dos con licencia abierta (OFL), con su texto de licencia al lado.
 - Colores y medidas: los de las láminas, como variables de CSS en un solo fichero.
@@ -267,23 +267,23 @@ saltan. `TRUN_SCREENSHOTS=carpeta` deja una imagen de cada una.
 | CA-1 | `e2e/panel_test.go::TestPanelLive` y `TestBrowserLive`, con ocho pestañas |
 | CA-2 | `e2e/panel_test.go::TestPanelEnter`, `TestBrowserEnter`, `TestBrowserPortTaken`, y `TestSessions` en `internal/panel/panel_test.go` |
 | CA-3 | `internal/panel/panel_test.go::TestScreensWithNothingFromOutside`, y `TestBrowserScreens`, que mira cada petición |
-| CA-4 | `e2e/navegador_test.go::TestBrowserScreens`, y `TestColours` en `internal/grupo` |
+| CA-4 | `e2e/browser_test.go::TestBrowserScreens`, y `TestColours` en `internal/group` |
 | CA-5 | `e2e/panel_test.go::TestPanelLive` |
 | CA-6, CA-7 | `e2e/panel_test.go::TestPanelPauseAndOrder` |
 | CA-8, CA-24 | `e2e/panel_test.go::TestPanelResult` |
 | CA-9 | `e2e/panel_test.go::TestPanelRelaunch`, `TestPanelRestart`, `TestPanelGoesOnAfterRestart`, `TestPanelCutOffOnStopping`, `TestBrowserOutput`, `TestLive`, y los dos clics en `TestBrowserLive` |
 | CA-10, CA-19 | `e2e/panel_test.go::TestPanelLink`, `TestBrowserLink`, y manual: con los dos equipos |
-| CA-11, CA-23 | `e2e/panel_test.go::TestPanelSettings`, `TestPanelOldConfirmation`, `TestPanelConfigDeleted`, `TestPanelConfigWrittenOtherwise`, `TestConfirm` y `TestConfirmOffline` en `internal/grupo`, y los clics en `TestBrowserKeyboard` y `TestBrowserUse`; al azar, `TestRandomCleanup`, y con errata, sin memoria o a la vez, `TestPanelTypoAndNoMemory` y `TestPanelSettingsAtOnce` |
+| CA-11, CA-23 | `e2e/panel_test.go::TestPanelSettings`, `TestPanelOldConfirmation`, `TestPanelConfigDeleted`, `TestPanelConfigWrittenOtherwise`, `TestConfirm` y `TestConfirmOffline` en `internal/group`, y los clics en `TestBrowserKeyboard` y `TestBrowserUse`; al azar, `TestRandomCleanup`, y con errata, sin memoria o a la vez, `TestPanelTypoAndNoMemory` y `TestPanelSettingsAtOnce` |
 | CA-12 | `e2e/panel_test.go::TestPanelClaudeNotice` |
 | CA-13 | `e2e/panel_test.go::TestPanelComesBack` y `TestBrowserLive` |
-| CA-14 | `e2e/navegador_test.go::TestBrowserScreens`, `TestBrowserStates`, `TestBrowserMoreStates`, `TestBrowserWithoutItsMachine` y `TestBrowserUse`; las láminas y las capturas, manual |
-| CA-15 | `e2e/navegador_test.go::TestBrowserKeyboard` |
+| CA-14 | `e2e/browser_test.go::TestBrowserScreens`, `TestBrowserStates`, `TestBrowserMoreStates`, `TestBrowserWithoutItsMachine` y `TestBrowserUse`; las láminas y las capturas, manual |
+| CA-15 | `e2e/browser_test.go::TestBrowserKeyboard` |
 | CA-16 | `e2e/panel_test.go::TestPanelOffline`, y las pantallas de un equipo caído en `TestBrowserScreens` |
-| CA-17 | `e2e/navegador_test.go::TestBrowserScreens` y `TestScreensWithNothingFromOutside` |
+| CA-17 | `e2e/browser_test.go::TestBrowserScreens` y `TestScreensWithNothingFromOutside` |
 | CA-18 | `e2e/panel_test.go::TestPanelLive` |
-| CA-20 | `e2e/navegador_test.go::TestBrowserKeyboard` |
+| CA-20 | `e2e/browser_test.go::TestBrowserKeyboard` |
 | CA-21 | `e2e/panel_test.go::TestPanelHugeOutput` |
-| CA-22 | `internal/historial/historial_test.go` y `TestPanelOffline` |
+| CA-22 | `internal/history/history_test.go` y `TestPanelOffline` |
 
 ## Impacto
 

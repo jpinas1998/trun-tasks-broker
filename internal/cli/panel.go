@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"trun/internal/cliente"
+	"trun/internal/client"
 	"trun/internal/daemon"
 	_ "trun/internal/panel" // the screens trund serves
-	"trun/internal/texto"
+	"trun/internal/text"
 )
 
 // openPanel is `trun panel` (0004, R-1): only for a person, with a code that is good once and

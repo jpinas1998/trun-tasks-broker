@@ -1,0 +1,145 @@
+package profile
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"trun/internal/config"
+)
+
+func rules() []Rule { return Rules(config.Default(), nil) }
+
+// CA-08: rewriting of flags. N = 4 granted cores.
+func TestAdjust(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
+		"test":"vitest run","test:jest":"NODE_ENV=test jest","test:py":"pytest -n auto",
+		"test:fixed":"jest --maxWorkers=50%","test:double":"tsc && jest","test:other":"node test.js"}}`), 0o644)
+	cases := []struct{ from, a string }{
+		{"pytest -n auto", "pytest -n 4"},
+		{"pytest -n4", "pytest -n4"},
+		{"pytest -n8 tests/", "pytest -n4 tests/"},
+		{"pytest -nauto", "pytest -n4"},
+		{"pytest -n logical", "pytest -n 4"},
+		{"pytest --numprocesses=8", "pytest --numprocesses=4"},
+		{"pytest --numprocesses 8 -x", "pytest --numprocesses 4 -x"},
+		{"pytest --numprocesses=auto", "pytest --numprocesses=4"},
+		{"pytest tests/", "pytest tests/"},
+		{"pytest -n 0", "pytest -n 0"},
+		{"pytest -n 1 tests/db", "pytest -n 1 tests/db"},
+		{"pytest -k name -n 16", "pytest -k name -n 4"},
+		{"py.test -n auto", "py.test -n 4"},
+		{".venv/bin/pytest -n auto", ".venv/bin/pytest -n 4"},
+		{"uv run pytest -n auto", "uv run pytest -n 4"},
+		{"uv run --with pytest-xdist pytest -n auto", "uv run --with pytest-xdist pytest -n 4"},
+		{"uv run -m pytest -n auto", "uv run -m pytest -n 4"},
+		{"poetry run pytest -n 8", "poetry run pytest -n 4"},
+		{"python -m pytest -n auto", "python -m pytest -n 4"},
+		{"python3.12 -X dev -m pytest -n auto", "python3.12 -X dev -m pytest -n 4"},
+		{"FOO=1 pytest -n auto", "FOO=1 pytest -n 4"},
+		{"env -u A FOO=1 pytest -n auto", "env -u A FOO=1 pytest -n 4"},
+		{"time pytest -n auto", "time pytest -n 4"},
+		{"nice -n 5 pytest -n auto", "nice -n 5 pytest -n 4"},
+		{"timeout 60 pytest -n auto", "timeout 60 pytest -n 4"},
+		{"timeout -k 5 60 uv run python -m pytest -n auto", "timeout -k 5 60 uv run python -m pytest -n 4"},
+		{"pytest -n auto -- -n 9", "pytest -n 4 -- -n 9"},
+		{"jest", "jest --maxWorkers=4"},
+		{"jest -w 8", "jest -w 4"},
+		{"jest -w=8", "jest -w=4"},
+		{"jest --maxWorkers=50%", "jest --maxWorkers=4"},
+		{"jest --maxWorkers 8 src", "jest --maxWorkers 4 src"},
+		{"jest --runInBand", "jest --runInBand"},
+		{"jest -i", "jest -i"},
+		{"pnpm jest -w 8", "pnpm jest -w 4"},
+		{"pnpm exec jest", "pnpm exec jest --maxWorkers=4"},
+		{"yarn jest src/a", "yarn jest src/a --maxWorkers=4"},
+		{"npx vitest run", "npx vitest run --maxWorkers=4"},
+		{"npx --yes vitest run --maxWorkers=2", "npx --yes vitest run --maxWorkers=2"},
+		{"vitest run src -- --flag", "vitest run src --maxWorkers=4 -- --flag"},
+		{"vitest run --no-file-parallelism", "vitest run --no-file-parallelism"},
+		{"npx playwright test", "npx playwright test --workers=4"},
+		{"playwright test -j 8", "playwright test -j 4"},
+		{"playwright test --workers=1", "playwright test --workers=1"},
+		{"playwright install", "playwright install"},
+		{"flutter test", "flutter test --concurrency=4"},
+		{"flutter test -j 6", "flutter test -j 4"},
+		{"flutter test --concurrency=12 test/a_test.dart", "flutter test --concurrency=4 test/a_test.dart"},
+		{"flutter build apk", "flutter build apk"},
+		{"dart test -j8", "dart test -j4"},
+		{"pytest --version", "pytest --version"},
+		{"tsc --noEmit", "tsc --noEmit"},
+		{"npm test", "npm test -- --maxWorkers=4"},
+		{"npm run test:jest", "npm run test:jest -- --maxWorkers=4"},
+		{"pnpm test", "pnpm test --maxWorkers=4"},
+		{"npm test -- src/a", "npm test -- src/a"},
+		{"npm run test:fixed", "npm run test:fixed"},
+		{"npm run test:double", "npm run test:double -- --maxWorkers=4"},
+		{"npm run test:py", "npm run test:py"},
+		{"npm run test:other", "npm run test:other"},
+		{"python -c pytest", "python -c pytest"},
+		{"venv/bin/python manage.py test --noinput --parallel 6 apps", "venv/bin/python manage.py test --noinput --parallel 4 apps"},
+		{"python -W ignore manage.py test --parallel=auto", "python -W ignore manage.py test --parallel=4"},
+		{"./manage.py test --parallel --noinput", "./manage.py test --parallel --noinput"},
+		{"python manage.py test --parallel 1", "python manage.py test --parallel 1"},
+		{"python manage.py test apps.web", "python manage.py test apps.web"},
+		{"python manage.py migrate --parallel 6", "python manage.py migrate --parallel 6"},
+		{"ffmpeg -n auto", "ffmpeg -n auto"},
+	}
+	if len(cases) < 40 {
+		t.Fatal("CA-08 asks for at least 40 cases")
+	}
+	for _, c := range cases {
+		argv := strings.Fields(c.from)
+		if got := strings.Join(Classify(rules(), argv, dir).Adjust(argv, 4), " "); got != c.a {
+			t.Errorf("%-45s → %s\n%48s %s", c.from, got, "expected", c.a)
+		}
+	}
+}
+
+func TestClassify(t *testing.T) {
+	n := 8
+	g := config.Default()
+	g.Profiles = map[string]config.Profile{
+		"script": {Patterns: []string{"python scripts/heavy_*.py", "ffmpeg *"}},
+		"video":  {Patterns: []string{"HandBrakeCLI"}, Cores: &n},
+	}
+	p := &config.Project{Profiles: map[string]config.Profile{"test": {Patterns: []string{"make check"}, Cores: &n, LocalFallback: "forbid"}}}
+	rs := Rules(g, p)
+	cases := []struct {
+		cmd, profile string
+		heavy        bool
+	}{
+		{"pytest", "test", true}, {"cargo test", "script", false},
+		{"python3 scripts/heavy_a.py --x", "script", true},
+		{"uv run python scripts/heavy_b.py", "script", true},
+		{"python scripts/light.py", "script", false},
+		{"ffmpeg -i a b", "script", true}, {"HandBrakeCLI -i x", "video", true},
+		{"make check", "test", true}, {"make", "script", false},
+		{"next build", "build", true}, {"npx next build", "build", true},
+		{"next dev", "interactive", false}, {"vite", "interactive", false}, {"vite build", "build", true},
+		{"vitest --watch", "interactive", false}, {"vitest watch", "interactive", false}, {"vitest run", "test", true},
+		{"tsc -w", "interactive", false}, {"tsc -p .", "build", true},
+		{"npm run test:watch", "interactive", false}, {"npm run test:unit", "test", true},
+		{"npm --prefix web run build", "build", true}, {"pnpm --filter web build", "build", true}, {"pnpm -C web test", "test", true},
+		{"npm install", "script", false}, {"npm run dev", "interactive", false}, {"yarn build", "build", true},
+		{"flutter run", "interactive", false}, {"flutter test", "test", true}, {"flutter pub get", "script", false},
+		{"pytest --help", "script", false}, {"jest --watch=false", "test", true},
+		{"venv/bin/python manage.py test apps.web", "test", true}, {"SECRET_KEY=x ENVIRONMENT=local python3 manage.py test", "test", true},
+		{"python backend/manage.py test", "test", true}, {"uv run manage.py test", "test", true}, {"django-admin test", "test", true}, {"python -m django test", "test", true},
+		{"python manage.py migrate", "script", false}, {"python manage.py runserver", "script", false}, {"python manage.py test --help", "script", false},
+	}
+	for _, c := range cases {
+		k := Classify(rs, strings.Fields(c.cmd), t.TempDir())
+		if k.Name != c.profile || k.Heavy != c.heavy {
+			t.Errorf("%s → %s heavy=%v; expected %s %v", c.cmd, k.Name, k.Heavy, c.profile, c.heavy)
+		}
+	}
+	if k := Classify(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Heavy {
+		t.Errorf("bash -lc: %+v", k)
+	}
+	if k := Classify(rs, []string{"pytest"}, "/"); k.Cores != 8 || k.LocalFallback != "forbid" {
+		t.Errorf("the repo must override the profile: %+v", k.Rule)
+	}
+}

@@ -15,7 +15,7 @@ type Repo struct {
 	Tree   string // name of the worktree
 }
 
-func De(dir string) Repo {
+func Of(dir string) Repo {
 	if r, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = r
 	}

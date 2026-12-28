@@ -12,7 +12,7 @@ var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func newOne(budget int) (*Plan, *Machine) {
 	p := &Plan{U: Thresholds{High: 85, Low: 70}, Waits: 10 * time.Minute}
-	m := &Machine{Key: "mac", Name: "mac", Yo: true, Budget: budget}
+	m := &Machine{Key: "mac", Name: "mac", Self: true, Budget: budget}
 	p.Add(m)
 	return p, m
 }
@@ -22,7 +22,7 @@ func group(nuc, pc, mac int) (p *Plan, n, c, m *Machine) {
 	p = &Plan{U: Thresholds{High: 85, Low: 70}, Waits: 10 * time.Minute}
 	n = &Machine{Key: "nuc", Name: "nuc", Budget: nuc, Capabilities: map[string]string{"linux": "", "node": "20.9.0"}}
 	c = &Machine{Key: "pc", Name: "pc", Budget: pc, Capabilities: map[string]string{"linux": "", "node": "22.1.0", "flutter": ""}}
-	m = &Machine{Key: "mac", Name: "mac", Yo: true, Budget: mac, Capabilities: map[string]string{"macos": "", "node": ""}}
+	m = &Machine{Key: "mac", Name: "mac", Self: true, Budget: mac, Capabilities: map[string]string{"macos": "", "node": ""}}
 	p.Add(n)
 	p.Add(c)
 	p.Add(m)
@@ -48,7 +48,7 @@ func waits(t *testing.T, got []*Job, want ...int) {
 }
 
 // queues a job and says which machine it is sent to; the others always accept.
-func va(t *testing.T, p *Plan, x *Job) string {
+func goes(t *testing.T, p *Plan, x *Job) string {
 	t.Helper()
 	p.Enqueue(x)
 	for _, s := range p.Evaluate(t0) {
@@ -90,7 +90,7 @@ func TestHysteresis(t *testing.T) { // RF-15 and RF-17
 	b := tr(2, "b", 2)
 	p.Enqueue(b)
 	waits(t, p.Evaluate(t0))
-	p.MeasureCPU(m, 75) // entre umbrales: sigue frenada
+	p.MeasureCPU(m, 75) // between thresholds: it is still held back
 	waits(t, p.Evaluate(t0))
 	if !strings.Contains(b.Reason, "CPU held back") {
 		t.Error(b.Reason)
@@ -183,30 +183,30 @@ func TestInMyOrder(t *testing.T) {
 	p, _, _, _ := group(12, 6, 6)
 	p.U.Spacing = 1500 * time.Millisecond // the pause does not change the order
 	for i, q := range []string{"nuc", "nuc", "nuc", "pc", "mac"} {
-		if m := va(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
+		if m := goes(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
 			t.Errorf("%d goes to %s, not to %s", i+1, m, q)
 		}
 	}
 	p, _, _, _ = group(4, 4, 4)
 	for i, q := range []string{"nuc", "pc", "mac", "wait"} {
-		if m := va(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
+		if m := goes(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
 			t.Errorf("%d goes to %s, not to %s", i+1, m, q)
 		}
 	}
 	// If none can give it everything, the first one with something free.
 	p, _, _, _ = group(2, 3, 3)
-	if m := va(t, p, tr(1, "a", 4)); m != "nuc" {
+	if m := goes(t, p, tr(1, "a", 4)); m != "nuc" {
 		t.Error(m)
 	}
 	// The first one is busy with its own work: it goes to the second.
 	p, n, _, _ := group(4, 4, 4)
 	n.Guests = []*Job{{Origin: "pc", ID: 9, Project: "z", Folder: "pc:z", Granted: 3}}
-	if m := va(t, p, tr(1, "a", 4)); m != "pc" {
+	if m := goes(t, p, tr(1, "a", 4)); m != "pc" {
 		t.Error(m)
 	}
 	p, n, _, _ = group(4, 4, 4)
 	n.HeldBack, n.CPU = true, 99
-	if m := va(t, p, tr(1, "a", 4)); m != "pc" {
+	if m := goes(t, p, tr(1, "a", 4)); m != "pc" {
 		t.Errorf("with the CPU busy: %s", m)
 	}
 }
@@ -215,9 +215,9 @@ func TestInMyOrder(t *testing.T) {
 func TestToFreest(t *testing.T) {
 	p, _, _, _ := group(4, 8, 6)
 	p.ToFreest = true
-	for i, q := range []string{"pc", "pc", "mac", "pc", "nuc"} { // libres: 4/8/6, 4/7/6, 4/5/6, 4/5/3, 4/4/3
+	for i, q := range []string{"pc", "pc", "mac", "pc", "nuc"} { // free: 4/8/6, 4/7/6, 4/5/6, 4/5/3, 4/4/3
 		n := []int{1, 2, 3, 1, 1}[i]
-		if m := va(t, p, tr(i+1, string(rune('a'+i)), n)); m != q {
+		if m := goes(t, p, tr(i+1, string(rune('a'+i)), n)); m != q {
 			t.Errorf("%d goes to %s, not to %s", i+1, m, q)
 		}
 	}
@@ -231,7 +231,7 @@ func TestOneAtATimePerCopy(t *testing.T) {
 	for _, x := range []*Job{a, b, c} {
 		x.Max = 3
 	}
-	if va(t, p, a) != "nuc" || va(t, p, b) != "mac" || va(t, p, c) != "nuc" {
+	if goes(t, p, a) != "nuc" || goes(t, p, b) != "mac" || goes(t, p, c) != "nuc" {
 		t.Errorf("%s %s %s", a.Machine, b.Machine, c.Machine)
 	}
 	if n.InUse() != 2 {
@@ -244,18 +244,18 @@ func TestToolsAndMarks(t *testing.T) {
 	p, n, c, _ := group(8, 8, 8)
 	f := tr(1, "app", 2)
 	f.Tools, f.Runner = []string{"flutter"}, "flutter"
-	if m := va(t, p, f); m != "pc" {
+	if m := goes(t, p, f); m != "pc" {
 		t.Error(m)
 	}
 	x := tr(2, "another", 2) // nobody has it: it runs here and fails as it would without trun
 	x.Tools = []string{"ruby"}
-	if m := va(t, p, x); m != "mac" {
+	if m := goes(t, p, x); m != "mac" {
 		t.Error(m)
 	}
 	n.Marks = []Mark{{Project: "web", Runner: "vitest", Reason: "it fails only there", Lock: "L", Toml: "T", Expires: t0.Add(time.Hour)}}
 	web := func(id int) *Job { w := tr(id, "web", 1); w.Lock, w.Toml, w.Max = "L", "T", 9; return w }
 	w := web(3)
-	if m := va(t, p, w); m != "pc" {
+	if m := goes(t, p, w); m != "pc" {
 		t.Errorf("it does not respect the mark: %s", m)
 	}
 	for what, changes := range map[string]func(*Job){"another runner": func(w *Job) { w.Runner = "tsc" }, "another lockfile": func(w *Job) { w.Lock = "M" },
@@ -264,7 +264,7 @@ func TestToolsAndMarks(t *testing.T) {
 		w := web(4)
 		w.Folder = what
 		changes(w)
-		if m := va(t, p, w); m != "nuc" {
+		if m := goes(t, p, w); m != "nuc" {
 			t.Errorf("%s: the mark was still valid (%s)", what, m)
 		}
 	}
@@ -276,7 +276,7 @@ func TestToolsAndMarks(t *testing.T) {
 	p.Remove(Key{"", 1})
 	g := tr(6, "app", 2)
 	g.Tools = []string{"flutter"}
-	if m := va(t, p, g); m != "pc" {
+	if m := goes(t, p, g); m != "pc" {
 		t.Error(m)
 	}
 	// The missing tool shows up: the mark goes away on its own.
@@ -288,16 +288,16 @@ func TestToolsAndMarks(t *testing.T) {
 
 func TestVersions(t *testing.T) { // RF-46
 	caps := map[string]string{"python": "3.12.4", "node": "20.9.0", "docker": ""}
-	for q, si := range map[string]bool{"python": true, "python>=3.12": true, "python >= 3.13": false, "python>3.12": false, "python<3.13,>=3.11": true, "python==3.12": true,
+	for q, want := range map[string]bool{"python": true, "python>=3.12": true, "python >= 3.13": false, "python>3.12": false, "python<3.13,>=3.11": true, "python==3.12": true,
 		"python==3.1": false, "python~=3.12.1": true, "python~=3.11.1": false, "python~=3.9": true, "python!=3.12": false, "python<=3.12": true, "node<20": false, "docker>=20": true, "uv>=1": false} {
-		if Meets(caps, q) != si {
-			t.Errorf("%s: %v", q, !si)
+		if Meets(caps, q) != want {
+			t.Errorf("%s: %v", q, !want)
 		}
 	}
 	p, _, _, _ := group(4, 4, 4)
 	x := tr(1, "a", 1)
 	x.Requires = []string{"node>=22"}
-	if q := va(t, p, x); q != "pc" {
+	if q := goes(t, p, x); q != "pc" {
 		t.Error(q)
 	}
 }
@@ -306,12 +306,12 @@ func TestVersions(t *testing.T) { // RF-46
 func TestUse(t *testing.T) {
 	p, n, c, m := group(4, 4, 4)
 	m.SwitchedOff, n.SwitchedOff = true, true
-	if q := va(t, p, tr(1, "a", 1)); q != "pc" {
+	if q := goes(t, p, tr(1, "a", 1)); q != "pc" {
 		t.Error(q)
 	}
 	c.NotTaking = "offline"
 	x := tr(2, "b", 1)
-	if q := va(t, p, x); q != "mac" || x.Notice == "" || !x.Last {
+	if q := goes(t, p, x); q != "mac" || x.Notice == "" || !x.Last {
 		t.Errorf("%s %q", q, x.Notice)
 	}
 	// The only one that can has "Use" switched off and is not this one: it waits and says so.
@@ -319,7 +319,7 @@ func TestUse(t *testing.T) {
 	c.SwitchedOff = true
 	y := tr(3, "c", 1)
 	y.Requires = []string{"flutter"}
-	if q := va(t, p, y); q != "wait" || !strings.Contains(y.Reason, "pc (\"Use\" is switched off)") {
+	if q := goes(t, p, y); q != "wait" || !strings.Contains(y.Reason, "pc (\"Use\" is switched off)") {
 		t.Errorf("%s %q", q, y.Reason)
 	}
 	p.Enqueue(tr(4, "d", 1)) // the others move on
@@ -332,7 +332,7 @@ func TestUse(t *testing.T) {
 	// But with --host it goes anyway.
 	z := tr(5, "e", 1)
 	z.Host = "pc"
-	if q := va(t, p, z); q != "pc" {
+	if q := goes(t, p, z); q != "pc" {
 		t.Error(q)
 	}
 }
@@ -341,21 +341,21 @@ func TestUse(t *testing.T) {
 func TestOffline(t *testing.T) {
 	p, n, c, _ := group(4, 4, 4)
 	n.NotTaking, c.NotTaking = "offline", "it has another version of trun"
-	if q := va(t, p, tr(1, "a", 1)); q != "mac" {
+	if q := goes(t, p, tr(1, "a", 1)); q != "mac" {
 		t.Error(q)
 	}
 	x := tr(2, "b", 1)
 	x.Requires = []string{"linux"}
-	if q := va(t, p, x); q != "wait" || x.Reason != "waits for nuc (offline) or pc (it has another version of trun)" {
+	if q := goes(t, p, x); q != "wait" || x.Reason != "waits for nuc (offline) or pc (it has another version of trun)" {
 		t.Errorf("%s %q", q, x.Reason)
 	}
-	n.NotTaking = "" // vuelve a tiempo
+	n.NotTaking = "" // it comes back in time
 	if s := p.Evaluate(t0.Add(9 * time.Minute)); len(s) != 1 || s[0].Machine != "nuc" {
 		t.Errorf("%+v", s)
 	}
 	y := tr(3, "c", 1)
 	y.Requires = []string{"docker"}
-	if q := va(t, p, y); q != NoCapable || !strings.Contains(y.Reason, "docker") {
+	if q := goes(t, p, y); q != NoCapable || !strings.Contains(y.Reason, "docker") {
 		t.Errorf("%s %q", q, y.Reason)
 	}
 }
@@ -365,10 +365,10 @@ func TestShortStays(t *testing.T) {
 	p, _, _, _ := group(8, 8, 4)
 	a, b := tr(1, "a", 4), tr(2, "b", 4)
 	a.Short, b.Short = true, true
-	if q := va(t, p, a); q != "mac" {
+	if q := goes(t, p, a); q != "mac" {
 		t.Error(q)
 	}
-	if q := va(t, p, b); q != "nuc" { // no room left here
+	if q := goes(t, p, b); q != "nuc" { // no room left here
 		t.Error(q)
 	}
 }
@@ -379,26 +379,26 @@ func TestForbidAndWarn(t *testing.T) {
 	p.Machines = []*Machine{m, n, c}
 	a := tr(1, "a", 1)
 	a.Forbid = true
-	if q := va(t, p, a); q != "nuc" {
+	if q := goes(t, p, a); q != "nuc" {
 		t.Error(q)
 	}
 	b := tr(2, "b", 1)
-	if q := va(t, p, b); q != "mac" || b.Last {
+	if q := goes(t, p, b); q != "mac" || b.Last {
 		t.Errorf("by order is not \"because nobody else could\": %s %v", q, b.Last)
 	}
 	n.NotTaking, c.NotTaking = "offline", "offline"
 	d := tr(3, "d", 1)
 	d.Forbid = true
-	if q := va(t, p, d); q != "wait" {
+	if q := goes(t, p, d); q != "wait" {
 		t.Error(q)
 	}
 	e := tr(4, "e", 1)
-	if q := va(t, p, e); q != "mac" || e.Last {
+	if q := goes(t, p, e); q != "mac" || e.Last {
 		t.Error("it is the first of the list: it was going to it anyway")
 	}
 	p.Machines = []*Machine{n, c, m}
 	e = tr(5, "f", 1)
-	if q := va(t, p, e); q != "mac" || !e.Last || e.Before != "nuc: offline" {
+	if q := goes(t, p, e); q != "mac" || !e.Last || e.Before != "nuc: offline" {
 		t.Errorf("only this one was left: %s %v %q", q, e.Last, e.Before)
 	}
 	if s := p.Evaluate(t0.Add(time.Hour)); len(s) != 1 || s[0].End != NoFallback {
@@ -411,33 +411,33 @@ func TestCede(t *testing.T) {
 	p, m := newOne(4)
 	m.Key = "nuc"
 	p.U.Spacing = time.Second
-	de := func(o string, id, n int) *Job {
+	by := func(o string, id, n int) *Job {
 		x := tr(id, o+"-p", n)
 		x.Origin, x.Folder = o, o+":/p"
 		return x
 	}
-	if c := p.Cede(de("a", 1, 3), t0); c.Cores != 3 {
+	if c := p.Cede(by("a", 1, 3), t0); c.Cores != 3 {
 		t.Fatal(c)
 	}
-	if c := p.Cede(de("b", 1, 3), t0); c.Cores != 0 || !c.Retry || c.Cause.Cause != CausePause {
+	if c := p.Cede(by("b", 1, 3), t0); c.Cores != 0 || !c.Retry || c.Cause.Cause != CausePause {
 		t.Errorf("%+v", c)
 	}
-	if c := p.Cede(de("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
+	if c := p.Cede(by("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
 		t.Error(c)
 	}
-	if c := p.Cede(de("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "no free cores") ||
+	if c := p.Cede(by("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "no free cores") ||
 		c.Cause != (Wait{Cause: CauseCores, From: "a", ID: 1, Project: "a-p"}) {
 		t.Errorf("%+v", c)
 	}
 	p.Remove(Key{"a", 1})
 	p.Enqueue(tr(1, "mine", 4)) // its own job, which was already waiting, goes first
 	p.Evaluate(t0.Add(1500 * time.Millisecond))
-	if c := p.Cede(de("c", 1, 1), t0.Add(1600*time.Millisecond)); c.Cores != 0 || c.Cause.Cause != CauseTurn {
+	if c := p.Cede(by("c", 1, 1), t0.Add(1600*time.Millisecond)); c.Cores != 0 || c.Cause.Cause != CauseTurn {
 		t.Errorf("%+v", c)
 	}
 	p.Remove(Key{"", 1})
 	m.SwitchedOff = true
-	x := de("c", 2, 1)
+	x := by("c", 2, 1)
 	if c := p.Cede(x, t0.Add(time.Minute)); c.Cores != 0 || c.Cause.Cause != CauseMachine {
 		t.Error("with \"Use\" switched off")
 	}
@@ -463,11 +463,11 @@ func TestCede(t *testing.T) {
 func TestRequeue(t *testing.T) {
 	p, _, _, _ := group(2, 2, 2)
 	a := tr(1, "a", 2)
-	va(t, p, a)
-	va(t, p, tr(2, "b", 2))
-	va(t, p, tr(3, "c", 2))
+	goes(t, p, a)
+	goes(t, p, tr(2, "b", 2))
+	goes(t, p, tr(3, "c", 2))
 	d := tr(4, "d", 1)
-	va(t, p, d)
+	goes(t, p, d)
 	a.Avoid = map[string]string{"nuc": "it was cut off"}
 	p.Requeue(a)
 	p.Remove(Key{"", 2})
@@ -483,7 +483,7 @@ func TestNoOtherLeft(t *testing.T) {
 	c.Marks = []Mark{{Project: "a", Reason: "the installation fails"}}
 	a := tr(1, "a", 1)
 	a.Tools = []string{"flutter"}
-	if q := va(t, p, a); q != "pc" {
+	if q := goes(t, p, a); q != "pc" {
 		t.Fatal(q)
 	}
 	a.Avoid, a.WasMissing = map[string]string{"pc": "something is missing"}, true
@@ -496,7 +496,7 @@ func TestNoOtherLeft(t *testing.T) {
 	n.Marks, c.Marks = nil, []Mark{{Project: "b"}}
 	m.Marks = []Mark{{Project: "b"}}
 	b := tr(2, "b", 1)
-	if q := va(t, p, b); q != "nuc" {
+	if q := goes(t, p, b); q != "nuc" {
 		t.Fatal(q)
 	}
 	b.Avoid, b.WasMissing = map[string]string{"nuc": "x"}, true
@@ -512,12 +512,12 @@ func TestNoOtherLeft(t *testing.T) {
 	}
 	x := tr(3, "c", 1)
 	x.Tools, x.Recheck = []string{"flutter"}, true
-	if q := va(t, p, x); q != NoOther {
+	if q := goes(t, p, x); q != NoOther {
 		t.Error(q)
 	}
 	y := tr(4, "d", 1)
 	y.Recheck, m.SwitchedOff = true, true // with "Use" switched off it is checked anyway, with a warning
-	if q := va(t, p, y); q != "mac" || y.Notice == "" || y.Last {
+	if q := goes(t, p, y); q != "mac" || y.Notice == "" || y.Last {
 		t.Errorf("%s %q %v", q, y.Notice, y.Last)
 	}
 	m.SwitchedOff = false // with a busy CPU too: with one core, if nothing else is running
@@ -525,7 +525,7 @@ func TestNoOtherLeft(t *testing.T) {
 	p.MeasureCPU(m, 100)
 	z := tr(5, "e", 4)
 	z.Recheck = true
-	if q := va(t, p, z); q != "mac" || !m.HeldBack || z.Granted != 1 {
+	if q := goes(t, p, z); q != "mac" || !m.HeldBack || z.Granted != 1 {
 		t.Errorf("with the CPU busy: %q, held back %v, %d cores", q, m.HeldBack, z.Granted)
 	}
 }
@@ -620,7 +620,7 @@ func TestWhyNotTheFirst(t *testing.T) {
 		m.Capabilities = pc.Capabilities
 		x := tr(1, "a", 1)
 		c.add(p, n, x)
-		if va(t, p, x); x.Before != c.before {
+		if goes(t, p, x); x.Before != c.before {
 			t.Errorf("%s: %q and not %q", what, x.Before, c.before)
 		}
 	}
@@ -633,7 +633,7 @@ func TestOwnMark(t *testing.T) {
 	for _, x := range []*Machine{n, c, m} {
 		x.Marks = []Mark{{Project: "a", Runner: "vitest", Reason: "it fails"}}
 	}
-	if x := tr(1, "a", 2); va(t, p, x) != "mac" || !strings.Contains(x.Before, "it fails") {
+	if x := tr(1, "a", 2); goes(t, p, x) != "mac" || !strings.Contains(x.Before, "it fails") {
 		t.Errorf("%s: %s", x.Machine, x.Before)
 	}
 }
@@ -643,25 +643,25 @@ func TestProgramMissingHere(t *testing.T) {
 	p, n, c, _ := group(8, 8, 8)
 	x := tr(1, "a", 2)
 	x.NotHere = "cargo-nextest"
-	if va(t, p, x) != "nuc" {
+	if goes(t, p, x) != "nuc" {
 		t.Errorf("%s: %s", x.Machine, x.Reason)
 	}
 	p.Remove(Key{ID: 1})
 	n.NotTaking, c.SwitchedOff = "offline", true
 	y := tr(2, "a", 2) // nobody to try: it fails here and now, as it would without trun
 	y.NotHere = "pyetst"
-	if va(t, p, y) != "mac" || !strings.Contains(y.Assigned, "missing here: pyetst") {
+	if goes(t, p, y) != "mac" || !strings.Contains(y.Assigned, "missing here: pyetst") {
 		t.Errorf("%s: %s", y.Machine, y.Assigned)
 	}
 	z := tr(3, "b", 2) // already tried on another one
 	z.NotHere, z.Avoid = "pyetst", map[string]string{"nuc": "it does not have pyetst"}
-	if va(t, p, z) != NoOther {
+	if goes(t, p, z) != NoOther {
 		t.Errorf("%s: %s", z.Machine, z.Reason)
 	}
 	p.Remove(Key{ID: 2})
 	k := tr(4, "c", 2)
 	k.NotHere, k.Recheck = "pytest", true
-	if va(t, p, k) != NoOther || k.Reason != "missing here: pytest" {
+	if goes(t, p, k) != NoOther || k.Reason != "missing here: pytest" {
 		t.Errorf("it cannot be checked here: %s, %s", k.End, k.Reason)
 	}
 }
@@ -673,7 +673,7 @@ func TestOwnLimit(t *testing.T) {
 		n.NotTaking, c.NotTaking = "offline", "offline"
 		x := tr(1, "a", 2)
 		x.Requires, x.OwnWait = []string{"linux"}, own
-		if va(t, p, x) != "wait" {
+		if goes(t, p, x) != "wait" {
 			t.Fatal(x.End)
 		}
 		p.Evaluate(t0.Add(11 * time.Minute))
@@ -689,17 +689,17 @@ func TestCannotLeave(t *testing.T) {
 	m.SwitchedOff = true
 	x := tr(1, "a", 2)
 	x.Here = "it rewrites files of the project (-u)"
-	if va(t, p, x) != "mac" || !strings.Contains(x.Notice, "this one cannot leave it: it rewrites") {
+	if goes(t, p, x) != "mac" || !strings.Contains(x.Notice, "this one cannot leave it: it rewrites") {
 		t.Errorf("%s: %q", x.Machine, x.Notice)
 	}
 	y := tr(2, "b", 2)
 	y.Here = ByOrder
-	if va(t, p, y) != "mac" || y.Notice != "" {
+	if goes(t, p, y) != "mac" || y.Notice != "" {
 		t.Errorf("with --local there is no need to say it: %q", y.Notice)
 	}
 	z := tr(3, "c", 2)
 	z.Here, z.Requires = "it receives data", []string{"linux"}
-	if va(t, p, z) != NoCapable || !strings.Contains(z.Reason, "missing here: linux and it cannot leave: it receives data") {
+	if goes(t, p, z) != NoCapable || !strings.Contains(z.Reason, "missing here: linux and it cannot leave: it receives data") {
 		t.Errorf("%s: %s", z.End, z.Reason)
 	}
 }
@@ -709,7 +709,7 @@ func TestWhyAvoided(t *testing.T) {
 	p, _, _, _ := group(8, 8, 8)
 	x := tr(1, "a", 2)
 	x.Avoid = map[string]string{"nuc": "the copy failed"}
-	if va(t, p, x) != "pc" || x.Before != "nuc: the copy failed" {
+	if goes(t, p, x) != "pc" || x.Before != "nuc: the copy failed" {
 		t.Errorf("%s: %q", x.Machine, x.Before)
 	}
 }

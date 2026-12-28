@@ -16,7 +16,7 @@ var (
 func Full() string { return Number + "+" + Date }
 
 // Short is the one that is shown.
-func Cuts(v string) string { n, _, _ := strings.Cut(v, "+"); return n }
+func Short(v string) string { n, _, _ := strings.Cut(v, "+"); return n }
 
 func parts(v string) (r [4]int64) {
 	n, f, _ := strings.Cut(v, "+")

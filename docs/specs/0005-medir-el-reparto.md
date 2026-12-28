@@ -20,17 +20,17 @@ cuello de botella»; y «maziximisar el rendimiento entre las maquinas conectada
 **Lo que hoy se mide mal o no se mide:**
 
 - Lo que se cancela o se abandona en la cola no aparece en `trun stats` ni llega a los demás equipos:
-  `internal/historial/todos.go` (`Terminados` y `Cerrados`) solo lee lo que tiene inicio. Son justo los que más pueden haber
+  `internal/history/everyone.go` (`Terminados` y `Cerrados`) solo lee lo que tiene inicio. Son justo los que más pueden haber
   esperado, así que las cifras salen mejores de lo que son.
 - «HORAS CPU» son duración × núcleos concedidos (`Estadisticas`), no CPU usada: un trabajo con 4 núcleos que usa uno cuenta
   por cuatro.
 - La espera sale como una media. Con esperas de 0 s y de 50 min, la media no describe a nadie. Y en un trabajo que se repite aquí
-  incluye lo que corrió en el otro equipo, porque el inicio se vuelve a poner (`internal/daemon/reserva.go`, `admitir`).
+  incluye lo que corrió en el otro equipo, porque el inicio se vuelve a poner (`internal/daemon/reserve.go`, `admitir`).
 - Ese inicio se guarda en memoria al admitir y en disco más tarde. Si `trund` se para entre medias, se pierde: «#3 no se pudo
   guardar: sql: database is closed», y los demás equipos no saben nunca cómo acabó. `TestPanelRestart` falló por esto 1 de 7 veces.
 - CA-23 mide el sobrecoste sin la pausa entre trabajos (`admit_spacing_s = 0`). Con la de verdad, 1,5 s, 50 trabajos mínimos
   lanzados a la vez tardan 89 s en lugar de 2.
-- No hay integración continua, aunque RNF-22 pide el informe de cobertura en ella. `internal/daemon` e `internal/cliente` salen
+- No hay integración continua, aunque RNF-22 pide el informe de cobertura en ella. `internal/daemon` e `internal/client` salen
   al 5 % y al 7 % porque los cubren las e2e, que no cuentan.
 
 **Descartado:** un servicio de métricas aparte (Prometheus o parecido). Todo está ya en el historial de cada equipo.
@@ -187,7 +187,7 @@ Que no empeore:
   causa, y cuánto retuvo la petición.
 - `internal/daemon`: `admitir` guarda antes de contestar; al pararse se espera a lo que esté a medias; y quien vuelve a pedir turno manda el
   número que tenía.
-- `internal/historial`: columnas nuevas para las causas, la espera con sitio por motivo, la CPU (y la de lo que no valió), la memoria, el motivo de
+- `internal/history`: columnas nuevas para las causas, la espera con sitio por motivo, la CPU (y la de lo que no valió), la memoria, el motivo de
   `--local`, que pasa por el censor, y por qué acabó en otro equipo: `worse_there`, `not_loaded`, `missing`, `copy`, `cut`, `matched`, `same` o
   `unknown`. Quedan vacías en lo anterior. Dos tablas nuevas: `measures`, por equipo y número, con lo que se mide de
   cada trabajo de los demás, empezara o no; y `usage`, lo que cada equipo suma por día: segundos encendido, núcleos de su presupuesto y núcleos reservados por
@@ -196,30 +196,30 @@ Que no empeore:
   anterior; al actualizarse, un equipo pide las medidas desde el principio. Lo que sigue en la cola de cada equipo llega con su estado: su
   espera, sus causas y su espera con sitio.
 - `Estadisticas` calcula el resumen, que usan la consola y el panel por `GET /api/stats`, solo con claves nuevas.
-- `internal/proceso`: la CPU del sistema al terminar, y el árbol (`internal/proc`) cada 5 s. Vale igual aquí y en otro equipo, que lo manda con el
+- `internal/process`: la CPU del sistema al terminar, y el árbol (`internal/proc`) cada 5 s. Vale igual aquí y en otro equipo, que lo manda con el
   final. `systemd-run --scope`, `taskpolicy` y `nice` conservan el proceso, así que no estorban.
-- `internal/simula`, solo para pruebas: el simulador con el planificador real y el historial de R-15, que saca una orden de desarrollo.
+- `internal/simulate`, solo para pruebas: el simulador con el planificador real y el historial de R-15, que saca una orden de desarrollo.
 - `.github/workflows/`: una comprobación con lo de R-17.
 
 ## Plan de pruebas
 
 | CA | Prueba |
 |---|---|
-| CA-1 | `internal/historial/historial_test.go` y `e2e/panel_test.go` |
+| CA-1 | `internal/history/history_test.go` y `e2e/panel_test.go` |
 | CA-2 | `e2e/panel_test.go`, con la parada en ese punto exacto; y manual, 50 veces |
 | CA-3 | `e2e/e2e_test.go` |
 | CA-4 | `internal/plan/plan_test.go` y `e2e/e2e_test.go` |
-| CA-5 | `e2e/remoto_test.go` |
-| CA-6 | `e2e/remoto_test.go` |
+| CA-5 | `e2e/remote_test.go` |
+| CA-6 | `e2e/remote_test.go` |
 | CA-7 | `internal/plan/plan_test.go` |
-| CA-8 | `e2e/remoto_test.go` y manual: en el Ubuntu, con `scripts/test-on.sh` |
-| CA-9 | `internal/historial/historial_test.go`, con una base de datos de la versión anterior; y manual: volver a ella |
-| CA-10 | `internal/historial/historial_test.go`, con los mensajes de la versión anterior |
-| CA-11 | `internal/historial/historial_test.go` |
-| CA-12 | `internal/historial/historial_test.go` y `e2e/navegador_test.go` |
-| CA-13 | `internal/plan/plan_test.go` e `internal/historial/historial_test.go` |
-| CA-14 | `internal/simula`, prueba nueva |
-| CA-15 | `internal/simula`, prueba nueva |
+| CA-8 | `e2e/remote_test.go` y manual: en el Ubuntu, con `scripts/test-on.sh` |
+| CA-9 | `internal/history/history_test.go`, con una base de datos de la versión anterior; y manual: volver a ella |
+| CA-10 | `internal/history/history_test.go`, con los mensajes de la versión anterior |
+| CA-11 | `internal/history/history_test.go` |
+| CA-12 | `internal/history/history_test.go` y `e2e/browser_test.go` |
+| CA-13 | `internal/plan/plan_test.go` e `internal/history/history_test.go` |
+| CA-14 | `internal/simulate`, prueba nueva |
+| CA-15 | `internal/simulate`, prueba nueva |
 | CA-16 | `e2e/e2e_test.go` |
 | CA-17 | manual: un pull request de prueba con un fallo a propósito |
 | CA-18 | manual: CPU de todos los procesos de trun durante 10 minutos con cada versión |
