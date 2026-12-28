@@ -240,6 +240,15 @@ const TrundStopped = "trund stopped while it was running"
 // Seen is the last time it was known to be in the queue.
 func (t *Job) Seen() time.Time { return t.seen }
 
+// RanUntil is when what it ran ended, for one that went back to the queue afterwards and was
+// last seen there: the time it did not wait, it ran.
+func (t *Job) RanUntil(seen time.Time) time.Time {
+	if t.Measures == nil {
+		return t.StartedAt
+	}
+	return t.StartedAt.Add(max(0, seen.Sub(t.QueuedAt)-t.Measures.Wait("")))
+}
+
 // Orphans closes the jobs left halfway by a power cut: all but the ones that go on. The ones in
 // the queue left it the last time they were seen (0005, R-3). It says how many there were.
 func (d *DB) Orphans(stillGoing []int) (n int, err error) {
@@ -251,7 +260,9 @@ func (d *DB) Orphans(stillGoing []int) (n int, err error) {
 	for i := range ts {
 		t := &ts[i]
 		if t.State == "queued" { // also if it was going to be repeated
-			if t.State, t.End = "abandoned", t.seen; t.End.Before(t.QueuedAt) {
+			if t.State, t.End = "abandoned", t.seen; !t.StartedAt.IsZero() {
+				t.End = t.RanUntil(t.seen)
+			} else if t.End.Before(t.QueuedAt) {
 				t.End = t.QueuedAt
 			}
 		} else {

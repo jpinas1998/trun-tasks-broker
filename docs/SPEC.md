@@ -463,7 +463,7 @@ local_fallback = "forbid"
 | state | enum | `queued`, `copying`, `installing`, `running`, `ok`, `failed`, `cancelled`, `timeout`, `cut_off`, `abandoned`. |
 | t\_queued, t\_start, t\_end | timestamp | For the wait, the synchronisation and the duration. |
 | t\_sync\_ms, t\_deps\_ms, cpu\_ms, cpu\_invalid\_ms, ram\_mb | integer |  |
-| wait\_causes, wait\_with\_room, wait\_exhausted, seen, local\_reason, repeated\_for | JSON and text | Why it waited and was repeated (0005). |
+| wait\_causes, wait\_with\_room, wait\_exhausted, seen, local\_reason, repeated\_for | JSON, integer and text | Why it waited and was repeated (0005). |
 | exit\_code | integer |  |
 | tests\_ok, tests\_failed, tests\_skipped | integer | Null if the runner is not parsed. |
 | failures | JSON | List of `{file, line, message}` with local paths. |

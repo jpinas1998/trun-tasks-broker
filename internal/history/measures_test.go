@@ -133,6 +133,7 @@ func TestOrphans(t *testing.T) {
 	queued, running, goesOn, repeats := add(), add(), add(), add()
 	repeats.StartedAt = now.Add(-50 * time.Minute) // it ran elsewhere and waits to be repeated
 	_ = d.Save(repeats)
+	repeats.Measures.Waited = waited(plan.CauseCPU, 50*time.Minute-10*time.Second)
 	if err := d.SaveWaits([]*Job{repeats}, now.Add(-10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestOrphans(t *testing.T) {
 	if n, err := d.Orphans([]int{goesOn.ID}); n != 3 || err != nil {
 		t.Fatal(n, err)
 	}
-	if x, _ := d.One(repeats.ID); x.State != "abandoned" || !x.End.Equal(now.Add(-10*time.Minute)) {
+	if x, _ := d.One(repeats.ID); x.State != "abandoned" || x.End.Sub(x.StartedAt) != 10*time.Second {
 		t.Errorf("%+v", x)
 	}
 	q, _ := d.One(queued.ID)
@@ -239,6 +240,10 @@ func TestSummary(t *testing.T) {
 	y.Now = time.Date(2026, 12, 28, 0, 5, 0, 0, time.Local)
 	y.Usage = map[string][]Usage{"a": daysOn(now, upTo(14)[1:]...)}
 	if s := Summarise(y); s.Before == nil || s.Machines[0].MissingDays != nil {
+		t.Errorf("%+v", s.Machines)
+	}
+	y.Now = now // at midday it is not
+	if s := Summarise(y); s.Before != nil || fmt.Sprint(s.Machines[0].MissingDays) != "[2026-12-28]" {
 		t.Errorf("%+v", s.Machines)
 	}
 	// A machine that has just been linked was not there in the days before.

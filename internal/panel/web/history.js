@@ -9,7 +9,7 @@ const PAGE = 20;
 
 const COLUMNS = [ // name, value to sort by, text
   ['Project', f => f.repo.toLowerCase(), null], ['Runs', f => f.runs, f => f.runs], ['Mean', f => f.mean_s, f => lasts(f.mean_s * 1000)],
-  ['Longest', f => f.max_s, f => lasts(f.max_s * 1000)], ['Fail', f => f.failures_pct, f => `${Math.round(f.failures_pct)} %`], ['Reserved cores', f => f.cpu_hours, f => decimal(f.cpu_hours)],
+  ['Longest', f => f.max_s, f => lasts(f.max_s * 1000)], ['Fail', f => f.failures_pct, f => `${Math.round(f.failures_pct)} %`], ['Reserved cores', f => f.cpu_hours, f => `${decimal(f.cpu_hours)} h`],
 ];
 
 // share puts the bars that overlap in different rows.

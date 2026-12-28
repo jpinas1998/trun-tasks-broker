@@ -246,16 +246,16 @@ Not getting worse:
 | CA-1 | `internal/history/measures_test.go::TestMeasuresOfOthers` and `e2e/stats_test.go::TestStatsLeft` |
 | CA-2 | `internal/daemon/measures_test.go`, `e2e/stats_test.go::TestStatsRestart`; and manual, 50 times each, with `TRUN_RESTARTS=100` |
 | CA-3 | `e2e/stats_test.go::TestStatsQueueRestart` and `internal/history/measures_test.go::TestOrphans` |
-| CA-4 | `internal/plan/plan_test.go` and `e2e/stats_test.go::TestStatsCauses` |
+| CA-4 | `internal/plan/wait_test.go` and `e2e/stats_test.go::TestStatsCauses` |
 | CA-5 | `e2e/stats_test.go::TestStatsRepeated` |
 | CA-6 | `e2e/stats_test.go::TestStatsReply` |
-| CA-7 | `internal/plan/plan_test.go` and `e2e/stats_test.go::TestStatsCauses` |
+| CA-7 | `internal/plan/wait_test.go` and `e2e/stats_test.go::TestStatsCauses` |
 | CA-8 | `e2e/stats_test.go::TestStatsUse`, `internal/proc/use_test.go`; and manual: on the Ubuntu, with `scripts/test-on.sh` |
 | CA-9 | `e2e/stats_test.go::TestStatsEarlier`, with the program of the earlier version; and manual: go back to it |
 | CA-10 | `internal/history/measures_test.go::TestMeasuresOfOthers`, with the messages of the earlier version |
 | CA-11 | `internal/history/measures_test.go::TestSummary` and `TestUsage`, `internal/daemon/measures_test.go::TestNoteUsage` and `internal/cli/stats_test.go` |
 | CA-12 | `internal/history/measures_test.go::TestGoals` and `internal/cli/stats_test.go`; the panel, `e2e/browser_test.go`, with its block |
-| CA-13 | `internal/history/measures_test.go::TestGoals` and `internal/plan/plan_test.go` |
+| CA-13 | `internal/history/measures_test.go::TestGoals` and `internal/plan/wait_test.go` |
 | CA-14 | `internal/simulate/simulate_test.go::TestTheWaitDoesNotGetWorse` and `TestCompare` |
 | CA-15 | `internal/simulate/simulate_test.go::TestAnonymous` |
 | CA-16 | `e2e/stats_test.go::TestLoad` |

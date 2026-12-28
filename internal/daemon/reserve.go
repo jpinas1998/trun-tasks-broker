@@ -173,7 +173,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	t.release()
 	t.request, t.pid = p, 0
 	p.putInto(t.plan)
-	t.reg.State, t.position, t.ranUntil = "queued", -1, time.Now()
+	t.reg.State, t.position = "queued", -1
 	d.plan.Requeue(t.plan)
 	d.save(t)
 	d.reg.Printf("#%d goes back to the queue: check here %v, without %d machines", t.reg.ID, p.Recheck, len(p.Avoid))

@@ -55,6 +55,30 @@ func TestNoteUsage(t *testing.T) {
 	}
 }
 
+// A disk that fails for a while does not leave the days before today without their zeros.
+func TestDaysAreTriedAgain(t *testing.T) {
+	d := serving(t)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.Local)
+	d.noteUsage(now)
+	good := d.hist
+	bad, err := history.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad.Shut()
+	d.hist, now = bad, now.AddDate(0, 0, 3)
+	d.noteUsage(now)
+	d.hist = good
+	for range 130 { // it is not tried on every tick
+		now = now.Add(tick)
+		d.noteUsage(now)
+	}
+	d.saveUsage()
+	if us, err := d.hist.UsageOf("", ""); err != nil || len(us) != 4 || us[1].OnMS != 0 || us[3].OnMS == 0 {
+		t.Errorf("%v %+v", err, us)
+	}
+}
+
 // admits a job and returns what the client is told, and the job as it was stored at that moment.
 func admits(t *testing.T, d *Daemon) (Msg, *history.Job) {
 	t.Helper()
@@ -76,12 +100,18 @@ func admits(t *testing.T, d *Daemon) (Msg, *history.Job) {
 		defer d.mu.Unlock()
 		d.admit(x, d.local, system.Limit{}, "", nil)
 	}()
-	// Nothing is read until the start has to be on disk: the pipe holds the message back.
+	// Nothing is read until the start is on disk: the pipe holds the message back.
+	var stored *history.Job
+	for range 40 {
+		if stored, _ = d.hist.One(x.reg.ID); stored == nil || stored.State == "running" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	b, err := bufio.NewReader(theirs).ReadBytes('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, _ := d.hist.One(x.reg.ID)
 	<-end
 	var m Msg
 	if err := json.Unmarshal(b, &m); err != nil {
@@ -112,11 +142,17 @@ func TestAdmitWithoutDisk(t *testing.T) {
 // R-2: once it is stopping nothing is written, and it does not say that it could not.
 func TestNothingAfterStopping(t *testing.T) {
 	d := serving(t)
+	d.plan.Enqueue(&plan.Job{ID: 1})
+	d.jobs[1] = &job{plan: d.plan.Queue[0], reg: history.Job{ID: 1, Measures: &history.Measures{}}}
 	d.stop()
+	if err := os.WriteFile(config.Path("daemon.log"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	d.hist.Shut()
 	d.noteUsage(time.Now())
 	d.saveWaits(time.Now(), true)
 	d.measuresArrive("b", measured{Usage: []history.Usage{{Day: "2026-12-20"}}})
+	d.digestsArrive("b", digests{Jobs: []history.Job{{ID: 1, End: time.Now()}}})
 	if err := d.save(&job{}); err != errStopping {
 		t.Error(err)
 	}

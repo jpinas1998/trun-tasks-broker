@@ -301,6 +301,9 @@ time.sleep(60)`)
 	if d := b.until("empty queue", 2*time.Second, func() bool { return len(b.state().Queue) == 0 }); d > 2*time.Second {
 		t.Errorf("it took %s", d)
 	}
+	if e := b.state(); len(e.Recent) != 1 || e.Recent[0].State != "abandoned" { // 0005, R-1
+		t.Errorf("%+v", e.Recent)
+	}
 	runs.Process.Kill()
 	runs.Wait()
 	d := b.until("free cores", 2*time.Second, func() bool { return b.state().Machines[0].InUse == 0 })

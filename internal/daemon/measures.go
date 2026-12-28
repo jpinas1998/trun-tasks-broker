@@ -20,7 +20,8 @@ const (
 type usage struct {
 	last    time.Time
 	savedAt time.Time
-	day     string                   // the last one that has its row
+	day     string                   // the last one that has its row, and those before
+	triedAt time.Time                // when it was last tried to write them
 	pending map[string]history.Usage // by day
 }
 
@@ -30,11 +31,12 @@ func (d *Daemon) noteUsage(now time.Time) {
 		return
 	}
 	u := &d.usage
-	if day := now.Format(history.Day); day != u.day { // also the ones it was suspended for whole
-		if err := d.hist.FillUsage(now); err != nil {
-			d.reg.Printf("how much this machine is used could not be saved: %v", err)
+	if day := now.Format(history.Day); day != u.day && now.Sub(u.triedAt) >= saveUsageEvery { // also the ones it was suspended for whole
+		if u.triedAt = now; d.hist.FillUsage(now) == nil {
+			u.day = day
+		} else {
+			d.reg.Printf("the days this machine was off could not be saved")
 		}
-		u.day = day
 	}
 	if u.pending == nil {
 		u.last, u.savedAt, u.pending = now, now, map[string]history.Usage{}
@@ -57,7 +59,7 @@ func (d *Daemon) noteUsage(now time.Time) {
 
 // saveUsage with d.mu held.
 func (d *Daemon) saveUsage() {
-	if d.hist == nil || len(d.usage.pending) == 0 {
+	if d.hist == nil || len(d.usage.pending) == 0 || d.usage.day != d.usage.last.Format(history.Day) { // after those before it
 		return
 	}
 	var us []history.Usage
@@ -118,13 +120,16 @@ func (d *Daemon) giveMeasures(key string, turn int64) {
 	}
 }
 
-func (d *Daemon) measuresArrive(key string, r measured) {
+// notSaved is said unless it is because it is stopping: the others will tell it again.
+func (d *Daemon) notSaved(what string, err error) {
 	d.mu.Lock()
-	stopped := d.stopped
-	d.mu.Unlock()
-	if stopped {
-		return
+	defer d.mu.Unlock()
+	if !d.stopped {
+		d.reg.Printf("%s could not be saved: %v", what, err)
 	}
+}
+
+func (d *Daemon) measuresArrive(key string, r measured) {
 	if skew := d.skewOf(key); skew != 0 {
 		for i := range r.Jobs {
 			r.Jobs[i].Shift(skew)
@@ -132,7 +137,7 @@ func (d *Daemon) measuresArrive(key string, r measured) {
 	}
 	before := d.hist.MeasuredTurnOf(key)
 	if err := d.hist.ReceiveMeasures(key, r.Jobs, r.Usage); err != nil {
-		d.reg.Printf("what another machine measured could not be saved: %v", err)
+		d.notSaved("what another machine measured", err)
 		return
 	}
 	if len(r.Jobs) > 0 {

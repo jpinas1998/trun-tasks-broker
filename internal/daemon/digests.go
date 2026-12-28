@@ -75,7 +75,7 @@ func (d *Daemon) digestsArrive(key string, r digests) {
 		}
 	}
 	if err := d.hist.Receive(key, r.Jobs); err != nil {
-		d.reg.Printf("what the others have finished could not be saved: %v", err)
+		d.notSaved("what the others have finished", err)
 		return
 	}
 	d.mu.Lock()
