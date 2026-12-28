@@ -77,7 +77,7 @@ func table(rows []history.Row) string {
 		fmt.Fprintf(b, rowTitle, trim(f.Repo, 24), trim(f.Runner, 12), strconv.Itoa(f.Runs), seconds(f.MeanS), seconds(f.MaxS),
 			seconds(f.WaitP50S), seconds(f.WaitP95S), fmt.Sprintf("%.0f %%", f.FailuresPct), text.Decimal(f.ReservedHours)+" h", used, ram)
 	}
-	b.WriteString("\nWAIT is the median. RESERVED is cores by time, used or not; – is not measured.\n")
+	b.WriteString("\nMEAN and MAX are how long they ran, and WAIT is the median. RESERVED is cores by time, used or not.\nCPU USED adds up the runs that were measured; – is that none was.\n")
 	return b.String()
 }
 
@@ -99,7 +99,7 @@ var causes = map[plan.Cause]string{
 	plan.CausePause:    "the pause between two jobs",
 	plan.CauseTurn:     "another one goes ahead",
 	plan.CauseReply:    "another machine had not answered",
-	plan.CauseMachine:  "that machine takes no jobs",
+	plan.CauseMachine:  "no machine that can run it takes jobs",
 	plan.CauseStopped:  "the queue was stopped",
 }
 
@@ -134,6 +134,9 @@ func summary(s *history.Summary) string {
 		return "  (before: " + f(s.Before) + ")"
 	}
 	fmt.Fprintf(b, "How the split is going, last %s\n\n", text.Plural(s.Days, "day", "days"))
+	if s.Days == history.MeasuredDays {
+		b.WriteString("  What is measured is kept for no longer than that.\n\n")
+	}
 	if s.MeasuredSince.IsZero() {
 		b.WriteString("  Nothing has been measured yet: it starts with the next job.\n")
 		return b.String()
@@ -157,20 +160,30 @@ func summary(s *history.Summary) string {
 		}
 		return fmt.Sprintf(" · above all %s, #%d of %s", cmp.Or(c.Project, "a job with no project"), c.ID, cmp.Or(names[c.From], "a machine that is no longer linked"))
 	}
-	list := func(cs []history.Share, words func(history.Share) string) {
+	list := func(cs, was []history.Share, words func(history.Share) string) {
 		for i, c := range cs {
 			if i == most {
 				fmt.Fprintf(b, "  %-10s   and %d more\n", "", len(cs)-most)
 				break
 			}
-			fmt.Fprintf(b, "  %-10s   %9s  %s, %s%s\n", "", seconds(c.S), words(c), text.Plural(c.Jobs, "job", "jobs"), blame(c))
+			fmt.Fprintf(b, "  %-10s   %9s  %s, %s%s\n", "", seconds(c.S), words(c), text.Plural(c.Jobs, "job", "jobs"), blame(c)+before(func(*history.Period) string {
+				i := slices.IndexFunc(was, func(o history.Share) bool { return o.Cause == c.Cause && o.Reason == c.Reason })
+				if i < 0 {
+					return seconds(0)
+				}
+				return seconds(was[i].S)
+			}))
 		}
 	}
-	list(n.Causes, func(c history.Share) string { return say(causes, c.Cause) })
+	was := &history.Period{}
+	if s.Before != nil {
+		was = s.Before
+	}
+	list(n.Causes, was.Causes, func(c history.Share) string { return say(causes, c.Cause) })
 	line("With room", "%s waiting while some machine had free cores%s", seconds(n.WithRoomS), before(func(p *history.Period) string { return seconds(p.WithRoomS) }))
-	list(n.WithRoom, func(c history.Share) string { return c.Reason })
+	list(n.WithRoom, was.WithRoom, func(c history.Share) string { return c.Reason })
 	away := func(p *history.Period) string {
-		return fmt.Sprintf("%d to another machine, %d of them repeated", p.Away, p.Repeated)
+		return fmt.Sprintf("%d to another machine, %d of them had to be launched again", p.Away, p.Repeated)
 	}
 	line("Sent", "%s%s", away(n), before(away))
 	for _, c := range n.RepeatedFor {
@@ -190,11 +203,11 @@ func summary(s *history.Summary) string {
 			line(title, "%s: not measured", m.Name)
 			continue
 		}
-		was := ""
+		pct := ""
 		if m.BeforePct != nil && s.Before != nil {
-			was = fmt.Sprintf("  (before: %.0f %%)", *m.BeforePct)
+			pct = fmt.Sprintf("  (before: %.0f %%)", *m.BeforePct)
 		}
-		line(title, "%s: %.0f %% of its cores reserved in the %s it was on%s", m.Name, m.UsedPct, seconds(m.OnH*3600), was)
+		line(title, "%s: %.0f %% of its cores reserved in the %s it was on%s", m.Name, m.UsedPct, seconds(m.OnH*3600), pct)
 		if len(m.MissingDays) > 0 {
 			missing = true
 			line("", "  its data of %s has not arrived", strings.Join(m.MissingDays, ", "))
@@ -204,8 +217,10 @@ func summary(s *history.Summary) string {
 	case s.Before != nil:
 	case missing:
 		b.WriteString("\n  It is not compared with the days before: some data has not arrived.\n")
+	case 2*s.Days > history.MeasuredDays:
+		fmt.Fprintf(b, "\n  It is not compared with the days before: measures are kept for %d days, so at most %d are compared.\n", history.MeasuredDays, history.MeasuredDays/2)
 	default:
-		fmt.Fprintf(b, "\n  It is not compared with the days before: it is measured since %s, and kept for %d days.\n", s.MeasuredSince.Local().Format("2 Jan 2006"), history.MeasuredDays)
+		fmt.Fprintf(b, "\n  It is not compared with the days before: not every machine was being measured then; the first one, since %s.\n", s.MeasuredSince.Local().Format("2 Jan 2006"))
 	}
 	fmt.Fprintf(b, "\nTargets, last %d days\n\n", history.GoalDays)
 	for _, g := range s.Goals {
@@ -223,11 +238,11 @@ func goal(g history.Goal, names map[string]string) string {
 	case history.GoalRoom:
 		what, now = fmt.Sprintf("Less than %.0f %% of the wait is with free cores", g.Limit), fmt.Sprintf("%.1f %%", g.Pct)
 	case history.GoalAway:
-		what, now = fmt.Sprintf("Less than %.0f %% of the ones sent come back because of the machine", g.Limit), fmt.Sprintf("%.1f %%", g.Pct)
+		what, now = fmt.Sprintf("Less than %.0f %% of the ones sent have to run elsewhere because of the machine", g.Limit), fmt.Sprintf("%.1f %%", g.Pct)
 	}
 	switch g.State {
 	case history.TooFew:
-		return fmt.Sprintf("  –  %s: there are not enough jobs yet (%d)\n", what, g.Jobs)
+		return fmt.Sprintf("  –  %s: there are not enough jobs yet (%d of %d)\n", what, g.Jobs, history.FewJobs)
 	case history.Met:
 		return fmt.Sprintf("  ✓  %s: %s\n", what, now)
 	}

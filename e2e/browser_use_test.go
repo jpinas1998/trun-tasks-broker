@@ -162,7 +162,7 @@ func TestBrowserUse(t *testing.T) {
 	a.launches("web", "--local", "true").es(t, "one with a project", 0)
 	for _, x := range []struct{ path, before, later string }{
 		{"/jobs/" + ka + "/2", "It cannot be seen now.", "Journey"},
-		{"/history", "trun does not answer", "What uses the most CPU"},
+		{"/history", "trun does not answer", "What reserves the most cores"},
 		{"/machines/" + ka, "CPU, last hour", "Ready"},
 		{"/settings", "Other agents", "Copy the text"},
 		{"/link?install", "trun does not answer", "curl"},

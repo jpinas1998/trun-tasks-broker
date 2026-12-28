@@ -74,7 +74,7 @@ exit code always come back; the last column says which files come back too.
 
 ## 4. Noted down: not solved yet
 
-Measured on 26/12/2026 over 1,114 jobs launched on the Ubuntu machine. The hours are CPU hours.
+Measured on 26/12/2026 over 1,114 jobs launched on the Ubuntu machine. The hours are reserved cores by time, used or not.
 
 | Case | Jobs | Hours | What happens today | What is missing |
 |---|---|---|---|---|

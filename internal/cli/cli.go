@@ -44,7 +44,9 @@ Look:
   trun status [--json]   what is running and what is waiting
   trun top               the same, live
   trun stats [--days N] [--summary] [--json]
-                         how the split is going and what takes the most cores
+                         how the split is going and what reserves the most cores; with
+                         --summary, only the first. In --json, cpu_hours is what was
+                         reserved and cpu_used_h what was used
   trun logs <id> [-f]    output of a job
   trun tasks             tasks of this repo
   trun panel             opens the panel in the browser

@@ -9,7 +9,7 @@ const PAGE = 20;
 
 const COLUMNS = [ // name, value to sort by, text
   ['Project', f => f.repo.toLowerCase(), null], ['Runs', f => f.runs, f => f.runs], ['Mean', f => f.mean_s, f => lasts(f.mean_s * 1000)],
-  ['Longest', f => f.max_s, f => lasts(f.max_s * 1000)], ['Fail', f => f.failures_pct, f => `${Math.round(f.failures_pct)} %`], ['Hours', f => f.cpu_hours, f => decimal(f.cpu_hours)],
+  ['Longest', f => f.max_s, f => lasts(f.max_s * 1000)], ['Fail', f => f.failures_pct, f => `${Math.round(f.failures_pct)} %`], ['Reserved cores', f => f.cpu_hours, f => decimal(f.cpu_hours)],
 ];
 
 // share puts the bars that overlap in different rows.
@@ -167,7 +167,7 @@ export function history() {
         section('finished', 'Finished', [s.ts.length ? h('ul', { class: 'list' }, s.ts.map(row)) : h('p', { class: 'note' }, s.shows === 'failed' ? 'None has failed.' : 'None, of the ones that still keep their output.'), s.more && h('div', null, button('See more', more))],
           selector('Which ones', [['all', 'All'], ['failed', 'Only the ones that fail']], s.shows, v => { s.shows = v; s.reads = true; putAddress(); finished(); repaint(); })),
         h('div', { class: 'columns', key: 'accounts' },
-          section('heaviest', 'What uses the most CPU in 7 days', c.rows.length ? table(c.rows) : h('p', { class: 'note' }, 'Nothing in the last 7 days.'), null, 'large'),
+          section('heaviest', 'What reserves the most cores in 7 days', c.rows.length ? table(c.rows) : h('p', { class: 'note' }, 'Nothing in the last 7 days.'), null, 'large'),
           section('workers', 'Who has worked today', h('ul', { class: 'workers' }, today.peers.map(m => h('li', { key: m.key }, h('div', null, h('span', null, m.name), h('span', null, m.n)), h('div', { class: 'length', 'aria-hidden': 'true', style: { width: m.n / max * 100 + '%', 'min-width': m.n ? '2px' : '0' } })))), null, 'small')),
       ];
     },
