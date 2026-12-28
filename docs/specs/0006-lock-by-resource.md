@@ -1,7 +1,7 @@
 # 0006 · Several jobs of one project running at once if they do not get in each other's way
 
-**Estado:** borrador
-**Asked by:** Joaquín, in the conversation · **Date:** 2026-12-28 · **Branch:** `feat/resource-lock`
+**Estado:** en desarrollo
+**Asked by:** Joaquín, in the conversation · **Date:** 2026-12-28 · **Branch:** `feat/stats-waiting`
 
 It is the second of three: after [0005](0005-measure-the-split.md) (measuring) and before
 [0007](0007-ready-environments.md) (the environments on the other machines).
@@ -353,3 +353,4 @@ _Pendiente: written when closing._
 | 2026-12-28 | ronda 1 | 3 serious, 6 important and 1 minor, accepted: a job repeated alone might never find a gap; a command with Playwright inside passed as harmless; and a proven pair was never checked again. For this last one another option than the reviewer's was chosen, because of its cost (D-4). 17 rules and 20 criteria are left |
 | 2026-12-28 | ronda 2 | 4 serious, 5 important and 1 minor, accepted: the first of two that clash got a false red, a green against the server of another branch was not checked, after 5 minutes the red of another machine counted, and there were no turns between machines. On two points another option than the reviewer's was chosen (D-13 and D-14). 17 rules and 22 criteria are left |
 | 2026-12-28 | ronda 3 | The second one brought serious ones. 4 serious and 3 important, accepted: what is repeated where it was launched can also clash, "alone" was not quite alone, a build with a script inside could publish twice, and the turn between machines was never actually asked for. For the first one another option than the reviewer's was chosen (D-16). 18 rules and 22 criteria are left. No other reviewer has read what was corrected in this round |
+| 2026-12-28 | aprobación | Joaquín, who had already asked to go on without stopping: "it is perfect, go all the way". The report was shown in the conversation when starting; on the branch of 0005, with nothing pushed or installed |

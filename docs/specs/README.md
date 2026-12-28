@@ -19,5 +19,5 @@ States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being 
 | [0003](0003-jobs-on-other-machines.md) | Run the jobs on any of your machines, in the order you choose | en desarrollo |
 | [0004](0004-panel.md) | The panel: see and manage all your machines from the browser | en desarrollo |
 | [0005](0005-measure-the-split.md) | Measure how jobs are shared out: how long they wait, why, and whether it gets better | en desarrollo |
-| [0006](0006-lock-by-resource.md) | Several jobs of one project running at once if they do not get in each other's way | borrador |
+| [0006](0006-lock-by-resource.md) | Several jobs of one project running at once if they do not get in each other's way | en desarrollo |
 | [0007](0007-ready-environments.md) | Ready environments on the other machines | borrador |
