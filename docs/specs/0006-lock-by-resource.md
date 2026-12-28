@@ -22,10 +22,11 @@ same project is running there (RF-18). It was decided on 15/11/2026 because work
 - Half of them share nothing: 1,146 are Vitest, `tsc`, pytest and the like. The tests of voltia, eco and caefy use
   SQLite in memory; they only touch PostgreSQL if asked to (`TEST_USE_POSTGRES`, `DATABASE_URL`).
 
-**What is gained.** Replaying those jobs with the real planner and rules R-1, R-2 and R-4, the wait goes down from 82.8
-h to 30.6 (63 %) and the waits of more than 10 minutes, from 140 to 58. No project with more than 25 jobs waits longer
-than before. The simulator overstates today's wait by 27 % and does not count memory, clashes or repeats: it is good
-for comparing rules, not as a promise.
+**What is gained.** Replaying those jobs with the planner as built, the wait goes down from 42.5 h to 11.8 (72 %), the
+waits of more than 10 minutes, from 93 to 7, and the longest one, from 35 minutes to 16. Not everyone gains: the
+machines that a single project left half idle fill up at peak times, and there four projects with more than 25 jobs
+wait longer than before, 82 s more per job in the worst case. The simulator does not count memory, clashes or repeats:
+it is good for comparing rules, not as a promise.
 
 **The risk** is that two jobs that do get in each other's way run at once. If one fails, the agent would try to fix a
 failure that does not exist; and if it tests the other one's server, it can pass without testing anything. There are no
@@ -80,14 +81,16 @@ Who waits for whom:
   projects do. There are also turns between machines, and this changes 0003 (D-15): the one that launches keeps asking
   for room every 3 s even if it sees the machine busy, and the other one keeps its turn from the first request,
   whatever is missing (the same resource as another job, cores, CPU or memory). Those that reach its queue later go
-  behind. It lets the turn go if the job gets into another machine or after 10 s without asking.
+  behind. It lets the turn go if the job gets into another machine, is cancelled or leaves the queue, or after 10 s
+  without asking.
 
 If two clash:
 
 - **R-7** A test or a build that, while it ran, overlapped on that machine with another one of its project is repeated
   alone, on that same machine, and what comes out counts, in two cases:
   - Whether it fails or passes, its output has a sign of a clash: a port in use, a database that already exists, is in
-    use or is locked. A sign that also comes out when alone stops counting for that same command for 30 days.
+    use or is locked. A sign that also comes out when alone, with nothing else of any project running there, stops
+    counting for that same command for 30 days.
   - It fails, and the pair is not proven. A pair is its runner and the runner it overlapped with, in that project and
     on that machine; if there were several, one that is not proven is enough. It is proven when they overlap 3 times in
     a row without clashing: both pass, or the one that fails gives the same when alone. It holds for 30 days.
@@ -96,30 +99,36 @@ If two clash:
   and Vitest. `tsc --noEmit` and `vue-tsc --noEmit`, if there is nothing else, are neither repeated nor form a pair:
   they only read their folder, and R-4 already takes care of that.
 - **R-8** Alone means with no other job of its project on that machine, with the turn of R-6. It waits 5 minutes at
-  most, and not at all if any of those it has to wait for usually takes longer (the median of 0003, R-4). If there is
-  no gap, or `--max-wait` runs out, the first result counts, and the summary says "unchecked", what it overlapped with
-  and the command to check it. It can be asked for with `trun --alone <command>`.
+  most, and not at all if any of those it has to wait for usually needs longer to finish (the median of 0003, R-4,
+  minus what it has been running). If there is no gap, or `--max-wait` runs out, the last result before that counts,
+  and the summary says "unchecked", what it overlapped with and the command to check it. It can be asked for with
+  `trun --alone <command>`: by hand it waits as long as any other job, but after 5 minutes it no longer holds back the
+  others of its project.
 - **R-9** If it goes better alone, or no longer has the sign, they clashed. With a sign, that pair stops overlapping on
-  that machine for 30 days or until "Try again"; if there were several, all of them, because it is not known which one
-  it was. Without a sign it may be a flaky test: they are not kept apart, but the count of R-7 goes back to zero, and
-  its failures are still repeated. Everything learned is forgotten if `.trun.toml` or the project's section in
-  `config.toml` changes, and what is declared in `uses` overrides it. If the code changed between the two runs, the
-  second one counts and nothing is learned.
+  that machine for a day, or for 30 if it clashes again within 30, or until "Try again"; if there were several, all of
+  them, because it is not known which one it was. Without a sign it may be a flaky test: they are not kept apart, but
+  the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs with the same `.trun.toml` and the same
+  section of the project in `config.toml`, and what is declared in `uses` overrides it. If the code changed between
+  the two runs, the second one counts and nothing is learned.
 - **R-10** What fails for the first time on another machine is repeated where it was launched, as until now (0003,
-  R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. If the same tests
-  fail here and with no sign of a clash, that red counts. If not, and R-7 asks for it because of something here, it is
-  repeated once more, alone: that is the last one. If it goes better here, with a sign in the one there it counts as a
-  clash, and without one, as something of the machine: only one of the two is noted.
+  R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. So is a repeat
+  alone that fails on a machine where that command has never passed. If the same tests fail here and with no sign of a
+  clash, that red counts, unless it overlapped on both with a pair that is not proven. If not, and R-7 asks for it
+  because of something here, it is repeated once more, alone: that is the last one. If it goes better here, with a
+  sign in the one there and having overlapped there it counts as a clash, and if not, as something of the machine:
+  only one of the two is noted.
 - **R-11** What is repeated because of an overlap is decided by looking inside the command, as in R-2: only if all its
   parts are tests or builds that trun knows. With a script or something unknown inside, it is not repeated, whatever it
-  is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was cancelled or
-  ran out of time. With `--host` it is, because it is on the same machine.
+  is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was cancelled, ran
+  out of time or received data on its standard input, which would no longer be there. With `--host` it is, because it
+  is on the same machine.
 - **R-12** The output that is read is a single one. Without a terminal, a test or a build holds its output from the
   start and at the end releases only the one that counts, as in 0003 R-31; if it is cut off, it releases what it has.
   On starting it says how to see it meanwhile: `trun logs <id> -f`. It is not held by those that are not repeated
   because of an overlap (R-11 and `tsc --noEmit`), nor with "One per repo" or `--alone`, which overlap with nobody. If
   it goes over 32 MB, it is released and no longer repeated: the summary says what it overlapped with and the command
   to check it. In a terminal it is shown live, and before the second one a line says that it is the one that counts.
+  None of this changes what is held and repeated because it is the first time on another machine (0003, R-20 and R-31).
 
 That it fits on the machine:
 
@@ -168,14 +177,17 @@ Settings and what is seen:
 - **CA-7** Given jobs that keep arriving with `uses = ["db"]`, also from another machine, then a script that waits gets
   in as soon as the ones that were there when it arrived finish; and those of other projects do not stop. Given a
   machine with jobs of its own that never stop, whether they use `common` or are Vitest waiting for cores, a script
-  that another machine sends it with `--host` gets in as soon as the ones that were there when it asked finish.
+  that another machine sends it with `--host` gets in as soon as the ones that were there when it asked finish. If it
+  is cancelled while it waits, the next one gets in at once; if its machine goes off, in 10 s at most.
 - **CA-8** Given two tests that use the same port without saying so, when they clash, whether the one that got in first
   or the second fails, then the one that fails is repeated alone even if the pair was proven and a third one of the
   project, of any runner, wants to get in; the code is 0, the summary says which one it clashed with, and that pair no
-  longer overlaps on that machine. If it clashed with a Jest and a pytest at once, it is kept apart from both.
+  longer overlaps on that machine: for a day, and for 30 the second time. A job of the same runners with another
+  `.trun.toml` does overlap. If it clashed with a Jest and a pytest at once, it is kept apart from both.
 - **CA-9** Given a test that cannot open its port and passes against the server of another branch, with the error in
   its output, then it is repeated alone and what comes out counts. Given one that always writes that same error, also
   when alone, it is repeated once and no more; and another command of the same runner that really clashes is repeated.
+  Given `echo 1 | trun pytest` that clashes, it is not repeated, and the summary says what it overlapped with.
 - **CA-10** Given a really broken test that always overlaps with another, then it is repeated 3 times at most on that
   machine, comes out red with its failures and the pair is proven; the fourth failure is not repeated. If it only
   overlaps with a `tsc --noEmit`, it is never repeated; a `tsc --noEmit` that fails is not either; and
@@ -191,8 +203,10 @@ Settings and what is seen:
   the other one arrived when it had already written; and `trun logs <id> -f` shows the first one while it runs.
 - **CA-14** Given a script that fails after overlapping with a test, or `npm run build:release`, which does
   `vite build && node publish.mjs`, then they are not repeated, and the summary names the other job.
-- **CA-15** Given a project with a gate running that usually takes 30 minutes, when a test that overlapped with it
-  fails, then it ends right away with its first result and "unchecked", and the others of the project do not stop.
+- **CA-15** Given `trun --alone` by hand with a script of its project running, then it waits for it, those that arrive
+  later wait for it for 5 minutes, and after that they get in. Given a project with a gate running that usually takes
+  30 minutes, when a test that overlapped with it fails, then it ends right away with its first result and
+  "unchecked", and the others of the project do not stop.
 - **CA-16** Given a machine with 10 % of its memory available and a job running, then the next one goes to another
   machine or waits, and says it is because of memory; with none running, it gets in. If memory goes down between two
   admissions in a row, the second one already sees it.
@@ -204,9 +218,10 @@ Settings and what is seen:
   for what is already in the queue.
 - **CA-19** Given `[project."voltia".uses]` with `script = []` in `config.toml`, then it holds without touching the
   repository; if its `.trun.toml` says something else, the repository's holds; and with two projects of the same name,
-  it holds for neither and a notice says so.
+  it holds for neither and a notice says so. `trun --dry-run` says what each one uses and where that comes from.
 - **CA-20** Given the history of 0005 R-15, then with R-1, R-2 and R-4 the total wait goes down at least 50 % compared
-  with "One per repo", and no project with more than 25 jobs waits longer than before.
+  with "One per repo", the longest wait is not longer than before, and no project with more than 25 jobs waits, per
+  job, 2 minutes more than before (D-18).
 - **CA-21** Given `trund` restarted with two jobs of the same project running, then both go on, another one that uses
   the same waits, and if one fails because of a clash from before the restart, it is repeated all the same.
 - **CA-22** Given a week of use with 0005 in place, then the wait per job goes down at least 40 % compared with the
@@ -288,7 +303,7 @@ None.
   - Por qué: it is almost all of the wait, and half of the jobs share nothing.
   - Otras opciones: B) leave it and let each project change it; C) two at once for everyone, which waits less but puts together those that clash.
 - **D-2** (al escribirla) Are those that share something split by kind (database, browser, scripts)? → No: all of them one at a time (R-2).
-  - Por qué: a script can use anything. Splitting them would save about 7 h more of wait in the simulation. It is the next step if 0005 says it is worth it, and each project can already do it with `[uses]`.
+  - Por qué: a script can use anything. Splitting them would save about 7 h more of wait in the simulation. With the corrected history (D-18) it is half an hour. It is the next step if 0005 says it is worth it, and each project can already do it with `[uses]`.
   - Otras opciones: B) split them from the start: that is the figure of 22 h I gave you in the conversation, with more risk of clashes.
 - **D-3** (al escribirla) And pytest, which sometimes uses a database? → It runs at once, unless a variable says that it uses one (R-2, R-3).
   - Por qué: the two projects that use it go with SQLite in memory. In caefy, pytest is what waits the most: 9.8 h.
@@ -306,7 +321,7 @@ None.
   - Por qué: it needs each project to read a number set by trun. It would mean that the Django and Playwright ones did not wait for each other either.
   - Otras opciones: B) add the variable now and let whoever wants to use it.
 - **D-8** (al escribirla) Can a project with many agents keep the machine to itself? → It can fill it, but the others get in by order of arrival (R-14).
-  - Por qué: in the simulation no project with more than 25 jobs waits longer than today. 0005 will tell whether it happens.
+  - Por qué: in the simulation no project with more than 25 jobs waited longer than today. It was not so (D-18). 0005 will tell whether it weighs.
   - Otras opciones: B) always keep room for a second project.
 - **D-9** (ronda 1) And two jobs from the same folder? → At once only if neither writes in it (R-4).
   - Por qué: a build remakes files that another one is reading. It costs 2 h more of wait in the simulation.
@@ -335,6 +350,12 @@ None.
 - **D-17** (ronda 3) Are the pairs that clash shared with the other machines? → No: each machine learns its own (R-9).
   - Por qué: it costs one more repeat per machine and saves having to make them agree.
   - Otras opciones: B) a common piece of data of the group, as the first version said.
+- **D-18** (al programar) Does anyone wait longer than before? → Yes, and CA-20 said they would not. It was changed: the longest wait cannot grow, and per job a project waits at most 2 minutes more.
+  - Por qué: the history put all the jobs of the other machine in the same folder. Once corrected (0005), four projects of the twelve with more than 25 jobs wait longer at peak times, because the cores that a single project left idle are now in use: 82, 39, 6 and 1 s more per job. All together they wait 72 % less.
+  - Otras opciones: B) let the project with least running go first: tried, it goes from 82 to 55 s and from 11.8 h to 11.6. It is not worth breaking the order of arrival (R-14). C) keep a core or two for a second project, as a reviewer proposed: it goes from 11.8 h to 8.1, but only if a job takes the same with fewer cores. If half of it depends on them, waiting plus running stays the same, and if almost all of it does, it goes from 79.5 h to 88.6.
+- **D-19** (al programar) What of a `. venv/bin/activate` or an `export` before the command? → They do not make it unknown: the first does not count, and the second sets a variable for what comes after it. And in `[uses]`, a script can be named by its program as well as by `script`.
+  - Por qué: agents write almost everything that way, and all of it would have gone to `common`.
+  - Otras opciones: B) treat them as unknown, as R-2 says to the letter.
 
 ## Solución
 
@@ -354,3 +375,5 @@ _Pendiente: written when closing._
 | 2026-12-28 | ronda 2 | 4 serious, 5 important and 1 minor, accepted: the first of two that clash got a false red, a green against the server of another branch was not checked, after 5 minutes the red of another machine counted, and there were no turns between machines. On two points another option than the reviewer's was chosen (D-13 and D-14). 17 rules and 22 criteria are left |
 | 2026-12-28 | ronda 3 | The second one brought serious ones. 4 serious and 3 important, accepted: what is repeated where it was launched can also clash, "alone" was not quite alone, a build with a script inside could publish twice, and the turn between machines was never actually asked for. For the first one another option than the reviewer's was chosen (D-16). 18 rules and 22 criteria are left. No other reviewer has read what was corrected in this round |
 | 2026-12-28 | aprobación | Joaquín, who had already asked to go on without stopping: "it is perfect, go all the way". The report was shown in the conversation when starting; on the branch of 0005, with nothing pushed or installed |
+| 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 3 serious, 7 important and 5 minor, all accepted but one: a repeat alone on another machine could give the false red of that machine, the same clash on both came out red, and a job fed through its standard input was repeated without it. What was learned got lost between branches, and a single clash cost 30 days. Keeping cores for a second project was tried and left out (D-18). 18 rules and 22 criteria are left |
+| 2026-12-28 | aprobación | Joaquín, on asking for that round, with 0006 already started: "go all the way, and do more rounds on the specs if there are gaps or improvements left". What round 4 changed goes in the final report: they have not read it yet |

@@ -58,8 +58,9 @@ The recipe:
   machine: the version of Python and the programs; the installation steps, each in its folder and with the files it
   depends on; the test values; and how it is checked. The machine that launches makes it, and it travels with the job.
   A command with two languages needs both. It is the same recipe, on any branch, if the steps, the content of the
-  files of R-12 and the version and path of Python match; if not, it is another one, not tried yet. Changing the
-  values or the check makes it check again, not install again.
+  lockfiles or requirements and the version and path of Python match; if not, it is another one, not tried yet. The
+  other files of R-12 only make it install again when a job starts. Changing the values or the check makes it check
+  again, not install again.
 - **R-2** It comes from three places, and the first rules over the next: the project's `.trun.toml`; its section in
   `config.toml` (0006, R-17); and what trun detects. A step declared in `steps` says its language (`for = "python"`)
   and replaces only what was detected for that language in its folder. `install`, which already exists, still replaces
@@ -67,11 +68,12 @@ The recipe:
 - **R-3** Lockfiles are treated as until now (0003, R-14): `uv.lock`, `poetry.lock`, `Pipfile.lock`,
   `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` and `pubspec.lock`; without any,
   `package.json` or `pubspec.yaml`. In Python without a lockfile, trun looks at all the requirements files git tracks
-  in the project (the `.txt` with "requirements" in their name or in that of their folder) and picks the fewest
-  possible that name, themselves or through the ones they include with `-r`, all the packages installed here that some
-  file names and no other installed package asks for. In a tie, the one that names fewer packages that are not here;
-  then, the closest to the command's folder; and then, alphabetical order. The version the file says is installed, and
-  `trun recipe` names the ones that are not the version here. It only reads names and versions: it runs nothing.
+  in the project (the `.txt` with "requirements" in their name or in that of their folder) and picks the fewest that,
+  through the ones they include with `-r` and with what their packages ask for (extras, only if the file names them),
+  bring every package installed here that some file names. In a tie, the one that names fewer packages that are not
+  here; then, the closest to the command's folder; and then, alphabetical order. The version the file says is
+  installed, and `trun recipe` names the ones that are not the version here. It only reads names and versions: it runs
+  nothing.
 - **R-4** A package installed here that is in no file, and that no other installed package asks for, not even as an
   extra, is not installed there on its own: `trun recipe` names it, with the line to add it. `pip`, `setuptools` and
   `wheel` do not count. It may be private, and asking a public index for it by name would bring somebody else's.
@@ -80,16 +82,16 @@ The recipe:
   same version, not counting the last number, and installs in it all the chosen files with a single command, unless
   some carry `--hash` and others do not: then, one per file. The declared steps run with it activated. uv is asked for
   that version without downloading it; poetry and pipenv, to leave it in the project. If that version is not there, no
-  other is used: "it lacks Python 3.14".
+  other is used: "it lacks Python 3.14". For that, each machine announces every version of Python it has.
 - **R-6** If there is no environment here to compare with, as in a newly created worktree, the same files, the same
   version of Python and the same path are used as in the last recipe that worked for that folder and that language, if
   those files are still there. If not, those of the folder, as until now.
-- **R-7** `.env` files still do not travel (0003, R-13). A project can set test values,
-  `[copy] values = { SECRET_KEY = "only-for-tests" }`. They are only set in the tests and in the check, never in a
-  build or a script, and only if that name does not already come in the command, in the variables that travel or in a
-  `.env` declared in `include`. They are not secrets, because they are in a configuration file; `trun recipe` shows
-  the names, not the values. trun never takes a value out of a `.env`: it says which name is missing and in which file
-  here it is.
+- **R-7** `.env` files still do not travel (0003, R-13). A project can set test values, `[copy] values = { SECRET_KEY
+  = "only-for-tests" }`. They are only set on the other machines, in the check and in a command whose parts are all
+  tests, never in a build or a script, and only if that name does not already come in the command, in the variables
+  that travel or in a `.env` declared in `include`. They are not secrets, because they are in a configuration file;
+  `trun recipe` shows the names, not the values. trun never takes a value out of a `.env`: it says which name is
+  missing and in which file here it is.
 
 Trying it first:
 
@@ -99,36 +101,43 @@ Trying it first:
   recipe is ready, it can go then. With the recipe ready, another folder with the same one installs its own when its
   job starts, as until now.
 - **R-9** If the only machine that can do the job is trying the recipe, the job waits for it, and says so with the
-  time it has been: "Mac is preparing voltia's environment, 40 s". It counts towards `--max-wait`. If the dependencies
-  are missing here (`node_modules` or the Python environment is not there, and the runner is not found anywhere else
-  either), this machine does not count while another one has the recipe ready or is trying it, nor is it any good for
-  checking (0003, R-20 and R-27; here, R-17): the result there counts, "unchecked". If no other is left, it runs here,
-  as without trun.
+  time it has been: "Mac is preparing voltia's environment, 40 s". It counts towards `--max-wait`. While it waits it
+  asks for the trial again whenever nobody is trying that recipe; if none can start in `machine_wait_s`, it ends with
+  75 and says why. A machine that does not answer does not count as ready. If the dependencies are missing here
+  (`node_modules` or the Python environment is not there, and the runner is not found anywhere else either, and the
+  command does not install them itself, as `uv run`, `npx` or `npm ci && …` do), this machine does not count while
+  another one has the recipe ready or is trying it, nor is it any good for checking (0003, R-20 and R-27; here, R-17):
+  the result there counts, "unchecked". If no other is left, it runs here, as without trun.
 - **R-10** On each machine one recipe is tried at a time, with the limits of a job and 2 cores of its budget at most.
   It does not start with the CPU held back or with little memory (0006, R-13), unless nothing is running on that
   machine: then it starts with one core. With less disk than `min_free_gb` it does not start. It is seen in "Now" and
-  can be cancelled: the recipe is left broken, with the cause "trial cancelled", and a job that could only go there
-  ends with 75 and says so. After 15 minutes it is cut off and left broken.
+  can be cancelled: the recipe is left untried, it is not tried again for 10 minutes, and a job that could only go there
+  ends with 75 and says so. After 15 minutes it is cut off, and it counts as failed on installing (R-15, R-16).
 - **R-11** Once the copy has arrived, the trial belongs to that machine: it goes on even if the command that asked for
   it ends or the network goes. A cut-off during the copy cancels it, and it is attempted with the next job. Whoever
   launched is never made to wait for this.
 - **R-12** Nothing halfway or old is ever used. Before installing or deleting dependencies, the note of what is
-  installed is removed, and the folder is set aside by renaming it, outside the copy, with the copy reserved as if a
-  job were using it. The steps of one folder are a single installation: if one changes, it is set aside once and all
-  of them are repeated in order. The note also depends on the version and path of the Python environment; on the
-  version of Node; on the files reached by `-r` and `-c`; on `package.json`, "pyproject.toml" and `.npmrc`; and, if
-  the project uses Prisma, on its `.prisma` files. Other code generators are declared in `depends_on`.
+  installed is removed, and all the dependency folders under it, also those of its workspaces, are set aside by
+  renaming them, outside the copy, with the copy reserved as if a job were using it. What was set aside and not
+  deleted is deleted when `trund` starts. The steps of one folder are a single installation: if one changes, it is set
+  aside once and all of them are repeated in order. The note also depends on the version and path of the Python
+  environment; on the version of Node; on the files reached by `-r` and `-c`; on `package.json`, "pyproject.toml" and
+  `.npmrc`; and, if the project uses Prisma, on its `.prisma` files. Other code generators are declared in
+  `depends_on`.
 
 Checking:
 
 - **R-13** Once installed, it is checked there with the code of the job that asked for it, in 2 minutes at most:
-  - pytest: its arguments and `--collect-only -q`, without those for reports, coverage or workers.
+  - pytest: its arguments and `--collect-only -q`, without those for reports, coverage, workers or how much it writes
+    (`-q`, `-v`). What counts is the exit code and the tests it lists, not the summary.
   - Django: `manage.py check`, only with `--settings` and `--pythonpath`.
   - Vitest, Jest, Playwright, Flutter and the known builds: that they start with `--version`.
   - A script is not checked, because it cannot be run without it doing its work: with its dependencies installed, it
     is ready.
 
-  The project can set another command per runner: `check = { pytest = "…" }`.
+  The project can set another command per runner: `check = { pytest = "…" }`. A command that names a path that does not
+  travel neither tries a recipe nor counts towards leaving one broken (R-17), and what a command that names files does
+  not load only sets that command aside.
 - **R-14** The state belongs to each recipe and each runner, on each machine, and holds for all the folders with that
   recipe. Not loading means giving no summary, running no test, or failing to import a test file. It can be:
   - **ready**: the check passed, or only some files do not load. It takes jobs.
@@ -140,7 +149,9 @@ Checking:
 - **R-15** No command of that runner goes to a machine with the recipe broken, and nothing is repeated because of it.
   It is said once a day to whoever launches, and always in `trun recipe` and on the machine's page. What failed on
   installing is tried again with the next job, after 10 minutes; what it lacked, as soon as it appears, as today; the
-  rest, after 24 hours; and all of it, with "Try again". Trying something broken again installs from scratch.
+  rest, after 24 hours, or when `.trun.toml`, the project's section in `config.toml` or a file declared in `include`
+  changes; and all of it, with "Try again". Trying something broken again installs from scratch. `--host` ignores the
+  state: it installs and runs.
 - **R-16** If all the machines that can do a job are broken, it does not wait for them to be fixed. If a program or
   the version of Python is missing, it ends with 127. If it failed on installing less than 10 minutes ago, it ends
   with the output and the code of that time (0003, CA-40), and says when it is from; if longer ago, it is tried again
@@ -161,12 +172,15 @@ Cleaning up:
   dependencies.
 - **R-20** Besides, installed dependencies do not go over `deps_max_gb` on each machine (10). If they do, those of the
   copies unused for longest are deleted. The code of those copies stays, and the dependencies are installed again when
-  needed.
+  needed. With less than `min_free_gb` free, the ones unused for longest are deleted until it is reached, even under
+  the maximum.
 - **R-21** What a job or a trial is using is never deleted, nor what was used in the last hour. What the person has in
   their folders is never touched.
-- **R-22** `every_days` holds for all the machines, like the other shared settings (0004, R-15), and `deps_max_gb`, for
-  each one. Lowering the maximum deletes nothing until a person confirms it, as with the copies (0004, R-25). Nor does it the first time, on
-  updating: the panel says how much would be deleted.
+- **R-22** `every_days` holds for all the machines, like the other shared settings (0004, R-15), and `deps_max_gb`,
+  for each one. Lowering the maximum deletes nothing until a person confirms it, as with the copies (0004, R-25). Nor
+  does it the first time, on updating: the panel says how much would be deleted, and, if the disk is short meanwhile,
+  that this is why the machine takes no jobs. `every_days` is not shared until all the machines have this version, as
+  in 0006, R-16.
 - **R-23** `trun prune` cleans at once, with the same rules, and `trun prune --dry-run` says what it would delete and
   how much it takes up. The first is still for a person; an agent can use the second.
 
@@ -193,16 +207,17 @@ What is seen:
   line to add it; and one that only another package asks for is not named.
 - **CA-4** Given a Django project that does not start without `SECRET_KEY`, which is in a `.env` here, then Django is
   left broken on the other machine, and `trun recipe` says the name, the file and the line to put, without the value;
-  10 different Django commands after that do not go there and are not repeated; the same project's Vitest does go; and
-  on declaring the test value, Django ends up ready and goes, without installing again, also with
-  `manage.py test apps.web --parallel 4`.
+  10 different Django commands after that do not go there and are not repeated, but one with `--host` does; the same
+  project's Vitest does go; and on declaring the test value, Django ends up ready and goes, without installing again,
+  also with `manage.py test apps.web --parallel 4`.
 - **CA-5** Given a machine not tried yet and this one with room, when I launch a 2 s test, then it starts here at once
   and finishes without waiting for the trial, which goes on there if the copy had already arrived; if not, the next
   job does it.
 - **CA-6** Given this machine full and a job queued, when the other one finishes the trial, then the job goes to it.
   Given a new worktree without `node_modules`, the job waits for the other one to finish the trial and passes there,
   instead of failing here; also with the recipe already ready and this machine first on the list. If it passes there
-  with skipped tests, the code is 0 and the machine is not marked.
+  with skipped tests, the code is 0 and the machine is not marked. Given a new worktree and `uv run pytest`, this
+  machine does count, and a test that only fails there is repeated here and passes.
 - **CA-7** Given two worktrees with the same recipe, already ready, then the first job of the second goes straight to
   the other machine, installs its own and sees nothing of the first.
 - **CA-8** Given a change in a file reached by a `-r`, then it is installed again in that folder, and not in the
@@ -213,7 +228,8 @@ What is seen:
   it is left broken with "it lacks Python 3.14"; and if it has both, it is created with 3.14 even if `python3` is the
   other one, also from a new worktree without an environment. With uv none is downloaded.
 - **CA-10** Given a branch with pytest's `conftest` broken, and also `pytest tests/a.py` with a misspelt `import` that
-  is corrected while the job is in the queue, then the recipe is not left broken on the other machine.
+  is corrected while the job is in the queue, then the recipe is not left broken on the other machine. Nor is it if
+  the first command is `pytest scratch/a.py`, which git ignores, or two in a row like that, or `pytest -q`.
 - **CA-11** Given a ready recipe and a command that names a file that does not exist there, even if that command had
   already passed, then the result here counts and only that command stops going. If the next different command does
   not load there either and does here, the runner is left broken, and the third no longer goes. Given a whole `pytest`
@@ -234,11 +250,15 @@ What is seen:
   can be installed, the next job runs. With another machine that can, the one that failed takes jobs again without
   anybody doing anything.
 - **CA-17** Given that the only machine that can has its CPU at 95 % because of another program, with no trun jobs,
-  then it tries the recipe with one core and the job runs. If that trial is cancelled, the job ends with 75.
+  then it tries the recipe with one core and the job runs. If that trial is cancelled, the job ends with 75. If the
+  copy is cut off, or `trund` is restarted there, the job asks again and runs; and if it can never start, it ends with
+  75 after `machine_wait_s`. A trial of more than 15 minutes is cut off and counts as failed on installing. If a
+  program is missing, it ends with 127.
 - **CA-18** Given `every_days = 2`, then it cleans every 2 days; and if the machine was asleep when it was due, a few
-  minutes after coming back.
-- **CA-19** Given dependencies that go over the maximum, then the least used are deleted, never those in use, and the
-  code of those copies is still there.
+  minutes after coming back. What was used since the last clean-up is compacted, however long ago that was.
+- **CA-19** Given dependencies that go over the maximum, then the least used are deleted, never those in use or used
+  in the last hour, and the code of those copies is still there. Given 9 GB of them, under the maximum, and the disk
+  under `min_free_gb`, then they are deleted until it is reached and the machine takes jobs again.
 - **CA-20** Given a machine with more dependencies than the maximum that is updated to this version, then it deletes
   nothing until a person confirms it, and says how much would be freed.
 - **CA-21** Given `trun prune --dry-run`, then it lists what would be deleted with its size and deletes nothing;
@@ -250,6 +270,8 @@ What is seen:
 - **CA-24** Given the real eco, caefy and voltia, launched from the Ubuntu, then the first two end up ready on the Mac
   without writing anything, and voltia, with one line; at least one job of each runs there and counts; and in a week
   less than 5 % of what leaves ends up on another machine because of something on the Mac (0005, R-12).
+- **CA-25** Given `steps` and `install` at once, or a step without `for`, then `CONFIG_INVALID`; and the page of a
+  machine shows each recipe with its state, its cause and how much it takes up, and "Try again" makes it be tried.
 
 ## Diseño
 
@@ -259,7 +281,8 @@ What is seen:
   the same limits and the same channel. The copy is still read by the `trun` command, never by `trund` (ADR 0002).
   Whether the tests loaded here is known by `trund` from the result of the job, and it sends it to the other machine.
 - The state of each recipe lives in `~/.trun/projects.json` on the machine that runs it, with the cause and the final
-  output, passed through the censor, and travels with the machine's state, like the marks.
+  output, passed through the censor. Only the state and the cause travel with the machine's state, like the marks; the
+  output is asked for when it is needed.
 - `internal/outcome`: it says which test files could not be imported, which today count as failed tests (pytest,
   Django, Vitest and Jest).
 - `internal/plan`: the state is one more condition of the machines, like the marks, and trying has its own cause of
@@ -309,6 +332,7 @@ no internet.
 | CA-22 | `e2e/remote_test.go` |
 | CA-23 | `e2e/e2e_test.go` |
 | CA-24 | manual: a week of use, with `trun stats --days 7` stored in `docs/results/` |
+| CA-25 | `internal/config/config_test.go` and `e2e/browser_test.go` |
 
 ## Impacto
 
@@ -321,8 +345,8 @@ no internet.
   document takes no more text.
 - **It changes 0004:** R-13, R-15 and R-25. What is new in the panel needs its mock-up, and your approval, before it
   is programmed.
-- **Documentation:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1 and 10.3) and `docs/cases.md`
-  (tables 2 and 3).
+- **Documentation:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1, 10.3, CA-12 and CA-14) and
+  `docs/cases.md` (tables 2 and 3).
 
 ## Preguntas abiertas
 
@@ -378,6 +402,12 @@ None.
 - **D-16** (ronda 3) In a new worktree, without dependencies, is this machine any good for checking what left for another? → No: the result there counts, "unchecked" (R-9).
   - Por qué: here it would always fail, and the agent would get a red for something that passed.
   - Otras opciones: B) not sending out the jobs of a worktree without dependencies.
+- **D-17** (ronda 4) And if the command installs them itself, like `uv run pytest`? → Then this machine does count, as today (R-9).
+  - Por qué: it would not fail here, so the reason of D-16 does not hold.
+  - Otras opciones: B) the same as the rest, with a possible false red.
+- **D-18** (ronda 4) What if the disk is short and nobody has confirmed the first clean-up? → Nothing is deleted, the machine takes no jobs and the notice says why (R-22).
+  - Por qué: deleting for the first time belongs to a person.
+  - Otras opciones: B) delete just enough, because what is deleted is installed again.
 
 ## Solución
 
@@ -396,3 +426,4 @@ _Pendiente: written on closing._
 | 2026-12-28 | ronda 1 | 4 serious, 5 important and 1 minor, accepted: a fault in the code left the machine broken; a half-deleted environment could be used; two different branches could share an environment; and a test value could end up inside a build. Sharing environments is taken out (D-7). 25 rules and 22 criteria remain |
 | 2026-12-28 | ronda 2 | 6 serious and 4 important, all accepted: `trun env` hid the program `env` and gave a false green; the code Prisma generates could be left old; the check could run a real script; there were endless waits; and an internet cut left a fixed red for a day. The 14-day limit is taken out. 25 rules and 24 criteria remain |
 | 2026-12-28 | ronda 3 | The second brought serious ones. 4 serious and 3 important, all accepted: with the rule as written caefy would never have been installed; a worktree without dependencies gave false reds; a file that cannot be imported counted as a failed test; and it was not said what "the same recipe" is. The comparison of paths is taken out (D-9). 25 rules and 24 criteria remain. No other reviewer has read what was corrected in this round |
+| 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, all accepted: a job could wait for ever for a trial that nobody asked for again; `uv run` in a new worktree gave false reds; a command with a file that does not travel left the whole runner broken; and with little disk and few dependencies a machine was set aside for ever. 25 rules and 25 criteria remain |
