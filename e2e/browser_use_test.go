@@ -347,6 +347,29 @@ func TestBrowserMoreStates(t *testing.T) {
 	a.until("a has it", 15*time.Second, func() bool { return a.launches("app", "flutter", "test").code == 0 })
 	looks("machine-lacks", "/machines/"+kb, "It lacks flutter", "Try again")
 
+	// Two that clashed on this machine, and that can be tried again (0006, R-9).
+	q := t.TempDir()
+	d := a.project("shop", map[string]string{"pytest.sh": "mkdir " + q + "/p || { echo EADDRINUSE; echo '1 failed in 0.01s'; exit 1; }\ntouch " + q + "/on; sleep 2; rmdir " + q + "/p\n" + passes})
+	first := a.starts(a.en("shop", "--local", "--cores", "1", "pytest"))
+	a.runs("the first one", q+"/on")
+	a.git(d, "worktree", "add", "-q", "../shop-2")
+	a.launches("shop-2", "--local", "--cores", "1", "pytest").es(t, "they clash", 0, "it clashed with")
+	first.ends(t)
+	looks("machine-clashed", "/machines/"+ka, "What clashed", "shop: two pytest", "One at a time until", "(a port in use)")
+	n.fine("POST", "/machines/"+ka+"/retry", map[string]any{"project": "shop"}, nil)
+	p.until("it is let go", "!document.body.innerText.includes('What clashed')")
+
+	// The setting that changed by itself, and back (0006, R-16).
+	n.fine("POST", "/machines/"+kb+"/unlink", map[string]any{"delete": false}, nil)
+	a.asBefore(`"repo"`)
+	a.trun("status")
+	looks("notice-at-once", "/", "Jobs of the same project can now run at once", "Back to one")
+	p.presses("Back to one")
+	p.until("the notice goes", "!document.body.innerText.includes('can now run at once')")
+	if s := a.atOnce(); s != "repo" {
+		t.Errorf("back to one: %s", s)
+	}
+
 	// trun parado.
 	p.ir("/")
 	a.shutDown()

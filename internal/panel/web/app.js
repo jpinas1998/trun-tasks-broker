@@ -1,5 +1,5 @@
 // Starts the panel: the session, the connection, the addresses and what surrounds each screen.
-import { h, paint, button, link, headline, stroke, T, token, isToken, ifLost, post, live, onRepaint, color, copy, machine, wentWrong, attempt, go, focusOn } from '/base.js';
+import { h, paint, button, link, headline, stroke, T, token, isToken, ifLost, api, post, live, onRepaint, color, copy, machine, wentWrong, attempt, go, focusOn } from '/base.js';
 import { Connection } from '/connection.js';
 import { now } from '/now.js';
 import { history as historyScreen } from '/history.js';
@@ -202,6 +202,7 @@ function strip() {
     tailscale: () => [link('See the machine', '/machines/' + a.peer)],
     session: () => [a.order && copy(a.order, 'Copy the command')],
     config: () => [link('See Settings', '/settings')],
+    at_once: () => [button('Back to one', does(() => api('/config', 'PATCH', { settings: { at_once: '"repo"' } })))],
   }[a.kind]?.() || [];
   const left = as.length - 1;
   return notice(a, [left > 0 && h('span', { class: 'left' }, `${left} more`), ...what,

@@ -24,7 +24,7 @@ export function machine(key) {
     const m = find(key);
     if (!m) return;
     if (m.state !== was && !m.self) { was = m.state; if (m.state !== 'down') networks(); }
-    const c = live.snapshot.changes + JSON.stringify(m.marks || []);
+    const c = live.snapshot.changes + JSON.stringify([m.marks, m.apart]);
     if (c !== changes) { changes = c; projects(); }
     if (s.n === m.budget) s.n = null;
   }
@@ -58,12 +58,15 @@ export function machine(key) {
   function canDo() {
     if (!s.ps) return h('p', { class: 'note' }, 'Looking…');
     if (!s.ps.length) return h('p', { class: 'note' }, 'It will appear here when you launch a job.');
+    const again = p => button('Try again', () => attempt(async () => { await post(`/machines/${key}/retry`, { project: p.project }); announce('It will be tried again'); }, s), 'plain', { 'aria-label': `Try ${p.name} again` });
     const one = p => {
       const q = p.marks?.[0];
       const what = p.missing ? (SYSTEM[p.missing] ? `It needs ${SYSTEM[p.missing]}` : `It lacks ${p.missing}`) : q ? upper(q.missing ? `It lacks ${q.missing}` : q.reason) + (q.runner ? ` (${q.runner})` : '') : 'Ready';
-      return pair([square(color(p), 'small'), p.name], [what, what !== 'Ready' && !SYSTEM[p.missing] && button('Try again', () => attempt(async () => { await post(`/machines/${key}/retry`, { project: p.project }); announce('It will be tried again'); }, s), 'plain', { 'aria-label': `Try ${p.name} again` })], what !== 'Ready', p.project);
+      return pair([square(color(p), 'small'), p.name], [what, what !== 'Ready' && !SYSTEM[p.missing] && again(p)], what !== 'Ready', p.project);
     };
-    return [h('ul', { class: 'list' }, s.ps.map(one)), h('p', { class: 'note' }, 'What it cannot do is given to another machine.')];
+    const apart = s.ps.flatMap(p => (p.apart || []).map(q => pair([square(color(p), 'small'), `${p.name}: ${q.a === q.b ? `two ${q.a}` : `${q.a} and ${q.b}`}`], [`One at a time until ${since(q.until)} (${q.sign})`, again(p)], true, `${p.project} ${q.a} ${q.b} ${q.toml}`)));
+    return [h('ul', { class: 'list' }, s.ps.map(one)), h('p', { class: 'note' }, 'What it cannot do is given to another machine.'),
+      apart.length > 0 && [h('h3', { class: 'minor', key: 'apart' }, 'What clashed'), h('ul', { class: 'list', key: 'pairs' }, apart)]];
   }
 
   return {

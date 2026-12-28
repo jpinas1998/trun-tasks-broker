@@ -22,7 +22,7 @@ export function settings() {
 
   const placed = () => {
     const a = live.snapshot.settings, cpu = JSON.parse(a.cpu || '[85,70]');
-    return { ...a, cpu, atOnce: JSON.parse(a.at_once || '"repo"') };
+    return { ...a, cpu, atOnce: JSON.parse(a.at_once || '"resource"') };
   };
 
   // The CPU limits are a single setting: if one reaches the other, it pushes it.
@@ -140,7 +140,7 @@ export function settings() {
     return setting('claude', 'Notice in Claude Code', `If an agent launches tests on its own, trun tells it how to ask for a turn. ${where}`, () => [missing && button(s.notice || (ms.length > 1 ? 'Add to all' : 'Add it'), () => putNotice(true), '', { key: 'add' }), some && button(!missing && s.notice || (ms.length > 1 ? 'Remove from all' : 'Remove it'), () => putNotice(false), '', { key: 'remove' })]);
   }
 
-  const choose = (id, options, now, k) => h('select', { id, value: now, onchange: e => save(id, { [k]: e.target.value }) }, options.map(([v, t]) => h('option', { value: v, key: v }, t)));
+  const choose = (id, options, now, k) => h('select', { id, value: now, onchange: e => save(id, { [k]: e.target.value }) }, options.map(([v, t, off]) => h('option', { value: v, key: v, disabled: off }, t)));
   const group = (id, t, ...xs) => h('section', { 'aria-labelledby': id, key: id }, h('h2', { id }, t), xs);
 
   return {
@@ -148,7 +148,7 @@ export function settings() {
     cls: 'settings',
     changes: ev => ev === 'connection' && live.connected && !s.text && texts(),
     view() {
-      const f = live.snapshot, a = placed(), several = [...new Set([2, 3, ...(a.atOnce > 1 ? [a.atOnce] : [])])].map(n => [String(n), `${n} per repo`]);
+      const f = live.snapshot, a = placed(), late = f.behind?.length > 0 && a.atOnce !== 'resource', several = [...new Set([2, 3, ...(a.atOnce > 1 ? [a.atOnce] : [])])].map(n => [String(n), `${n} per repo`]);
       return [
         headline('Settings.', f.peers.length > 1 ? 'They hold for all your machines.' : 'They will hold for all your machines.', h('span', { class: 'faint' }, s.saved?.id === 'top' && s.saved.t)),
         wentWrong(place('top')),
@@ -157,7 +157,7 @@ export function settings() {
         group('g1', 'When a job gets in',
           setting('high', 'A machine stops taking them', 'When its CPU goes over this, counting what you do.', slider('high', 0, Math.min(50, a.cpu[0]), 100)),
           setting('low', 'It takes them again', 'When it goes below this.', slider('low', 1, Math.min(30, a.cpu[1]), 100)),
-          setting('at-once', 'At once, on the same machine', 'One per repo keeps two tests from clashing in the same database.', choose('at-once', [['"repo"', 'One per repo'], ['"worktree"', 'One per worktree'], ...several], a.atOnce === 1 ? '"repo"' : JSON.stringify(a.atOnce), 'at_once')),
+          setting('at-once', 'At once, on the same machine', `Two jobs that use the same, like a database, always wait for each other.${late ? ` The first option needs this version of trun on ${list(f.behind)}.` : ''}`, choose('at-once', [['"resource"', 'All that do not clash', late], ['"repo"', 'One per repo'], ['"worktree"', 'One per worktree'], ...several], a.atOnce === 1 ? '"repo"' : JSON.stringify(a.atOnce), 'at_once')),
           setting('spacing', 'Pause between two jobs', 'It gives time to see how much the first one uses.', field('spacing', 's', Number(a.pause_s), seconds, v => save('spacing', { pause_s: String(v) })))),
         group('g2', 'While you use the machine', setting('cede', 'Without being noticed', 'Jobs give way to whatever you are doing.', choose('cede', [['auto', 'Automatic'], ['discreet', 'Always as discreet as possible'], ['power', 'At full power']], a.cede, 'cede'))),
         group('g3', 'Agents', claude(), setting('others', 'Other agents', 'A short text to paste into your AGENTS.md.', () => s.text && copy(s.text, 'Copy the text'))),

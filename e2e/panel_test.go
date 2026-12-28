@@ -114,19 +114,22 @@ func (n *browser) fine(method, path string, body, v any) {
 }
 
 type panelSnapshot struct {
-	Self    string `json:"self"`
-	Config  string
-	Mode    string         `json:"mode"`
-	Paused  bool           `json:"paused"`
-	Peers   []panelPeer    `json:"peers"`
-	Jobs    []panelJob     `json:"jobs"`
-	Colours map[string]int `json:"colours"`
-	Notices []struct {
-		ID       string
-		Kind     string `json:"kind"`
-		TextLine string `json:"text"`
-	} `json:"notices"`
+	Self     string `json:"self"`
+	Config   string
+	Mode     string            `json:"mode"`
+	Paused   bool              `json:"paused"`
+	Peers    []panelPeer       `json:"peers"`
+	Jobs     []panelJob        `json:"jobs"`
+	Colours  map[string]int    `json:"colours"`
+	Notices  []panelNotice     `json:"notices"`
 	Settings map[string]string `json:"settings"`
+	Behind   []string          `json:"behind"`
+}
+
+type panelNotice struct {
+	ID       string
+	Kind     string `json:"kind"`
+	TextLine string `json:"text"`
 }
 
 type panelPeer struct {
@@ -734,11 +737,7 @@ func TestPanelLink(t *testing.T) {
 	}
 	// Two notices: the linked one and one more. Once the first is closed, the second comes up.
 	os.WriteFile(filepath.Join(b.home, "config.toml"), []byte("[admission\n"), 0o600)
-	var before []struct {
-		ID       string
-		Kind     string `json:"kind"`
-		TextLine string `json:"text"`
-	}
+	var before []panelNotice
 	b.until("two notices", 8*time.Second, func() bool {
 		// Not a passing one, like the one about going over Tailscale: it would not be there later.
 		before = m.snapshot().Notices
@@ -1441,6 +1440,87 @@ func TestPanelTypoAndNoMemory(t *testing.T) {
 	c.linkTo("a", "z") // one that has never changed anything: a's lead
 	a.until("they arrive", 8*time.Second, func() bool { return c.eq["z"].panel().snapshot().Settings["pause_s"] == "7" })
 	are("on linking", n.snapshot(), c.eq["z"].panel().snapshot())
+}
+
+// atOnce is what config.toml ends up saying.
+func (b *bench) atOnce() string {
+	return strings.Trim(strings.TrimSpace(b.trun("config", "get", "admission.concurrency").out), `"`)
+}
+
+// asBefore leaves a machine as an earlier version did, with that setting and nobody having changed
+// it: in the group, in config.toml and in what it remembers of the others.
+func (b *bench) asBefore(atOnce string) {
+	b.t.Helper()
+	b.shutDown()
+	change := func(name string, does func(doc map[string]any)) {
+		f, doc := filepath.Join(b.home, name), map[string]any{}
+		if err := json.Unmarshal([]byte(reads(f)), &doc); err != nil {
+			b.t.Fatal(err)
+		}
+		does(doc)
+		s, _ := json.Marshal(doc)
+		b.write(f, string(s))
+	}
+	change("group.json", func(x map[string]any) {
+		x["doc"].(map[string]any)["settings"].(map[string]any)["at_once"] = map[string]any{"v": atOnce, "m": map[string]any{"n": 0}}
+	})
+	change("config.seen.json", func(x map[string]any) { x["at_once"] = atOnce })
+	f := filepath.Join(b.home, "config.toml")
+	b.write(f, strings.Replace(reads(f), "[admission]", "[admission]\nconcurrency = "+atOnce, 1))
+	if f = filepath.Join(b.home, "machines.json"); reads(f) != "" {
+		b.write(f, strings.ReplaceAll(reads(f), `"by_resource":true`, `"by_resource":false`))
+	}
+}
+
+// CA-18 (0006): a group that never changed the setting moves to the new one when all of them
+// understand it, says so, and "Back to one" is for good. One that did change it stays.
+func TestPanelAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, before := range []string{"repo", "2"} {
+		c := freshHome(t, "a", "b")
+		c.linkTo("a", "b")
+		a, b := c.eq["a"], c.eq["b"]
+		for _, e := range c.eq {
+			e.asBefore(map[string]string{"repo": `"repo"`, "2": "2"}[before])
+		}
+		n := a.panel()
+		notice := func(n *browser) bool {
+			return slices.ContainsFunc(n.snapshot().Notices, func(x panelNotice) bool { return x.Kind == "at_once" })
+		}
+		if f := n.snapshot(); a.atOnce() != before || !slices.Equal(f.Behind, []string{"b"}) || notice(n) {
+			t.Errorf("%s: without knowing about b: %s %+v", before, a.atOnce(), f.Behind)
+		}
+		var s string
+		if code := n.asks("PATCH", "/config", map[string]any{"settings": map[string]string{"at_once": `"resource"`}}, &s); code == 204 || !strings.Contains(s, "b has to be updated first") {
+			t.Errorf("%s: it can be chosen: %d %s", before, code, s)
+		}
+		n.fine("PATCH", "/config", map[string]any{"settings": map[string]string{"pause_s": "3"}}, nil) // the others reach both
+		m := b.panel()
+		a.until("the other settings reach both", 10*time.Second, func() bool { return m.snapshot().Settings["pause_s"] == "3" })
+		if before == "2" {
+			time.Sleep(2 * time.Second)
+			if a.atOnce() != "2" || b.atOnce() != "2" || notice(n) {
+				t.Errorf("one that was changed stays: %s and %s", a.atOnce(), b.atOnce())
+			}
+			n.fine("PATCH", "/config", map[string]any{"settings": map[string]string{"at_once": `"resource"`}}, nil)
+			b.until("now it can be chosen", 5*time.Second, func() bool { return b.atOnce() == "resource" })
+			if notice(n) {
+				t.Error("a person chose it: there is nothing to say")
+			}
+			continue
+		}
+		a.until("it moves by itself, and says so", 10*time.Second, func() bool {
+			return a.atOnce() == "resource" && b.atOnce() == "resource" && notice(n) && notice(m)
+		})
+		m.fine("PATCH", "/config", map[string]any{"settings": map[string]string{"at_once": `"repo"`}}, nil)
+		a.until("back to one", 5*time.Second, func() bool { return a.atOnce() == "repo" && b.atOnce() == "repo" })
+		a.shutDown()
+		a.trun("status")
+		time.Sleep(2 * time.Second)
+		if a.atOnce() != "repo" || b.atOnce() != "repo" || notice(m) {
+			t.Errorf("it holds: %s and %s", a.atOnce(), b.atOnce())
+		}
+	}
 }
 
 // Two machines change settings at once: none is lost, and even less if "already applied" was

@@ -9,6 +9,7 @@ const CAUSES = { // how it is named, and how it goes on after "because"
   folder: ['Another job uses its folder', 'another job uses their folder'],
   cores: ['No free cores', 'there were no free cores'],
   cpu: ['The CPU is busy', 'the CPU was busy'],
+  memory: ['Little memory is left', 'little memory was left'],
   pause: ['The pause between two jobs', 'of the pause between two jobs'],
   turn: ['Another one goes ahead', 'another one went ahead'],
   reply: ['Another machine had not answered', 'another machine had not answered'],

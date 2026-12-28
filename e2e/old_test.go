@@ -41,6 +41,7 @@ func TestOldVersion(t *testing.T) {
 	b.terminal().waits("¿Lo aceptas?", "s\n").waits("Salir", "q").end()
 	x.waits("They do not have the same version", "").end()
 	a.until("a sees b with its version", 5*time.Second, func() bool { m := a.relaunched("b"); return m.State == "other_version" && m.Network == "local Wi-Fi" })
+	a.until("one per repo while b does not understand the new setting", 5*time.Second, func() bool { return a.atOnce() == "repo" }) // 0006, R-16
 	status := b.trun("status", "--json").out
 	if !strings.Contains(status, `"otra_version"`) || !strings.Contains(status, `"wifi local"`) {
 		t.Errorf("b sees a like this: %s", status)
@@ -66,6 +67,9 @@ func TestOldVersion(t *testing.T) {
 		t.Errorf("%d and %d\n%s", n, m, said.String())
 	}
 	a.until("they work together", 10*time.Second, func() bool { return a.relaunched("b").State == "online" })
+	for _, e := range c.eq {
+		e.until("the new setting", 10*time.Second, func() bool { return e.atOnce() == "resource" })
+	}
 	if k := reads(filepath.Join(b.home, "key")); k == "" || k != key {
 		t.Error("b has lost its key")
 	}

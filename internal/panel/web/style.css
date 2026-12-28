@@ -304,3 +304,4 @@ select { appearance: none; padding: 0 36px 0 16px; background: linear-gradient(4
 @media (forced-colors: active) {
   .cores i, .square, .bar, .workers .length, .waits .length { forced-color-adjust: none; }
 }
+.note + .minor { margin-top: 32px; }

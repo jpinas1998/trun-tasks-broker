@@ -70,6 +70,8 @@ type Project struct {
 	Name    string      `json:"name"`
 	Missing string      `json:"missing,omitempty"`
 	Marks   []plan.Mark `json:"marks,omitempty"`
+
+	Apart []daemon.ApartPair `json:"apart,omitempty"` // runners that do not overlap there (0006, R-9)
 }
 
 func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
@@ -100,6 +102,11 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 		for _, q := range m.Marks {
 			if q.Project == t.Project && !q.Only {
 				x.Marks = append(x.Marks, q)
+			}
+		}
+		for _, q := range m.Apart {
+			if q.Project == t.Project {
+				x.Apart = append(x.Apart, q)
 			}
 		}
 		rs = append(rs, x)
