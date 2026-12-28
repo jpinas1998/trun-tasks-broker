@@ -293,7 +293,7 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 	}()
 	enter := func() bool {
 		g.mu.Lock()
-		if g.m.Doc.Member(g.self, e.Key) == nil {
+		if g.m.Doc.Member(g.self, e.Key) == nil || g.ctx.Err() != nil { // when stopping, nobody would close it any more
 			g.mu.Unlock()
 			return false
 		}
