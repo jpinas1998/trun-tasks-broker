@@ -77,7 +77,7 @@ func (d *Daemon) groupChanges() {
 	before := d.cfg.Shared()
 	n, err := d.cfg.Apply(settings)
 	if err != nil {
-		d.reg.Printf("los ajustes del grupo no se han escrito en config.toml: %v", err)
+		d.reg.Printf("the group's settings have not been written in config.toml: %v", err)
 	}
 	d.use(n)
 	if stays := n.Shared(); !maps.Equal(before, stays) {
@@ -86,11 +86,11 @@ func (d *Daemon) groupChanges() {
 			maps.DeleteFunc(stays, func(k, v string) bool { return before[k] == v })
 			d.readDone(stays) // on seeing the file changed it is read again: none of this will be new
 		}
-		d.reg.Printf("ajustes del grupo aplicados")
+		d.reg.Printf("group settings applied")
 	}
 	if d.plan.Paused != doc.Pause.V {
 		d.plan.Paused = doc.Pause.V
-		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Paused])
+		d.reg.Printf("queue %s", map[bool]string{true: "paused", false: "resumed"}[d.plan.Paused])
 	}
 	if n := doc.Names(d.network.Yo())[d.network.Yo()]; n != "" {
 		d.local.Name = n
@@ -125,7 +125,7 @@ func (d *Daemon) readDone(says map[string]string) map[string]string {
 		}
 		maps.Copy(d.seen, changing)
 		if err := config.SaveSeen(d.seen); err != nil {
-			d.reg.Printf("no se pudo apuntar lo que dice config.toml: %v", err)
+			d.reg.Printf("what config.toml says could not be recorded: %v", err)
 		}
 	}
 	return changing
@@ -150,7 +150,7 @@ func (d *Daemon) myState() MachineState {
 		e.DiskGB = float64(d.disk>>20) / 1024
 	}
 	if d.lowDisk() {
-		e.NotTaking = "tiene poco disco"
+		e.NotTaking = "it is low on disk"
 	}
 	for _, p := range d.local.Running() {
 		if a := d.guests[plan.Key{Origin: p.Origin, ID: p.ID}]; a != nil {
@@ -171,7 +171,7 @@ func (d *Daemon) name(key string) string {
 			return n
 		}
 	}
-	return "otro equipo"
+	return "another machine"
 }
 
 func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
@@ -311,9 +311,9 @@ func (d *Daemon) machines() []MachineState {
 			}
 			switch {
 			case s.Guest:
-				e.Notice = "no conoce a este equipo: vuelve a vincularlo con `trun link`, o desvincúlalo"
+				e.Notice = "it does not know this machine: link it again with `trun link`, or unlink it"
 			case d.updateFailures[m.Key] != "" && e.State != Down:
-				e.Notice = "no se pudo actualizar: " + d.updateFailures[m.Key]
+				e.Notice = "could not update: " + d.updateFailures[m.Key]
 			case d.updating[m.Key] && e.State == OtherVersion:
 				e.Updating = true
 			default:
@@ -333,7 +333,7 @@ func (d *Daemon) machines() []MachineState {
 func markOf(path string) string {
 	st, err := os.Stat(path)
 	if err != nil {
-		return "no está"
+		return "not there"
 	}
 	return fmt.Sprint(st.ModTime().UnixNano(), st.Size())
 }
@@ -350,7 +350,7 @@ func (d *Daemon) reload() {
 	d.configError = ""
 	if err != nil {
 		d.configError = err.Error()
-		d.reg.Printf("configuración con errores, siguen los ajustes que había: %v", err)
+		d.reg.Printf("configuration with errors, the previous settings still apply: %v", err)
 	}
 	d.use(g)
 	var changing map[string]string
@@ -359,7 +359,7 @@ func (d *Daemon) reload() {
 	}
 	d.evaluate()
 	d.mu.Unlock()
-	if err == nil && mark != "no está" { // if there never was one, its absence is not an error
+	if err == nil && mark != "not there" { // if there never was one, its absence is not an error
 		_ = config.SaveValid(g)
 	}
 	if d.network == nil {
@@ -373,7 +373,7 @@ func (d *Daemon) reload() {
 }
 
 // ErrPerson: an agent does not do what opens access between machines or deletes data.
-var ErrPerson = errors.New("esto solo puede hacerlo una persona: ejecútalo tú en un terminal, o hazlo en el panel")
+var ErrPerson = errors.New("only a person can do this: run it yourself in a terminal, or do it in the panel")
 
 var onlyPerson = []string{"vincular", "responder", "deshacer", "desvincular", "actualizar", "cerrar_aviso", "limpiar", "limpieza", "aviso", "panel"}
 
@@ -400,17 +400,17 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 	}
 	if name == "panel" {
 		if d.openPanel == nil {
-			return nil, errors.New("el panel no está disponible")
+			return nil, errors.New("the panel is not available")
 		}
 		return d.openPanel()
 	}
 	if d.network == nil {
-		return nil, errors.New("la conexión con otros equipos no está disponible: mira `trun doctor`")
+		return nil, errors.New("the connection with other machines is not available: check `trun doctor`")
 	}
 	var p petition
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &p); err != nil {
-			return nil, errors.New("petición no válida")
+			return nil, errors.New("invalid request")
 		}
 	}
 	who := func() (string, error) { return d.peer(p.Peer) }
@@ -429,7 +429,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 		return d.network.Previous(vs), nil
 	case "responder":
 		if !d.network.Answer(p.ID, p.Si) {
-			return nil, errors.New("esa petición ya no está: vuelve a vincular desde el otro equipo")
+			return nil, errors.New("that request is no longer there: link again from the other machine")
 		}
 		return nil, nil
 	case "deshacer":
@@ -458,7 +458,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 		return nil, err
 	case "orden":
 		if p.Mode != "" && p.Mode != group.InOrder && p.Mode != group.ToFreest {
-			return nil, fmt.Errorf("el modo es %q o %q", group.InOrder, group.ToFreest)
+			return nil, fmt.Errorf("the mode is %q or %q", group.InOrder, group.ToFreest)
 		}
 		var ks []string
 		for _, n := range p.Peers {
@@ -467,7 +467,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 				return nil, err
 			}
 			if slices.Contains(ks, k) {
-				return nil, fmt.Errorf("%s sale dos veces", n)
+				return nil, fmt.Errorf("%s appears twice", n)
 			}
 			ks = append(ks, k)
 		}
@@ -546,7 +546,7 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 		}
 		return nil, d.adjust(p.Settings, p.Days)
 	}
-	return nil, fmt.Errorf("petición desconocida: %s", name)
+	return nil, fmt.Errorf("unknown request: %s", name)
 }
 
 // peer looks up by name or by key.
@@ -555,7 +555,7 @@ func (d *Daemon) peer(s string) (string, error) {
 		if strings.EqualFold(s, system.Name()) {
 			return "", nil
 		}
-		return "", fmt.Errorf("no hay ningún equipo que se llame %q", s)
+		return "", fmt.Errorf("there is no machine called %q", s)
 	}
 	doc, yo := d.network.Doc(), d.network.Yo()
 	if doc.Member(yo, s) != nil {
@@ -572,7 +572,7 @@ func (d *Daemon) peer(s string) (string, error) {
 	for _, e := range doc.Members(yo) {
 		present = append(present, ns[e.Key])
 	}
-	return "", fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", s, strings.Join(present, ", "))
+	return "", fmt.Errorf("there is no machine called %q; there are: %s", s, strings.Join(present, ", "))
 }
 
 func (d *Daemon) chosenOnes(ids []string) ([]link.Neighbour, error) {
@@ -582,12 +582,12 @@ func (d *Daemon) chosenOnes(ids []string) ([]link.Neighbour, error) {
 	for _, id := range ids {
 		i := slices.IndexFunc(d.seenList, func(v link.Neighbour) bool { return v.ID == id })
 		if i < 0 {
-			return nil, errors.New("ese equipo ya no sale en tu cuenta de Tailscale: vuelve a mirar la lista")
+			return nil, errors.New("that machine no longer shows up in your Tailscale account: look at the list again")
 		}
 		r = append(r, d.seenList[i])
 	}
 	if len(r) == 0 {
-		return nil, errors.New("no hay ningún equipo elegido")
+		return nil, errors.New("no machine has been chosen")
 	}
 	return r, nil
 }
@@ -598,7 +598,7 @@ func (d *Daemon) link(ctx context.Context, ids []string, person bool, progress f
 		return nil, ErrPerson
 	}
 	if d.network == nil {
-		return nil, errors.New("la conexión con otros equipos no está disponible: mira `trun doctor`")
+		return nil, errors.New("the connection with other machines is not available: check `trun doctor`")
 	}
 	vs, err := d.chosenOnes(ids)
 	if err != nil {

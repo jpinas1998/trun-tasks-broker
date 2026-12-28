@@ -1,40 +1,40 @@
-# Compila trun para todos los sistemas en los que funciona y lo instala en este.
-# `make` deja los programas en dist/; `make instalar` los pone en ~/.trun/bin, que es de
-# donde los toman los demás equipos (docs/specs/0002-vincular-equipos.md, R-2).
+# Compiles trun for every system it works on and installs it on this one.
+# `make` leaves the programs in dist/; `make install` puts them in ~/.trun/bin, which is where
+# the other machines take them from (docs/specs/0002-vincular-equipos.md, R-2).
 
-SISTEMAS := darwin-arm64 linux-amd64 linux-arm64
-# Con cambios sin commitear vale la hora de ahora: cada compilación es más nueva que la
-# anterior, y así se sabe a qué equipo hay que actualizar.
-FECHA := $(shell if [ -z "$$(git status --porcelain 2>/dev/null)" ]; then git log -1 --format=%ct 2>/dev/null; else date +%s; fi)
-FLAGS := -trimpath -ldflags "-s -w -X trun/internal/version.Date=$(FECHA)"
+SYSTEMS := darwin-arm64 linux-amd64 linux-arm64
+# With uncommitted changes the time of now counts: each build is newer than the one before, and
+# that is how it is known which machine has to be updated.
+DATE := $(shell if [ -z "$$(git status --porcelain 2>/dev/null)" ]; then git log -1 --format=%ct 2>/dev/null; else date +%s; fi)
+FLAGS := -trimpath -ldflags "-s -w -X trun/internal/version.Date=$(DATE)"
 
-.PHONY: todo instalar probar e2e-remoto e2e-equipos e2e-panel e2e-resto $(SISTEMAS)
+.PHONY: all install test e2e-remote e2e-machines e2e-panel e2e-rest $(SYSTEMS)
 
-todo: $(SISTEMAS)
+all: $(SYSTEMS)
 
-$(SISTEMAS):
+$(SYSTEMS):
 	CGO_ENABLED=0 GOOS=$(word 1,$(subst -, ,$@)) GOARCH=$(word 2,$(subst -, ,$@)) go build $(FLAGS) -o dist/trun-$@ .
 
-instalar: todo
-	dist/trun-$$(go env GOOS)-$$(go env GOARCH) instalar --desde dist
+install: all
+	dist/trun-$$(go env GOOS)-$$(go env GOARCH) install --from dist
 
-# -count=1: sin él, go da por buena la última vez aunque haya cambiado el programa, que las
-# e2e compilan por su cuenta.
-probar:
+# -count=1: without it, go takes the last run as good even if the program has changed, which the
+# e2e compile on their own.
+test:
 	go vet ./...
 	go test -count=1 ./internal/...
-	@$(MAKE) -s -j4 e2e-remoto e2e-equipos e2e-panel e2e-resto
+	@$(MAKE) -s -j4 e2e-remote e2e-machines e2e-panel e2e-rest
 
-# Las e2e, en cuatro grupos que no dependen entre sí. Las del navegador se saltan si no hay
-# ningún Chrome; TRUN_CAPTURAS=carpeta deja allí una imagen de cada pantalla.
-e2e-remoto:
+# The e2e, in four groups that do not depend on each other. The browser ones are skipped if there
+# is no Chrome; TRUN_SCREENSHOTS=folder leaves there an image of each screen.
+e2e-remote:
 	go test -count=1 -parallel 4 ./e2e -run '^TestRemoto'
-e2e-equipos:
-	go test -count=1 -parallel 4 ./e2e -run '$(EQUIPOS)'
+e2e-machines:
+	go test -count=1 -parallel 4 ./e2e -run '$(MACHINES)'
 e2e-panel:
 	go test -count=1 -parallel 4 ./e2e -run '$(PANEL)'
-e2e-resto:
-	go test -count=1 -parallel 4 ./e2e -skip '^TestRemoto|$(EQUIPOS)|$(PANEL)'
+e2e-rest:
+	go test -count=1 -parallel 4 ./e2e -skip '^TestRemoto|$(MACHINES)|$(PANEL)'
 
 PANEL := ^Test(Panel|Navegador)
-EQUIPOS := ^Test(Actualiza|Ajustes|Aviso|Desvincular|Errata|Instalar|Puerto|Sin|SoloUna|Vincular)
+MACHINES := ^Test(Actualiza|Ajustes|Aviso|Desvincular|Errata|Instalar|Puerto|Sin|SoloUna|Vincular)

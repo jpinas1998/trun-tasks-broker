@@ -67,12 +67,12 @@ func (e *execution) greet() (code int) {
 		e.ped.Host = r.Key // one that gets linked while it waits does not change it
 	}
 	if e.o.Reason != "" {
-		e.remark("Solo en este equipo, con --local: %s", e.censor.Redact(e.o.Reason))
+		e.remark("Only on this machine, with --local: %s", e.censor.Redact(e.o.Reason))
 	}
 	if e.ped.Here != "" || e.others == 0 {
 		if e.o.Local && e.o.Reason == "" && e.agent && e.others > 0 { // RF-08
 			if e.staysHere(r.Stays).why == "" {
-				e.s.Notice("LOCAL_FORCED", "se queda en este equipo porque lleva --local, y podría ir a otro")
+				e.s.Notice("LOCAL_FORCED", "it stays on this machine because it has --local, and it could go to another one")
 			}
 			e.quiet, e.outputs, e.known = false, nil, false // it runs here just as if it had not been asked
 		}
@@ -86,10 +86,10 @@ func (e *execution) greet() (code int) {
 	} else if e.staying.why != "" {
 		switch {
 		case e.o.Host != "":
-			fmt.Fprintf(os.Stderr, "trun: no puede ir a otro equipo: %s\n", e.staying.why)
+			fmt.Fprintf(os.Stderr, "trun: it cannot go to another machine: %s\n", e.staying.why)
 			return ExitUsage
 		case e.ped.Forbid:
-			e.s.Error(plan.NoFallback, "no puede salir de aquí ("+e.staying.why+"), y `vuelta_a_local = \"prohibir\"` no lo deja correr aquí")
+			e.s.Error(plan.NoFallback, "it cannot leave ("+e.staying.why+"), and `vuelta_a_local = \"prohibir\"` does not let it run here")
 			return ExitRetry
 		}
 		e.ped.Here = e.staying.why
@@ -123,7 +123,7 @@ func (e *execution) missingHere() int {
 	if exists(e.argv[0], e.vars) {
 		return 0
 	}
-	e.s.Error("COMMAND_NOT_FOUND", "no se encuentra el comando "+e.argv[0])
+	e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
 	return ExitNotFound
 }
 
@@ -132,32 +132,32 @@ func (e *execution) staysHere(stays string) staying {
 	ctx := context.Background()
 	withHost := e.o.Host != ""
 	if !e.class.Remote && !withHost {
-		return staying{why: "su perfil tiene `remoto = false`"}
+		return staying{why: "its profile has `remoto = false`"}
 	}
 	data, quiet := input()
 	if data || quiet && !e.repeats {
-		return staying{why: "recibe datos por la entrada estándar", hard: true}
+		return staying{why: "it receives data on standard input", hard: true}
 	}
 	e.quiet = quiet
 	if v := usesFromHere(e.cfg.Copy.StayHere, slices.Concat(e.vars, e.argv)); v != "" {
-		return staying{why: "usa " + v + ", que es de este equipo (`se_quedan` en config.toml)", hard: true}
+		return staying{why: "it uses " + v + ", which belongs to this machine (`se_quedan` in config.toml)", hard: true}
 	}
 	if p := profile.StaysHere(e.argv, e.vars, e.cwd, e.root); p != "" {
 		return staying{why: p, hard: true}
 	}
 	// With git too: some people keep their configuration that way.
 	if h, err := os.UserHomeDir(); err == nil && (resolvedDir(h) == e.root || strings.HasPrefix(resolvedDir(h), strings.TrimSuffix(e.root, "/")+"/")) {
-		return staying{why: "es tu carpeta personal, no un proyecto", hard: true}
+		return staying{why: "it is your home folder, not a project", hard: true}
 	}
 	if !e.repo.HasGit() && e.origin.Weighs(maxWithoutGit) > maxWithoutGit {
-		return staying{why: "la carpeta no usa git y pasa de 500 MB", hard: true}
+		return staying{why: "the folder does not use git and is over 500 MB", hard: true}
 	}
 	guests, _, err := e.origin.Inside(ctx)
 	switch {
 	case err != nil:
-		return staying{why: "no se puede leer el proyecto: " + err.Error(), hard: true}
+		return staying{why: "the project cannot be read: " + err.Error(), hard: true}
 	case len(guests) > 0:
-		return staying{why: "tiene otro repositorio dentro (" + guests[0] + ")", hard: true}
+		return staying{why: "it has another repository inside (" + guests[0] + ")", hard: true}
 	}
 	return e.perOutputs(ctx, stays)
 }
@@ -205,24 +205,24 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 	if !declaredOnes {
 		var knowledge bool
 		if e.outputs, knowledge, kinds = profile.Leaves(e.argv, e.cwd, e.root); !knowledge {
-			return staying{why: "trun no sabe qué ficheros deja", how: e.declare(`["dist"]`)}
+			return staying{why: "trun does not know which files it leaves", how: e.declare(`["dist"]`)}
 		}
 		if stays != "" {
-			return staying{why: "la otra vez dejó más ficheros de los que trun conoce", how: stays}
+			return staying{why: "last time it left more files than the ones trun knows", how: stays}
 		}
 		e.known = true
 	}
 	for _, s := range e.outputs {
 		if e.known && e.origin.WithRepo(s) { // it would be lost when replaced
-			return staying{why: "hay un repositorio en " + s, hard: true}
+			return staying{why: "there is a repository in " + s, hard: true}
 		}
 		if ns, err := e.origin.Tracked(ctx, s); err != nil || len(ns) > 0 {
-			return staying{why: "git sigue lo que deja (" + s + ")", sayIt: true}
+			return staying{why: "git tracks what it leaves (" + s + ")", sayIt: true}
 		}
 	}
 	if !kinds {
 		if env := e.origin.Secrets(ctx); len(env) > 0 {
-			return staying{why: "hay un " + env[0] + " que git ignora y no se copia", how: e.include(env)}
+			return staying{why: "there is a " + env[0] + " that git ignores and is not copied", how: e.include(env)}
 		}
 	}
 	return staying{}
@@ -234,11 +234,11 @@ func (e *execution) declare(list string) string {
 	if e.taskName != "" {
 		where = "[tarea." + e.taskName + "]"
 	}
-	return fmt.Sprintf("`salidas = %s` en %s de .trun.toml (o `[]` si no deja nada)", list, where)
+	return fmt.Sprintf("`salidas = %s` in %s of .trun.toml (or `[]` if it leaves nothing)", list, where)
 }
 
 func (e *execution) include(fs []string) string {
-	return fmt.Sprintf("`incluir = %s` en [copia] de .trun.toml", e.toToml(fs[:min(len(fs), 3)]))
+	return fmt.Sprintf("`incluir = %s` in [copia] of .trun.toml", e.toToml(fs[:min(len(fs), 3)]))
 }
 
 // toToml writes a list of the project's paths as they go in .trun.toml: relative to its folder.
@@ -357,5 +357,5 @@ func list(ns []string) string {
 	if len(ns) <= n {
 		return strings.Join(ns, ", ")
 	}
-	return fmt.Sprintf("%s y %d más", strings.Join(ns[:n], ", "), len(ns)-n)
+	return fmt.Sprintf("%s and %d more", strings.Join(ns[:n], ", "), len(ns)-n)
 }

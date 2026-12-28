@@ -26,7 +26,7 @@ func TestLeer(t *testing.T) { // R-17
 	t.Setenv("HOME", h)
 	t.Setenv("SHELL", "/bin/bash")
 	t.Setenv("GIT_DIR", "/no")
-	profile := "echo hola, qué tal\nexport DE_MI_PERFIL='con \"comillas\" y\nsalto'\nexport PATH=/mis/programas:$PATH\n"
+	profile := "echo hello, how are you\nexport FROM_MY_PROFILE='with \"quotes\" and\nnewline'\nexport PATH=/my/programs:$PATH\n"
 	if err := os.WriteFile(filepath.Join(h, ".bash_profile"), []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,11 @@ func TestLeer(t *testing.T) { // R-17
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(env, "DE_MI_PERFIL=con \"comillas\" y\nsalto") || !slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "PATH=/mis/programas:") }) {
+	if !slices.Contains(env, "FROM_MY_PROFILE=with \"quotes\" and\nnewline") || !slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "PATH=/my/programs:") }) {
 		t.Errorf("%q", env)
 	}
 	if slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "GIT_") || strings.HasPrefix(v, "SHLVL=") }) {
-		t.Errorf("sobra algo: %q", env)
+		t.Errorf("there is something extra: %q", env)
 	}
 	// A profile that never ends does not leave the service hanging.
 	if err := os.WriteFile(filepath.Join(h, ".bash_profile"), []byte("sleep 60\n"), 0o600); err != nil {

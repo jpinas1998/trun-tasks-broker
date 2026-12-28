@@ -26,6 +26,7 @@ import (
 	"trun/internal/proc"
 	"trun/internal/programas"
 	"trun/internal/sistema"
+	"trun/internal/texto"
 	"trun/internal/version"
 	"trun/internal/vincular"
 )
@@ -150,7 +151,7 @@ func ServeAll() error {
 		time.Sleep(150 * time.Millisecond)
 	}
 	if d.hist, err = history.Open(); err != nil {
-		d.reg.Printf("sin historial: %v", err)
+		d.reg.Printf("no history: %v", err)
 	} else {
 		defer d.hist.Shut()
 	}
@@ -158,7 +159,7 @@ func ServeAll() error {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	if err := d.startPeers(ctx); err != nil {
-		d.reg.Printf("sin conexión con otros equipos: %v", err)
+		d.reg.Printf("no connection with other machines: %v", err)
 	} else {
 		go d.counting(ctx)
 	}
@@ -166,7 +167,7 @@ func ServeAll() error {
 	if d.hist != nil {
 		d.mu.Lock()
 		if d.stillMissing, err = d.hist.StillRunning(d.local.Key); err != nil {
-			d.reg.Printf("no se sabe qué estaba en marcha: %v", err)
+			d.reg.Printf("it is not known what was running: %v", err)
 		}
 		d.plan.StillMissing = len(d.stillMissing) > 0
 		d.mu.Unlock()
@@ -184,7 +185,7 @@ func ServeAll() error {
 	}()
 	go func() {
 		if err := programs.SaveOwn(); err != nil {
-			d.reg.Printf("no se pudo guardar el programa para otros equipos: %v", err)
+			d.reg.Printf("the program for other machines could not be saved: %v", err)
 		}
 	}()
 
@@ -200,7 +201,7 @@ func ServeAll() error {
 	if Panel != nil {
 		d.openPanel = Panel(ctx, d)
 	}
-	d.reg.Printf("trund %s en marcha: %s, %d núcleos para trun", version.Full(), d.local.Name, d.local.Budget)
+	d.reg.Printf("trund %s running: %s, %d cores for trun", version.Full(), d.local.Name, d.local.Budget)
 
 	signalsOf := make(chan os.Signal, 1)
 	signal.Notify(signalsOf, syscall.SIGTERM, syscall.SIGINT)
@@ -255,11 +256,11 @@ func ServeAll() error {
 			d.cleanLogs()
 			d.countCleanup()
 		case <-signalsOf:
-			d.reg.Printf("trund termina")
+			d.reg.Printf("trund ends")
 			d.onStop()
 			return nil
 		case <-d.end:
-			d.reg.Printf("trund termina a petición")
+			d.reg.Printf("trund stops on request")
 			return nil
 		}
 	}
@@ -275,12 +276,12 @@ func (d *Daemon) closeOrphans() {
 	d.mu.Lock()
 	n, err := d.hist.Orphans(slices.Collect(maps.Keys(d.jobs)))
 	if n > 0 {
-		d.reg.Printf("historial: %d a medias que no han vuelto", n)
+		d.reg.Printf("history: %d left halfway that have not come back", n)
 		d.finishedJobs++
 	}
 	d.mu.Unlock()
 	if err != nil {
-		d.reg.Printf("no se pudo cerrar lo que quedó a medias: %v", err)
+		d.reg.Printf("what was left halfway could not be closed: %v", err)
 	}
 	if n > 0 {
 		d.tellOthers()
@@ -303,7 +304,7 @@ func (d *Daemon) measure() bool {
 		d.plan.MeasureCPU(d.local, c)
 		d.noteCPU(c, time.Now())
 		if d.local.HeldBack != before {
-			d.reg.Printf("CPU al %.0f %%: admisión %s", c, map[bool]string{true: "frenada", false: "abierta"}[d.local.HeldBack])
+			d.reg.Printf("CPU at %.0f %%: admission %s", c, map[bool]string{true: "held back", false: "open"}[d.local.HeldBack])
 		}
 	}
 	return c >= 0
@@ -325,7 +326,7 @@ func (d *Daemon) evaluate() {
 		t := d.jobs[p.ID]
 		switch {
 		case p.End != "":
-			d.reg.Printf("#%d no corre: %s, %s", p.ID, p.End, p.Reason)
+			d.reg.Printf("#%d does not run: %s, %s", p.ID, p.End, p.Reason)
 			t.cx.send(Msg{T: "none", ID: p.ID, Code: p.End, Reason: p.Reason})
 		case p.Reserving:
 			go d.reserve(t, p.Machine)
@@ -343,7 +344,7 @@ func (d *Daemon) evaluate() {
 			}
 		} else if p.Reason != t.reason {
 			t.reason = p.Reason
-			d.reg.Printf("#%d espera (%d en la cola): %s", p.ID, i+1, p.Reason)
+			d.reg.Printf("#%d waits (%d in the queue): %s", p.ID, i+1, p.Reason)
 		}
 		if t.position != pos || now.Sub(t.warnedAt) >= warnQueueEvery {
 			t.position, t.warnedAt = pos, now
@@ -376,7 +377,7 @@ func (d *Daemon) runningDigest() []string {
 	for _, t := range d.runningJobs() {
 		s := fmt.Sprintf("#%d %s %s@%s", t.ID, t.Runner, t.Repo, t.Worktree)
 		if many {
-			s += " en " + t.Machine
+			s += " on " + t.Machine
 		}
 		r = append(r, s)
 	}
@@ -393,7 +394,7 @@ func (d *Daemon) serve(c *connection) {
 	for s.Scan() {
 		var m Msg
 		if err := json.Unmarshal(s.Bytes(), &m); err != nil {
-			c.send(Msg{T: "error", Error: "mensaje no válido"})
+			c.send(Msg{T: "error", Error: "invalid message"})
 			continue
 		}
 		if m.T == "tunnel" && myOne == nil {
@@ -443,7 +444,7 @@ func (d *Daemon) serve(c *connection) {
 		proc.Terminate(pid, time.Second)
 	}
 	d.mu.Lock()
-	d.reg.Printf("#%d: el cliente desapareció", myOne.reg.ID)
+	d.reg.Printf("#%d: the client disappeared", myOne.reg.ID)
 	d.shut(myOne, "cancelado")
 	d.mu.Unlock()
 }
@@ -504,7 +505,7 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 		if d.configError != "" {
 			r = Msg{T: "error", Error: d.configError}
 		}
-		d.reg.Printf("configuración recargada: %d núcleos, CPU %.0f–%.0f %%", d.local.Budget, d.plan.U.Low, d.plan.U.High)
+		d.reg.Printf("configuration reloaded: %d cores, CPU %.0f–%.0f %%", d.local.Budget, d.plan.U.Low, d.plan.U.High)
 		d.mu.Unlock()
 		c.send(r)
 	default:
@@ -545,7 +546,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		t.pid, t.startMark = m.PID, proc.StartedAt(m.PID)
 		d.jobs[t.reg.ID] = t
 		d.plan.Adopt(t.plan, d.local)
-		d.reg.Printf("#%d readoptado tras reiniciar trund", t.reg.ID)
+		d.reg.Printf("#%d taken back after restarting trund", t.reg.ID)
 		d.stillMissing = slices.DeleteFunc(d.stillMissing, func(id int) bool { return id == t.reg.ID })
 		if d.plan.StillMissing && len(d.stillMissing) == 0 {
 			d.plan.StillMissing = false
@@ -578,7 +579,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 func (d *Daemon) save(t *job) (err error) {
 	if d.hist != nil {
 		if err = d.hist.Save(&t.reg); err != nil {
-			d.reg.Printf("#%d no se pudo guardar: %v", t.reg.ID, err)
+			d.reg.Printf("#%d could not be saved: %v", t.reg.ID, err)
 		}
 	}
 	return err
@@ -599,7 +600,7 @@ func (d *Daemon) shut(t *job, state string) error {
 	if t.reg.ExitCode != nil {
 		code = fmt.Sprint(*t.reg.ExitCode)
 	}
-	d.reg.Printf("#%d %s, exit %s", t.reg.ID, state, code)
+	d.reg.Printf("#%d %s, exit %s", t.reg.ID, text.State(state), code)
 	d.finishedJobs++
 	d.evaluate()
 	d.tellOthers()
@@ -649,7 +650,7 @@ func (d *Daemon) reply(m Msg) Msg {
 		return r
 	case "stats":
 		if d.hist == nil {
-			return Msg{T: "error", Error: "no hay historial"}
+			return Msg{T: "error", Error: "there is no history"}
 		}
 		f, err := d.hist.Stats(time.Now().AddDate(0, 0, -max(1, m.Days)))
 		if err != nil {
@@ -665,7 +666,7 @@ func (d *Daemon) reply(m Msg) Msg {
 				return Msg{T: "ok", Job: t}
 			}
 		}
-		return Msg{T: "error", Error: fmt.Sprintf("no existe el trabajo #%d", m.ID)}
+		return Msg{T: "error", Error: fmt.Sprintf("job #%d does not exist", m.ID)}
 	case "cancel":
 		if err := d.cancelJob(m.ID, d.local.Name); err != nil {
 			return Msg{T: "error", Error: err.Error()}
@@ -673,14 +674,14 @@ func (d *Daemon) reply(m Msg) Msg {
 		return Msg{T: "ok"}
 	case "bump":
 		if !d.plan.Bump(m.ID) {
-			return Msg{T: "error", Error: fmt.Sprintf("#%d no está en la cola", m.ID)}
+			return Msg{T: "error", Error: fmt.Sprintf("#%d is not in the queue", m.ID)}
 		}
-		d.reg.Printf("#%d pasa al principio de la cola", m.ID)
+		d.reg.Printf("#%d moves to the front of the queue", m.ID)
 		d.evaluate()
 		return Msg{T: "ok"}
 	case "pause", "resume":
 		d.plan.Paused = m.T == "pause"
-		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Paused])
+		d.reg.Printf("queue %s", map[bool]string{true: "paused", false: "resumed"}[d.plan.Paused])
 		d.evaluate()
 		return Msg{T: "ok"}
 	case "stop":
@@ -692,7 +693,7 @@ func (d *Daemon) reply(m Msg) Msg {
 		}
 		return Msg{T: "ok"}
 	}
-	return Msg{T: "error", Error: "petición desconocida: " + m.T}
+	return Msg{T: "error", Error: "unknown request: " + m.T}
 }
 
 func (d *Daemon) state() *State {
@@ -729,7 +730,7 @@ const (
 // Write records what an executor writes.
 func (r *registry) Write(b []byte) (int, error) {
 	if s := strings.TrimSpace(string(b)); s != "" {
-		r.Printf("ejecutor: %s", s)
+		r.Printf("executor: %s", s)
 	}
 	return len(b), nil
 }

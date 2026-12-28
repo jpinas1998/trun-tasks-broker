@@ -94,11 +94,11 @@ func (d *Daemon) reserve(t *job, key string) {
 		if m != nil {
 			name = m.Name
 		}
-		until, reason := now.Add(noAsk), name+" no puede ahora: "+r.Reason
+		until, reason := now.Add(noAsk), name+" cannot now: "+r.Reason
 		switch {
 		case err != nil:
-			until, reason = now.Add(noCall), name+" no contesta"
-			d.reg.Printf("#%d: %s no contesta: %v", id, name, err)
+			until, reason = now.Add(noCall), name+" does not answer"
+			d.reg.Printf("#%d: %s does not answer: %v", id, name, err)
 		case r.Waits:
 			until = now // it is waited for: the order does not change because of the pause between two jobs (R-2)
 		}
@@ -117,7 +117,7 @@ func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string
 	p, now := t.plan, time.Now()
 	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, lim.TextLine
 	t.reg.State, t.reg.StartedAt = "ejecutando", now
-	d.reg.Printf("#%d admitido en %s con %d de %d núcleos pedidos, %s, tras %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
+	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
 		lim.TextLine, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
 	t.cx.send(Msg{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Away: !m.Yo, Network: network, Cores: p.Granted, Reason: p.Assigned,
 		CPU: m.CPU, Limit: &lim, Notice: p.Notice, Last: p.Last, Before: p.Before, FirstRun: firstRun, Notices: d.notices(), NotHere: p.Missing(d.local)})
@@ -131,7 +131,7 @@ func (d *Daemon) tunnel(c *connection, id int) {
 	t := d.jobs[id]
 	if t == nil || t.alive == nil {
 		d.mu.Unlock()
-		c.send(Msg{T: "error", Code: "LEASE_EXPIRED", Error: "la reserva ya no está"})
+		c.send(Msg{T: "error", Code: "LEASE_EXPIRED", Error: "the reservation is no longer there"})
 		return
 	}
 	v := t.alive
@@ -147,7 +147,7 @@ func (d *Daemon) tunnel(c *connection, id int) {
 	cutOff := err != nil && t.alive == v // if not, this machine closed it at the end
 	d.mu.Unlock()
 	if cutOff {
-		d.reg.Printf("#%d: se cortó con %s: %v", id, t.reg.Machine, err)
+		d.reg.Printf("#%d: cut off with %s: %v", id, t.reg.Machine, err)
 	}
 	v.Close()
 }
@@ -168,7 +168,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	p.putInto(t.plan)
 	t.reg.State, t.position = "en_cola", -1
 	d.plan.Requeue(t.plan)
-	d.reg.Printf("#%d vuelve a la cola: comprobar aquí %v, sin %d equipos", t.reg.ID, p.Recheck, len(p.Avoid))
+	d.reg.Printf("#%d goes back to the queue: check here %v, without %d machines", t.reg.ID, p.Recheck, len(p.Avoid))
 	d.evaluate()
 }
 
@@ -197,9 +197,9 @@ func (d *Daemon) setMachines() {
 		m.Offline = false
 		switch e.State {
 		case Down:
-			m.NotTaking, m.Offline = "sin conexión", true
+			m.NotTaking, m.Offline = "offline", true
 		case OtherVersion:
-			m.NotTaking = "lleva otra versión de trun"
+			m.NotTaking = "it has another version of trun"
 		}
 		m.Guests = nil
 		for _, c := range e.RunningJobs {

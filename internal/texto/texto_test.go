@@ -9,7 +9,7 @@ import (
 
 func TestDuracion(t *testing.T) {
 	for d, e := range map[time.Duration]string{
-		850 * time.Millisecond: "850 ms", 3200 * time.Millisecond: "3,2 s", 42 * time.Second: "42 s",
+		850 * time.Millisecond: "850 ms", 3200 * time.Millisecond: "3.2 s", 42 * time.Second: "42 s",
 		102 * time.Second: "1 m 42 s", 125 * time.Minute: "2 h 05 m", 185 * time.Second: "3 m 05 s"} {
 		if r := Duration(d); r != e {
 			t.Errorf("%v → %q", d, r)
@@ -19,14 +19,14 @@ func TestDuracion(t *testing.T) {
 
 func TestCensor(t *testing.T) { // RNF-14
 	v := strings.Repeat("ab", 6) // a made-up value that gitleaks does not mistake for a real one
-	c := NewCensor([]string{"MI_TOKEN=" + v, "HOME=/Users/x", "CORTO_KEY=1"})
+	c := NewCensor([]string{"MI_TOKEN=" + v, "HOME=/Users/x", "SHORT_KEY=1"})
 	var b bytes.Buffer
 	r := &LogFile{W: &b, C: c}
-	for _, s := range []string{"usa " + v[:6], v[6:] + " y\nAWS_SECRET_ACCESS_KEY=xyz fin\nHOME=/Users/x", "\nDB_PASSWORD='a b' ok"} {
+	for _, s := range []string{"uses " + v[:6], v[6:] + " and\nAWS_SECRET_ACCESS_KEY=xyz end\nHOME=/Users/x", "\nDB_PASSWORD='a b' ok"} {
 		r.Write([]byte(s))
 	}
 	r.Shut()
-	if e := "usa *** y\nAWS_SECRET_ACCESS_KEY=*** fin\nHOME=/Users/x\nDB_PASSWORD=*** ok"; b.String() != e {
+	if e := "uses *** and\nAWS_SECRET_ACCESS_KEY=*** end\nHOME=/Users/x\nDB_PASSWORD=*** ok"; b.String() != e {
 		t.Errorf("%q", b.String())
 	}
 }

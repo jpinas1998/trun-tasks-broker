@@ -21,49 +21,49 @@ import (
 	"trun/internal/version"
 )
 
-const helpText = `trun ejecuta trabajos pesados cuando hay CPU libre.
+const helpText = `trun runs heavy jobs when there is free CPU.
 
-Uso:
-  trun [opciones] [VAR=valor…] <comando>    ejecuta un comando
-  trun [opciones] <tarea> [args] [-- flags]  ejecuta una tarea de .trun.toml
+Usage:
+  trun [options] [VAR=value…] <command>     runs a command
+  trun [options] <task> [args] [-- flags]   runs a task from .trun.toml
 
-Opciones:
-  --cores N        núcleos que pide (por defecto, los de su perfil)
-  --timeout S      lo termina a los S segundos y devuelve 124
-  --max-wait S     abandona la cola a los S segundos y devuelve 75
-  --local          solo aquí, si necesita algo de este equipo; si no, trun elige
-  --reason TEXTO   con --local, qué necesita de este equipo; un agente tiene que decirlo
-  --host NOMBRE    solo en ese equipo
-  --no-rewrite     no ajusta los workers del runner
-  --dry-run        dice qué haría, sin ejecutar nada
-  --json           mensajes de trun en JSON, por stderr
-  --quiet          sin mensajes de trun, salvo avisos y errores
+Options:
+  --cores N        cores it asks for (by default, those of its profile)
+  --timeout S      terminates it after S seconds and returns 124
+  --max-wait S     leaves the queue after S seconds and returns 75
+  --local          only here, if it needs something on this machine; otherwise trun chooses
+  --reason TEXT    with --local, what it needs from this machine; an agent has to say it
+  --host NAME      only on that machine
+  --no-rewrite     does not adjust the runner's workers
+  --dry-run        says what it would do, without running anything
+  --json           trun's messages in JSON, on stderr
+  --quiet          no trun messages, except notices and errors
 
-Consultar:
-  trun status [--json]   qué se ejecuta y qué espera
-  trun top               lo mismo, en vivo
-  trun stats [--days N] [--json]  lo que más CPU gasta
-  trun logs <id> [-f]    salida de un trabajo
-  trun tasks             tareas de este repo
-  trun panel             abre el panel en el navegador
+Look:
+  trun status [--json]   what is running and what is waiting
+  trun top               the same, live
+  trun stats [--days N] [--json]  what uses the most CPU
+  trun logs <id> [-f]    output of a job
+  trun tasks             tasks of this repo
+  trun panel             opens the panel in the browser
 
-Controlar:
-  trun cancel <id>       cancela un trabajo; uno de otro equipo, <equipo>/<id>
-  trun bump <id>         lo pone el primero de la cola
-  trun pause | resume    pausa o reanuda la cola
-  trun config [get [clave] | set <clave> <valor>]
+Control:
+  trun cancel <id>       cancels a job; one from another machine, <machine>/<id>
+  trun bump <id>         puts it at the front of the queue
+  trun pause | resume    pauses or resumes the queue
+  trun config [get [key] | set <key> <value>]
 
-Tus equipos:
-  trun link              vincula otros equipos de tu cuenta de Tailscale
-  trun unlink <equipo>   lo quita de todos
-  trun order [equipo…]   enseña o cambia a cuál van primero los trabajos; --free, al más libre
-  trun drain <equipo>    deja de mandarle trabajos; undrain vuelve a mandárselos
-  trun unlock <equipo>   suelta núcleos reservados que se hayan quedado atascados
-  trun prune             borra ya las copias de proyectos que no se usan
+Your machines:
+  trun link              links other machines of your Tailscale account
+  trun unlink <machine>  removes it from all of them
+  trun order [machine…]  shows or changes where jobs go first; --free, to the most idle one
+  trun drain <machine>   stops sending it jobs; undrain sends them again
+  trun unlock <machine>  releases reserved cores that got stuck
+  trun prune             deletes now the copies of projects that are not used
 
-Instalar:
-  trun setup [--no-hook] [--timeouts]   configuración, servicio y hook de agentes
-  trun doctor                           diagnóstico
+Install:
+  trun setup [--no-hook] [--timeouts]   configuration, service and agents' hook
+  trun doctor                           diagnosis
 `
 
 func Main(args []string) int {
@@ -132,10 +132,10 @@ func Main(args []string) int {
 		case "--quiet":
 			o.Quiet = true
 		default:
-			return usage("opción desconocida: " + args[i])
+			return usage("unknown option: " + args[i])
 		}
 		if !ok {
-			return usage("valor no válido para " + name)
+			return usage("invalid value for " + name)
 		}
 		if o.CommandLine {
 			i++
@@ -151,10 +151,10 @@ func Main(args []string) int {
 		return client.ExitUsage
 	}
 	if o.Local && o.Host != "" {
-		return usage("--local y --host no se pueden usar juntos")
+		return usage("--local and --host cannot be used together")
 	}
 	if o.Reason != "" && !o.Local {
-		return usage("--reason dice por qué se usa --local, y aquí falta --local")
+		return usage("--reason says why --local is used, and --local is missing here")
 	}
 	if !o.CommandLine {
 		if f, ok := commands[args[0]]; ok {
@@ -170,7 +170,7 @@ func hasOthers() bool {
 }
 
 func usage(s string) int {
-	fmt.Fprintf(os.Stderr, "trun: %s\nPrueba `trun --help`.\n", s)
+	fmt.Fprintf(os.Stderr, "trun: %s\nTry `trun --help`.\n", s)
 	return client.ExitUsage
 }
 
@@ -206,10 +206,10 @@ func init() {
 	}
 	commands = map[string]func([]string, bool) int{
 		"status": status, "top": top, "stats": stats, "logs": logs, "tasks": tasks, "config": configure,
-		"pause":    action("pause", "Cola en pausa: lo que está en marcha termina y no arranca nada nuevo."),
-		"resume":   action("resume", "Cola reanudada."),
+		"pause":    action("pause", "Queue paused: what is running finishes and nothing new starts."),
+		"resume":   action("resume", "Queue resumed."),
 		"cancel":   cancelJob,
-		"bump":     about("bump", "#%d pasa al principio de la cola."),
+		"bump":     about("bump", "#%d moves to the front of the queue."),
 		"link":     linkPeers,
 		"unlink":   unlink,
 		"order":    order,
@@ -222,7 +222,7 @@ func init() {
 		"entorno":  readEnviron,
 		"setup":    install.Setup,
 		"doctor":   install.Doctor,
-		"instalar": install.Install,
+		"install":  install.Install,
 		"hook":     func([]string, bool) int { return hook.Execute(os.Stdin, os.Stderr, hasOthers) },
 		"daemon":   func([]string, bool) int { return serveAll() },
 		"help":     func([]string, bool) int { fmt.Print(helpText); return 0 },
@@ -238,11 +238,11 @@ func serveAll() int {
 
 func idOf(a []string) (int, error) {
 	if len(a) == 0 {
-		return 0, errors.New("falta el número del trabajo")
+		return 0, errors.New("the job number is missing")
 	}
 	n, err := strconv.Atoi(strings.TrimPrefix(a[0], "#"))
 	if err != nil {
-		return 0, fmt.Errorf("%q no es un número de trabajo", a[0])
+		return 0, fmt.Errorf("%q is not a job number", a[0])
 	}
 	return n, nil
 }
@@ -261,7 +261,7 @@ func tasks(_ []string, js bool) int {
 		return failure(err)
 	}
 	if p == nil || len(p.Tasks) == 0 {
-		fmt.Println("Este repo no define tareas en .trun.toml.")
+		fmt.Println("This repo defines no tasks in .trun.toml.")
 		return 0
 	}
 	if js {
@@ -305,15 +305,15 @@ func configure(a []string, _ bool) int {
 			return failure(err)
 		}
 		if _, err := client.Ask(daemon.Msg{T: "reload"}); err != nil {
-			return failure(fmt.Errorf("guardado, pero trund no responde: %w", err))
+			return failure(fmt.Errorf("saved, but trund does not answer: %w", err))
 		}
-		fmt.Printf("%s = %s, ya aplicado.\n", a[1], a[2])
+		fmt.Printf("%s = %s, already applied.\n", a[1], a[2])
 		if strings.HasPrefix(a[1], "limpieza.") {
 			return afterCleanup()
 		}
 		return 0
 	}
-	return usage("se usa `trun config get [clave]` o `trun config set <clave> <valor>`")
+	return usage("usage: `trun config get [key]` or `trun config set <key> <value>`")
 }
 
 func logs(a []string, _ bool) int {
@@ -328,11 +328,11 @@ func logs(a []string, _ bool) int {
 		return failure(err)
 	}
 	if r.Job.Log == "" {
-		return failure(fmt.Errorf("#%d todavía no tiene salida (%s)", id, r.Job.State))
+		return failure(fmt.Errorf("#%d has no output yet (%s)", id, r.Job.State))
 	}
 	f, err := os.Open(r.Job.Log)
 	if os.IsNotExist(err) {
-		return failure(fmt.Errorf("la salida de #%d ya caducó", id))
+		return failure(fmt.Errorf("the output of #%d has expired", id))
 	}
 	if err != nil {
 		return failure(err)

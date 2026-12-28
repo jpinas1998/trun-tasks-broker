@@ -14,7 +14,7 @@ import (
 )
 
 // ErrLost: the other machine was lost before it said how it ended.
-var ErrLost = errors.New("se cortó la conexión")
+var ErrLost = errors.New("the connection was cut off")
 
 // ErrHere: the copy cannot be made on this machine; sending it to another would make no
 // difference.

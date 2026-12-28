@@ -169,7 +169,7 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		// What cannot be understood is not simply overwritten: it is put aside so that it can be
 		// looked at.
-		g.Log("grupo.json no se puede leer (%v): se aparta y este equipo empieza solo", err)
+		g.Log("grupo.json cannot be read (%v): it is put aside and this machine starts on its own", err)
 		_ = os.Rename(g.path("grupo.json"), g.path("grupo.roto.json"))
 		g.m = memory{}
 	}
@@ -235,7 +235,7 @@ func (g *Manager) save() {
 		}
 	}
 	if err != nil {
-		g.Log("no se pudo guardar el grupo: %v", err)
+		g.Log("the group could not be saved: %v", err)
 	}
 }
 
@@ -393,13 +393,13 @@ func (g *Manager) listen() {
 			who = g.Taking(g.port)
 		}
 		if who == "" {
-			who = "otro programa"
+			who = "another program"
 		}
-		err = fmt.Errorf("el puerto %d lo ocupa %s", g.port, who)
+		err = fmt.Errorf("port %d is taken by %s", g.port, who)
 	}
 	g.mu.Lock()
 	if err != nil && g.failure == nil {
-		g.Log("no se puede escuchar a otros equipos: %v", err)
+		g.Log("cannot listen to other machines: %v", err)
 	}
 	g.failure = err
 	g.mu.Unlock()
@@ -567,12 +567,12 @@ func (g *Manager) Confirmed(setting string) string {
 func (g *Manager) Rename(key, name string) error {
 	name = strings.TrimSpace(name)
 	if n := len([]rune(name)); n == 0 || n > 40 || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
-		return errors.New("el nombre debe tener entre 1 y 40 letras")
+		return errors.New("the name must have between 1 and 40 letters")
 	}
 	fine := false
 	g.replace(func(m *memory) { fine = m.Doc.Rename(g.yo, key, name) })
 	if !fine {
-		return fmt.Errorf("ya hay otro equipo que se llama %q", name)
+		return fmt.Errorf("there is already another machine called %q", name)
 	}
 	return nil
 }
@@ -580,11 +580,11 @@ func (g *Manager) Rename(key, name string) error {
 // Remove unlinks a machine from all of them. If it is this one, it leaves the group (R-16).
 func (g *Manager) Remove(key string, erase bool) {
 	if key != g.yo {
-		g.Log("se desvincula %s", key)
+		g.Log("%s is unlinked", key)
 		g.replace(func(m *memory) { m.Doc.Remove(key, group.Unlinked, erase) })
 		return
 	}
-	g.Log("este equipo sale del grupo")
+	g.Log("this machine leaves the group")
 	g.replace(func(m *memory) {
 		if m.Farewells == nil {
 			m.Farewells = map[string][]string{}
@@ -626,7 +626,7 @@ func (g *Manager) removed(key string, r group.Rejection) {
 	if !applied {
 		return
 	}
-	g.Log("este equipo ha sido desvinculado (borrar copias: %v)", r.Delete)
+	g.Log("this machine has been unlinked (delete copies: %v)", r.Delete)
 	if g.OnLeave != nil {
 		g.OnLeave()
 	}
@@ -637,7 +637,7 @@ func (g *Manager) removed(key string, r group.Rejection) {
 
 // WasNotMe undoes a whole link and accepts no more until linking from here (R-10).
 func (g *Manager) WasNotMe(union string) {
-	g.Log("se deshace la vinculación %s", union)
+	g.Log("link %s is undone", union)
 	g.replace(func(m *memory) {
 		m.Doc.Undo(union)
 		m.Closed = true

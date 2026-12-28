@@ -73,7 +73,7 @@ export class Conexion {
         const m = /^event: (.+)\ndata: ([^]*)$/.exec(p);
         if (!m) continue;
         const dato = JSON.parse(m[2]);
-        if (m[1] === 'hola') {
+        if (m[1] === 'hello') {
           this.id = dato.conexion;
           this.contar('conexion', { si: true });
         } else this.contar(m[1], dato);

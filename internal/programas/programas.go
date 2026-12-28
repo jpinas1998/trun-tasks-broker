@@ -49,10 +49,10 @@ func versions() map[string]string {
 // Load gives the program of a system, if it is there and is the same version as this one.
 func Load(platform string) ([]byte, error) {
 	if !slices.Contains(Platforms, platform) {
-		return nil, fmt.Errorf("trun todavía no funciona en %s", platform)
+		return nil, fmt.Errorf("trun does not work on %s yet", platform)
 	}
 	if versions()[platform] != version.Full() {
-		return nil, fmt.Errorf("este equipo no tiene el programa para %s de su versión: compílalo con `make instalar`", platform)
+		return nil, fmt.Errorf("this machine does not have the program for %s of its version: compile it with `make install`", platform)
 	}
 	return os.ReadFile(path(platform))
 }
@@ -103,7 +103,7 @@ func OfFolder(dir string) (map[string][]byte, error) {
 		}
 	}
 	if r[Is()] == nil {
-		return nil, fmt.Errorf("en %s no está %s", dir, File(Is()))
+		return nil, fmt.Errorf("%[2]s is not in %[1]s", dir, File(Is()))
 	}
 	return r, nil
 }

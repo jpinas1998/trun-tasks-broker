@@ -85,7 +85,7 @@ func Choose(is []Attempt, now time.Duration) (which int, until time.Duration) {
 }
 
 // ErrNoReply: the machine does not answer over any network.
-var ErrNoReply = errors.New("no contesta")
+var ErrNoReply = errors.New("it does not answer")
 
 type sseEvent struct {
 	i    int

@@ -45,26 +45,26 @@ func TestMejorAqui(t *testing.T) {
 		better      bool
 		knowledge   bool
 	}{
-		"allí falla y aquí pasa":            {once("fallido", res(1, 1, 0, "a")), once("ok", res(2, 0, 0)), true, true},
-		"fallan los mismos":                 {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(1, 2, 0, "b", "a")), false, true},
-		"tantos, pero otros":                {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 1, 0, "b")), true, true},
-		"allí uno más":                      {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(2, 1, 0, "b")), true, true},
-		"aquí uno más":                      {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 2, 0, "a", "b")), false, true},
-		"sin nombres, por número":           {once("fallido", res(0, 200, 0)), once("fallido", res(199, 1, 0)), true, true},
-		"allí no cargan y aquí falla uno":   {once("fallido", nil), once("fallido", res(4, 1, 0, "a")), true, true},
-		"allí falla uno y aquí no cargan":   {once("fallido", res(4, 1, 0, "a")), once("fallido", nil), false, false},
-		"sin analizador, lo mismo":          {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "x"), false, true},
-		"sin analizador, otra salida":       {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "y"), false, false},
-		"sin analizador, otro código":       {con(once("fallido", nil), 2, "x"), con(once("fallido", nil), 1, "x"), false, false},
-		"verde en los dos, mismos omitidos": {once("ok", res(5, 0, 33)), once("ok", res(5, 0, 33)), false, true},
-		"aquí se omiten menos":              {once("ok", res(5, 0, 33)), once("ok", res(38, 0, 0)), true, true},
-		"aquí se omiten más":                {once("ok", res(5, 0, 3)), once("ok", res(4, 0, 4)), false, true},
-		"allí ninguno, aquí ninguno":        {once("ok", res(0, 0, 0)), once("ok", res(0, 0, 0)), false, true},
-		"allí ninguno, aquí sí":             {once("ok", res(0, 0, 0)), once("ok", res(3, 0, 0)), true, true},
-		"verde allí y rojo aquí":            {once("ok", res(5, 0, 1)), once("fallido", res(5, 1, 0, "a")), true, true},
+		"it fails there and passes here":            {once("fallido", res(1, 1, 0, "a")), once("ok", res(2, 0, 0)), true, true},
+		"the same ones fail":                        {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(1, 2, 0, "b", "a")), false, true},
+		"as many, but different ones":               {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 1, 0, "b")), true, true},
+		"one more there":                            {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(2, 1, 0, "b")), true, true},
+		"one more here":                             {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 2, 0, "a", "b")), false, true},
+		"without names, by number":                  {once("fallido", res(0, 200, 0)), once("fallido", res(199, 1, 0)), true, true},
+		"there they do not load and here one fails": {once("fallido", nil), once("fallido", res(4, 1, 0, "a")), true, true},
+		"there one fails and here they do not load": {once("fallido", res(4, 1, 0, "a")), once("fallido", nil), false, false},
+		"without a parser, the same":                {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "x"), false, true},
+		"without a parser, another output":          {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "y"), false, false},
+		"without a parser, another exit code":       {con(once("fallido", nil), 2, "x"), con(once("fallido", nil), 1, "x"), false, false},
+		"green on both, same skipped":               {once("ok", res(5, 0, 33)), once("ok", res(5, 0, 33)), false, true},
+		"fewer are skipped here":                    {once("ok", res(5, 0, 33)), once("ok", res(38, 0, 0)), true, true},
+		"more are skipped here":                     {once("ok", res(5, 0, 3)), once("ok", res(4, 0, 4)), false, true},
+		"none there, none here":                     {once("ok", res(0, 0, 0)), once("ok", res(0, 0, 0)), false, true},
+		"none there, some here":                     {once("ok", res(0, 0, 0)), once("ok", res(3, 0, 0)), true, true},
+		"green there and red here":                  {once("ok", res(5, 0, 1)), once("fallido", res(5, 1, 0, "a")), true, true},
 	} {
 		if m, s, q := e.betterHere(c.there, c.here); m != c.better || s != c.knowledge || q != "" {
-			t.Errorf("%s: mejor %v, sabe %v, queda %q", n, m, s, q)
+			t.Errorf("%s: better %v, known %v, stays %q", n, m, s, q)
 		}
 	}
 }
@@ -93,17 +93,17 @@ func TestUsaDeAqui(t *testing.T) {
 		uses              bool
 	}{
 		{"", "manage.py test", false}, {"1", "manage.py test", true}, {"0", "manage.py test", false}, {"False", "manage.py test", false},
-		{"", "CON_BASE=1 manage.py test", true}, {"", "env CON_BASE=1 manage.py test", true}, {"1", "CON_BASE=0 manage.py test", false}, {"1", "CON_BASE= manage.py test", false},
-		{"", "NO_CON_BASE=1 manage.py test", false}, {"", "manage.py test con_base CON_BASE", false},
+		{"", "WITH_DB=1 manage.py test", true}, {"", "env WITH_DB=1 manage.py test", true}, {"1", "WITH_DB=0 manage.py test", false}, {"1", "WITH_DB= manage.py test", false},
+		{"", "NOT_WITH_DB=1 manage.py test", false}, {"", "manage.py test with_db WITH_DB", false},
 	} {
-		t.Setenv("CON_BASE", c.terminal)
-		if v := usesFromHere([]string{"OTRA", "CON_BASE"}, strings.Fields(c.command)); (v == "CON_BASE") != c.uses {
+		t.Setenv("WITH_DB", c.terminal)
+		if v := usesFromHere([]string{"OTHER", "WITH_DB"}, strings.Fields(c.command)); (v == "WITH_DB") != c.uses {
 			t.Errorf("%+v: %q", c, v)
 		}
 	}
-	t.Setenv("CON_BASE", "")
-	if usesFromHere([]string{"CON_BASE"}, []string{"bash", "-c", "cd x; export CON_BASE='1'; manage.py test"}) == "" {
-		t.Error("dentro de un sh -c")
+	t.Setenv("WITH_DB", "")
+	if usesFromHere([]string{"WITH_DB"}, []string{"bash", "-c", "cd x; export WITH_DB='1'; manage.py test"}) == "" {
+		t.Error("inside a sh -c")
 	}
 }
 
@@ -115,8 +115,8 @@ func TestLineaPropuesta(t *testing.T) {
 	var v struct {
 		Include []string `toml:"incluir"`
 	}
-	l := e.toToml([]string{"web/.env.test", `web/con "comillas"`, ".env"})
-	if _, err := toml.Decode("incluir = "+l, &v); err != nil || !slices.Equal(v.Include, []string{".env.test", `con "comillas"`, "../.env"}) {
+	l := e.toToml([]string{"web/.env.test", `web/with "quotes"`, ".env"})
+	if _, err := toml.Decode("incluir = "+l, &v); err != nil || !slices.Equal(v.Include, []string{".env.test", `with "quotes"`, "../.env"}) {
 		t.Errorf("%s: %q %v", l, v.Include, err)
 	}
 }
@@ -136,17 +136,17 @@ func TestDuda(t *testing.T) {
 		p     *round
 		doubt bool
 	}{
-		"falla sin estrenar":       {probe("test", true, false), con(once("fallido", res(0, 1, 0)), daemon.FirstRun{}, remote.End{}), true},
-		"falla estrenado":          {probe("test", true, false), con(once("fallido", res(0, 1, 0)), tried, remote.End{}), false},
-		"pasa sin estrenar":        {probe("test", true, false), con(once("ok", res(1, 0, 0)), daemon.FirstRun{}, remote.End{}), false},
-		"los omitidos de siempre":  {probe("test", true, false), con(once("ok", res(1, 0, 3)), tried, remote.End{}), false},
-		"uno más":                  {probe("test", true, false), con(once("ok", res(1, 0, 4)), tried, remote.End{}), true},
-		"ninguno":                  {probe("test", true, false), con(once("ok", res(0, 0, 0)), tried, remote.End{}), true},
-		"un script no se repite":   {probe("script", false, false), con(once("fallido", nil), daemon.FirstRun{}, remote.End{}), false},
-		"build bien":               {probe("build", true, true), con(once("ok", nil), daemon.FirstRun{}, remote.End{Ignored: []string{".next/"}}), false},
-		"build sin su carpeta":     {probe("build", true, true), con(once("ok", nil), tried, remote.End{StillMissing: []string{".next"}}), true},
-		"build con otra carpeta":   {probe("build", true, true), con(once("ok", nil), tried, remote.End{Ignored: []string{"fuera/"}}), true},
-		"build con lo que declara": {probe("build", true, false), con(once("ok", nil), tried, remote.End{Ignored: []string{"fuera/"}}), false},
+		"fails without a first run":   {probe("test", true, false), con(once("fallido", res(0, 1, 0)), daemon.FirstRun{}, remote.End{}), true},
+		"fails after a first run":     {probe("test", true, false), con(once("fallido", res(0, 1, 0)), tried, remote.End{}), false},
+		"passes without a first run":  {probe("test", true, false), con(once("ok", res(1, 0, 0)), daemon.FirstRun{}, remote.End{}), false},
+		"the usual skipped ones":      {probe("test", true, false), con(once("ok", res(1, 0, 3)), tried, remote.End{}), false},
+		"one more":                    {probe("test", true, false), con(once("ok", res(1, 0, 4)), tried, remote.End{}), true},
+		"none":                        {probe("test", true, false), con(once("ok", res(0, 0, 0)), tried, remote.End{}), true},
+		"a script is not repeated":    {probe("script", false, false), con(once("fallido", nil), daemon.FirstRun{}, remote.End{}), false},
+		"build bien":                  {probe("build", true, true), con(once("ok", nil), daemon.FirstRun{}, remote.End{Ignored: []string{".next/"}}), false},
+		"build without its folder":    {probe("build", true, true), con(once("ok", nil), tried, remote.End{StillMissing: []string{".next"}}), true},
+		"build with another folder":   {probe("build", true, true), con(once("ok", nil), tried, remote.End{Ignored: []string{"outside/"}}), true},
+		"build with what it declares": {probe("build", true, false), con(once("ok", nil), tried, remote.End{Ignored: []string{"outside/"}}), false},
 	} {
 		c.e.s = NewOutput(false, true)
 		if d := c.e.doubt(c.p); (d != "") != c.doubt {
@@ -165,7 +165,7 @@ func TestSalidaGuardada(t *testing.T) {
 		bad.Write([]byte("e" + x))
 	}
 	if everything.Len() != 0 {
-		t.Fatal("se ha visto antes de tiempo")
+		t.Fatal("it was shown too early")
 	}
 	g.show()
 	stdout.Write([]byte("fin"))
@@ -184,10 +184,10 @@ func TestSalidaGuardada(t *testing.T) {
 		stdout.Write(mega)
 	}
 	if notices != 1 {
-		t.Errorf("se dice una vez que se suelta: %d", notices)
+		t.Errorf("it is said once that it is let go: %d", notices)
 	}
 	if everything.Len() != 40<<20 {
-		t.Errorf("con más de %d MB hay que soltarla: %d", maxHeld>>20, everything.Len()>>20)
+		t.Errorf("over %d MB it has to be let go: %d", maxHeld>>20, everything.Len()>>20)
 	}
 }
 
@@ -198,11 +198,11 @@ func (d *two) Write(b []byte) (int, error) { d.a.Write(b); return d.b.Write(b) }
 // R-18: what comes back is not named as missing.
 func TestQuedaron(t *testing.T) {
 	e := &execution{outputs: []string{".next", "out/*.js"}, reports: []string{"r.xml", "coverage/"}}
-	p := &round{rem: remote.End{Changed: []string{"src/a.ts"}, Added: []string{"r.xml", "snap/", "coverage/x"}, Ignored: []string{".next/", "out/a.js", "fuera/"}}}
+	p := &round{rem: remote.End{Changed: []string{"src/a.ts"}, Added: []string{"r.xml", "snap/", "coverage/x"}, Ignored: []string{".next/", "out/a.js", "outside/"}}}
 	if r := p.leftBehind(e, false); !slices.Equal(r, []string{"src/a.ts", "snap"}) {
 		t.Error(r)
 	}
-	if r := p.leftBehind(e, true); !slices.Equal(r, []string{"src/a.ts", "snap", "fuera"}) {
+	if r := p.leftBehind(e, true); !slices.Equal(r, []string{"src/a.ts", "snap", "outside"}) {
 		t.Error(r)
 	}
 }

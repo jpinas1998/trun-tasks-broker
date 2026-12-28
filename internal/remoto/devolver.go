@@ -77,7 +77,7 @@ func (e *executor) giveBack(ctx context.Context) error {
 	if !e.o.WholeOnes {
 		var err error
 		if equal, err = e.d.Untouched(ctx, roots, e.end.Changed); err != nil {
-			e.end.NoFallback = "no se pudo saber qué ha cambiado: " + err.Error()
+			e.end.NoFallback = "it could not be found out what has changed: " + err.Error()
 			return ctx.Err()
 		}
 	}
@@ -279,7 +279,7 @@ func collect(root string, roots []string, whole bool, before Before, stillGoing 
 	}
 	for _, x := range roots {
 		if !filepath.IsLocal(x) || slices.Contains(strings.Split(x, "/"), ".git") {
-			return collected, fmt.Errorf("ruta no válida: %q", x)
+			return collected, fmt.Errorf("invalid path: %q", x)
 		}
 		if whole && collected.somethingLeft(x) {
 			collected.LeftAlone = append(collected.LeftAlone, x)
@@ -427,7 +427,7 @@ func (r *Collected) Put() error {
 // replace puts the new folder or file in the place of the old one, with what is kept.
 func replace(base *os.Root, x, newOne string) error {
 	if _, err := base.Lstat(x + "/.git"); err == nil { // it showed up while running
-		return fmt.Errorf("%s es un repositorio: no se sustituye", x)
+		return fmt.Errorf("%s is a repository: it is not replaced", x)
 	}
 	old := newOne + "-viejo" // with what has come: it is deleted with it
 	if _, err := base.Lstat(x); err == nil {

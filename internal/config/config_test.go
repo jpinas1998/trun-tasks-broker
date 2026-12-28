@@ -16,7 +16,7 @@ func TestPresupuesto(t *testing.T) {
 		g := Default()
 		g.Admission.Budget = c.p
 		if r := g.CoresBudget(c.n); r != c.e {
-			t.Errorf("presupuesto %v de %d núcleos = %d, esperado %d", c.p, c.n, r, c.e)
+			t.Errorf("budget %v of %d cores = %d, expected %d", c.p, c.n, r, c.e)
 		}
 	}
 }
@@ -27,7 +27,7 @@ func TestInicialEsElPorDefecto(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.Admission != Default().Admission || g.SO != Default().SO || g.Panel != Default().Panel {
-		t.Errorf("Inicial y PorDefecto no coinciden: %+v", g)
+		t.Errorf("Initial and Default do not match: %+v", g)
 	}
 }
 
@@ -43,22 +43,22 @@ func TestFijar(t *testing.T) {
 		t.Fatalf("%v %+v", err, g)
 	}
 	before, _ := os.ReadFile(Path("config.toml"))
-	if !strings.Contains(string(before), "# % CPU total: deja de admitir") {
-		t.Error("se perdieron los comentarios")
+	if !strings.Contains(string(before), "# total CPU %: stops admitting") {
+		t.Error("the comments were lost")
 	}
-	for _, c := range [][2]string{{"admision.cpu_high", "20"}, {"admision.no_existe", "1"}, {"suelta", "1"}, {"admision.presupuesto", "0"}, {"admision.presupuesto", "1.5"}, {"so.mac_politica", "rara"}, {"admision.concurrencia", "0"}} {
+	for _, c := range [][2]string{{"admision.cpu_high", "20"}, {"admision.not_there", "1"}, {"loose", "1"}, {"admision.presupuesto", "0"}, {"admision.presupuesto", "1.5"}, {"so.mac_politica", "odd"}, {"admision.concurrencia", "0"}} {
 		if Set(c[0], c[1]) == nil {
-			t.Errorf("%v debería rechazarse", c)
+			t.Errorf("%v should be rejected", c)
 		}
 	}
 	if d, _ := os.ReadFile(Path("config.toml")); string(d) != string(before) {
-		t.Error("un cambio rechazado modificó el fichero")
+		t.Error("a rejected change modified the file")
 	}
 }
 
 func TestConfigRotaNoImpideTrabajar(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	os.WriteFile(Path("config.toml"), []byte("esto no es toml ["), 0o600)
+	os.WriteFile(Path("config.toml"), []byte("this is not toml ["), 0o600)
 	g, err := Load()
 	if err == nil || g.Admission != Default().Admission {
 		t.Errorf("err=%v %+v", err, g.Admission)
@@ -69,9 +69,9 @@ func TestConfigRotaNoImpideTrabajar(t *testing.T) {
 func TestErrorEnClaro(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range [][2]string{
-		{"[admision]\ncpu_high = = hunter2\n", "línea 2: el valor de cpu_high no vale"},
-		{"[admision]\ncpu_high\n", `línea 2: no se entiende "cpu_high"`},
-		{"[admision\n", `línea 1: no se entiende "[admision"`},
+		{"[admision]\ncpu_high = = hunter2\n", "line 2: the value of cpu_high is not valid"},
+		{"[admision]\ncpu_high\n", `line 2: "cpu_high" cannot be understood`},
+		{"[admision\n", `line 1: "[admision" cannot be understood`},
 	} {
 		os.WriteFile(Path("config.toml"), []byte(c[0]), 0o600)
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), c[1]) || strings.Contains(err.Error(), "hunter2") {
@@ -93,7 +93,7 @@ func TestProject(t *testing.T) {
 	}
 	os.Mkdir(filepath.Join(d, "a", ".git"), 0o755) // otro repo: no hereda
 	if p, _ := LoadProject(filepath.Join(d, "a", "b")); p != nil {
-		t.Error("no debe salir del repo")
+		t.Error("it must not leave the repo")
 	}
 }
 
@@ -115,7 +115,7 @@ func TestUltimaValida(t *testing.T) {
 	}
 	os.Remove(Path("config.toml"))
 	if g, err := Load(); err == nil || g.Cleanup.LogTTLDays != 90 {
-		t.Errorf("borrado: %v %+v", err, g.Cleanup)
+		t.Errorf("deleted: %v %+v", err, g.Cleanup)
 	}
 	// When one changes, the file is rebuilt with the ones there were, not with the factory ones.
 	for _, s := range []string{"", "-"} {
@@ -127,7 +127,7 @@ func TestUltimaValida(t *testing.T) {
 		}
 		b, _ := os.ReadFile(Path("config.toml"))
 		if g, err := Interpret(string(b)); err != nil || g.Cleanup.LogTTLDays != 90 || g.Admission.CPUHigh != 60 || g.Admission.AdmitSpacingS != 2 || len(g.Profiles) != 1 {
-			t.Errorf("rehecho: %v\n%s", err, b)
+			t.Errorf("made again: %v\n%s", err, b)
 		}
 	}
 	// A missing setting is not a change; a missing profile has indeed been removed.
@@ -144,7 +144,7 @@ func TestVariables(t *testing.T) {
 		t.Fatalf("%+v %v", g.Copy, err)
 	}
 	if g, err = interpret("[admision]\n", g); err != nil || g.Copy.Travel != nil || g.Copy.StayHere != nil {
-		t.Errorf("siguen: %+v %v", g.Copy, err)
+		t.Errorf("they still apply: %+v %v", g.Copy, err)
 	}
 }
 
@@ -161,10 +161,10 @@ func TestCompartidos(t *testing.T) {
 	}
 	for k, v := range l.Shared() {
 		if n.Shared()[k] != v {
-			t.Errorf("%s: %s en el fichero, %s en uso", k, v, n.Shared()[k])
+			t.Errorf("%s: %s in the file, %s in use", k, v, n.Shared()[k])
 		}
 	}
-	for k, v := range map[string]string{SettingCPU: "[50,60]", SettingCede: "x", SettingOutputs: "366", "otro": "1"} {
+	for k, v := range map[string]string{SettingCPU: "[50,60]", SettingCede: "x", SettingOutputs: "366", "other": "1"} {
 		if m, err := n.Apply(map[string]string{k: v}); err == nil || m.Cleanup != n.Cleanup || m.Admission != n.Admission {
 			t.Errorf("%s=%s: %v", k, v, err)
 		}
@@ -174,17 +174,17 @@ func TestCompartidos(t *testing.T) {
 		t.Errorf("%v %+v", err, m.Admission)
 	}
 	if b, _ := os.ReadFile(Path("config.toml")); string(b) != string(before) {
-		t.Errorf("probar escribe:\n%s", b)
+		t.Errorf("trying it writes:\n%s", b)
 	}
 	// With a typo, or in a way it cannot change, it holds all the same and the file is not
 	// touched.
-	for _, x := range []string{"[esto no\n", "limpieza = { log_ttl_days = 7 }\n[admision]\ncpu_high = = 85\n", "admision = { cpu_high = 85, cpu_low = 65 }\n"} {
+	for _, x := range []string{"[not this\n", "limpieza = { log_ttl_days = 7 }\n[admision]\ncpu_high = = 85\n", "admision = { cpu_high = 85, cpu_low = 65 }\n"} {
 		os.WriteFile(Path("config.toml"), []byte(x), 0o600)
 		if m, err := n.Apply(map[string]string{SettingCPU: "[70,65]", SettingOutputs: "21"}); err == nil || m.Admission.CPUHigh != 70 || m.Cleanup.LogTTLDays != 21 {
 			t.Errorf("%v %+v", err, m)
 		}
 		if b, _ := os.ReadFile(Path("config.toml")); string(b) != x {
-			t.Errorf("%q queda\n%s", x, b)
+			t.Errorf("%q leaves\n%s", x, b)
 		}
 	}
 }

@@ -67,7 +67,7 @@ type Job struct {
 }
 
 // ByOrder is the reason for Here when the person asks for it.
-const ByOrder = "así lo pide --local o --host"
+const ByOrder = "--local or --host asks for it"
 
 type refusal struct {
 	until  time.Time
@@ -278,7 +278,7 @@ func (p *Plan) Evaluate(now time.Time) []*Job {
 // Try says what would happen now to a job, without queuing it (RF-09).
 func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string) {
 	if p.Paused {
-		return nil, 0, "la cola está en pausa"
+		return nil, 0, "the queue is paused"
 	}
 	taken := map[string]*Job{}
 	for _, c := range p.Queue {
@@ -321,13 +321,13 @@ func (p *Plan) Refuse(t *Job, no Refusal, now time.Time) {
 	t.Reserving, t.Granted, t.Machine = false, 0, ""
 }
 
-const justStarted = "trun acaba de arrancar y espera a lo que ya estaba en marcha"
+const justStarted = "trun has just started and waits for what was already running"
 
 func (p *Plan) next(now time.Time) *Job {
 	if p.Paused || p.Closed || p.StillMissing {
-		reason := "la cola está en pausa"
+		reason := "the queue is paused"
 		if p.Closed {
-			reason = "trun se está actualizando"
+			reason = "trun is being updated"
 		} else if p.StillMissing {
 			reason = justStarted
 		}
@@ -357,7 +357,7 @@ func (p *Plan) next(now time.Time) *Job {
 				p.Queue = slices.Delete(p.Queue, i, i+1)
 				d.m.lastAt = now
 			} else {
-				t.Reserving, t.Reason = true, "pide sitio a "+d.m.Name
+				t.Reserving, t.Reason = true, "asks for room on "+d.m.Name
 				t.Cause, t.roomReason, t.askedAt = Wait{Cause: CauseReply}, "", now
 			}
 			return t
@@ -484,9 +484,9 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 	switch {
 	case t.Recheck:
 		if f := t.Missing(yo); f != "" {
-			return nil, "aquí falta " + f, NoOther
+			return nil, "missing here: " + f, NoOther
 		}
-		return []*Machine{yo}, "se comprueba donde se lanzó", ""
+		return []*Machine{yo}, "it is checked where it was launched", ""
 	case t.Host != "":
 		ms = filter(p.Machines, func(m *Machine) bool { return m.Key == t.Host && t.Avoid[m.Key] == "" })
 	case t.Here != "":
@@ -496,13 +496,13 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 	}
 	all := ms
 	if len(all) == 0 && len(t.Avoid) > 0 {
-		return nil, "no queda otro equipo", NoOther
+		return nil, "there is no other machine left", NoOther
 	}
 	switch {
 	case len(all) == 0 && t.Host != "":
-		return nil, "ese equipo ya no está vinculado", NoCapable
+		return nil, "that machine is no longer linked", NoCapable
 	case len(all) == 0:
-		return nil, "no hay otro equipo y este trabajo no puede correr donde se lanza", NoFallback
+		return nil, "there is no other machine and this job cannot run where it is launched", NoFallback
 	}
 	ms = filter(all, func(m *Machine) bool { return lacks(m, t.Requires) == "" })
 	if len(ms) == 0 {
@@ -511,23 +511,23 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 			missing = lacks(m, t.Requires)
 		}
 		if t.Here != "" && t.Here != ByOrder {
-			return nil, "aquí falta " + missing + " y no puede salir: " + t.Here, NoCapable
+			return nil, "missing here: " + missing + " and it cannot leave: " + t.Here, NoCapable
 		}
-		return nil, "ningún equipo tiene " + missing, NoCapable
+		return nil, "no machine has " + missing, NoCapable
 	}
 	if t.Host != "" || t.Here != "" {
 		return ms, reason, ""
 	}
 	con := filter(ms, func(m *Machine) bool { return lacks(m, t.Tools) == "" })
 	if len(con) == 0 && len(t.Avoid) > 0 {
-		return nil, "ningún otro equipo tiene " + lacks(ms[0], t.Tools), NoOther
+		return nil, "no other machine has " + lacks(ms[0], t.Tools), NoOther
 	}
 	if len(con) == 0 {
 		missing := lacks(ms[0], t.Tools)
 		if t.Forbid {
-			return nil, "ningún equipo tiene " + missing, NoCapable
+			return nil, "no machine has " + missing, NoCapable
 		}
-		return []*Machine{yo}, "ningún equipo tiene " + missing, "" // it fails as it would without trun
+		return []*Machine{yo}, "no machine has " + missing, "" // it fails as it would without trun
 	}
 	if t.NotHere != "" && !t.Forbid {
 		others := filter(con, func(m *Machine) bool { return !m.Yo && m.NotTaking == "" && !m.SwitchedOff })
@@ -535,16 +535,16 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 		case len(others) > 0:
 			con = others
 		case len(t.Avoid) > 0:
-			return nil, "aquí tampoco está " + t.NotHere, NoOther
+			return nil, "not here either: " + t.NotHere, NoOther
 		default:
-			return []*Machine{yo}, "aquí falta " + t.NotHere, ""
+			return []*Machine{yo}, "missing here: " + t.NotHere, ""
 		}
 	}
 	if free := filter(con, func(m *Machine) bool { return t.mark(m, now) == nil }); len(free) > 0 {
 		return free, "", ""
 	}
 	if t.WasMissing {
-		return nil, "los demás equipos ya no podían con esto", NoOther
+		return nil, "the other machines could no longer do this", NoOther
 	}
 	return con[:1], "", "" // all marked: to the first one, and what it says counts
 }
@@ -571,10 +571,10 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 	if onlyMe && takers[0].SwitchedOff {
 		switch t.Here {
 		case "":
-			d.notice = "este equipo no recibe trabajos, pero ningún otro puede con este"
+			d.notice = "this machine takes no jobs, but no other one can do this"
 		case ByOrder:
 		default:
-			d.notice = "este equipo no recibe trabajos, pero este no puede salir de él: " + t.Here
+			d.notice = "this machine takes no jobs, but this one cannot leave it: " + t.Here
 		}
 	}
 
@@ -602,7 +602,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 			continue
 		}
 		if o := taken[m.Key]; o != nil {
-			d.reason = fmt.Sprintf("espera detrás de #%d", o.ID)
+			d.reason = fmt.Sprintf("it waits behind #%d", o.ID)
 			if d.waits = append(d.waits, m); o.Cause.Cause.inherited() {
 				d.setCause(o.Cause)
 			} else {
@@ -622,34 +622,34 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 	switch {
 	case t.Short && slices.ContainsFunc(ops, func(o option) bool { return o.m.Yo }):
 		e = ops[slices.IndexFunc(ops, func(o option) bool { return o.m.Yo })]
-		stays, why = true, "suele durar poco y aquí hay sitio"
+		stays, why = true, "it is usually short and there is room here"
 	case p.ToFreest:
 		for _, o := range ops[1:] {
 			if !o.only && (e.only || o.free > e.free) {
 				e = o
 			}
 		}
-		why = "el más libre"
+		why = "the most idle one"
 	default: // the first one that can give it everything; if not, the first one with something (R-2)
 		con := slices.IndexFunc(ops, func(o option) bool { return !o.only })
 		every := slices.IndexFunc(ops, func(o option) bool { return !o.only && o.free >= t.Requested })
-		if why = "el primero de tu lista con sitio"; every > con {
-			why = "el primero de tu lista con todos los núcleos que pide"
+		if why = "the first one of your list with room"; every > con {
+			why = "the first one of your list with all the cores it asks for"
 		}
 		if i := max(con, every); i >= 0 {
 			e = ops[i]
 		}
 	}
 	if e.m.Yo && now.Sub(e.m.lastAt) < p.U.Spacing {
-		return decision{reason: "separación entre admisiones", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // it is worth waiting for
+		return decision{reason: "spacing between admissions", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // it is worth waiting for
 	}
 	d.m, d.n, d.waits = e.m, min(t.Requested, e.free), nil
-	d.reason = fmt.Sprintf("%d de %d núcleos libres, CPU al %.0f %%", e.free, e.m.Budget, e.m.CPU)
+	d.reason = fmt.Sprintf("%d of %d cores free, CPU at %.0f %%", e.free, e.m.Budget, e.m.CPU)
 	if len(p.Machines) > 1 {
 		d.reason = why + ": " + d.reason
 	}
 	if e.only {
-		d.reason = fmt.Sprintf("CPU al %.0f %% sin trabajos de trun: se admite uno con 1 núcleo", e.m.CPU)
+		d.reason = fmt.Sprintf("CPU at %.0f %% without trun jobs: one is admitted with 1 core", e.m.CPU)
 	}
 	if reason != "" {
 		d.reason = reason
@@ -677,12 +677,12 @@ func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, taken map[strin
 		}
 		why := cmp.Or(t.Avoid[m.Key], m.NotTaking, t.Missing(m))
 		if so, ok := map[string]string{"macos": "macOS", "linux": "Linux", "windows": "Windows"}[why]; ok {
-			why = "no usa " + so
+			why = "it does not run " + so
 		} else if why != "" && why == t.Missing(m) && why != m.NotTaking {
-			why = "no tiene " + why
+			why = "it does not have " + why
 		}
 		if why == "" && m.SwitchedOff {
-			why = "no recibe trabajos"
+			why = "it takes no jobs"
 		}
 		if k := t.mark(m, now); why == "" && k != nil {
 			why = k.Reason
@@ -697,9 +697,9 @@ func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, taken map[strin
 			return h.why
 		}
 		if o := taken[m.Key]; o != nil {
-			return fmt.Sprintf("%s: lo espera antes #%d", m.Name, o.ID)
+			return fmt.Sprintf("%s: #%d is waiting for it first", m.Name, o.ID)
 		}
-		return m.Name + " no tenía sitio para todos los núcleos"
+		return m.Name + " had no room for all the cores"
 	}
 	return ""
 }
@@ -715,20 +715,20 @@ type room struct {
 
 func (p *Plan) roomFor(m *Machine, t *Job) room {
 	if o := occupies(m, t); o != nil {
-		c, what := occupiedCause(t, o), "del mismo proyecto"
+		c, what := occupiedCause(t, o), "of the same project"
 		if c == CauseFolder {
-			what = "de la misma carpeta"
+			what = "of the same folder"
 		}
-		return room{why: fmt.Sprintf("otro trabajo %s en %s%s", what, m.Name, number(o)), cause: waitFor(c, o), own: true}
+		return room{why: fmt.Sprintf("another job %s on %s%s", what, m.Name, number(o)), cause: waitFor(c, o), own: true}
 	}
 	used, present := m.InUse(), len(m.every()) > 0
 	switch {
 	case m.HeldBack && present:
-		return room{why: fmt.Sprintf("CPU frenada en %s (%.0f %%)", m.Name, m.CPU), cause: Wait{Cause: CauseCPU}}
+		return room{why: fmt.Sprintf("CPU held back on %s (%.0f %%)", m.Name, m.CPU), cause: Wait{Cause: CauseCPU}}
 	case m.HeldBack:
 		return room{free: 1, alone: true} // RF-17
 	case m.Budget-used < 1:
-		return room{why: fmt.Sprintf("sin núcleos libres en %s (%d de %d en uso)", m.Name, used, m.Budget), cause: waitFor(CauseCores, m.busiest())}
+		return room{why: fmt.Sprintf("no free cores on %s (%d of %d in use)", m.Name, used, m.Budget), cause: waitFor(CauseCores, m.busiest())}
 	}
 	return room{free: m.Budget - used}
 }
@@ -756,11 +756,11 @@ func (p *Plan) await(t *Job, ms []*Machine, now time.Time) decision {
 	for _, m := range ms {
 		why := m.NotTaking
 		if why == "" {
-			why = "«Usar» está apagado"
+			why = "\"Use\" is switched off"
 		}
 		ns = append(ns, fmt.Sprintf("%s (%s)", m.Name, why))
 	}
-	d := decision{reason: "espera a " + strings.Join(ns, " o a "), cause: Wait{Cause: CauseMachine}}
+	d := decision{reason: "waits for " + strings.Join(ns, " or "), cause: Wait{Cause: CauseMachine}}
 	if p.Waits > 0 && !t.OwnWait && now.Sub(t.noMachineSince) >= p.Waits {
 		d.end = NoReply
 		if t.Forbid && t.Host == "" {
@@ -805,19 +805,19 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 	yo := p.yo()
 	switch {
 	case p.Closed:
-		return Grant{Reason: "se está actualizando", Cause: Wait{Cause: CauseStopped}}
+		return Grant{Reason: "it is being updated", Cause: Wait{Cause: CauseStopped}}
 	case p.Paused:
-		return Grant{Reason: "la cola está en pausa", Cause: Wait{Cause: CauseStopped}}
+		return Grant{Reason: "the queue is paused", Cause: Wait{Cause: CauseStopped}}
 	case p.StillMissing:
 		return Grant{Reason: justStarted, Cause: Wait{Cause: CauseStopped}, Retry: true}
 	case yo.NotTaking != "":
 		return Grant{Reason: yo.NotTaking, Cause: Wait{Cause: CauseMachine}}
 	case yo.SwitchedOff && t.Host == "":
-		return Grant{Reason: "«Usar» está apagado", Cause: Wait{Cause: CauseMachine}}
+		return Grant{Reason: "\"Use\" is switched off", Cause: Wait{Cause: CauseMachine}}
 	}
 	for _, o := range p.Queue {
 		if o.waitsFor[yo.Key] {
-			return Grant{Reason: "tiene trabajos suyos esperando", Cause: waitFor(CauseTurn, o)}
+			return Grant{Reason: "it has jobs of its own waiting", Cause: waitFor(CauseTurn, o)}
 		}
 	}
 	h := p.roomFor(yo, t)
@@ -825,7 +825,7 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 		return Grant{Reason: h.why, Cause: h.cause}
 	}
 	if now.Sub(yo.lastAt) < p.U.Spacing {
-		return Grant{Reason: "separación entre admisiones", Cause: Wait{Cause: CausePause}, Retry: true}
+		return Grant{Reason: "spacing between admissions", Cause: Wait{Cause: CausePause}, Retry: true}
 	}
 	t.Granted, t.Machine = min(t.Requested, h.free), yo.Key
 	yo.jobs[t.key()], yo.lastAt = t, now

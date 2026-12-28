@@ -50,7 +50,7 @@ func (d *Daemon) readDismissed() {
 func (d *Daemon) saveDismissed() {
 	b, _ := json.Marshal(slices.Sorted(maps.Keys(d.dismissed)))
 	if err := config.WriteAtomic(dismissedPath(), b, 0o600); err != nil {
-		d.reg.Printf("no se pudieron guardar los avisos cerrados: %v", err)
+		d.reg.Printf("the dismissed notices could not be saved: %v", err)
 	}
 }
 
@@ -100,16 +100,16 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 			x := PanelNotice{ID: a.ID, Kind: kind, Peer: a.Peer, Union: a.Union}
 			switch kind {
 			case link.NoticeLinked:
-				x.TextLine, x.Detail = "Este equipo se ha vinculado con "+a.Who, "Lo has pedido desde allí, con tu cuenta."
+				x.TextLine, x.Detail = "This machine has been linked with "+a.Who, "You asked for it from there, with your account."
 			case link.NoticeRequest:
-				x.TextLine, x.Detail = a.Who+" quiere vincularse con este equipo", "Es de tu cuenta. Podría ejecutar trabajos aquí."
+				x.TextLine, x.Detail = a.Who+" wants to link with this machine", "It is from your account. It could run jobs here."
 			case link.NoticeUnlinked:
-				x.TextLine, x.Detail = "Han desvinculado este equipo", "Fue desde otro de los tuyos. Se queda solo, con sus ajustes."
+				x.TextLine, x.Detail = "This machine has been unlinked", "It was from another of yours. It stays on its own, with its settings."
 			}
 			putInto(x)
 		}
 	}
-	dependingOn(d.configError != "", PanelNotice{ID: "config", Kind: "config", TextLine: "config.toml tiene un error", Detail: "Siguen los ajustes que había. " + d.configError})
+	dependingOn(d.configError != "", PanelNotice{ID: "config", Kind: "config", TextLine: "config.toml has an error", Detail: "The previous settings still apply. " + d.configError})
 	others, respond := 0, 0
 	for _, m := range ms {
 		if m.Yo {
@@ -120,9 +120,9 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 			respond++
 		}
 		if c, ok := d.downPeers[m.Key]; ok && m.State == Down {
-			text, what, which := " se desconectó a mitad de un trabajo", "", ""
+			text, what, which := " disconnected halfway through a job", "", ""
 			if c.more > 1 {
-				text, what = fmt.Sprintf(" se desconectó a mitad de %d trabajos", c.more), "trun relanza los tests y los builds. Un script, no."
+				text, what = fmt.Sprintf(" disconnected halfway through %d jobs", c.more), "trun launches tests and builds again. A script, no."
 			} else {
 				what, which = d.whatWas(c, ms), fmt.Sprintf("%s/%d", c.de, c.id)
 			}
@@ -134,31 +134,31 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 		if m.Yo || m.State == Down {
 			continue
 		}
-		v := PanelNotice{ID: "version:" + m.Key, Kind: "version", Peer: m.Key, TextLine: m.Name + " tiene otra versión de trun", Detail: "No recibirá trabajos hasta que esté al día."}
+		v := PanelNotice{ID: "version:" + m.Key, Kind: "version", Peer: m.Key, TextLine: m.Name + " has another version of trun", Detail: "It will take no jobs until it is up to date."}
 		if f := d.updateFailures[m.Key]; f != "" {
-			v.Detail = "No se pudo actualizar: " + f
+			v.Detail = "Could not update: " + f
 		} else if d.updating[m.Key] {
-			v.Detail = "Actualizando. Se aplica cuando acabe lo que haya en marcha."
+			v.Detail = "Updating. It is applied when what is running finishes."
 		}
 		dependingOn(m.State == OtherVersion, v)
 	}
 	if time.Since(d.startup) > 20*time.Second || respond > 0 { // on starting there has been no time to connect yet
-		dependingOn(others > 0 && respond == 0, PanelNotice{ID: "nadie", Kind: "nadie", TextLine: "Ningún otro equipo responde", Detail: "Todo corre en este hasta que vuelvan."})
+		dependingOn(others > 0 && respond == 0, PanelNotice{ID: "nadie", Kind: "nadie", TextLine: "No other machine answers", Detail: "Everything runs on this one until they come back."})
 	}
 	for _, m := range ms {
 		if !m.Yo && m.State != Down && m.Network != "" {
 			dependingOn(m.Network == network.Tailscale && m.Notice != "" && m.State != OtherVersion, PanelNotice{ID: "tailscale:" + m.Key, Kind: "tailscale", Peer: m.Key,
-				TextLine: "Con " + m.Name + " se va por Tailscale", Detail: m.Notice})
+				TextLine: "Traffic with " + m.Name + " goes over Tailscale", Detail: m.Notice})
 		}
 	}
 	for _, m := range ms {
 		if m.State != Down {
-			who, where := m.Name, "ejecuta allí: "
+			who, where := m.Name, "run there: "
 			if m.Yo {
-				who, where = "trun", "ejecuta aquí: "
+				who, where = "trun", "run here: "
 			}
-			dependingOn(m.NoSession != "", PanelNotice{ID: "sesion:" + m.Key, Kind: "sesion", Peer: m.Key, TextLine: who + " se para al cerrar la sesión",
-				Detail: "Para que siga, " + where + m.NoSession, Order: m.NoSession})
+			dependingOn(m.NoSession != "", PanelNotice{ID: "sesion:" + m.Key, Kind: "sesion", Peer: m.Key, TextLine: who + " stops when the session closes",
+				Detail: "To keep it going, " + where + m.NoSession, Order: m.NoSession})
 		}
 	}
 	if len(d.dismissed) != before {
@@ -180,13 +180,13 @@ func (d *Daemon) whatWas(c drop, ms []MachineState) string {
 			}
 			for _, o := range ms {
 				if o.Key == l.Peer && l.State != "en_cola" {
-					return "trun lo ha relanzado en " + o.Name + "."
+					return "trun has launched it again on " + o.Name + "."
 				}
 			}
-			return "trun lo relanza en cuanto haya sitio."
+			return "trun launches it again as soon as there is room."
 		}
 	}
-	return "Mira cómo acabó."
+	return "Check how it ended."
 }
 
 func (d *Daemon) dismissNotice(id string) {

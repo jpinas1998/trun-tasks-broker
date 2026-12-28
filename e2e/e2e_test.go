@@ -27,7 +27,7 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
-	// On a machine without Go: scripts/probar-en.sh compiles here and takes it there ready made.
+	// On a machine without Go: scripts/test-on.sh compiles here and takes it there ready made.
 	if d := os.Getenv("TRUN_E2E_BIN"); d != "" {
 		binary = filepath.Join(d, "trun")
 		os.Exit(m.Run())
@@ -70,11 +70,11 @@ func newOne(t *testing.T, cfg string) *bench {
 	}
 	// Without Tailscale: the tests of a single machine open no port. With their own home folder:
 	// none touches the Claude Code of whoever runs them.
-	homeDir := filepath.Join(h, "casa")
+	homeDir := filepath.Join(h, "home")
 	if err := os.Mkdir(homeDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	b.env = append(b.env, "TRUN_HOME="+h, "HOME="+homeDir, "TRUN_TAILSCALE=/no/existe")
+	b.env = append(b.env, "TRUN_HOME="+h, "HOME="+homeDir, "TRUN_TAILSCALE=/not/there")
 	if !strings.Contains(cfg, "cpu_high") {
 		cfg = "[admision]\ncpu_high = 100\ncpu_low = 100\nadmit_spacing_s = 0\n" + cfg
 	}
@@ -178,7 +178,7 @@ func (b *bench) until(what string, max time.Duration, f func() bool) time.Durati
 	t0 := time.Now()
 	for !f() {
 		if time.Since(t0) > max {
-			b.t.Fatalf("%s: no ocurrió en %s", what, max)
+			b.t.Fatalf("%s: it did not happen in %s", what, max)
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
@@ -189,7 +189,7 @@ func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
 func pidOf(b *bench, f string) int {
 	var pid int
-	b.until("arranque de "+f, 10*time.Second, func() bool {
+	b.until("start-up of "+f, 10*time.Second, func() bool {
 		s, _ := os.ReadFile(filepath.Join(b.dir, f))
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(s)))
 		return pid > 0
@@ -201,7 +201,7 @@ func contains(t *testing.T, s string, parts ...string) {
 	t.Helper()
 	for _, p := range parts {
 		if !strings.Contains(s, p) {
-			t.Errorf("falta %q en:\n%s", p, s)
+			t.Errorf("%q is missing in:\n%s", p, s)
 		}
 	}
 }
@@ -212,28 +212,28 @@ func TestCA01Transparente(t *testing.T) {
 	py := []string{"python3", "-c", "import sys; print('x'); print('y', file=sys.stderr); sys.exit(3)"}
 	r, only := b.trun(py...), runCmd(exec.Command(py[0], py[1:]...))
 	if r.out != only.out || r.code != 3 {
-		t.Errorf("out=%q cod=%d, esperado %q y 3", r.out, r.code, only.out)
+		t.Errorf("out=%q code=%d, expected %q and 3", r.out, r.code, only.out)
 	}
 	if cleaned := regexp.MustCompile(`(?m)^\[trun\].*\n`).ReplaceAllString(r.err, ""); cleaned != only.err {
 		t.Errorf("stderr %q", cleaned)
 	}
 	contains(t, r.err, "[trun] ▶ #1 script", "[trun] ■ #1 exit 3")
 	if c := b.trun("sh", "-c", "kill -9 $$").code; c != 137 { // RF-02
-		t.Errorf("muerto por SIGKILL → %d, esperado 137", c)
+		t.Errorf("killed by SIGKILL → %d, expected 137", c)
 	}
-	if c := b.trun("no-existe-este-comando").code; c != 127 {
-		t.Errorf("comando inexistente → %d", c)
+	if c := b.trun("this-command-does-not-exist").code; c != 127 {
+		t.Errorf("command that does not exist → %d", c)
 	}
 	// stdout and stderr to the same place, interleaved and in order; and binary intact.
 	c := b.cmd("--quiet", "sh", "-c", `for i in 1 2 3 4 5 6 7 8 9; do echo o$i; echo e$i >&2; done; printf '\000\377\r\n'`)
 	o, _ := c.CombinedOutput()
 	if e := "o1\ne1\no2\ne2\no3\ne3\no4\ne4\no5\ne5\no6\ne6\no7\ne7\no8\ne8\no9\ne9\n\x00\xff\r\n"; string(o) != e {
-		t.Errorf("salida mezclada: %q", o)
+		t.Errorf("mixed output: %q", o)
 	}
 	c = b.cmd("--quiet", "cat")
 	c.Stdin = strings.NewReader(strings.Repeat("0123456789abcdef", 200000))
 	if r := runCmd(c); len(r.out) != 3200000 {
-		t.Errorf("por stdin entraron 3200000 bytes y salieron %d", len(r.out))
+		t.Errorf("3200000 bytes went in through stdin and %d came out", len(r.out))
 	}
 }
 
@@ -251,12 +251,12 @@ func TestCA03MismoRepo(t *testing.T) {
 	git("init", "-q", "api")
 	git("-C", "api", "commit", "-q", "--allow-empty", "-m", "x")
 	git("-C", "api", "worktree", "add", "-q", "../api-2")
-	git("init", "-q", "otro")
+	git("init", "-q", "other")
 	mark := func(n string) string {
-		return fmt.Sprintf("echo %s+ >> %s/orden; sleep 0.7; echo %s- >> %s/orden", n, b.dir, n, b.dir)
+		return fmt.Sprintf("echo %s+ >> %s/order; sleep 0.7; echo %s- >> %s/order", n, b.dir, n, b.dir)
 	}
 	var cs []*exec.Cmd
-	for _, x := range [][2]string{{"api", "a"}, {"api-2", "b"}, {"otro", "c"}} {
+	for _, x := range [][2]string{{"api", "a"}, {"api-2", "b"}, {"other", "c"}} {
 		c := b.en(x[0], "--cores", "1", "sh", "-c", mark(x[1]))
 		c.Start()
 		cs = append(cs, c)
@@ -265,16 +265,16 @@ func TestCA03MismoRepo(t *testing.T) {
 	for _, c := range cs {
 		c.Wait()
 	}
-	o, _ := os.ReadFile(filepath.Join(b.dir, "orden"))
+	o, _ := os.ReadFile(filepath.Join(b.dir, "order"))
 	s := strings.Join(strings.Fields(string(o)), " ")
 	// Who arrives first depends on the load of the machine; what is required is that a and b
 	// (same repo) do not overlap and that c (another repo) starts without waiting for either.
 	pos := func(x string) int { return strings.Index(s, x) }
 	if pos("a-") > pos("b+") && pos("b-") > pos("a+") {
-		t.Errorf("dos trabajos del mismo repo a la vez: %s", s)
+		t.Errorf("two jobs of the same repo at once: %s", s)
 	}
 	if len(strings.Fields(s)) != 6 || pos("c+") > min(pos("a-"), pos("b-")) {
-		t.Errorf("el otro repo esperó: %s", s)
+		t.Errorf("the other repo waited: %s", s)
 	}
 }
 
@@ -282,27 +282,27 @@ func TestCA04ClienteMuerto(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "presupuesto = 2\n")
 	// The job leaves a grandchild in another process group, which ignores SIGTERM.
-	b.write(filepath.Join(b.dir, "a", "hijo.py"), `import os,subprocess,time
-p=subprocess.Popen(["sh","-c","trap '' TERM; echo $$ > ../nieto; while :; do sleep 0.2; done"], process_group=0)
-open("../hijo","w").write(str(os.getpid()))
+	b.write(filepath.Join(b.dir, "a", "child.py"), `import os,subprocess,time
+p=subprocess.Popen(["sh","-c","trap '' TERM; echo $$ > ../grandchild; while :; do sleep 0.2; done"], process_group=0)
+open("../child","w").write(str(os.getpid()))
 time.sleep(60)`)
-	runs := b.en("a", "--cores", "2", "python3", "hijo.py")
+	runs := b.en("a", "--cores", "2", "python3", "child.py")
 	runs.Start()
-	child, grandchild := pidOf(b, "hijo"), pidOf(b, "nieto")
+	child, grandchild := pidOf(b, "child"), pidOf(b, "grandchild")
 	queue := b.en("b", "--cores", "2", "true")
 	queue.Start()
-	b.until("segundo en cola", 5*time.Second, func() bool { return len(b.state().Queue) == 1 })
+	b.until("second in the queue", 5*time.Second, func() bool { return len(b.state().Queue) == 1 })
 	queue.Process.Kill()
 	queue.Wait()
-	if d := b.until("cola vacía", 2*time.Second, func() bool { return len(b.state().Queue) == 0 }); d > 2*time.Second {
-		t.Errorf("tardó %s", d)
+	if d := b.until("empty queue", 2*time.Second, func() bool { return len(b.state().Queue) == 0 }); d > 2*time.Second {
+		t.Errorf("it took %s", d)
 	}
 	runs.Process.Kill()
 	runs.Wait()
-	d := b.until("núcleos libres", 2*time.Second, func() bool { return b.state().Machines[0].InUse == 0 })
-	t.Logf("núcleos liberados en %s", d.Round(time.Millisecond))
+	d := b.until("free cores", 2*time.Second, func() bool { return b.state().Machines[0].InUse == 0 })
+	t.Logf("cores freed in %s", d.Round(time.Millisecond))
 	if alive(child) || alive(grandchild) {
-		t.Errorf("siguen vivos: hijo=%v nieto=%v", alive(child), alive(grandchild))
+		t.Errorf("still alive: child=%v grandchild=%v", alive(child), alive(grandchild))
 	}
 }
 
@@ -310,8 +310,8 @@ time.sleep(60)`)
 func TestComandoIntacto(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
-	r := b.trun("sh", "-c", `echo "$0" '$HOME ${HOME} $$ %h \n'; [ $$ -gt 1 ] && echo "${VACIA:-sí}"`, "a b")
-	if r.out != "a b $HOME ${HOME} $$ %h \\n\nsí\n" && r.out != "a b $HOME ${HOME} $$ %h \n\nsí\n" {
+	r := b.trun("sh", "-c", `echo "$0" '$HOME ${HOME} $$ %h \n'; [ $$ -gt 1 ] && echo "${EMPTY:-yes}"`, "a b")
+	if r.out != "a b $HOME ${HOME} $$ %h \\n\nyes\n" && r.out != "a b $HOME ${HOME} $$ %h \n\nyes\n" {
 		t.Errorf("%q", r.out)
 	}
 }
@@ -321,15 +321,15 @@ func TestCA05Timeout(t *testing.T) {
 	b := newOne(t, "")
 	r := b.trun("--timeout", "1", "sh", "-c", "echo $$ > pid; sleep 60 & wait")
 	if r.code != 124 || r.d > 5*time.Second {
-		t.Errorf("cod=%d en %s", r.code, r.d)
+		t.Errorf("code=%d in %s", r.code, r.d)
 	}
 	if alive(pidOf(b, "pid")) {
-		t.Error("el proceso sigue vivo")
+		t.Error("the process is still alive")
 	}
 	// One that ignores SIGTERM dies by SIGKILL after 10 s.
 	r = b.trun("--timeout", "0.5", "sh", "-c", "trap '' TERM; echo $$ > duro; while :; do sleep 0.2; done")
 	if r.code != 124 || r.d < 9*time.Second || r.d > 14*time.Second || alive(pidOf(b, "duro")) {
-		t.Errorf("cod=%d en %s", r.code, r.d)
+		t.Errorf("code=%d in %s", r.code, r.d)
 	}
 }
 
@@ -339,18 +339,18 @@ func TestCA06MaxEspera(t *testing.T) {
 	o := b.en("a", "sleep", "30")
 	o.Start()
 	defer func() { o.Process.Signal(syscall.SIGTERM); o.Wait() }()
-	b.until("en marcha", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
+	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
 	r := runCmd(b.en("b", "--max-wait", "1", "true"))
 	if r.code != 75 || r.d < time.Second || r.d > 2500*time.Millisecond {
-		t.Errorf("cod=%d en %s", r.code, r.d)
+		t.Errorf("code=%d in %s", r.code, r.d)
 	}
-	contains(t, r.err, "⏳", "QUEUE_TIMEOUT", "sin núcleos libres", "#1 sleep a@")
+	contains(t, r.err, "⏳", "QUEUE_TIMEOUT", "no free cores", "#1 sleep a@")
 }
 
 func TestCA07Daemon(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "") // stopped: it starts it
-	if r := b.trun("echo", "hola"); r.out != "hola\n" || r.code != 0 || strings.Contains(r.err, "DAEMON_UNAVAILABLE") {
+	if r := b.trun("echo", "hello"); r.out != "hello\n" || r.code != 0 || strings.Contains(r.err, "DAEMON_UNAVAILABLE") {
 		t.Errorf("%+v", r)
 	}
 	// Broken: somebody has the lock and accepts connections, but does not answer.
@@ -362,12 +362,12 @@ func TestCA07Daemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := b.trun("sh", "-c", "echo hola; exit 4")
+	r := b.trun("sh", "-c", "echo hello; exit 4")
 	l.Close()
-	if r.out != "hola\n" || r.code != 4 || r.d > 8*time.Second {
+	if r.out != "hello\n" || r.code != 4 || r.d > 8*time.Second {
 		t.Errorf("%+v", r)
 	}
-	contains(t, r.err, "DAEMON_UNAVAILABLE", "sin cola")
+	contains(t, r.err, "DAEMON_UNAVAILABLE", "no queue")
 	if runtime.GOOS == "darwin" {
 		contains(t, r.err, "nice 10")
 	}
@@ -379,17 +379,17 @@ func TestReinicioDelDaemon(t *testing.T) {
 	b := newOne(t, "presupuesto = 2\n")
 	c := b.en("a", "--cores", "2", "sh", "-c", "sleep 8; exit 7")
 	c.Start()
-	b.until("en marcha", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
+	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
 	b.trun("status")
 	r := b.trun("status", "--json")
 	pid, _ := strconv.Atoi(regexp.MustCompile(`"pid": (\d+)`).FindStringSubmatch(r.out)[1])
 	syscall.Kill(pid, syscall.SIGKILL)
-	b.until("readopción", 8*time.Second, func() bool { e := b.state(); return len(e.Running) == 1 && e.Machines[0].InUse == 2 })
+	b.until("taking back", 8*time.Second, func() bool { e := b.state(); return len(e.Running) == 1 && e.Machines[0].InUse == 2 })
 	c.Wait()
 	if c.ProcessState.ExitCode() != 7 {
 		t.Errorf("exit %d", c.ProcessState.ExitCode())
 	}
-	b.until("cierre", 2*time.Second, func() bool { return len(b.state().Running) == 0 })
+	b.until("closing", 2*time.Second, func() bool { return len(b.state().Running) == 0 })
 	if e := b.state(); e.Recent[0].State != "fallido" || e.Recent[0].Exit != 7 {
 		t.Errorf("%+v", e.Recent)
 	}
@@ -400,33 +400,33 @@ func TestReinicioDelDaemon(t *testing.T) {
 func TestReinicioNoAdelanta(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "presupuesto = 4\n")
-	marks := filepath.Join(b.dir, "marcas")
+	marks := filepath.Join(b.dir, "marks")
 	script := func(n string, s int) string {
-		return fmt.Sprintf("echo entra %s >> %s; sleep %d; echo sale %s >> %s", n, marks, s, n, marks)
+		return fmt.Sprintf("echo enters %s >> %s; sleep %d; echo leaves %s >> %s", n, marks, s, n, marks)
 	}
-	one := b.en("a", "--cores", "1", "sh", "-c", script("uno", 5))
+	one := b.en("a", "--cores", "1", "sh", "-c", script("one", 5))
 	one.Start()
-	b.until("en marcha", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
-	two := b.en("a", "--cores", "1", "sh", "-c", script("dos", 0))
+	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
+	two := b.en("a", "--cores", "1", "sh", "-c", script("two", 0))
 	two.Start()
-	b.until("en cola", 5*time.Second, func() bool { return len(b.state().Queue) == 1 })
+	b.until("queued", 5*time.Second, func() bool { return len(b.state().Queue) == 1 })
 	b.shutDown()
 	b.trun("status")
 	one.Wait()
 	two.Wait()
-	if s, _ := os.ReadFile(marks); string(s) != "entra uno\nsale uno\nentra dos\nsale dos\n" {
-		t.Errorf("se han cruzado:\n%s", s)
+	if s, _ := os.ReadFile(marks); string(s) != "enters one\nleaves one\nenters two\nleaves two\n" {
+		t.Errorf("they overlapped:\n%s", s)
 	}
 
 	three := b.en("a", "sleep", "60")
 	three.Start()
-	b.until("corre", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
+	b.until("it runs", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
 	b.shutDown()
 	syscall.Kill(three.Process.Pid, syscall.SIGKILL)
 	three.Wait()
 	before := time.Now()
 	if r := b.trun("true"); r.code != 0 || time.Since(before) > 9*time.Second {
-		t.Errorf("tarda %s: %+v", time.Since(before), r)
+		t.Errorf("it takes %s: %+v", time.Since(before), r)
 	}
 }
 
@@ -437,7 +437,7 @@ func TestCA10Setup(t *testing.T) {
 	real := filepath.Join(b.dir, "real", "settings.json")
 	b.write(real, `{
   "model": "x",
-  "hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "otro <hook>"}]}]},
+  "hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "other <hook>"}]}]},
   "alpha": [1, 2]
 }`)
 	os.MkdirAll(cfg, 0o755)
@@ -456,24 +456,24 @@ func TestCA10Setup(t *testing.T) {
 	}
 	two, _ := os.ReadFile(real)
 	if string(one) != string(two) || strings.Count(string(two), "trun hook") != 1 {
-		t.Errorf("la segunda vez cambió algo:\n%s", two)
+		t.Errorf("the second time something changed:\n%s", two)
 	}
-	contains(t, string(two), `"otro <hook>"`, `"BASH_MAX_TIMEOUT_MS": "3600000"`)
+	contains(t, string(two), `"other <hook>"`, `"BASH_MAX_TIMEOUT_MS": "3600000"`)
 	if s := string(two); strings.Index(s, `"model"`) > strings.Index(s, `"alpha"`) {
-		t.Error("se perdió el orden de las claves")
+		t.Error("the order of the keys was lost")
 	}
 	if st, _ := os.Lstat(filepath.Join(cfg, "settings.json")); st.Mode()&os.ModeSymlink == 0 {
-		t.Error("se sustituyó el enlace simbólico")
+		t.Error("the symbolic link was replaced")
 	}
 	if c, _ := filepath.Glob(filepath.Join(cfg, "*.bak-trun-*")); len(c) != 1 {
-		t.Errorf("copias de seguridad: %v", c)
+		t.Errorf("backups: %v", c)
 	}
-	os.WriteFile(real, []byte("{roto"), 0o600)
+	os.WriteFile(real, []byte("{broken"), 0o600)
 	if r := runSetup(); r.code != 1 {
-		t.Error("con un settings.json roto debe avisar y no tocarlo")
+		t.Error("with a broken settings.json it must say so and not touch it")
 	}
-	if s, _ := os.ReadFile(real); string(s) != "{roto" {
-		t.Error("tocó un settings.json roto")
+	if s, _ := os.ReadFile(real); string(s) != "{broken" {
+		t.Error("it touched a broken settings.json")
 	}
 }
 
@@ -489,32 +489,32 @@ func TestCA17y18Resultados(t *testing.T) {
 	}
 	// A fake pytest that repeats real outputs: the result does not depend on having it
 	// installed.
-	b.write(filepath.Join(b.dir, "cero.txt"), outputOf("pytest_cero"))
-	b.write(filepath.Join(b.dir, "fallos.txt"), outputOf("pytest_fallos"))
-	b.write(filepath.Join(b.dir, "pytest"), "#!/bin/sh\ncase \"$*\" in *nada*) cat cero.txt; exit 5;; *) cat fallos.txt; exit 1;; esac\n")
-	r := b.trun("./pytest", "-k", "nada")
-	contains(t, r.err, "0 tests ejecutados", "NO_TESTS_COLLECTED")
+	b.write(filepath.Join(b.dir, "zero.txt"), outputOf("pytest_zero"))
+	b.write(filepath.Join(b.dir, "failures.txt"), outputOf("pytest_failures"))
+	b.write(filepath.Join(b.dir, "pytest"), "#!/bin/sh\ncase \"$*\" in *nothing*) cat zero.txt; exit 5;; *) cat failures.txt; exit 1;; esac\n")
+	r := b.trun("./pytest", "-k", "nothing")
+	contains(t, r.err, "0 tests run", "NO_TESTS_COLLECTED")
 	if r.code != 5 {
 		t.Errorf("cod=%d", r.code)
 	}
 	r = b.trun("./pytest", "-n", "auto")
-	contains(t, r.err, "2 aprobados · 2 fallidos · 1 omitido", "✖ test_a.py:7 · test_falla · assert -1 == 3", "./pytest -n 2")
+	contains(t, r.err, "2 passed · 2 failed · 1 skipped", "✖ test_a.py:7 · test_fails · assert -1 == 3", "./pytest -n 2")
 
 	r = b.trun("--json", "./pytest")
 	var phases []string
 	for _, l := range strings.Split(strings.TrimSpace(r.err), "\n") {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(l), &m); err != nil {
-			t.Errorf("no es JSON: %s", l)
+			t.Errorf("not JSON: %s", l)
 			continue
 		}
 		phases = append(phases, m["fase"].(string))
 	}
 	if !slices.Equal(phases, []string{"admision", "ejecucion", "resultado"}) {
-		t.Errorf("fases %v", phases)
+		t.Errorf("phases %v", phases)
 	}
-	if r.out != outputOf("pytest_fallos") {
-		t.Error("--json alteró la salida del comando")
+	if r.out != outputOf("pytest_failures") {
+		t.Error("--json changed the output of the command")
 	}
 }
 
@@ -528,9 +528,9 @@ func TestCA23Sobrecoste(t *testing.T) {
 		}
 	}
 	slices.Sort(ds)
-	t.Logf("trun true: mediana %s, p95 %s", ds[len(ds)/2].Round(time.Millisecond), ds[len(ds)*95/100].Round(time.Millisecond))
+	t.Logf("trun true: median %s, p95 %s", ds[len(ds)/2].Round(time.Millisecond), ds[len(ds)*95/100].Round(time.Millisecond))
 	if len(ds) != 100 || ds[50] > 150*time.Millisecond {
-		t.Errorf("%d correctas, mediana %s", len(ds), ds[len(ds)/2])
+		t.Errorf("%d correct, median %s", len(ds), ds[len(ds)/2])
 	}
 }
 
@@ -538,22 +538,22 @@ func TestTareasYAnidado(t *testing.T) { // RF-12 and RF-33
 	t.Parallel()
 	b := newOne(t, "presupuesto = 1\n")
 	b.write(filepath.Join(b.dir, ".trun.toml"), fmt.Sprintf(`
-[tarea.saluda]
-run = "echo hola {args} fin"
-descripcion = "Saluda"
-[tarea.doble]
-run = "echo uno && %s echo dos $TRUN_CORES"
+[tarea.greet]
+run = "echo hello {args} end"
+descripcion = "Greets"
+[tarea.double]
+run = "echo one && %s echo two $TRUN_CORES"
 `, binary))
-	r := runCmd(b.en("sub", "saluda", "a b", "--", "-x"))
-	if r.out != "hola a b -x fin\n" {
+	r := runCmd(b.en("sub", "greet", "a b", "--", "-x"))
+	if r.out != "hello a b -x end\n" {
 		t.Errorf("%q %s", r.out, r.err)
 	}
 	// With a single core, if the inner trun were queued it would never end.
-	r = b.trun("--timeout", "20", "doble")
-	if r.out != "uno\ndos 1\n" || r.code != 0 {
+	r = b.trun("--timeout", "20", "double")
+	if r.out != "one\ntwo 1\n" || r.code != 0 {
 		t.Errorf("%+v", r)
 	}
-	contains(t, b.trun("tasks").out, "saluda", "Saluda")
+	contains(t, b.trun("tasks").out, "greet", "Greets")
 }
 
 func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
@@ -562,41 +562,41 @@ func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 	b.write(filepath.Join(b.dir, "bin", "pytest"), "#!/bin/sh\n") // here it is only simulated
 	b.env = append(b.env, "PATH="+filepath.Join(b.dir, "bin")+":"+os.Getenv("PATH"))
 	b.trun("pause")
-	c := b.en("a", "sh", "-c", "echo corriendo; sleep 30")
+	c := b.en("a", "sh", "-c", "echo working; sleep 30")
 	c.Start()
-	b.until("en pausa", 5*time.Second, func() bool {
+	b.until("paused", 5*time.Second, func() bool {
 		e := b.state()
-		return len(e.Queue) == 1 && strings.Contains(e.Queue[0].Reason, "pausa")
+		return len(e.Queue) == 1 && strings.Contains(e.Queue[0].Reason, "paused")
 	})
 	b.trun("resume")
-	b.until("reanudada", 3*time.Second, func() bool { return len(b.state().Running) == 1 })
+	b.until("resumed", 3*time.Second, func() bool { return len(b.state().Running) == 1 })
 	d := b.en("b", "true")
 	d.Start()
 	e := b.en("c", "true")
 	time.Sleep(200 * time.Millisecond)
 	e.Start()
-	b.until("dos en cola", 5*time.Second, func() bool { return len(b.state().Queue) == 2 })
+	b.until("two queued", 5*time.Second, func() bool { return len(b.state().Queue) == 2 })
 	last := b.state().Queue[1].ID
 	b.trun("bump", strconv.Itoa(last))
 	if x := b.state().Queue[0].ID; x != last {
-		t.Errorf("bump: el primero es #%d", x)
+		t.Errorf("bump: the first one is #%d", x)
 	}
-	contains(t, b.trun("--dry-run", "pytest", "-n", "auto").err, "esperaría en cola", "pytest -n 1")
-	b.until("log", 3*time.Second, func() bool { return b.trun("logs", "1").out == "corriendo\n" })
+	contains(t, b.trun("--dry-run", "pytest", "-n", "auto").err, "it would wait in the queue", "pytest -n 1")
+	b.until("log", 3*time.Second, func() bool { return b.trun("logs", "1").out == "working\n" })
 	b.trun("cancel", "1")
 	c.Wait()
 	if x := c.ProcessState.ExitCode(); x != 143 {
-		t.Errorf("cancelado → %d", x)
+		t.Errorf("cancelled → %d", x)
 	}
 	d.Wait()
 	e.Wait()
 	if r := b.trun("config", "set", "admision.presupuesto", "3"); r.code != 0 {
 		t.Errorf("%+v", r)
 	}
-	contains(t, b.trun("status").out, "núcleos 0 de 3", "cancelado, exit 143")
+	contains(t, b.trun("status").out, "cores 0 of 3", "cancelled, exit 143")
 	contains(t, b.trun("stats").out, "REPO", "sh")
 	if r := b.trun("config", "set", "admision.cpu_high", "900"); r.code == 0 {
-		t.Error("aceptó un valor imposible")
+		t.Error("it accepted an impossible value")
 	}
 }
 
@@ -611,7 +611,7 @@ func TestSenales(t *testing.T) { // RF-10
 		c.Process.Signal(s)
 		c.Wait()
 		if c.ProcessState.ExitCode() != 128+int(s) || alive(pid) {
-			t.Errorf("%v → exit %d, vivo=%v", s, c.ProcessState.ExitCode(), alive(pid))
+			t.Errorf("%v → exit %d, alive=%v", s, c.ProcessState.ExitCode(), alive(pid))
 		}
 	}
 }
@@ -657,17 +657,17 @@ func TestSecretosFueraDeDisco(t *testing.T) { // RNF-12 and RNF-14
 	t.Parallel()
 	b := newOne(t, "")
 	one, two := strings.Repeat("ab", 8), strings.Repeat("cd", 8)
-	b.env = append(b.env, "OTRO_TOKEN="+two)
-	r := b.trun("API_KEY="+one, "sh", "-c", "env; echo $API_KEY $OTRO_TOKEN")
+	b.env = append(b.env, "OTHER_TOKEN="+two)
+	r := b.trun("API_KEY="+one, "sh", "-c", "env; echo $API_KEY $OTHER_TOKEN")
 	contains(t, r.out, one+" "+two)
 	b.trun("status")
 	filepath.WalkDir(b.home, func(p string, d os.DirEntry, _ error) error {
 		if st, err := os.Stat(p); err == nil && st.Mode().Perm()&0o077 != 0 && !strings.HasSuffix(p, "config.toml") && p != b.home {
-			t.Errorf("%s tiene permisos %v", p, st.Mode().Perm())
+			t.Errorf("%s has permissions %v", p, st.Mode().Perm())
 		}
 		s, _ := os.ReadFile(p)
 		if bytes.Contains(s, []byte(one)) || bytes.Contains(s, []byte(two)) {
-			t.Errorf("%s guarda un secreto", p)
+			t.Errorf("%s stores a secret", p)
 		}
 		return nil
 	})

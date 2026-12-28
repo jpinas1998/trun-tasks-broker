@@ -115,7 +115,7 @@ type execution struct {
 
 // Execute launches a command or a task and returns the exit code.
 func Execute(o Options, args []string) int {
-	e := &execution{o: o, s: NewOutput(o.JSON, o.Quiet), agent: strings.HasPrefix(origin(), "agente"), terminal: process.MyTerminal()}
+	e := &execution{o: o, s: NewOutput(o.JSON, o.Quiet), agent: strings.HasPrefix(origin(), "agent: "), terminal: process.MyTerminal()}
 	e.cwd, _ = os.Getwd()
 	var err error
 	if e.cfg, err = config.Load(); err != nil {
@@ -128,7 +128,7 @@ func Execute(o Options, args []string) int {
 	e.relaunched = history.Relaunch{Args: append(o.args(), args...), Cwd: e.cwd}
 	e.vars, e.argv = profile.Assignments(args)
 	if len(e.argv) == 0 {
-		fmt.Fprintln(os.Stderr, "trun: falta el comando")
+		fmt.Fprintln(os.Stderr, "trun: the command is missing")
 		return ExitUsage
 	}
 	rules := profile.Rules(e.cfg, e.projConfig)
@@ -214,7 +214,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 	}
 	vars, argv := profile.Assignments(argv)
 	if len(argv) == 0 {
-		fmt.Fprintf(os.Stderr, "trun: la tarea %q no tiene comando\n", name)
+		fmt.Fprintf(os.Stderr, "trun: task %q has no command\n", name)
 		return ExitUsage
 	}
 	e.vars, e.argv = append(e.vars, vars...), argv
@@ -336,9 +336,9 @@ func origin() string {
 	case launcher != "":
 		return launcher
 	case os.Getenv("CLAUDECODE") != "":
-		return "agente: Claude Code"
+		return "agent: Claude Code"
 	case os.Getenv("CODEX_SANDBOX") != "" || os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CODEX_CI") != "":
-		return "agente: Codex"
+		return "agent: Codex"
 	}
 	return "terminal"
 }
@@ -366,8 +366,8 @@ func (e *execution) environ(id, n int) []string {
 
 func (e *execution) dryRun() int {
 	if e.class.Name == profile.Interactive {
-		e.s.emit("simulacion", fields{"perfil": e.class.Name, "comando": e.argv, "motivo": "no pasa por la cola"}, false,
-			"interactivo: se ejecutaría ya en local, sin cola: %s", shell.Join(e.argv))
+		e.s.emit("simulacion", fields{"perfil": e.class.Name, "comando": e.argv, "motivo": "it does not go through the queue"}, false,
+			"interactive: it would run now, locally and without queueing: %s", shell.Join(e.argv))
 		return 0
 	}
 	if code := e.greet(); code != 0 {
@@ -378,14 +378,14 @@ func (e *execution) dryRun() int {
 		e.s.Error("DAEMON_UNAVAILABLE", err.Error())
 		return 1
 	}
-	mach, when := r.Machine, "arrancaría ya"
+	mach, when := r.Machine, "it would start now"
 	if mach == "" {
-		mach, when = "el primero que pueda", "esperaría en cola"
+		mach, when = "the first one that can", "it would wait in the queue"
 		if e.others == 0 {
 			mach = system.Name()
 		}
 	}
-	limit := "los de ese equipo"
+	limit := "those of that machine"
 	if r.Limit != nil {
 		limit = r.Limit.TextLine
 	}
@@ -393,15 +393,15 @@ func (e *execution) dryRun() int {
 	extra := ""
 	if e.others > 0 && e.ped.Here != "" {
 		if e.ped.Here != r.Reason {
-			extra = "\n       se queda  " + e.ped.Here
+			extra = "\n       stays     " + e.ped.Here
 		}
 		if e.staying.how != "" {
-			extra += "\n       declara   " + e.staying.how
+			extra += "\n       declare   " + e.staying.how
 		}
 	}
 	e.s.emit("simulacion", fields{"perfil": e.class.Name, "runner": e.class.Runner, "maquina": mach, "nucleos": r.Cores,
 		"limite_so": limit, "comando": cmd, "motivo": r.Reason, "admitido": r.Machine != "", "se_queda": e.staying.why, "declarar": e.staying.how}, false,
-		"simulación: %s\n       perfil    %s · %s\n       máquina   %s\n       núcleos   %d\n       límite    %s\n       comando   %s\n       motivo    %s%s",
+		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d\n       limit     %s\n       command   %s\n       reason    %s%s",
 		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), r.Reason, extra)
 	return 0
 }
@@ -433,7 +433,7 @@ func (e *execution) nested() int {
 func (e *execution) interactive() int {
 	if e.o.Host != "" && !strings.EqualFold(e.o.Host, system.Name()) {
 		if r, err := Ask(daemon.Msg{T: "hello", Host: e.o.Host}); err != nil || r.Away {
-			fmt.Fprintln(os.Stderr, "trun: un servidor de desarrollo o un modo watch no va a otro equipo")
+			fmt.Fprintln(os.Stderr, "trun: a development server or a watch mode does not go to another machine")
 			return ExitUsage
 		}
 	}
@@ -444,7 +444,7 @@ func (e *execution) interactive() int {
 	if runtime.GOOS != "darwin" { // a cgroup of 1 core would choke the server
 		l = system.Limit{TextLine: fmt.Sprintf("nice %d", e.cfg.SO.Nice), Prefix: []string{"nice", "-n", strconv.Itoa(e.cfg.SO.Nice)}}
 	}
-	e.s.phase("ejecucion", fields{"perfil": e.class.Name, "limite_so": l.TextLine}, "▶ interactivo · sin cola · %s", l.TextLine)
+	e.s.phase("ejecucion", fields{"perfil": e.class.Name, "limite_so": l.TextLine}, "▶ interactive · no queue · %s", l.TextLine)
 	signal.Reset()
 	if e.o.Timeout > 0 {
 		code, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
@@ -488,7 +488,7 @@ func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, wai
 		changedCh += " · " + m.Before
 	}
 	e.s.phase("ejecucion", fields{"id": m.ID, "perfil": e.class.Name, "maquina": m.Machine, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
-		"▶ #%d %s · %s · %s · %s · espera %s%s", m.ID, e.class.Name, m.Machine, text.Plural(m.Cores, "núcleo", "núcleos"), m.Limit.TextLine, text.Duration(waits), changedCh)
+		"▶ #%d %s · %s · %s · %s · waited %s%s", m.ID, e.class.Name, m.Machine, text.Plural(m.Cores, "core", "cores"), m.Limit.TextLine, text.Duration(waits), changedCh)
 
 	path := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
 	reg, shut := e.registry(path)
@@ -669,20 +669,20 @@ func (e *execution) digest(p *round) {
 	}
 	parts := []string{fmt.Sprintf("■ #%d exit %d", id, code), text.Duration(d), p.where()}
 	if state == "timeout" || state == "cancelado" || state == "cortado" {
-		parts = append(parts, state)
+		parts = append(parts, text.State(state))
 	}
 	if e.relaunchedFrom != "" && state != "cortado" {
-		parts = append(parts, "relanzado tras cortarse "+e.relaunchedFrom)
+		parts = append(parts, "launched again after being cut off on "+e.relaunchedFrom)
 	}
 	if r != nil {
 		c["tests"] = r
 		if r.Zero() {
-			parts = append(parts, "0 tests ejecutados")
+			parts = append(parts, "0 tests run")
 		} else {
-			parts = append(parts, text.Plural(r.OK, "aprobado", "aprobados"), text.Plural(r.Failed, "fallido", "fallidos"))
+			parts = append(parts, text.Plural(r.OK, "passed", "passed"), text.Plural(r.Failed, "failed", "failed"))
 		}
 		if r.Skipped > 0 || !r.Zero() {
-			parts = append(parts, text.Plural(r.Skipped, "omitido", "omitidos"))
+			parts = append(parts, text.Plural(r.Skipped, "skipped", "skipped"))
 		}
 	}
 	e.s.phase("resultado", c, "%s", strings.Join(parts, " · "))
@@ -697,14 +697,14 @@ func (e *execution) digest(p *round) {
 		return
 	}
 	if r.Zero() && state != "timeout" && state != "cancelado" {
-		e.s.Notice("NO_TESTS_COLLECTED", "el runner no ejecutó ningún test")
+		e.s.Notice("NO_TESTS_COLLECTED", "the runner did not run any test")
 	}
 	if e.s.JSON || e.s.Quiet {
 		return
 	}
 	for i, f := range r.Failures {
 		if i == 10 {
-			fmt.Fprintf(os.Stderr, "[trun]   … y %d más: trun logs %d\n", len(r.Failures)-10, id)
+			fmt.Fprintf(os.Stderr, "[trun]   … and %d more: trun logs %d\n", len(r.Failures)-10, id)
 			break
 		}
 		place := f.File
@@ -720,10 +720,10 @@ func (e *execution) digest(p *round) {
 func (e *execution) noDaemon() int {
 	switch {
 	case e.o.Host != "" && e.ped.Here == "":
-		e.s.Error("DAEMON_UNAVAILABLE", "sin trund no se puede mandar a "+e.o.Host)
+		e.s.Error("DAEMON_UNAVAILABLE", "without trund it cannot be sent to "+e.o.Host)
 		return ExitRetry
 	case e.ped.Forbid && e.ped.Here == "":
-		e.s.Error(plan.NoFallback, "sin trund no se puede mandar a otro equipo, y `vuelta_a_local = \"prohibir\"` no lo deja correr aquí")
+		e.s.Error(plan.NoFallback, "without trund it cannot be sent to another machine, and `vuelta_a_local = \"prohibir\"` does not let it run here")
 		return ExitRetry
 	}
 	if code := e.missingHere(); code != 0 {
@@ -749,7 +749,7 @@ func (e *execution) noDaemon() int {
 	}
 	t.Log = config.Path("logs", fmt.Sprintf("%d.log", t.ID))
 	e.s.phase("ejecucion", fields{"id": t.ID, "perfil": e.class.Name, "maquina": t.Machine, "nucleos": n, "limite_so": l.TextLine, "comando": t.CmdFinal},
-		"▶ #%d %s · %s · %s · %s · sin cola", t.ID, e.class.Name, t.Machine, text.Plural(n, "núcleo", "núcleos"), l.TextLine)
+		"▶ #%d %s · %s · %s · %s · no queue", t.ID, e.class.Name, t.Machine, text.Plural(n, "core", "cores"), l.TextLine)
 	reg, shut := e.registry(t.Log)
 	code, state := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), reg, nil, nil)
 	shut()

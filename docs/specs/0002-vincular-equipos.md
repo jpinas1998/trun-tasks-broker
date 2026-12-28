@@ -224,7 +224,7 @@ Menú:
 - `internal/vincular`: los pasos de R-4 a R-17, sin terminal ni HTTP. Los usan la CLI y el panel.
 - `internal/instalar`: el guion de `/instalar`. `internal/programas`: los programas por sistema en `~/.trun/bin/`, con la
   versión de cada uno. Un `Makefile` nuevo compila Mac (arm64) y Linux (amd64 y arm64), con número de versión y fecha del
-  commit (o la hora, si hay cambios sin commitear), y `make instalar` los deja ahí. El guion lleva la clave pública
+  commit (o la hora, si hay cambios sin commitear), y `make install` los deja ahí. El guion lleva la clave pública
   del equipo que lo sirve: así sabe el nuevo a quién aceptar sin preguntar (R-26).
 - `internal/cli/menu.go`: flechas y marcas sobre `golang.org/x/term`, que ya se usa. Ninguna dependencia nueva.
 - El router se reconoce por su dirección física: `scutil` en Mac y `/proc/net/arp` en Linux (comprobados los dos). Los
@@ -357,7 +357,7 @@ Como en «Diseño». Lo que no se ve en él:
 - `trund` lee el grupo antes de atender a nadie y habla con Tailscale después: arrancar sigue tardando lo mismo.
 - La marca «lo pide una persona» la pone la consola tras comprobar que hay terminal y ningún agente; `trund` rechaza sin
   ella vincular, contestar, deshacer, desvincular, actualizar y lo que borra o cambia algo en otros (`soloPersona`).
-- `scripts/probar-en.sh` compila aquí las pruebas y las ejecuta en otro equipo por SSH, sin instalar nada en él.
+- `scripts/test-on.sh` compila aquí las pruebas y las ejecuta en otro equipo por SSH, sin instalar nada en él.
 
 - El que se va cuenta antes lo que sabe del grupo, y en el primer contacto se manda el documento entero: así una baja no
   depende de que siga encendido quien la hizo.

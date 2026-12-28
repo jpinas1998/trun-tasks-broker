@@ -27,7 +27,17 @@ func Duration(d time.Duration) string {
 	return fmt.Sprintf("%d h %02d m", int(d.Hours()), int(d.Minutes())%60)
 }
 
-func Decimal(f float64) string { return strings.Replace(fmt.Sprintf("%.1f", f), ".", ",", 1) }
+func Decimal(f float64) string { return fmt.Sprintf("%.1f", f) }
+
+// State says in words how a job is or how it ended. What is stored and what travels between
+// machines keeps its own names.
+func State(s string) string {
+	if n := map[string]string{"fallido": "failed", "cancelado": "cancelled", "cortado": "cut off", "abandonado": "abandoned",
+		"en_cola": "queued", "copiando": "copying", "instalando": "installing", "ejecutando": "running"}[s]; n != "" {
+		return n
+	}
+	return s
+}
 
 func Plural(n int, one, many string) string {
 	if n == 1 {
@@ -120,7 +130,7 @@ func (r *LogFile) dump(b []byte) {
 	}
 	n, _ := io.WriteString(r.W, r.C.Redact(string(b)))
 	if r.written += int64(n); r.written > maxRegistry {
-		io.WriteString(r.W, "\n[trun] registro cortado: demasiada salida\n")
+		io.WriteString(r.W, "\n[trun] log cut off: too much output\n")
 	}
 }
 

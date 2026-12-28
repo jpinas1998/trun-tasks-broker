@@ -63,7 +63,7 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 	case SettingCPU:
 		var p []float64
 		if json.Unmarshal([]byte(value), &p) != nil || len(p) != 2 {
-			return nil, fmt.Errorf("los límites de CPU son dos números")
+			return nil, fmt.Errorf("the CPU limits are two numbers")
 		}
 		return [][2]string{{"admision.cpu_high", number(p[0])}, {"admision.cpu_low", number(p[1])}}, nil
 	case SettingAtOnce:
@@ -73,7 +73,7 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 	case SettingCede:
 		v, ok := policies[value]
 		if !ok {
-			return nil, fmt.Errorf("%q no es auto, discreto ni potencia", value)
+			return nil, fmt.Errorf("%q is not auto, discreto or potencia", value)
 		}
 		_, k := g.policy()
 		return [][2]string{{k, `"` + v + `"`}}, nil
@@ -82,7 +82,7 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 	case SettingCopies:
 		return [][2]string{{"limpieza.work_ttl_days", value}}, nil
 	}
-	return nil, fmt.Errorf("no existe el ajuste %q", setting)
+	return nil, fmt.Errorf("there is no setting %q", setting)
 }
 
 // Try says what the configuration in use looks like with those common settings, without storing
@@ -132,7 +132,7 @@ func (g Global) Apply(settings map[string]string) (Global, error) {
 	}
 	if b, e := os.ReadFile(Path(file)); e == nil {
 		if _, e = interpret(string(b), g); e == nil {
-			err = fmt.Errorf("no se ha podido cambiar %s: hazlo tú en el fichero", cs[0][0])
+			err = fmt.Errorf("%s could not be changed: do it yourself in the file", cs[0][0])
 		}
 	}
 	return n, err

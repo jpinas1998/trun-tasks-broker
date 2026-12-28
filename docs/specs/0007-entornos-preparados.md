@@ -249,7 +249,7 @@ Los `e2e` usan proyectos de ejemplo que repiten los casos de eco, caefy y voltia
 - **Cambia la 0003:** R-14 y R-15 (la receta y la limpieza), R-20 y R-21 (la marca es de un comando, y una receta rota evita tener una por cada uno). Al programar, esas reglas se acortan y
   apuntan aquí: ese documento ya no admite más texto.
 - **Cambia la 0004:** R-13, R-15 y R-25. Lo nuevo del panel necesita su lámina, y tu visto bueno, antes de programarlo.
-- **Documentación:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1 y 10.3) y `docs/casos.md` (tablas 2 y 3).
+- **Documentación:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1 y 10.3) y `docs/cases.md` (tablas 2 y 3).
 
 ## Preguntas abiertas
 
@@ -291,7 +291,7 @@ Ninguna.
   - Por qué: así están listos cuando haga falta. Con «Usar» apagado, no.
   - Otras opciones: B) solo en el primero de tu lista.
 - **D-12** (idea) ¿Preparar también el equipo donde se lanza, en un worktree nuevo? → Fuera.
-  - Por qué: ahí trun no escribe en tus carpetas. Está apuntado en `docs/casos.md`.
+  - Por qué: ahí trun no escribe en tus carpetas. Está apuntado en `docs/cases.md`.
   - Otras opciones: B) ofrecerlo con `trun recipe prepare` cuando lo pida una persona.
 - **D-13** (idea) ¿Mandar la puerta de calidad al otro equipo? → Fuera: es el siguiente paso.
   - Por qué: necesita el historial de git. En la simulación, con el resto de mejoras, la espera baja de 18 h a 10.

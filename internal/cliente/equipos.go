@@ -99,20 +99,20 @@ func Warn(notices []link.Notice) {
 
 // WhatToDo says how a notice is answered from the terminal.
 func WhatToDo(a link.Notice) string {
-	return map[string]string{link.NoticeRequest: "Escribe `trun` para contestar.",
-		link.NoticeLinked:   "Escribe `trun` para dejar de verlo o deshacerlo.",
-		link.NoticeUnlinked: "Escribe `trun` para dejar de verlo."}[a.Kind]
+	return map[string]string{link.NoticeRequest: "Type `trun` to answer.",
+		link.NoticeLinked:   "Type `trun` to dismiss it or undo it.",
+		link.NoticeUnlinked: "Type `trun` to dismiss it."}[a.Kind]
 }
 
 // NoticeText says in words what has happened.
 func NoticeText(a link.Notice) string {
 	switch a.Kind {
 	case link.NoticeRequest:
-		return fmt.Sprintf("«%s», de tu cuenta, quiere vincularse con este equipo.", a.Who)
+		return fmt.Sprintf("\"%s\", from your account, wants to link with this machine.", a.Who)
 	case link.NoticeLinked:
-		return fmt.Sprintf("«%s» vinculó este equipo con los suyos el %s.", a.Who, time.UnixMilli(a.When).Format("2/1 a las 15:04"))
+		return fmt.Sprintf("\"%s\" linked this machine with its own on %s.", a.Who, time.UnixMilli(a.When).Format("Jan 2 at 15:04"))
 	case link.NoticeUnlinked:
-		return "Desvincularon este equipo desde otro de los tuyos: se queda solo, con sus ajustes."
+		return "This machine was unlinked from another of yours: it stays on its own, with its settings."
 	}
 	return ""
 }

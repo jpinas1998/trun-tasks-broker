@@ -71,11 +71,11 @@ func TestCauseStopped(t *testing.T) {
 	p.Paused = true
 	p.Enqueue(x)
 	run(p, 0, 2)
-	p.Paused, n.NotTaking, n.Offline, c.NotTaking = false, "sin conexión", true, "tiene poco disco"
+	p.Paused, n.NotTaking, n.Offline, c.NotTaking = false, "offline", true, "it is low on disk"
 	x.Forbid = true
 	run(p, 2, 5)
 	same(t, "waited", x.Waited, Wait{Cause: CauseStopped, MS: 2000}, Wait{Cause: CauseMachine, MS: 3000})
-	same(t, "with room", x.WithRoom, Wait{Reason: "tiene poco disco", MS: 3000}) // the one that is offline does not count
+	same(t, "with room", x.WithRoom, Wait{Reason: "it is low on disk", MS: 3000}) // the one that is offline does not count
 }
 
 // 0005, CA-6 and CA-13: all at once and with room for everyone, only the pause is waited for.
@@ -106,7 +106,7 @@ func TestCauseFromAnotherMachine(t *testing.T) {
 	p.Enqueue(y)
 	p.Evaluate(t0)
 	p.Evaluate(t0.Add(2 * time.Second))
-	p.Refuse(y, Refusal{Reason: "nuc no contesta", Until: t0.Add(15 * time.Second)}, t0.Add(5*time.Second))
+	p.Refuse(y, Refusal{Reason: "nuc does not answer", Until: t0.Add(15 * time.Second)}, t0.Add(5*time.Second))
 	waits(t, p.Evaluate(t0.Add(5*time.Second)), 2)
 	if same(t, "no answer", y.Waited, Wait{Cause: CauseReply, MS: 5000}); y.Machine != "mac" {
 		t.Error(y.Machine)

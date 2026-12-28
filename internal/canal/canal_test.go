@@ -44,7 +44,7 @@ echo '{"BackendState":"Running","Self":{"ID":"yo","UserID":1,"TailscaleIPs":["12
 		Who: func(context.Context, string) (network.PeerNode, error) {
 			return network.PeerNode{ID: "n", Name: "mesa"}, who
 		},
-		Install: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "guion") })}
+		Install: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "script") })}
 	l, err := net.Listen("tcp", ":0") // both networks, as with linked machines
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestIdentidad(t *testing.T) {
 		t.Errorf("%v %v %v", a.Key, b, err)
 	}
 	if st, _ := os.Stat(r); st.Mode().Perm() != 0o600 {
-		t.Errorf("permisos %v", st.Mode())
+		t.Errorf("permissions %v", st.Mode())
 	}
 }
 
@@ -99,13 +99,13 @@ func TestVinculadosHablan(t *testing.T) {
 func TestImpostor(t *testing.T) {
 	yo, other := identity(t), identity(t)
 	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
-	if _, err := yo.MarkIt(context.Background(), []string{b.wifi()}, other.Key); err == nil || !strings.Contains(err.Error(), "otra clave") {
+	if _, err := yo.MarkIt(context.Background(), []string{b.wifi()}, other.Key); err == nil || !strings.Contains(err.Error(), "another key") {
 		t.Errorf("%v", err)
 	}
 	select {
 	case e := <-b.arrive:
 		if n, err := e.Read(make([]byte, 8)); n > 0 || err == nil {
-			t.Error("el impostor recibió algo")
+			t.Error("the impostor received something")
 		}
 	case <-time.After(300 * time.Millisecond):
 	}
@@ -118,14 +118,14 @@ func TestDesconocido(t *testing.T) {
 	e, err := yo.MarkIt(context.Background(), []string{b.wifi()}, b.s.ID.Key)
 	if err == nil {
 		if err = e.Receive(&struct{}{}, time.Second); err == nil {
-			t.Error("le contestó")
+			t.Error("it was answered")
 		}
 	}
 	// Not by asking as a first contact over the Wi-Fi, nor without saying what it comes for.
 	for _, protos := range [][]string{{newProto}, nil, {"h2"}} {
 		c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: protos})
 		if err == nil {
-			t.Errorf("%v: le enseñó su certificado", protos)
+			t.Errorf("%v: it was shown the certificate", protos)
 			c.Close()
 		}
 	}
@@ -133,12 +133,12 @@ func TestDesconocido(t *testing.T) {
 	c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{protocol}, Certificates: []tls.Certificate{yo.cert}})
 	if err == nil {
 		if x := c.ConnectionState().PeerCertificates[0]; x.Subject.String() != "" || len(x.DNSNames) > 0 {
-			t.Errorf("certificado con nombre: %v", x.Subject)
+			t.Errorf("certificate with a name: %v", x.Subject)
 		}
 		c.Close()
 	}
 	if len(b.arrive) > 0 {
-		t.Error("llegó al programa")
+		t.Error("it reached the program")
 	}
 }
 
@@ -154,14 +154,14 @@ func TestPrimerContacto(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 	if _, err := yo.DialNew(context.Background(), b.wifi()); err == nil {
-		t.Error("por la wifi")
+		t.Error("over the Wi-Fi")
 	}
-	b = open(t, nil, errors.New("es de otra cuenta"))
+	b = open(t, nil, errors.New("it is from another account"))
 	if _, err := yo.DialNew(context.Background(), b.ts()); err == nil {
-		t.Error("de otra cuenta")
+		t.Error("from another Tailscale account")
 	}
 	if len(b.arrive) > 0 {
-		t.Error("llegó al programa")
+		t.Error("it reached the program")
 	}
 }
 
@@ -178,7 +178,7 @@ func TestDeBaja(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 	if !b.s.ID.config().SessionTicketsDisabled {
-		t.Error("con tiques de sesión podría volver sin comprobar la clave")
+		t.Error("with session tickets it could come back without checking the key")
 	}
 }
 
@@ -195,15 +195,15 @@ func TestInstalador(t *testing.T) {
 		s, _ := io.ReadAll(r.Body)
 		return string(s)
 	}
-	if s := read(b.ts()); s != "guion" {
-		t.Errorf("por Tailscale: %q", s)
+	if s := read(b.ts()); s != "script" {
+		t.Errorf("over Tailscale: %q", s)
 	}
 	if s := read(b.wifi()); s != "" {
-		t.Errorf("por la wifi: %q", s)
+		t.Errorf("over the Wi-Fi: %q", s)
 	}
-	b = open(t, nil, errors.New("otra cuenta"))
+	b = open(t, nil, errors.New("another Tailscale account"))
 	if s := read(b.ts()); s != "" {
-		t.Errorf("otra cuenta: %q", s)
+		t.Errorf("another account: %q", s)
 	}
 }
 
@@ -225,11 +225,11 @@ func TestVivo(t *testing.T) {
 	if err != nil || string(s) != long {
 		t.Errorf("%d bytes, %v", len(s), err)
 	}
-	io.WriteString(z, "vuelta")
+	io.WriteString(z, "back")
 	z.Close()
 	s, err = io.ReadAll(a)
-	if string(s) != "vuelta" || !errors.Is(err, ErrCut) {
-		t.Errorf("%q %v: un corte no puede parecer un final", s, err)
+	if string(s) != "back" || !errors.Is(err, ErrCut) {
+		t.Errorf("%q %v: a cut-off cannot look like an end", s, err)
 	}
 }
 
@@ -239,7 +239,7 @@ func TestEscuchar(t *testing.T) {
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	d := l.Addr().String()
 	if err := b.s.Listen([]string{d}); err == nil {
-		t.Error("el puerto está ocupado y no lo dice")
+		t.Error("the port is taken and it does not say so")
 	}
 	l.Close()
 	if err := b.s.Listen([]string{d}); err != nil {
@@ -252,6 +252,6 @@ func TestEscuchar(t *testing.T) {
 	c.Close()
 	_ = b.s.Listen(nil)
 	if _, err := net.Dial("tcp", d); err == nil {
-		t.Error("sigue escuchando")
+		t.Error("it is still listening")
 	}
 }

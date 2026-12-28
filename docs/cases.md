@@ -1,0 +1,93 @@
+# Map of cases: what goes to another machine and what travels
+
+To see at a glance what trun does with each kind of command, and to note down what it cannot solve yet. The rules are in
+`docs/specs/0003-trabajos-en-otros-equipos.md`; if something does not match, they win. Table 1 is checked by
+`go test -count=1 ./internal/perfil -run TestMapOfCases`: if trun changes its answer, the test fails.
+
+## 1. By kind of command
+
+"Wherever there is room" is any machine; "here" is the machine where it is launched, with the reason. The output and the
+exit code always come back; the last column says which files come back too.
+
+| Command | Kind | Where it runs | Files that come back |
+|---|---|---|---|
+| `npx vitest run` | test | wherever there is room | none |
+| `npm test` | test | wherever there is room | none |
+| `npx jest` | test | wherever there is room | none |
+| `pytest -n auto` | test | wherever there is room | none |
+| `flutter test` | test | wherever there is room | none |
+| `venv/bin/python manage.py test` | test | wherever there is room | none |
+| `npx playwright test` | test | wherever there is room | none |
+| `npx vitest run --coverage` | test | wherever there is room | `coverage/` |
+| `pytest --junitxml=report.xml` | test | wherever there is room | `report.xml` |
+| `npx vitest run -u` | test | here: it rewrites files of the project | none |
+| `npx vitest run --changed` | test | here: it looks at the git history | none |
+| `npx vitest run --config /tmp/other.mjs` | test | here: it names a path outside the project | none |
+| `npx vitest watch` | interactivo | here: it stays waiting for changes | none |
+| `npm run dev` | interactivo | here: it is a development server | none |
+| `npx next build` | build | wherever there is room | `.next` |
+| `npx vite build` | build | wherever there is room | `dist` |
+| `npx tsc --noEmit` | build | wherever there is room | none |
+| `npx vue-tsc --noEmit` | build | wherever there is room | none |
+| `npx tsc` | build | here: trun does not know which files it leaves | none |
+| `flutter build web` | build | here: trun does not know which files it leaves | none |
+| `npx eslint src` | script | here: trun does not know which files it leaves | none |
+| `npx eslint --fix src` | script | here: it rewrites files of the project | none |
+| `go test ./...` | script | here: trun does not know which files it leaves | none |
+| `make test` | script | here: trun does not know which files it leaves | none |
+| `node scripts/task.mjs` | script | here: trun does not know which files it leaves | none |
+| `bash scripts/gate.sh` | script | here: trun does not know which files it leaves | none |
+| `bash /tmp/loose.sh` | script | here: it names a path outside the project | none |
+
+- A script run with `npm run`, `pnpm` or `yarn` counts as the commands it has inside: a single one that trun does not
+  know is enough for it to stay.
+- "Trun does not know which files it leaves" is fixed by declaring it in the project's `.trun.toml`:
+  `salidas = ["dist"]`, or `salidas = []` if it leaves nothing.
+- Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
+
+## 2. What travels with the job
+
+| What | Does it travel? | What to do if it is needed | Rule |
+|---|---|---|---|
+| Uncommitted code and new files | yes, as they are on disk | nothing | R-10 |
+| Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `salidas` | R-8, R-11 |
+| What git ignores | no | `incluir` in `[copia]` | R-13 |
+| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves and the summary says so if it fails | `incluir` in `[copia]` | R-9, R-13 |
+| Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copia]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
+| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there with the lockfile or `requirements*.txt`, and the Python environment is called as in the command | `instalar` in `[dependencias]` | R-14 |
+| Caches in `node_modules/.cache` | no | the command should not depend on them | R-12 |
+| Programs (node, flutter, docker…) | no: it goes to a machine that has them | install them there | R-3, R-21 |
+| Data on standard input | no: the job stays | `< /dev/null` if the command does not read it | R-8 |
+| Submodules or another repository inside | no: the job stays | nothing | R-8 |
+| Database and servers on `localhost` | no, and trun does not detect it | if a variable says so, put it in `se_quedan` in `~/.trun/config.toml` (in voltia, `TEST_USE_POSTGRES`); if not, `--local --reason "…"` | R-8, RF-08 |
+| Playwright browsers | no, and trun does not detect it: if they are missing, it fails there and is repeated here | install them there | R-20 |
+
+## 3. If it goes wrong there
+
+| What happens | What trun does | Rule |
+|---|---|---|
+| A program is missing or the dependencies do not install | it goes to the next machine and that one is marked for the project | R-21 |
+| A test or a build fails there for the first time | it is repeated here and what comes out here counts | R-20 |
+| It fails there and passes here | that machine stops taking that runner of the project, for 24 hours at most | R-20 |
+| The runner does not even start there, or it is Playwright | it stops taking only that command | R-20 |
+| The connection is cut off | a test or a build is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
+
+## 4. Noted down: not solved yet
+
+Measured on 26/12/2026 over 1,114 jobs launched on the Ubuntu machine. The hours are CPU hours.
+
+| Case | Jobs | Hours | What happens today | What is missing |
+|---|---|---|---|---|
+| Whole script from outside the project | 183 | 31.9 | it stays, with whatever it has inside | that agents put `trun` before each command inside (global instructions since 26/12) |
+| Quality gate (`harness gate feature`) | 20 | 11.8 | it stays, and it must: tried on the Mac, `ratchets` and `duplication-diff` come out green without comparing with `main`. Launched from another script, the hook does not see it and it runs without a turn | that the harness launches each heavy step with trun, instead of the whole gate |
+| Playwright of multitienda | 90 | 3.8 | it is launched with `--local`: on the Mac 21 pages out of 1,102 fail, 10 because of the macOS keyboard. The voltia one already leaves | study the other 11 and move the ones that depend on the machine to another command |
+| Job launched from a script read on standard input | 19 | 1.2 | it stays: it looks as if it receives data | decide whether trun can tell them apart; today, `< /dev/null` |
+| Newly created folder, without dependencies | 1 | 0 | if it falls here, it fails: trun only installs dependencies on the other machines | decide whether trun says they are missing |
+| ESLint and type checking with a script of its own | 8 | 0.3 | it stays: it is not known what it leaves | ESLint without `--fix` could be a known case of R-9 |
+
+## 5. How to add a case
+
+1. `trun --dry-run <command>` says where it would go and why. The reason of those already launched is in the panel's
+   history.
+2. If it is not in table 1, it is noted down in table 4 with its weight: that way what frees up the most is decided first.
+3. Once solved, first the rule (0003 and `docs/SPEC.md`), then the code, and the row moves to table 1.

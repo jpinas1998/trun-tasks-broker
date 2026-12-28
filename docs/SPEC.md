@@ -511,7 +511,7 @@ La CLI, el panel, `trun top` y el icono de la barra son clientes de la API de `t
 | `trun config [get\|set]` | Ver o cambiar la configuración en caliente. | RF-23 |
 | `trun hook` | Hook PreToolUse (lee JSON por stdin). | RF-58 |
 | `trun panel` | Abre el panel en el navegador. | P-01 |
-| `trun instalar --desde <carpeta>` | Pone trun en este equipo desde una carpeta con sus programas; lo usan `make instalar` y la línea de instalación. | RF-89 |
+| `trun install --from <folder>` | Pone trun en este equipo desde una carpeta con sus programas; lo usan `make install` y la línea de instalación. | RF-89 |
 | `trun --version`, `trun --help` | Versión y ayuda. | — |
 | `trun provision`, `trun update`, `trun completion` | v2. | RF-81, RF-82 |
 

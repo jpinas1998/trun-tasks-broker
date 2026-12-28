@@ -72,7 +72,7 @@ func (d *Daemon) digestsArrive(key string, r digests) {
 		}
 	}
 	if err := d.hist.Receive(key, r.Jobs); err != nil {
-		d.reg.Printf("no se pudo guardar lo que han terminado los demás: %v", err)
+		d.reg.Printf("what the others have finished could not be saved: %v", err)
 		return
 	}
 	d.mu.Lock()
@@ -88,7 +88,7 @@ func (d *Daemon) digestsArrive(key string, r digests) {
 func (d *Daemon) leavesGroup() {
 	if d.hist != nil {
 		if err := d.hist.ForgetPeers(); err != nil {
-			d.reg.Printf("no se pudo borrar el historial de los demás: %v", err)
+			d.reg.Printf("the others' history could not be deleted: %v", err)
 		}
 	}
 	d.mu.Lock()
@@ -131,7 +131,7 @@ func (d *Daemon) saveSeen() {
 	}
 	b, _ := json.Marshal(vs)
 	if err := config.WriteAtomic(seenPath(), b, 0o600); err != nil {
-		d.reg.Printf("no se pudo guardar lo último que se sabe de los demás: %v", err)
+		d.reg.Printf("the last thing known about the others could not be saved: %v", err)
 	}
 }
 

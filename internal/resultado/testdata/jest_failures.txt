@@ -1,17 +1,17 @@
 FAIL ./a.test.js
-  ● sumas › mal
+  ● sums › bad
 
     expect(received).toBe(expected) // Object.is equality
 
     Expected: 3
     Received: 2
 
-      2 |   test('bien', () => { expect(1 + 1).toBe(2) })
-      3 |   test('mal', () => {
+      2 |   test('good', () => { expect(1 + 1).toBe(2) })
+      3 |   test('bad', () => {
     > 4 |     expect(1 + 1).toBe(3)
         |                   ^
       5 |   })
-      6 |   test.skip('omitido', () => {})
+      6 |   test.skip('skipped', () => {})
       7 | })
 
       at Object.toBe (a.test.js:4:19)

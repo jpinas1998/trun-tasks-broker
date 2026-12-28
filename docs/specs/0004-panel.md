@@ -260,7 +260,7 @@ Estados que no tienen lámina. Cada uno se enseña a la persona, en captura, ant
 ## Plan de pruebas
 
 Las del navegador (`e2e/navegador*_test.go`) abren las pantallas en un Chrome de verdad; sin ninguno instalado, se
-saltan. `TRUN_CAPTURAS=carpeta` deja una imagen de cada una.
+saltan. `TRUN_SCREENSHOTS=carpeta` deja una imagen de cada una.
 
 | CA | Prueba |
 |---|---|

@@ -14,7 +14,7 @@ Espera turno si no hay sitio, elige el equipo, y devuelve la misma salida y el m
 En el primer equipo (hace falta Go):
 
 ```
-make instalar
+make install
 ```
 
 Deja `trun` en `~/.local/bin`, su servicio en marcha y el aviso para Claude Code. `trun doctor` revisa que todo esté bien.

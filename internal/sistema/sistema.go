@@ -78,7 +78,7 @@ func Limiting(so config.SO, cpuNow float64, cores, id int) Limit {
 		background := Limit{"taskpolicy -b", []string{"/usr/sbin/taskpolicy", "-b"}}
 		switch so.MacPolicy {
 		case "none":
-			return Limit{TextLine: "sin límite"}
+			return Limit{TextLine: "no limit"}
 		case "nice":
 			return low
 		case "background":
@@ -91,7 +91,7 @@ func Limiting(so config.SO, cpuNow float64, cores, id int) Limit {
 	}
 	switch so.LinuxPolicy {
 	case "none":
-		return Limit{TextLine: "sin límite"}
+		return Limit{TextLine: "no limit"}
 	case "nice":
 		return low
 	}

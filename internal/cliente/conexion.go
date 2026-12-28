@@ -41,7 +41,7 @@ func (c *Connection) Receive() (daemon.Msg, error) {
 		if err := c.s.Err(); err != nil {
 			return m, err
 		}
-		return m, errors.New("trund cerró la conexión")
+		return m, errors.New("trund closed the connection")
 	}
 	err := json.Unmarshal(c.s.Bytes(), &m)
 	if m.T == "noted" {

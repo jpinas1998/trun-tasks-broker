@@ -28,20 +28,20 @@ import (
 )
 
 // Instructions is the block for CLAUDE.md and AGENTS.md (RF-61).
-const Instructions = `## Trabajos pesados: usa trun
+const Instructions = `## Heavy jobs: use trun
 
-En esta máquina los tests, builds y scripts pesados se lanzan con ` + "`trun`" + ` delante:
-` + "`trun pytest -n auto`, `trun npm test`, `trun next build`" + `. Espera turno, ajusta los workers y
-devuelve la misma salida y el mismo exit code.
+On this machine heavy tests, builds and scripts are launched with ` + "`trun`" + ` in front:
+` + "`trun pytest -n auto`, `trun npm test`, `trun next build`" + `. It waits its turn, adjusts the workers and
+returns the same output and the same exit code.
 
-- Puede tardar en empezar si hay cola: usa un timeout amplio (15 minutos o más).
-- No añadas ` + "`--local` ni `--host`" + `: trun elige el equipo que tiene sitio. ` + "`--local`" + ` es solo para lo que necesita algo de
-  este equipo, como un servidor en marcha, y hay que decirlo: ` + "`trun --local --reason \"usa localhost:3000\" …`" + `.
-- En tus scripts, pon ` + "`trun`" + ` delante de cada comando pesado, no del script entero.
-- Exit 75: no llegó a ejecutarse (cola agotada o ningún equipo disponible); lee el motivo antes de reintentar.
-- Exit 76: se cortó a mitad en otro equipo y no se sabe si terminó; compruébalo antes de repetirlo.
-- La línea ` + "`[trun] ■`" + ` del final resume el resultado y los fallos con su fichero y línea.
-- No lo uses para servidores de desarrollo ni modos watch.
+- It may take a while to start if there is a queue: use a generous timeout (15 minutes or more).
+- Do not add ` + "`--local` ni `--host`" + `: trun chooses the machine with room. ` + "`--local`" + ` is only for what needs something on
+  this machine, such as a running server, and it has to be said: ` + "`trun --local --reason \"uses localhost:3000\" …`" + `.
+- In your scripts, put ` + "`trun`" + ` before each heavy command, not before the whole script.
+- Exit 75: it never ran (queue timed out or no machine available); read the reason before retrying.
+- Exit 76: it was cut off halfway on another machine and it is not known whether it finished; check before repeating it.
+- The ` + "`[trun] ■`" + ` line at the end sums up the result and the failures with their file and line.
+- Do not use it for development servers or watch modes.
 `
 
 func Setup(args []string, _ bool) int {
@@ -53,7 +53,7 @@ func Setup(args []string, _ bool) int {
 		case "--timeouts":
 			timeouts = true
 		default:
-			fmt.Fprintf(os.Stderr, "trun: opción desconocida de setup: %s\n", a)
+			fmt.Fprintf(os.Stderr, "trun: unknown setup option: %s\n", a)
 			return client.ExitUsage
 		}
 	}
@@ -74,24 +74,24 @@ func Setup(args []string, _ bool) int {
 			fmt.Printf("✔ %s: %s\n", what, d)
 		}
 	}
-	step("Configuración", createConfig)
-	step("Servicio", func() (string, error) { return service(exe) })
+	step("Configuration", createConfig)
+	step("Service", func() (string, error) { return service(exe) })
 	if runtime.GOOS == "linux" {
-		step("Sin sesión abierta", followNoSession)
+		step("Without an open session", followNoSession)
 	}
 	if withHook {
 		for _, c := range claudeFolders(os.Environ(), true) {
-			step("Hook de Claude Code", func() (string, error) { return PutHook(filepath.Join(c, settings), exe+" hook", timeouts) })
+			step("Claude Code hook", func() (string, error) { return PutHook(filepath.Join(c, settings), exe+" hook", timeouts) })
 		}
 	}
-	step("Instrucciones para agentes", func() (string, error) {
+	step("Instructions for agents", func() (string, error) {
 		r := config.Path("AGENTS.md")
-		return "cópialas de " + r + " a tu CLAUDE.md y a tu AGENTS.md", os.WriteFile(r, []byte(Instructions), 0o644)
+		return "copy them from " + r + " to your CLAUDE.md and your AGENTS.md", os.WriteFile(r, []byte(Instructions), 0o644)
 	})
 	if failures > 0 {
 		return 1
 	}
-	fmt.Println("\nListo. `trun doctor` revisa la instalación y `trun top` enseña lo que se ejecuta.")
+	fmt.Println("\nDone. `trun doctor` checks the installation and `trun top` shows what is running.")
 	return 0
 }
 
@@ -102,7 +102,7 @@ func createConfig() (string, error) {
 	r := config.Path("config.toml")
 	if _, err := os.Stat(r); err == nil {
 		_, err := config.Load()
-		return r + " (ya existía, no se toca)", err
+		return r + " (it already existed, it is not touched)", err
 	}
 	return r, config.WriteAtomic(r, config.Baseline(), 0o600)
 }
@@ -112,7 +112,7 @@ const NoService = "TRUN_SIN_SERVICIO"
 
 func service(exe string) (string, error) {
 	if os.Getenv(NoService) != "" {
-		return "omitido", nil
+		return "skipped", nil
 	}
 	path := client.ServicePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -138,11 +138,11 @@ func service(exe string) (string, error) {
 	}
 	for range 50 {
 		if r, err := client.Ask(daemon.Msg{T: "status"}); err == nil {
-			return fmt.Sprintf("trund %s en marcha (PID %d); arranca solo", version.Cuts(r.All.Version), r.All.PID), nil
+			return fmt.Sprintf("trund %s running (PID %d); it starts on its own", version.Cuts(r.All.Version), r.All.PID), nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return "", errors.New("se registró, pero trund no responde")
+	return "", errors.New("it was registered, but trund does not answer")
 }
 
 func escapeXML(s string) string {
@@ -168,7 +168,7 @@ func plist(exe string) string {
 
 func systemdUnit(exe string) string {
 	return fmt.Sprintf(`[Unit]
-Description=trund: reparto de trabajos pesados
+Description=trund: shares out heavy jobs
 
 [Service]
 ExecStart="%s" daemon
@@ -248,7 +248,7 @@ func readSettings(path string) (s string, had bool, err error) {
 		return "{}", had, nil
 	}
 	if !json.Valid(b) || !gjson.ParseBytes(b).IsObject() {
-		return "", had, fmt.Errorf("%s no es un JSON válido; no se toca", path)
+		return "", had, fmt.Errorf("%s is not valid JSON; it is not touched", path)
 	}
 	return string(b), had, nil
 }
@@ -272,7 +272,7 @@ func writeSettings(path, s string, had bool) (remark string, err error) {
 		if err := os.WriteFile(mirror, b, mode); err != nil {
 			return "", err
 		}
-		remark = "; copia de seguridad en " + mirror
+		remark = "; backup in " + mirror
 	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
@@ -359,10 +359,10 @@ func PutHook(path, order string, timeouts bool) (string, error) {
 		s, _ = sjson.Set(s, "env.BASH_MAX_TIMEOUT_MS", "3600000")
 	}
 	if s == before {
-		return "ya estaba en " + path, nil
+		return "it was already in " + path, nil
 	}
 	remark, err := writeSettings(path, s, had)
-	return "instalado en " + path + remark, err
+	return "installed in " + path + remark, err
 }
 
 func indent(w *strings.Builder, s string) error {

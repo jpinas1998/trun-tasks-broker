@@ -197,7 +197,7 @@ func shortMenu() int {
 	answerNotices()
 	sel := 0
 	for {
-		options := []string{"Ver en vivo", "Vincular equipos", "Cambiar el orden", "Pausar", "Abrir el panel", "Salir"}
+		options := []string{"Watch live", "Link machines", "Change the order", "Pause", "Open the panel", "Leave"}
 		t, err := openKeyboard()
 		if err != nil {
 			return failure(err)
@@ -211,8 +211,8 @@ func shortMenu() int {
 				t.shut()
 				return failure(err)
 			}
-			if options[3] = "Pausar"; e.Paused {
-				options[3] = "Reanudar"
+			if options[3] = "Pause"; e.Paused {
+				options[3] = "Resume"
 			}
 			var b strings.Builder
 			b.WriteString("\n" + peersDigest(e) + "\n")
@@ -271,7 +271,7 @@ func shortMenu() int {
 }
 
 func keyPause() {
-	fmt.Print(color(dim, "\nPulsa Intro para volver"))
+	fmt.Print(color(dim, "\nPress Enter to go back"))
 	t, err := openKeyboard()
 	if err != nil {
 		return
@@ -295,20 +295,16 @@ func peersDigest(e *daemon.State) string {
 		}
 		width = max(width, len([]rune(m.Name)))
 	}
-	what := "Nada en marcha. "
+	what := "Nothing running. "
 	if n > 0 {
-		what = text.Plural(n, "trabajo", "trabajos") + " en marcha. "
+		what = text.Plural(n, "job", "jobs") + " running. "
 	}
-	remain := "Quedan "
-	if free == 1 {
-		remain = "Queda "
-	}
-	b.WriteString(color(bold, what) + color(dim, remain+text.Plural(free, "núcleo libre", "núcleos libres")+".") + "\n")
+	b.WriteString(color(bold, what) + color(dim, text.Plural(free, "free core", "free cores")+".") + "\n")
 	if e.Paused {
-		b.WriteString(color(amber, "La cola está en pausa: no arranca nada nuevo.") + "\n")
+		b.WriteString(color(amber, "The queue is paused: nothing new starts.") + "\n")
 	}
 	if e.Config != "" {
-		b.WriteString(color(amber, "config.toml tiene un error y siguen los ajustes de antes: "+e.Config) + "\n")
+		b.WriteString(color(amber, "config.toml has an error and the previous settings still apply: "+e.Config) + "\n")
 	}
 	b.WriteString("\n")
 	for i, m := range e.Machines {
@@ -333,19 +329,19 @@ func stateText(m daemon.MachineState) string {
 	switch m.State {
 	case daemon.Down:
 		if m.Since == 0 {
-			return "sin conexión"
+			return "offline"
 		}
 		t := time.UnixMilli(m.Since)
 		if t.YearDay() != time.Now().YearDay() || time.Since(t) > 24*time.Hour {
-			return "sin conexión desde el " + t.Format("2/1 a las 15:04")
+			return "offline since " + t.Format("Jan 2 at 15:04")
 		}
-		return "sin conexión desde las " + t.Format("15:04")
+		return "offline since " + t.Format("15:04")
 	case daemon.OtherVersion:
-		return "lleva otra versión de trun: repite `trun link` para actualizar el más viejo"
+		return "has another version of trun: run `trun link` again to update the older one"
 	case daemon.HeldBack:
-		return "CPU ocupada: espera"
+		return "CPU busy: waiting"
 	case daemon.SwitchedOff:
-		return "no recibe trabajos"
+		return "takes no jobs"
 	}
 	return ""
 }
@@ -359,7 +355,7 @@ func sortBy() {
 	}
 	ms := e.Machines
 	if len(ms) < 2 {
-		fmt.Println("Solo está este equipo. Vincula otro y aquí eliges el orden.")
+		fmt.Println("This is the only machine. Link another one and choose the order here.")
 		return
 	}
 	t, err := openKeyboard()
@@ -376,7 +372,7 @@ func sortBy() {
 	sel, caught := 0, false
 	for {
 		var b strings.Builder
-		b.WriteString("\n" + color(bold, "¿Qué equipo se usa primero?") + "\n")
+		b.WriteString("\n" + color(bold, "Which machine is used first?") + "\n")
 		for i, m := range ms {
 			mark := "  "
 			switch {
@@ -391,8 +387,8 @@ func sortBy() {
 			}
 			b.WriteString(x + "\n")
 		}
-		b.WriteString("\n" + map[int]string{0: "En este orden: el primero que tenga sitio.", 1: "Al que esté más libre; el orden solo desempata."}[mode] + "\n")
-		b.WriteString(color(dim, "Espacio coge o suelta un equipo, m cambia el reparto, Intro guarda, Esc lo deja como estaba") + "\n")
+		b.WriteString("\n" + map[int]string{0: "In this order: the first one with room.", 1: "To the most idle one; the order only breaks ties."}[mode] + "\n")
+		b.WriteString(color(dim, "Space picks up or drops a machine, m changes the mode, Enter saves, Esc leaves it as it was") + "\n")
 		l.paint(b.String())
 		k, letter := t.read(0)
 		switch {
@@ -439,28 +435,28 @@ func answerNotices() {
 		switch a.Kind {
 		case link.NoticeRequest:
 			fmt.Println(color(dim, permissions))
-			si, ok := query("¿Lo aceptas?", "s", "n")
+			yes, ok := query("Do you accept it?", "y", "n")
 			if !ok {
 				return
 			}
-			err = client.Action("responder", map[string]any{"id": a.ID, "si": si == "s"}, nil)
-			if err == nil && si == "s" {
-				fmt.Println(color(green, "✓ ") + "Aceptado. Se vincula en un momento.")
+			err = client.Action("responder", map[string]any{"id": a.ID, "si": yes == "y"}, nil)
+			if err == nil && yes == "y" {
+				fmt.Println(color(green, "✓ ") + "Accepted. It will be linked in a moment.")
 			}
 		case link.NoticeLinked:
-			r, ok := query("Intro si has sido tú. Si no, escribe «no» y se deshace.", "", "no")
+			r, ok := query("Enter if it was you. If not, type \"no\" and it is undone.", "", "no")
 			if !ok {
 				return
 			}
 			if r == "no" {
 				if err = client.Action("deshacer", map[string]any{"id": a.Union}, nil); err == nil {
-					fmt.Println("Deshecho. Nadie podrá vincularse con este equipo hasta que lo hagas tú desde él.")
+					fmt.Println("Undone. Nobody will be able to link with this machine until you do it from it.")
 				}
 			} else {
 				err = shut()
 			}
 		default:
-			if _, ok := query("Intro para continuar.", ""); !ok {
+			if _, ok := query("Enter to continue.", ""); !ok {
 				return
 			}
 			err = shut()
@@ -472,7 +468,7 @@ func answerNotices() {
 	}
 }
 
-const permissions = "Los equipos vinculados pueden ejecutar trabajos y copiarse el código unos de otros."
+const permissions = "Linked machines can run jobs and copy code from each other."
 
 // query repeats until it has one of the answers. ok is false if it is cancelled.
 func query(what string, validOnes ...string) (string, bool) {
@@ -488,8 +484,8 @@ func query(what string, validOnes ...string) (string, bool) {
 			return "", false
 		}
 		r = strings.ToLower(strings.TrimSpace(r))
-		if r == "sí" || r == "si" {
-			r = "s"
+		if r == "yes" {
+			r = "y"
 		}
 		for _, v := range validOnes {
 			if r == v {

@@ -1,47 +1,47 @@
 #!/bin/sh
-# Instala trun desde «@EQUIPO@». Todo va dentro de una función: si la descarga se corta
-# a la mitad, no se ejecuta nada.
+# Installs trun from "@MACHINE@". Everything goes inside a function: if the download is cut off
+# halfway, nothing is run.
 set -eu
 
-instalar_trun() {
+install_trun() {
 	base='@BASE@'
-	clave='@CLAVE@'
-	decir() { printf '%s\n' "$*"; }
-	mal() { decir "trun: $*" >&2; exit 1; }
+	key='@KEY@'
+	say() { printf '%s\n' "$*"; }
+	fail() { say "trun: $*" >&2; exit 1; }
 
-	[ "$(id -u)" != 0 ] || mal "no se instala como root: repite la línea con tu usuario, sin sudo"
+	[ "$(id -u)" != 0 ] || fail "it is not installed as root: repeat the line with your user, without sudo"
 	case "$(uname -s) $(uname -m)" in
 		'Darwin arm64') p=darwin-arm64 ;;
 		'Linux x86_64' | 'Linux amd64') p=linux-amd64 ;;
 		'Linux aarch64' | 'Linux arm64') p=linux-arm64 ;;
-		*) mal "todavía no funciona en $(uname -s) $(uname -m): solo en Mac con Apple Silicon y en Linux" ;;
+		*) fail "it does not work on $(uname -s) $(uname -m) yet: only on a Mac with Apple Silicon and on Linux" ;;
 	esac
 	if command -v curl >/dev/null 2>&1; then
-		bajar() { curl -fsS --connect-timeout 10 -o "$2" "$1"; }
+		fetch() { curl -fsS --connect-timeout 10 -o "$2" "$1"; }
 	elif command -v wget >/dev/null 2>&1; then
-		bajar() { wget -q -T 20 -O "$2" "$1"; }
+		fetch() { wget -q -T 20 -O "$2" "$1"; }
 	else
-		mal "hace falta curl o wget"
+		fail "curl or wget is needed"
 	fi
 	if command -v sha256sum >/dev/null 2>&1; then
-		suma() { sha256sum "$1" | cut -d ' ' -f 1; }
+		sum() { sha256sum "$1" | cut -d ' ' -f 1; }
 	elif command -v shasum >/dev/null 2>&1; then
-		suma() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+		sum() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 	else
-		mal "hace falta sha256sum o shasum para comprobar la descarga"
+		fail "sha256sum or shasum is needed to check the download"
 	fi
 
-	dir=$(mktemp -d "$HOME/.trun-instalar.XXXXXX") || mal "no se puede escribir en $HOME"
+	dir=$(mktemp -d "$HOME/.trun-install.XXXXXX") || fail "$HOME cannot be written to"
 	trap 'rm -rf "$dir"' EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM HUP
 
-	decir "Descargando trun desde @EQUIPO@…"
-	bajar "$base/trun-$p.sha256" "$dir/suma" || mal "@EQUIPO@ no tiene el programa para este sistema"
-	bajar "$base/trun-$p" "$dir/trun" || mal "la descarga se cortó: repite la línea"
-	[ "$(suma "$dir/trun")" = "$(cat "$dir/suma")" ] || mal "la descarga llegó incompleta: repite la línea"
+	say "Downloading trun from @MACHINE@…"
+	fetch "$base/trun-$p.sha256" "$dir/sum" || fail "@MACHINE@ does not have the program for this system"
+	fetch "$base/trun-$p" "$dir/trun" || fail "the download was cut off: repeat the line"
+	[ "$(sum "$dir/trun")" = "$(cat "$dir/sum")" ] || fail "the download arrived incomplete: repeat the line"
 	chmod 755 "$dir/trun"
-	"$dir/trun" instalar --desde "$base" --clave "$clave" </dev/null
+	"$dir/trun" install --from "$base" --key "$key" </dev/null
 }
 
-instalar_trun
+install_trun

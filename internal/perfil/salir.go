@@ -97,26 +97,26 @@ func option(x string) string { n, _, _ := strings.Cut(x, "="); return n }
 func StaysHere(argv, vars []string, cwd, root string) string {
 	for _, x := range slices.Concat(vars, argv) {
 		if f := fromOutside(x, cwd, root); f != "" {
-			return "nombra una ruta de fuera del proyecto: " + f
+			return "it names a path outside the project: " + f
 		}
 	}
 	for _, o := range parts(argv, cwd, 0) {
 		if !inside(o.dir, root) {
-			return "nombra una ruta de fuera del proyecto: " + o.dir
+			return "it names a path outside the project: " + o.dir
 		}
 		r := base(o.word[0])
 		if watches(o.word) || r == "vitest" && len(o.word) > 1 && (o.word[1] == "watch" || o.word[1] == "dev") {
-			return "se queda esperando cambios (modo watch)"
+			return "it stays waiting for changes (watch mode)"
 		}
 		for _, x := range o.word[1:] {
 			switch n := option(x); {
 			case slices.Contains(rewrites, n), (n == "-u" || n == "--update") && slices.Contains(withU, r):
-				return "reescribe ficheros del proyecto (" + x + ")"
+				return "it rewrites files of the project (" + x + ")"
 			case slices.Contains(history, n), n == "-o" && r == "jest", x == "affected" && r == "nx":
-				return "mira el historial de git (" + x + ")"
+				return "it looks at the git history (" + x + ")"
 			}
 			if f := fromOutside(x, o.dir, root); f != "" {
-				return "nombra una ruta de fuera del proyecto: " + f
+				return "it names a path outside the project: " + f
 			}
 		}
 	}

@@ -10,9 +10,9 @@ import (
 	"trun/internal/shell"
 )
 
-// The map people read says the same as what trun decides (docs/casos.md, table 1).
-func TestMapaDeCasos(t *testing.T) {
-	b, err := os.ReadFile("../../docs/casos.md")
+// The map people read says the same as what trun decides (docs/cases.md, table 1).
+func TestMapOfCases(t *testing.T) {
+	b, err := os.ReadFile("../../docs/cases.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,18 +30,18 @@ func TestMapaDeCasos(t *testing.T) {
 			c[i] = strings.ReplaceAll(strings.TrimSpace(c[i]), "`", "")
 		}
 		kind, where, comesBack := decide(shell.Segments(c[0])[0].Words, d)
-		reason, here := strings.CutPrefix(c[2], "aquí: ")
+		reason, here := strings.CutPrefix(c[2], "here: ")
 		switch {
 		case kind != c[1]:
-			t.Errorf("%s es %s, y el mapa dice %s", c[0], kind, c[1])
+			t.Errorf("%s is %s, and the map says %s", c[0], kind, c[1])
 		case kind == Interactive && !here, kind != Interactive && here != (where != ""), kind != Interactive && here && !strings.HasPrefix(where, reason):
-			t.Errorf("%s: %q, y el mapa dice %q", c[0], where, c[2])
+			t.Errorf("%s: %q, and the map says %q", c[0], where, c[2])
 		case comesBack != c[3]:
-			t.Errorf("de %s vuelve %s, y el mapa dice %s", c[0], comesBack, c[3])
+			t.Errorf("from %s comes back %s, and the map says %s", c[0], comesBack, c[3])
 		}
 	}
 	if n < 20 {
-		t.Errorf("solo se han leído %d casos del mapa", n)
+		t.Errorf("only %d cases of the map were read", n)
 	}
 }
 
@@ -53,11 +53,11 @@ func decide(argv []string, dir string) (kind, reason, comesBack string) {
 	if reason == "" && kind != Test {
 		knowledge := false
 		if fs, knowledge, _ = Leaves(argv, dir, dir); !knowledge {
-			reason = "trun no sabe qué ficheros deja"
+			reason = "trun does not know which files it leaves"
 		}
 	}
 	if fs = slices.Concat(fs, Reports(argv, dir, dir)); reason != "" || len(fs) == 0 {
-		return kind, reason, "ninguno"
+		return kind, reason, "none"
 	}
 	return kind, reason, strings.Join(fs, ", ")
 }

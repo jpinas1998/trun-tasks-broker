@@ -105,7 +105,7 @@ func (d *Daemon) Log(f string, a ...any) { d.reg.Printf(f, a...) }
 // Peer looks one up by its name or its key.
 func (d *Daemon) Peer(s string) (string, error) {
 	if s == "" {
-		return "", &Failure{NotThere, "falta el equipo"}
+		return "", &Failure{NotThere, "the machine is missing"}
 	}
 	k, err := d.peer(s)
 	if err != nil {
@@ -144,7 +144,7 @@ func (d *Daemon) Measure(ctx context.Context, key string) map[string]float64 {
 	return r
 }
 
-var errNoHistory = errors.New("no hay historial: mira `trun doctor`")
+var errNoHistory = errors.New("there is no history: check `trun doctor`")
 
 // Finished jobs of every machine, as far back as their output is kept. What belongs to one that
 // is not connected is a digest.
@@ -235,7 +235,7 @@ func (d *Daemon) WouldBeSurplus(ctx context.Context, days [2]int) SurplusOnes {
 	return r
 }
 
-var errChange = errors.New("los días han cambiado mientras lo mirabas: míralo otra vez")
+var errChange = errors.New("the days changed while you were looking: look again")
 
 // confirmCleanup answers whether what is surplus with the days the person has seen gets deleted.
 // With a "no" the ones in use come back (R-25).

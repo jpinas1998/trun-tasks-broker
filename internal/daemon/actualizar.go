@@ -70,14 +70,14 @@ func (d *Daemon) askProgram(key, platform string) (b []byte, show string, err er
 		return nil, "", errors.New(o.Error)
 	}
 	if o.Bytes <= 0 || o.Bytes > programs.Maximum {
-		return nil, "", errors.New("el programa no tiene un tamaño creíble")
+		return nil, "", errors.New("the program does not have a credible size")
 	}
 	b = make([]byte, o.Bytes)
 	if _, err := io.ReadFull(e.Live(), b); err != nil {
 		return nil, "", err
 	}
 	if programs.Sum(b) != o.Sum {
-		return nil, "", errors.New("el programa llegó dañado")
+		return nil, "", errors.New("the program arrived damaged")
 	}
 	return b, o.Version, nil
 }
@@ -88,9 +88,9 @@ func (d *Daemon) update(key string) error {
 	s := d.network.Situation(key)
 	switch {
 	case key == d.network.Yo():
-		return errors.New("elige otro equipo: este se actualiza desde uno más nuevo")
+		return errors.New("choose another machine: this one is updated from a newer one")
 	case !s.Connected:
-		return errors.New("no está conectado")
+		return errors.New("it is not connected")
 	}
 	switch version.Compare(version.Full(), s.Version) {
 	case 0:
@@ -121,7 +121,7 @@ func (d *Daemon) updateFailed(key, why string) {
 	defer d.mu.Unlock()
 	delete(d.updating, key)
 	d.updateFailures[key] = why
-	d.reg.Printf("no se pudo actualizar con %s: %s", d.name(key), why)
+	d.reg.Printf("could not update with %s: %s", d.name(key), why)
 }
 
 // catchUp takes the program of a newer machine and restarts with it when what is running ends.
@@ -136,7 +136,7 @@ func (d *Daemon) catchUp(key string, request bool) {
 	if con == key {
 		return // already on it, and whoever started will answer
 	}
-	err := errors.New("ya se está actualizando con otro equipo")
+	err := errors.New("it is already updating with another machine")
 	if con == "" {
 		err = d.renew(key)
 		d.mu.Lock()
@@ -170,23 +170,23 @@ func (d *Daemon) renew(key string) error {
 			continue // the other one does not have it: the one there is stays
 		}
 		if version.Compare(v, version.Full()) <= 0 {
-			return fmt.Errorf("su versión (%s) no es más nueva que esta (%s)", v, version.Full())
+			return fmt.Errorf("its version (%s) is not newer than this one (%s)", v, version.Full())
 		}
 		newOnes[p], newer = b, v
 	}
 	ownBinary := newOnes[programs.Is()]
 	if ownBinary == nil {
-		return errors.New("no tiene el programa para este sistema")
+		return errors.New("it does not have the program for this system")
 	}
 	// From now on nothing new starts: what waits in the queue goes on afterwards.
-	d.reg.Printf("actualización lista: se aplicará cuando termine lo que está en marcha")
+	d.reg.Printf("update ready: it will be applied when what is running finishes")
 	d.mu.Lock()
 	d.plan.Closed = true
 	d.mu.Unlock()
 	// What was sent by a machine that is no longer linked is not installed.
 	expelled := func() error {
 		if d.network.Doc().Member(d.network.Yo(), key) == nil {
-			return errors.New("ya no está vinculado")
+			return errors.New("it is no longer linked")
 		}
 		return nil
 	}
@@ -211,7 +211,7 @@ func (d *Daemon) renew(key string) error {
 		return err
 	}
 	_ = programs.Save(newOnes, newer)
-	d.reg.Printf("programa actualizado: trund se reinicia con él")
+	d.reg.Printf("program updated: trund restarts with it")
 	// It replaces itself: it works the same as a service or on its own, and the clients that
 	// wait ask for a turn again.
 	var env []string

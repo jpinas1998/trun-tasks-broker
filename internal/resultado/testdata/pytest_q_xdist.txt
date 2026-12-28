@@ -3,26 +3,26 @@ bringing up nodes...
 
 ..sFF                                                                    [100%]
 =================================== FAILURES ===================================
-__________________________________ test_falla __________________________________
+__________________________________ test_fails __________________________________
 [gw1] darwin -- Python 3.12.3 /private/tmp/claude-501/s/590380232135/scratchpad/ref/py/.venv/bin/python
 
-    def test_falla():
->       assert suma(1, 2) == 3
+    def test_fails():
+>       assert add(1, 2) == 3
 E       assert -1 == 3
-E        +  where -1 = suma(1, 2)
+E        +  where -1 = add(1, 2)
 
 test_a.py:7: AssertionError
-___________________________ TestCosas.test_revienta ____________________________
+___________________________ TestThings.test_blows_up ____________________________
 [gw1] darwin -- Python 3.12.3 /private/tmp/claude-501/s/590380232135/scratchpad/ref/py/.venv/bin/python
 
-self = <test_a.TestCosas object at 0x105e96f60>
+self = <test_a.TestThings object at 0x105e96f60>
 
-    def test_revienta(self):
->       raise ValueError("valor raro")
-E       ValueError: valor raro
+    def test_blows_up(self):
+>       raise ValueError("odd value")
+E       ValueError: odd value
 
 test_a.py:10: ValueError
 =========================== short test summary info ============================
-FAILED test_a.py::test_falla - assert -1 == 3
-FAILED test_a.py::TestCosas::test_revienta - ValueError: valor raro
+FAILED test_a.py::test_fails - assert -1 == 3
+FAILED test_a.py::TestThings::test_blows_up - ValueError: odd value
 2 failed, 2 passed, 1 skipped in 0.29s

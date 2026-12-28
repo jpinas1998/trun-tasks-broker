@@ -62,7 +62,7 @@ func unusedPort(t *testing.T) int {
 			return p
 		}
 	}
-	t.Fatal("no hay puertos libres")
+	t.Fatal("there are no free ports")
 	return 0
 }
 
@@ -118,7 +118,7 @@ func (c *homeDir) start(n, dir string) *peer {
 		},
 		Who: func(context.Context, string) (network.PeerNode, error) {
 			if c.foreign.Load() {
-				return network.PeerNode{}, errors.New("es de otra cuenta")
+				return network.PeerNode{}, errors.New("it is from another account")
 			}
 			return network.PeerNode{}, nil
 		},
@@ -142,7 +142,7 @@ func (c *homeDir) until(what string, max time.Duration, f func() bool) {
 	c.t.Helper()
 	for t0 := time.Now(); !f(); time.Sleep(20 * time.Millisecond) {
 		if time.Since(t0) > max {
-			c.t.Fatalf("%s: no ocurrió en %s", what, max)
+			c.t.Fatalf("%s: it did not happen in %s", what, max)
 		}
 	}
 }
@@ -197,7 +197,7 @@ func (c *homeDir) waits(who, waited string) {
 	t0 := time.Now()
 	for c.ve(who) != waited {
 		if time.Since(t0) > 15*time.Second {
-			c.t.Fatalf("%s ve [%s], esperado [%s]", who, c.ve(who), waited)
+			c.t.Fatalf("%s sees [%s], expected [%s]", who, c.ve(who), waited)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -216,7 +216,7 @@ func TestVincularYConocerse(t *testing.T) {
 	for _, n := range []string{"a", "b", "c"} {
 		c.waits(n, "a b c")
 	}
-	c.until("b y c hablan", 10*time.Second, func() bool { return c.eq["b"].Situation(c.eq["c"].Yo()).Connected })
+	c.until("b and c talk", 10*time.Second, func() bool { return c.eq["b"].Situation(c.eq["c"].Yo()).Connected })
 	if s := c.eq["b"].Situation(c.eq["c"].Yo()); s.Network != network.Wifi || !s.SameWifi {
 		t.Errorf("%+v", s)
 	}
@@ -231,7 +231,7 @@ func TestVincularYConocerse(t *testing.T) {
 	av := c.eq["b"].Notices()[0]
 	c.eq["b"].DismissNotice(av.ID)
 	if len(c.eq["b"].Notices()) != 0 {
-		t.Error("el aviso cerrado vuelve")
+		t.Error("the dismissed notice comes back")
 	}
 	// The order set on one reaches everyone.
 	c.eq["c"].Sort([]string{c.eq["c"].Yo(), c.eq["a"].Yo(), c.eq["b"].Yo()}, "")
@@ -251,7 +251,7 @@ func TestDeOtraCuenta(t *testing.T) {
 		t.Errorf("%+v a=%s b=%s", r, c.ve("a"), c.ve("b"))
 	}
 	if d := c.eq["b"].Doc(); len(d.Peers) != 1 {
-		t.Errorf("quedó rastro: %+v", d.Peers)
+		t.Errorf("a trace was left: %+v", d.Peers)
 	}
 }
 
@@ -261,7 +261,7 @@ func TestUnoNoContesta(t *testing.T) {
 	c := newer(t, "a", "b", "c", "d")
 	vs := c.choose("a", "b", "c", "d")
 	c.eq["d"].stop()
-	c.until("d deja de escuchar", 5*time.Second, func() bool {
+	c.until("d stops listening", 5*time.Second, func() bool {
 		x, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(c.eq["d"].n.Port))
 		if err == nil {
 			x.Close()
@@ -285,7 +285,7 @@ func TestUnoNoContesta(t *testing.T) {
 		}()
 	}
 	r := c.eq["a"].Link(context.Background(), vs, func(Step) {})
-	if r[0].Phase != PhaseDone || r[1].Phase != PhaseDone || r[2].Phase != PhaseFailed || !strings.Contains(r[2].Detail, "instálalo") {
+	if r[0].Phase != PhaseDone || r[1].Phase != PhaseDone || r[2].Phase != PhaseFailed || !strings.Contains(r[2].Detail, "install it") {
 		t.Errorf("%+v", r)
 	}
 	if ve := c.ve("a"); len(strings.Fields(ve)) != 3 || strings.Contains(ve, "d") {
@@ -327,11 +327,11 @@ func TestAceptar(t *testing.T) {
 	if r[0].Phase != PhaseFailed || !slices.Contains(phases, PhaseWaiting) || c.ve("b") != "b" || c.ve("c") != "c" {
 		t.Errorf("%v %+v", phases, r)
 	}
-	c.until("se retira la pregunta", 5*time.Second, func() bool { return len(c.eq["b"].Notices()) == 0 })
+	c.until("the question is withdrawn", 5*time.Second, func() bool { return len(c.eq["b"].Notices()) == 0 })
 
 	r = c.eq["a"].Link(context.Background(), c.choose("a", "b"), func(p Step) {
 		if p.Phase == PhaseWaiting {
-			t.Error("preguntó por el equipo que lo instaló")
+			t.Error("it asked about the machine that installed it")
 		}
 	})
 	if r[0].Phase != PhaseDone {
@@ -352,7 +352,7 @@ func TestAceptar(t *testing.T) {
 		}
 		c.eq["a"].Answer(c.eq["a"].Notices()[0].ID, false)
 	}()
-	if r = c.eq["c"].Link(context.Background(), c.choose("c", "a"), func(Step) {}); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "no se ha aceptado") {
+	if r = c.eq["c"].Link(context.Background(), c.choose("c", "a"), func(Step) {}); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "it was not accepted") {
 		t.Errorf("%+v", r)
 	}
 }
@@ -361,7 +361,7 @@ func threeOf(t *testing.T) *homeDir {
 	c := newer(t, "a", "b", "c")
 	c.linkTo("a", "b", "c")
 	for _, n := range []string{"a", "b", "c"} {
-		c.until("los tres juntos", 15*time.Second, func() bool { return len(strings.Fields(c.ve(n))) == 3 && c.ve(n) == c.ve("a") })
+		c.until("the three together", 15*time.Second, func() bool { return len(strings.Fields(c.ve(n))) == 3 && c.ve(n) == c.ve("a") })
 	}
 	return c
 }
@@ -373,12 +373,12 @@ func TestDesvincularApagado(t *testing.T) {
 	c := threeOf(t)
 	dir, kb := c.eq["b"].Dir, c.eq["b"].Yo()
 	c.eq["b"].stop()
-	c.until("a ve caer a b", 5*time.Second, func() bool { return !c.eq["a"].Situation(kb).Connected })
+	c.until("a sees b go down", 5*time.Second, func() bool { return !c.eq["a"].Situation(kb).Connected })
 	c.eq["a"].Remove(kb, true)
 	c.waits("c", "a c")
 	c.start("b", dir)
 	c.waits("b", "b")
-	c.until("borra", 2*time.Second, c.eq["b"].deleted.Load)
+	c.until("it deletes", 2*time.Second, c.eq["b"].deleted.Load)
 	if a := c.eq["b"].Notices(); !slices.ContainsFunc(a, func(x Notice) bool { return x.Kind == NoticeUnlinked }) {
 		t.Errorf("%+v", a)
 	}
@@ -403,11 +403,11 @@ func TestNoHeSidoYo(t *testing.T) {
 	if vs := c.choose("a", "b"); vs[0].State != Closed {
 		t.Errorf("%+v", vs)
 	}
-	if r := c.linkTo("a", "b"); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "No he sido yo") {
+	if r := c.linkTo("a", "b"); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "It wasn't me") {
 		t.Errorf("%+v", r)
 	}
 	if r := c.linkTo("b", "a"); r[0].Phase != PhaseDone {
-		t.Errorf("vincular desde él lo vuelve a abrir: %+v", r)
+		t.Errorf("linking from it opens it again: %+v", r)
 	}
 	c.waits("c", c.ve("a"))
 }
@@ -419,17 +419,17 @@ func TestSalirDelGrupo(t *testing.T) {
 	dirs := map[string]string{"b": c.eq["b"].Dir, "c": c.eq["c"].Dir}
 	c.eq["b"].stop()
 	c.eq["c"].stop()
-	c.until("a los ve caer", 5*time.Second, func() bool {
+	c.until("a sees them go down", 5*time.Second, func() bool {
 		return !c.eq["a"].Situation(c.eq["b"].Yo()).Connected && !c.eq["a"].Situation(c.eq["c"].Yo()).Connected
 	})
 	c.eq["a"].Remove(c.eq["a"].Yo(), false)
 	c.waits("a", "a")
 	c.start("b", dirs["b"])
 	c.start("c", dirs["c"])
-	c.until("b y c siguen juntos sin a", 25*time.Second, func() bool {
+	c.until("b and c stay together without a", 25*time.Second, func() bool {
 		return len(strings.Fields(c.ve("b"))) == 2 && len(strings.Fields(c.ve("c"))) == 2 && !strings.Contains(c.ve("b")+c.ve("c"), "a")
 	})
-	c.until("a deja de recordarlos", 15*time.Second, func() bool {
+	c.until("a no longer remembers them", 15*time.Second, func() bool {
 		c.eq["a"].mu.Lock()
 		defer c.eq["a"].mu.Unlock()
 		return len(c.eq["a"].m.Farewells) == 0
@@ -465,10 +465,10 @@ func TestVersionAlConectar(t *testing.T) {
 			x.e.Close()
 		}
 		time.Sleep(100 * time.Millisecond)
-		c.until("vuelve", 10*time.Second, func() bool { return a.Situation(kb).Connected })
+		c.until("it comes back", 10*time.Second, func() bool { return a.Situation(kb).Connected })
 	}
 	close(end)
 	if n := <-bad; n > 0 {
-		t.Errorf("parece de otra versión %d veces", n)
+		t.Errorf("it looks like another version %d times", n)
 	}
 }

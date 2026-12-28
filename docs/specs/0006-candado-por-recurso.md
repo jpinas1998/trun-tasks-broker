@@ -227,7 +227,7 @@ Ajustes y lo que se ve:
   entraron y siguen creciendo.
 - **Los agentes ven la salida de tests y builds al acabar**, no según sale. Los scripts siguen en directo.
 - **CA-03 del SPEC** cambia: del mismo repo, solo se esperan los que usan lo mismo.
-- **Documentación:** `docs/SPEC.md` 1.5 (3.3, RF-01, RF-18, RF-41, RF-101, 6.2, 6.4, 7.1 y CA-03), `docs/casos.md` (una columna «Qué usa»), la 0003 (R-3,
+- **Documentación:** `docs/SPEC.md` 1.5 (3.3, RF-01, RF-18, RF-41, RF-101, 6.2, 6.4, 7.1 y CA-03), `docs/cases.md` (una columna «Qué usa»), la 0003 (R-3,
   R-20, R-31 y D-15) y la 0004 (R-15).
 
 ## Preguntas abiertas

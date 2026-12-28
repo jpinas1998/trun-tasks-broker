@@ -17,7 +17,7 @@ import (
 // for half a minute.
 func openPanel(a []string, _ bool) int {
 	if len(a) > 0 {
-		return usage("`trun panel` no lleva argumentos")
+		return usage("`trun panel` takes no arguments")
 	}
 	if !client.Person() {
 		return onlyPerson("panel")
@@ -39,12 +39,12 @@ func openPanel(a []string, _ bool) int {
 		case <-time.After(2 * time.Second): // it keeps opening it
 		}
 		if err == nil {
-			fmt.Println("Panel abierto en el navegador.")
-			fmt.Println(color(dim, "Si no lo ves, abre esta dirección en este equipo en menos de medio minuto: "+dir))
+			fmt.Println("Panel opened in the browser.")
+			fmt.Println(color(dim, "If you cannot see it, open this address on this machine within half a minute: "+dir))
 			return 0
 		}
 	}
-	fmt.Println("Abre esta dirección en el navegador de este equipo, en menos de medio minuto:")
+	fmt.Println("Open this address in this machine's browser, within half a minute:")
 	fmt.Println(dir)
 	return 0
 }
@@ -57,34 +57,34 @@ func afterCleanup() int {
 		return 0
 	}
 	if !client.Person() {
-		fmt.Println("No se borrará nada de más hasta que una persona lo confirme en Ajustes, en el panel.")
+		fmt.Println("Nothing extra will be deleted until a person confirms it in Settings, in the panel.")
 		return 0
 	}
 	var what []string
 	if s.Outputs > 0 {
-		what = append(what, text.Plural(s.Outputs, "salida", "salidas"))
+		what = append(what, text.Plural(s.Outputs, "output", "outputs"))
 	}
 	if s.Copies > 0 {
-		what = append(what, text.Plural(s.Copies, "copia de tu código", "copias de tu código"))
+		what = append(what, text.Plural(s.Copies, "copy of your code", "copies of your code"))
 	}
 	if len(what) == 0 {
-		fmt.Println("Ahora no se borra nada, pero desde hoy se guardará menos tiempo.")
+		fmt.Println("Nothing is deleted now, but from today less time will be kept.")
 	} else {
-		fmt.Printf("Se borrarán %s%s.\n", strings.Join(what, " y "), map[bool]string{true: fmt.Sprintf(" en %d equipos", s.Peers)}[s.Peers > 1])
+		fmt.Printf("%s%s will be deleted.\n", strings.Join(what, " and "), map[bool]string{true: fmt.Sprintf(" on %d machines", s.Peers)}[s.Peers > 1])
 	}
 	if len(s.Without) > 0 {
-		fmt.Printf("Sin conexión ahora, lo harán al volver: %s.\n", enumerate(s.Without))
+		fmt.Printf("Offline now, they will do it when they come back: %s.\n", enumerate(s.Without))
 	}
-	r, ok := query("¿Sigo?", "s", "n")
+	r, ok := query("Continue?", "y", "n")
 	if !ok {
-		fmt.Println("Queda pendiente: se confirma en Ajustes, en el panel.")
+		fmt.Println("It stays pending: it is confirmed in Settings, in the panel.")
 		return 0
 	}
-	if err := client.Action("limpieza", map[string]any{"si": r == "s", "dias": s.Days}, nil); err != nil {
+	if err := client.Action("limpieza", map[string]any{"si": r == "y", "dias": s.Days}, nil); err != nil {
 		return failure(err)
 	}
-	if r != "s" {
-		fmt.Println("Se queda como estaba.")
+	if r != "y" {
+		fmt.Println("It stays as it was.")
 	}
 	return 0
 }

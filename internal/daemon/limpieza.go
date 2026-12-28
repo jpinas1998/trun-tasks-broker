@@ -42,7 +42,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 		case f.Surplus():
 			if d.warnSurplus(f) {
 				if err := f.Forget(); err != nil {
-					d.reg.Printf("limpieza: %v", err)
+					d.reg.Printf("clean-up: %v", err)
 				}
 			}
 		case time.Since(f.Used) > max:
@@ -52,7 +52,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 		}
 	}
 	if n > 0 {
-		d.reg.Printf("limpieza: %d copias borradas", n)
+		d.reg.Printf("clean-up: %d copies deleted", n)
 	}
 	return n
 }
@@ -70,7 +70,7 @@ func (d *Daemon) compact(ctx context.Context, store, folder string) {
 		return
 	}
 	if err := mirror.Compact(ctx, store); err != nil && ctx.Err() == nil {
-		d.reg.Printf("limpieza de %s: %v", filepath.Base(store), err)
+		d.reg.Printf("clean-up of %s: %v", filepath.Base(store), err)
 	}
 }
 
@@ -87,7 +87,7 @@ func (d *Daemon) removeCopy(folder string) bool {
 	err := errors.Join(mirror.Remove(store), mirror.Remove(folder))
 	_ = os.Remove(store + ".lock")
 	if err != nil {
-		d.reg.Printf("limpieza: %v", err)
+		d.reg.Printf("clean-up: %v", err)
 	}
 	return err == nil
 }
@@ -121,7 +121,7 @@ func (d *Daemon) surplus(key, name string) {
 	d.cleaning.Lock()
 	defer d.cleaning.Unlock()
 	if c := config.Path("work", hisOne, name); isFolder(c) && d.removeCopy(c) {
-		d.reg.Printf("limpieza: %s ya no existe en %s", name, hisOne)
+		d.reg.Printf("clean-up: %s no longer exists on %s", name, hisOne)
 	}
 }
 

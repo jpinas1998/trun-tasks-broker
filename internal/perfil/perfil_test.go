@@ -16,7 +16,7 @@ func TestAjustar(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
 		"test":"vitest run","test:jest":"NODE_ENV=test jest","test:py":"pytest -n auto",
-		"test:fijo":"jest --maxWorkers=50%","test:doble":"tsc && jest","test:otro":"node test.js"}}`), 0o644)
+		"test:fixed":"jest --maxWorkers=50%","test:double":"tsc && jest","test:other":"node test.js"}}`), 0o644)
 	cases := []struct{ de, a string }{
 		{"pytest -n auto", "pytest -n 4"},
 		{"pytest -n4", "pytest -n4"},
@@ -29,7 +29,7 @@ func TestAjustar(t *testing.T) {
 		{"pytest tests/", "pytest tests/"},
 		{"pytest -n 0", "pytest -n 0"},
 		{"pytest -n 1 tests/db", "pytest -n 1 tests/db"},
-		{"pytest -k nombre -n 16", "pytest -k nombre -n 4"},
+		{"pytest -k name -n 16", "pytest -k name -n 4"},
 		{"py.test -n auto", "py.test -n 4"},
 		{".venv/bin/pytest -n auto", ".venv/bin/pytest -n 4"},
 		{"uv run pytest -n auto", "uv run pytest -n 4"},
@@ -74,10 +74,10 @@ func TestAjustar(t *testing.T) {
 		{"npm run test:jest", "npm run test:jest -- --maxWorkers=4"},
 		{"pnpm test", "pnpm test --maxWorkers=4"},
 		{"npm test -- src/a", "npm test -- src/a"},
-		{"npm run test:fijo", "npm run test:fijo"},
-		{"npm run test:doble", "npm run test:doble -- --maxWorkers=4"},
+		{"npm run test:fixed", "npm run test:fixed"},
+		{"npm run test:double", "npm run test:double -- --maxWorkers=4"},
 		{"npm run test:py", "npm run test:py"},
-		{"npm run test:otro", "npm run test:otro"},
+		{"npm run test:other", "npm run test:other"},
 		{"python -c pytest", "python -c pytest"},
 		{"venv/bin/python manage.py test --noinput --parallel 6 apps", "venv/bin/python manage.py test --noinput --parallel 4 apps"},
 		{"python -W ignore manage.py test --parallel=auto", "python -W ignore manage.py test --parallel=4"},
@@ -88,12 +88,12 @@ func TestAjustar(t *testing.T) {
 		{"ffmpeg -n auto", "ffmpeg -n auto"},
 	}
 	if len(cases) < 40 {
-		t.Fatal("CA-08 pide al menos 40 casos")
+		t.Fatal("CA-08 asks for at least 40 cases")
 	}
 	for _, c := range cases {
 		argv := strings.Fields(c.de)
 		if got := strings.Join(Classify(rules(), argv, dir).Adjust(argv, 4), " "); got != c.a {
-			t.Errorf("%-45s → %s\n%48s %s", c.de, got, "esperado", c.a)
+			t.Errorf("%-45s → %s\n%48s %s", c.de, got, "expected", c.a)
 		}
 	}
 }
@@ -114,7 +114,7 @@ func TestClasificar(t *testing.T) {
 		{"pytest", "test", true}, {"cargo test", "script", false},
 		{"python3 scripts/heavy_a.py --x", "script", true},
 		{"uv run python scripts/heavy_b.py", "script", true},
-		{"python scripts/ligero.py", "script", false},
+		{"python scripts/light.py", "script", false},
 		{"ffmpeg -i a b", "script", true}, {"HandBrakeCLI -i x", "video", true},
 		{"make check", "test", true}, {"make", "script", false},
 		{"next build", "build", true}, {"npx next build", "build", true},
@@ -133,13 +133,13 @@ func TestClasificar(t *testing.T) {
 	for _, c := range cases {
 		k := Classify(rs, strings.Fields(c.cmd), t.TempDir())
 		if k.Name != c.profile || k.Heavy != c.heavy {
-			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Name, k.Heavy, c.profile, c.heavy)
+			t.Errorf("%s → %s heavy=%v; expected %s %v", c.cmd, k.Name, k.Heavy, c.profile, c.heavy)
 		}
 	}
 	if k := Classify(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Heavy {
 		t.Errorf("bash -lc: %+v", k)
 	}
 	if k := Classify(rs, []string{"pytest"}, "/"); k.Cores != 8 || k.LocalFallback != "prohibir" {
-		t.Errorf("el repo debe sobrescribir el perfil: %+v", k.Rule)
+		t.Errorf("the repo must override the profile: %+v", k.Rule)
 	}
 }

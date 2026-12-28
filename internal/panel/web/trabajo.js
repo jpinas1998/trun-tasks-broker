@@ -76,7 +76,7 @@ function vivas(t, v) {
   return [`Lleva ${lleva(Date.now() - new Date(v?.inicio || t.t_inicio))} en ${n}.`, ''];
 }
 
-const agente = t => /^agente: (.+)$/.exec(t.origen)?.[1];
+const agente = t => /^agente?: (.+)$/.exec(t.origen)?.[1];
 function pidio(t) {
   const desde = nombreDe(t.de, 'un equipo que ya no está');
   if (agente(t)) return `Lo pidió ${agente(t)} desde ${desde}`;

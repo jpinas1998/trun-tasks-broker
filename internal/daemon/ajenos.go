@@ -60,15 +60,15 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 		r = givesRoom{}
 		switch {
 		case d.guests[k] != nil:
-			r.Reason = "todavía termina ese mismo trabajo"
+			r.Reason = "it is still finishing that same job"
 		case d.environ == nil:
-			r.Reason, r.Waits, r.Cause = "está arrancando", true, plan.Wait{Cause: plan.CauseStopped}
+			r.Reason, r.Waits, r.Cause = "it is starting", true, plan.Wait{Cause: plan.CauseStopped}
 		case d.lowDisk():
-			r.Reason, r.Cause = "tiene poco disco", plan.Wait{Cause: plan.CauseMachine}
+			r.Reason, r.Cause = "it is low on disk", plan.Wait{Cause: plan.CauseMachine}
 		default:
 			d.setMachines()
 			if w := d.finishing(k, x); w != nil && time.Now().Before(limit) {
-				r.Reason, r.Waits, r.Cause = "termina el trabajo anterior", true, *w
+				r.Reason, r.Waits, r.Cause = "it is finishing the previous job", true, *w
 				break
 			}
 			g := d.plan.Cede(p, time.Now())
@@ -81,7 +81,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
 			d.guests[k] = &guest{x.RunningJob, e}
 			a = remote.HostInfo{Peer: folderOf(x.RunningJob.Since, e.Key), Limit: lim, Threads: d.cfg.SO.OneBlasThread, Environ: d.environ}
-			d.reg.Printf("#%d de %s: %d de %d núcleos, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
+			d.reg.Printf("#%d from %s: %d of %d cores, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
 				x.RunningJob.Repo, x.RunningJob.Worktree, x.RunningJob.Runner)
 			d.tellOthers()
 		}
@@ -105,7 +105,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	d.mu.Lock()
 	delete(d.guests, k)
 	d.plan.Remove(k)
-	d.reg.Printf("#%d de %s: termina tras %s%s", k.ID, x.RunningJob.Since, time.Since(t0).Round(time.Millisecond), ifErr(err))
+	d.reg.Printf("#%d from %s: finishes after %s%s", k.ID, x.RunningJob.Since, time.Since(t0).Round(time.Millisecond), ifErr(err))
 	d.evaluate()
 	d.tellOthers()
 	d.mu.Unlock()
@@ -282,7 +282,7 @@ func (d *Daemon) lookDisk() {
 	before := d.lowDisk()
 	d.disk = n
 	if d.lowDisk() != before {
-		d.reg.Printf("disco: %.1f GB libres", float64(n)/(1<<30))
+		d.reg.Printf("disk: %.1f GB free", float64(n)/(1<<30))
 		d.tellOthers()
 	}
 	d.mu.Unlock()
@@ -300,11 +300,11 @@ func (d *Daemon) deleteCopies() {
 	}
 	for _, x := range []string{"work", "mirrors"} {
 		if err := mirror.Remove(config.Path(x)); err != nil {
-			d.reg.Printf("no se pudieron borrar todas las copias: %v", err)
+			d.reg.Printf("not all the copies could be deleted: %v", err)
 			return
 		}
 	}
-	d.reg.Printf("copias de los demás equipos borradas")
+	d.reg.Printf("copies of the other machines deleted")
 }
 
 // cancelGuest asks whoever launched a job to cancel it.
@@ -319,7 +319,7 @@ func (d *Daemon) cancelGuest(peer string, id int) error {
 		return d.cancelJob(id, d.local.Name)
 	}
 	if err := d.network.Send(k, "cancela", id); err != nil {
-		return fmt.Errorf("no hay conexión con %s", peer)
+		return fmt.Errorf("there is no connection with %s", peer)
 	}
 	return nil
 }
@@ -328,9 +328,9 @@ func (d *Daemon) cancelGuest(peer string, id int) error {
 func (d *Daemon) cancelJob(id int, since string) error {
 	t := d.jobs[id]
 	if t == nil {
-		return fmt.Errorf("#%d no está en cola ni en ejecución", id)
+		return fmt.Errorf("#%d is neither queued nor running", id)
 	}
-	d.reg.Printf("#%d: cancelación pedida", id)
+	d.reg.Printf("#%d: cancellation requested", id)
 	t.reg.CancelledFrom = since
 	t.cx.send(Msg{T: "cancel"})
 	return nil
@@ -366,7 +366,7 @@ func (d *Daemon) note(a Learned) {
 		return
 	}
 	if err := d.network.Send(a.Peer, "apunte", a); err != nil {
-		d.reg.Printf("no se pudo apuntar en otro equipo lo que se ha comprobado: %v", err)
+		d.reg.Printf("what was checked could not be recorded on another machine: %v", err)
 	}
 }
 
@@ -376,7 +376,7 @@ func (d *Daemon) learn(a Learned) {
 	defer d.mu.Unlock()
 	d.knowledge.note(a, time.Now())
 	if a.Mark != nil {
-		d.reg.Printf("este equipo queda marcado para %s: %s", a.Project, a.Mark.Reason)
+		d.reg.Printf("this machine is marked for %s: %s", a.Project, a.Mark.Reason)
 	}
 	d.saveKnown()
 	d.tellOthers()
@@ -393,7 +393,7 @@ func (d *Daemon) tryAgain(project string) {
 
 func (d *Daemon) saveKnown() {
 	if err := d.knowledge.save(time.Now()); err != nil {
-		d.reg.Printf("no se pudo guardar proyectos.json: %v", err)
+		d.reg.Printf("proyectos.json could not be saved: %v", err)
 	}
 }
 
@@ -427,7 +427,7 @@ func (d *Daemon) releaseStuck(key string, aliveIDs []int) {
 	defer d.mu.Unlock()
 	for k, a := range d.guests {
 		if k.Origin == key && !slices.Contains(aliveIDs, k.ID) {
-			d.reg.Printf("#%d de %s: reserva atascada, se suelta", k.ID, a.runs.Since)
+			d.reg.Printf("#%d from %s: stuck reservation, released", k.ID, a.runs.Since)
 			go a.e.Close()
 		}
 	}
@@ -435,7 +435,7 @@ func (d *Daemon) releaseStuck(key string, aliveIDs []int) {
 
 func withNetwork(err error) error {
 	if err != nil {
-		return errors.New("no está conectado")
+		return errors.New("it is not connected")
 	}
 	return nil
 }

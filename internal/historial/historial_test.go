@@ -38,7 +38,7 @@ func TestHabitual(t *testing.T) {
 		}
 	}
 	if _, ok := d.Usual("acme/api", "h"); ok {
-		t.Error("sin historial no se sabe")
+		t.Error("without a history it is not known")
 	}
 	for _, s := range []time.Duration{100, 100, 100, 5, 6, 90, 4, 5} { // 5, 6, 90, 4 and 5 count
 		add(s*time.Second, 7000, "ok")
@@ -47,8 +47,8 @@ func TestHabitual(t *testing.T) {
 	if h, ok := d.Usual("acme/api", "h"); !ok || h != 5*time.Second {
 		t.Errorf("%s %v", h, ok)
 	}
-	if _, ok := d.Usual("otro/api", "h"); ok {
-		t.Error("es de otro proyecto")
+	if _, ok := d.Usual("other/api", "h"); ok {
+		t.Error("it is from another project")
 	}
 	if r, err := d.Recent(1); err != nil || r[0].Journey[0].Peer != "nuc" || r[0].Project != "acme/api" {
 		t.Errorf("%+v %v", r, err)
@@ -75,7 +75,7 @@ func TestHistorialAnterior(t *testing.T) {
 		}
 	}
 	if st, _ := os.Stat(filepath.Join(h, "trun.db")); st.Mode().Perm() != 0o600 {
-		t.Error("permisos del historial")
+		t.Error("permissions of the history")
 	}
 }
 
@@ -91,26 +91,26 @@ func TestVariosEquipos(t *testing.T) {
 		if err := d.Create(x); err != nil {
 			t.Fatal(err)
 		}
-		x.State, x.Key, x.Machine, x.CoresGranted, x.Log = state, key, "nombre de entonces", 2, "/x.log"
+		x.State, x.Key, x.Machine, x.CoresGranted, x.Log = state, key, "name back then", 2, "/x.log"
 		x.StartedAt, x.End = now.Add(-ago), now.Add(-ago+time.Second)
-		x.Tests = &outcome.Digest{Runner: "pytest", OK: 3, Failed: 1, Failures: []outcome.Failure{{Test: "t", Msg: "lo que imprime"}}}
+		x.Tests = &outcome.Digest{Runner: "pytest", OK: 3, Failed: 1, Failures: []outcome.Failure{{Test: "t", Msg: "what it prints"}}}
 		if err := d.Save(x); err != nil {
 			t.Fatal(err)
 		}
 		return x
 	}
-	a, b := add("ok", "yo", 3*time.Minute), add("fallido", "otro", time.Minute)
+	a, b := add("ok", "yo", 3*time.Minute), add("fallido", "other", time.Minute)
 	without := &Job{QueuedAt: now, State: "cancelado"} // it never got to start
 	_ = d.Create(without)
 	without.End = now
 	_ = d.Save(without)
 	if b.Turn <= a.Turn {
-		t.Errorf("turnos %d y %d", a.Turn, b.Turn)
+		t.Errorf("turns %d and %d", a.Turn, b.Turn)
 	}
 	b.Network = "wifi local"
 	before := b.Turn
 	if _ = d.Save(b); b.Turn != before {
-		t.Error("guardar otra vez no cambia el turno")
+		t.Error("saving again does not change the turn")
 	}
 	ts, err := d.ClosedSince(0, now.Add(-time.Hour), 10)
 	if err != nil || len(ts) != 2 || ts[0].ID != a.ID || ts[1].Log+ts[1].Cwd != "" || ts[1].Relaunch != nil || ts[1].Tests.Failures != nil || ts[1].Tests.Failed != 1 {
@@ -125,14 +125,14 @@ func TestVariosEquipos(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := d.TurnOf("nuc"); n != b.Turn || d.TurnOf("otro") != 0 {
-		t.Errorf("turno %d", n)
+	if n := d.TurnOf("nuc"); n != b.Turn || d.TurnOf("other") != 0 {
+		t.Errorf("turn %d", n)
 	}
 	every, err := d.Finished(Filter{})
 	if err != nil || len(every) != 4 || every[0].ID != b.ID || every[3].ID != a.ID {
 		t.Fatalf("%d %v", len(every), err)
 	}
-	if x, _ := d.Guest("nuc", b.ID); x == nil || x.De != "nuc" || x.Key != "otro" {
+	if x, _ := d.Guest("nuc", b.ID); x == nil || x.De != "nuc" || x.Key != "other" {
 		t.Errorf("%+v", x)
 	}
 	if x, _ := d.Uno(b.ID); x.De != "" || x.Relaunch == nil || x.Relaunch.Cwd != "/x" || x.Needs[0] != "python" {
@@ -149,6 +149,6 @@ func TestVariosEquipos(t *testing.T) {
 		t.Errorf("%+v %v", f, err)
 	}
 	if _ = d.ForgetPeers(); d.TurnOf("nuc") != 0 {
-		t.Error("al dejar el grupo se olvida lo de los demás")
+		t.Error("on leaving the group, what belongs to the others is forgotten")
 	}
 }

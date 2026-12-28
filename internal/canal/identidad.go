@@ -37,7 +37,7 @@ func Identify(path string) (*Identity, error) {
 	}
 	p, _ := pem.Decode(b)
 	if p == nil {
-		return nil, fmt.Errorf("%s no contiene una clave", path)
+		return nil, fmt.Errorf("%s does not contain a key", path)
 	}
 	k, err := x509.ParsePKCS8PrivateKey(p.Bytes)
 	if err != nil {
@@ -45,7 +45,7 @@ func Identify(path string) (*Identity, error) {
 	}
 	priv, ok := k.(ed25519.PrivateKey)
 	if !ok {
-		return nil, fmt.Errorf("%s no es una clave Ed25519", path)
+		return nil, fmt.Errorf("%s is not an Ed25519 key", path)
 	}
 	// Without a name or meaningful dates: whoever is not linked must not learn anything from it,
 	// and two clocks that differ must not prevent the connection.
@@ -95,11 +95,11 @@ func giveName(k ed25519.PublicKey) string { return base64.RawURLEncoding.EncodeT
 // keyOf gets the other one's key from the handshake. TLS has already checked that it has it.
 func keyOf(cs tls.ConnectionState) (string, error) {
 	if len(cs.PeerCertificates) == 0 {
-		return "", errors.New("no presenta ninguna clave")
+		return "", errors.New("it presents no key")
 	}
 	k, ok := cs.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
 	if !ok {
-		return "", errors.New("su clave no es de trun")
+		return "", errors.New("its key is not a trun key")
 	}
 	return giveName(k), nil
 }

@@ -32,7 +32,7 @@ type browser struct {
 // address runs `trun panel` as a person would, and gives what would be opened.
 func (e *pc) address() string {
 	e.t.Helper()
-	bin, f := filepath.Join(e.ts, "bin"), filepath.Join(e.ts, "abierto")
+	bin, f := filepath.Join(e.ts, "bin"), filepath.Join(e.ts, "opened")
 	for _, n := range []string{"open", "xdg-open"} {
 		e.write(filepath.Join(bin, n), "#!/bin/sh\nprintf %s \"$1\" > "+f+"\n")
 	}
@@ -51,7 +51,7 @@ func (e *pc) panel() *browser {
 		Lockkey string `json:"llave"`
 	}
 	if !ok || n.asks("POST", "/session", map[string]string{"codigo": code}, &r) != 200 || r.Lockkey == "" {
-		e.t.Fatalf("no se puede entrar en %s", root)
+		e.t.Fatalf("%s cannot be entered", root)
 	}
 	n.token = r.Lockkey
 	return n
@@ -195,7 +195,7 @@ func (n *browser) key(name string) string {
 			return m.Key
 		}
 	}
-	n.t.Fatalf("no está %s", name)
+	n.t.Fatalf("%s is not there", name)
 	return ""
 }
 
@@ -211,7 +211,7 @@ func (n *browser) sseEvents() <-chan sseEvent {
 	r.Header.Set("X-Trun-Sesion", n.token)
 	x, err := http.DefaultClient.Do(r)
 	if err != nil || x.StatusCode != 200 {
-		n.t.Fatalf("eventos: %v %v", x, err)
+		n.t.Fatalf("events: %v %v", x, err)
 	}
 	n.t.Cleanup(func() { x.Body.Close() })
 	ch := make(chan sseEvent, 4096)
@@ -239,13 +239,13 @@ func (n *browser) arrives(ch <-chan sseEvent, what string, max time.Duration, f 
 		select {
 		case s, ok := <-ch:
 			if !ok {
-				n.t.Fatalf("%s: se cortó", what)
+				n.t.Fatalf("%s: it was cut off", what)
 			}
 			if f(s) {
 				return s
 			}
 		case <-end:
-			n.t.Fatalf("%s: no llegó en %s", what, max)
+			n.t.Fatalf("%s: it did not arrive in %s", what, max)
 		}
 	}
 }
@@ -273,7 +273,7 @@ func TestPanelEntrar(t *testing.T) {
 	c := freshHome(t, "a")
 	a := c.eq["a"]
 	if r := a.trun("panel"); r.code != 2 || strings.Contains(r.out+r.err, "#c=") {
-		t.Errorf("sin un terminal: %+v", r)
+		t.Errorf("without a terminal: %+v", r)
 	}
 	dir := a.address()
 	root, invite, _ := strings.Cut(dir, "/#c=")
@@ -300,14 +300,14 @@ func TestPanelEntrar(t *testing.T) {
 		return f.Yo
 	}()
 	if key == "" {
-		t.Fatal("con el token se puede mirar")
+		t.Fatal("with the token one can look")
 	}
 	for _, r := range [][2]string{{"GET", "/api/status"}, {"GET", "/api/machines"}, {"GET", "/api/jobs"}, {"GET", "/api/jobs/" + key + "/1"}, {"GET", "/api/jobs/" + key + "/1/log"},
 		{"GET", "/api/events"}, {"GET", "/api/stats"}, {"GET", "/api/timeline"}, {"GET", "/api/link"}, {"GET", "/api/install"}, {"GET", "/api/session"}, {"GET", "/api/agents"},
-		{"POST", "/api/queue/pause"}, {"PATCH", "/api/config"}, {"PUT", "/api/order"}, {"POST", "/api/link/start"}, {"GET", "/api/no/existe"}} {
+		{"POST", "/api/queue/pause"}, {"PATCH", "/api/config"}, {"PUT", "/api/order"}, {"POST", "/api/link/start"}, {"GET", "/api/not/there"}} {
 		for _, head := range []map[string]string{nil, {"X-Trun-Token": "no"}, {"X-Trun-Sesion": token}, {"X-Trun-Token": ""}} {
 			if code, s := asks(r[0], r[1], head, nil); code != 401 || strings.Contains(s, key) {
-				t.Errorf("%v con %v: %d %s", r, head, code, s)
+				t.Errorf("%v with %v: %d %s", r, head, code, s)
 			}
 		}
 	}
@@ -320,13 +320,13 @@ func TestPanelEntrar(t *testing.T) {
 		{"POST", "/api/machines/" + key + "/hook", map[string]any{"si": true}}, {"POST", "/api/cleanup", map[string]any{"si": true}}, {"POST", "/api/notices/x/close", nil},
 		{"PATCH", "/api/config", map[string]any{"ajustes": map[string]string{"dias_salidas": "1"}, "dias": []int{1, 30}}}} {
 		if code, s := asks(r.method, r.path, con, r.body); code != 403 || !strings.Contains(s, "persona") {
-			t.Errorf("%s con el token: %d %s", r.path, code, s)
+			t.Errorf("%s with the token: %d %s", r.path, code, s)
 		}
 	}
 	// The code: once, and nothing with a made-up one.
 	enters := func(c string) (int, string) { return asks("POST", "/api/session", nil, map[string]string{"codigo": c}) }
-	if code, _ := enters("NOVALE"); code != 401 {
-		t.Errorf("con un código inventado: %d", code)
+	if code, _ := enters("NOTVALID"); code != 401 {
+		t.Errorf("with a made-up code: %d", code)
 	}
 	code, s := enters(invite)
 	var x struct {
@@ -334,23 +334,23 @@ func TestPanelEntrar(t *testing.T) {
 	}
 	json.Unmarshal([]byte(s), &x)
 	if code != 200 || x.Lockkey == "" {
-		t.Fatalf("no entra: %d %s", code, s)
+		t.Fatalf("it does not get in: %d %s", code, s)
 	}
 	if code, _ := enters(invite); code != 401 {
-		t.Errorf("el código vale dos veces: %d", code)
+		t.Errorf("the code is valid twice: %d", code)
 	}
 	mine := map[string]string{"X-Trun-Sesion": x.Lockkey}
 	if code, _ := asks("GET", "/api/status", mine, nil); code != 200 {
-		t.Errorf("con la sesión: %d", code)
+		t.Errorf("with the session: %d", code)
 	}
 	if b := reads(filepath.Join(a.home, "sesiones.json")); strings.Contains(b, x.Lockkey) || b == "" {
-		t.Error("la llave está en el disco")
+		t.Error("the key is on the disk")
 	}
 	// Another page of the same browser, and another name that leads to this machine.
-	for _, head := range []map[string]string{{"Origin": "http://127.0.0.1:9"}, {"Origin": "https://malo.example"}, {"Origin": "null"}, {"Host": "malo.example"}, {"Host": "malo.example:" + root[strings.LastIndex(root, ":")+1:]}} {
+	for _, head := range []map[string]string{{"Origin": "http://127.0.0.1:9"}, {"Origin": "https://bad.example"}, {"Origin": "null"}, {"Host": "bad.example"}, {"Host": "bad.example:" + root[strings.LastIndex(root, ":")+1:]}} {
 		head["X-Trun-Sesion"] = x.Lockkey
 		if code, _ := asks("GET", "/api/status", head, nil); code != 403 {
-			t.Errorf("con %v: %d", head, code)
+			t.Errorf("with %v: %d", head, code)
 		}
 	}
 	r := n.petition("GET", "/", nil)
@@ -360,7 +360,7 @@ func TestPanelEntrar(t *testing.T) {
 	}
 	p.Body.Close()
 	if q := p.Header.Get("Content-Security-Policy"); !strings.Contains(q, "default-src 'none'") || strings.Contains(q, "unsafe") || p.Header.Get("Access-Control-Allow-Origin") != "" || p.Header.Get("Set-Cookie") != "" {
-		t.Errorf("cabeceras: %v", p.Header)
+		t.Errorf("headers: %v", p.Header)
 	}
 	// From another machine of the network there is no connection.
 	port := root[strings.LastIndex(root, ":")+1:]
@@ -369,15 +369,15 @@ func TestPanelEntrar(t *testing.T) {
 		if ip, ok := d.(*net.IPNet); ok && !ip.IP.IsLoopback() && !ip.IP.IsLinkLocalUnicast() {
 			if c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.IP.String(), port), time.Second); err == nil {
 				c.Close()
-				t.Errorf("se llega al panel por %s", ip.IP)
+				t.Errorf("the panel can be reached over %s", ip.IP)
 			}
 		}
 	}
 	if code, _ := asks("DELETE", "/api/session", mine, nil); code != 204 {
-		t.Errorf("cerrar la sesión: %d", code)
+		t.Errorf("closing the session: %d", code)
 	}
 	if code, _ := asks("GET", "/api/status", mine, nil); code != 401 {
-		t.Errorf("la sesión cerrada vale: %d", code)
+		t.Errorf("the closed session is valid: %d", code)
 	}
 }
 
@@ -392,7 +392,7 @@ func TestPanelEnVivo(t *testing.T) {
 	for range 8 { // eight tabs
 		chs = append(chs, n.sseEvents())
 	}
-	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/uno; sleep 60")
+	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/one; sleep 60")
 	x.Start()
 	defer x.Process.Kill()
 	state := func(what func(panelSnapshot) bool) func(sseEvent) bool {
@@ -407,35 +407,35 @@ func TestPanelEnVivo(t *testing.T) {
 		}
 	}
 	kb, ka := n.key("b"), n.key("a")
-	pid := pidOfPath(b.bench, filepath.Join(q, "uno"))
+	pid := pidOfPath(b.bench, filepath.Join(q, "one"))
 	t0 := time.Now() // it is already running: how long it takes to be seen from here
 	for i, ch := range chs {
-		if s := n.arrives(ch, fmt.Sprintf("la pestaña %d lo ve", i), 5*time.Second, state(runs(kb))); s.t.Sub(t0) > time.Second {
-			t.Errorf("tarda %s en verse", s.t.Sub(t0))
+		if s := n.arrives(ch, fmt.Sprintf("tab %d sees it", i), 5*time.Second, state(runs(kb))); s.t.Sub(t0) > time.Second {
+			t.Errorf("it takes %s to show", s.t.Sub(t0))
 		}
 	}
-	y := a.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/dos; sleep 60")
+	y := a.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/two; sleep 60")
 	y.Start()
 	defer y.Process.Kill()
-	other := pidOfPath(a.bench, filepath.Join(q, "dos"))
-	n.arrives(chs[0], "el de aquí", 3*time.Second, state(runs(ka)))
+	other := pidOfPath(a.bench, filepath.Join(q, "two"))
+	n.arrives(chs[0], "the one here", 3*time.Second, state(runs(ka)))
 	f := n.snapshot()
 	if len(f.Jobs) != 2 || f.Jobs[0].ID != 1 || f.Jobs[1].ID != 1 {
-		t.Fatalf("los dos son el 1: %+v", f.Jobs)
+		t.Fatalf("both are number 1: %+v", f.Jobs)
 	}
 	t0 = time.Now()
 	n.fine("POST", "/jobs/"+kb+"/1/cancel", nil, nil)
 	x.Wait()
 	if d := time.Since(t0); x.ProcessState.ExitCode() != 143 || d > 12*time.Second {
-		t.Errorf("quien lo lanzó recibe %d a los %s", x.ProcessState.ExitCode(), d)
+		t.Errorf("whoever launched it gets %d after %s", x.ProcessState.ExitCode(), d)
 	}
 	end := time.Now()
-	s := n.arrives(chs[7], "acaba en la última", 5*time.Second, state(func(f panelSnapshot) bool { return len(f.Jobs) == 1 && f.Jobs[0].De == ka }))
+	s := n.arrives(chs[7], "it ends in the last tab", 5*time.Second, state(func(f panelSnapshot) bool { return len(f.Jobs) == 1 && f.Jobs[0].De == ka }))
 	if s.t.Sub(end) > time.Second {
-		t.Errorf("tarda %s en verse que acabó", s.t.Sub(end))
+		t.Errorf("it takes %s to show that it ended", s.t.Sub(end))
 	}
 	if alive(pid) || !alive(other) {
-		t.Errorf("el cancelado sigue: %v; el otro, vivo: %v", alive(pid), alive(other))
+		t.Errorf("the cancelled one goes on: %v; the other, alive: %v", alive(pid), alive(other))
 	}
 	if z := n.job(kb, 1); z.State != "cancelado" || z.Cancelled != "a" {
 		t.Errorf("%+v", z)
@@ -444,7 +444,7 @@ func TestPanelEnVivo(t *testing.T) {
 	y.Wait()
 	// Launched on one and done on another, it counts once.
 	a.project("p", map[string]string{"pytest.sh": passes})
-	a.launches("p", "--host", "b", "pytest").es(t, "en b", 0)
+	a.launches("p", "--host", "b", "pytest").es(t, "on b", 0)
 	var cs struct {
 		Today struct {
 			Jobs  int `json:"trabajos"`
@@ -459,15 +459,15 @@ func TestPanelEnVivo(t *testing.T) {
 		if e == b {
 			p = b.panel()
 		}
-		e.until("las cuentas de "+e.name, 5*time.Second, func() bool { p.fine("GET", "/stats", nil, &cs); return cs.Today.Jobs >= 3 })
+		e.until("the figures of "+e.name, 5*time.Second, func() bool { p.fine("GET", "/stats", nil, &cs); return cs.Today.Jobs >= 3 })
 		if cs.Today.Jobs != 3 || cs.Today.Peers[0].Key != kb || cs.Today.Peers[0].N != 2 {
-			t.Errorf("en %s: %+v", e.name, cs)
+			t.Errorf("on %s: %+v", e.name, cs)
 		}
 	}
 }
 
 func pidOfPath(b *bench, f string) (pid int) {
-	b.until("arranque de "+f, 10*time.Second, func() bool { pid, _ = strconv.Atoi(strings.TrimSpace(reads(f))); return pid > 0 })
+	b.until("start-up of "+f, 10*time.Second, func() bool { pid, _ = strconv.Atoi(strings.TrimSpace(reads(f))); return pid > 0 })
 	return pid
 }
 
@@ -479,46 +479,46 @@ func TestPanelPausaYOrden(t *testing.T) {
 	b := c.eq["b"]
 	n := a.panel()
 	q := t.TempDir()
-	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/uno; sleep 3; echo fin")
+	x := b.en("cosas", "--local", "--cores", "1", "sh", "-c", "echo $$ > "+q+"/one; sleep 3; echo end")
 	var leavesTo strings.Builder
 	x.Stdout = &leavesTo
 	x.Start()
-	pidOfPath(b.bench, filepath.Join(q, "uno"))
+	pidOfPath(b.bench, filepath.Join(q, "one"))
 	n.fine("POST", "/queue/pause", nil, nil)
 	for _, e := range c.eq {
-		e.until("pausa en "+e.name, 3*time.Second, func() bool { return strings.Contains(strings.ToLower(e.trun("status").out), "pausa") })
+		e.until("pause on "+e.name, 3*time.Second, func() bool { return strings.Contains(e.trun("status").out, "paused") })
 	}
 	b.shutDownAndWait(x)
-	if !strings.Contains(leavesTo.String(), "fin") {
-		t.Errorf("el que estaba no terminó: %s", leavesTo.String())
+	if !strings.Contains(leavesTo.String(), "end") {
+		t.Errorf("the one there did not end: %s", leavesTo.String())
 	}
-	if s := b.trun("status").out; !strings.Contains(strings.ToLower(s), "pausa") {
-		t.Errorf("tras reiniciar b:\n%s", s)
+	if s := b.trun("status").out; !strings.Contains(s, "paused") {
+		t.Errorf("after restarting b:\n%s", s)
 	}
 	for _, e := range c.eq {
-		e.launches("cosas", "--max-wait", "1", "sh", "-c", "echo $EQUIPO > "+q+"/entra").es(t, "en pausa, en "+e.name, 75)
+		e.launches("cosas", "--max-wait", "1", "sh", "-c", "echo $MACHINE > "+q+"/enters").es(t, "paused, on "+e.name, 75)
 	}
-	if reads(filepath.Join(q, "entra")) != "" {
-		t.Error("ha entrado uno en pausa")
+	if reads(filepath.Join(q, "enters")) != "" {
+		t.Error("one was admitted while paused")
 	}
 	n.fine("POST", "/queue/resume", nil, nil)
 	// The order: c first, whoever launches it.
 	ks := []string{n.key("c"), n.key("a"), n.key("b")}
 	n.fine("PUT", "/order", map[string]any{"equipos": ks, "modo": "orden"}, nil)
 	for _, e := range c.eq {
-		e.until("el orden en "+e.name, 5*time.Second, func() bool { return e.ve() == "c a b" })
-		e.until("todos conectados con "+e.name, 15*time.Second, func() bool { return !strings.Contains(e.trun("status").out, "no recibe") })
+		e.until("the order on "+e.name, 5*time.Second, func() bool { return e.ve() == "c a b" })
+		e.until("all connected with "+e.name, 15*time.Second, func() bool { return !strings.Contains(e.trun("status").out, "takes no") })
 	}
 	for _, e := range []*pc{a, b} {
-		e.until("nada en marcha, visto desde "+e.name, 5*time.Second, func() bool {
+		e.until("nothing running, seen from "+e.name, 5*time.Second, func() bool {
 			return !slices.ContainsFunc(e.state().Machines, func(m struct {
 				InUse int `json:"nucleos_en_uso"`
 			}) bool {
 				return m.InUse > 0
 			})
 		})
-		e.project("p", map[string]string{"pytest.sh": "echo corre en $EQUIPO; " + passes})
-		e.launches("p", "pytest").es(t, "desde "+e.name, 0, "corre en c")
+		e.project("p", map[string]string{"pytest.sh": "echo runs on $MACHINE; " + passes})
+		e.launches("p", "pytest").es(t, "from "+e.name, 0, "runs on c")
 	}
 }
 
@@ -539,9 +539,9 @@ func TestPanelResultado(t *testing.T) {
 	}
 	n := a.panel()
 	ka := n.key("a")
-	fails := "echo '=== FAILURES ==='\necho '___ test_uno ___'\necho 'tests/test_a.py:12: in test_uno'\necho 'E   assert 402 == 200'\necho '___ test_dos ___'\necho 'tests/test_b.py:7: in test_dos'\necho \"E   KeyError: 'x'\"\n" +
-		"echo '=== short test summary info ==='\necho 'FAILED tests/test_a.py::test_uno - assert 402 == 200'\necho \"FAILED tests/test_b.py::test_dos - KeyError: 'x'\"\necho '2 failed, 5 passed, 1 skipped in 1.00s'\nexit 1\n"
-	a.project("p", map[string]string{"pytest.sh": "i=0; while [ $i -lt 6000 ]; do echo linea $i; i=$((i+1)); done\n" + fails, "flutter.sh": "echo compilando; echo se rompe aquí >&2; exit 65\n"})
+	fails := "echo '=== FAILURES ==='\necho '___ test_one ___'\necho 'tests/test_a.py:12: in test_one'\necho 'E   assert 402 == 200'\necho '___ test_two ___'\necho 'tests/test_b.py:7: in test_two'\necho \"E   KeyError: 'x'\"\n" +
+		"echo '=== short test summary info ==='\necho 'FAILED tests/test_a.py::test_one - assert 402 == 200'\necho \"FAILED tests/test_b.py::test_two - KeyError: 'x'\"\necho '2 failed, 5 passed, 1 skipped in 1.00s'\nexit 1\n"
+	a.project("p", map[string]string{"pytest.sh": "i=0; while [ $i -lt 6000 ]; do echo linea $i; i=$((i+1)); done\n" + fails, "flutter.sh": "echo compiling; echo it breaks here >&2; exit 65\n"})
 	r := a.launches("p", "pytest")
 	r.es(t, "falla", 1)
 	x := n.job(ka, 1)
@@ -563,7 +563,7 @@ func TestPanelResultado(t *testing.T) {
 	}
 	n.fine("GET", "/jobs/"+ka+"/1/log", nil, &s)
 	if ls := strings.Count(s.TextLine, "\n") + 1; ls != 5000 || s.Lines < 6000 || !strings.HasSuffix(strings.TrimSpace(s.TextLine), "in 1.00s") {
-		t.Errorf("enseña %d de %d líneas", ls, s.Lines)
+		t.Errorf("it shows %d of %d lines", ls, s.Lines)
 	}
 	var h struct {
 		Total int
@@ -574,7 +574,7 @@ func TestPanelResultado(t *testing.T) {
 	}
 	n.fine("GET", "/jobs/"+ka+"/1/log?q="+url.QueryEscape("LINEA 17"), nil, &h) // it is before what is shown
 	if h.Total != 111 || h.Lines[0].TextLine != "linea 17" || h.Lines[0].Line != 18 {
-		t.Errorf("busca: %+v", h.Total)
+		t.Errorf("search: %+v", h.Total)
 	}
 	var d struct {
 		Path string `json:"ruta"`
@@ -582,15 +582,15 @@ func TestPanelResultado(t *testing.T) {
 	n.fine("POST", "/jobs/"+ka+"/1/download", nil, &d)
 	var everything string
 	if code := n.sends(n.petition("GET", d.Path, nil), &everything); code != 200 || everything != r.out {
-		t.Errorf("la descarga: %d, %d de %d bytes", code, len(everything), len(r.out))
+		t.Errorf("the download: %d, %d of %d bytes", code, len(everything), len(r.out))
 	}
 	if code := n.sends(n.petition("GET", d.Path, nil), &everything); code != 410 {
-		t.Errorf("la dirección de la descarga vale dos veces: %d", code)
+		t.Errorf("the address of the download is valid twice: %d", code)
 	}
 	a.launches("p", "flutter", "test").es(t, "flutter", 65)
 	x = n.job(ka, 2)
 	n.fine("GET", "/jobs/"+ka+"/2/log", nil, &s)
-	if x.Exit == nil || *x.Exit != 65 || x.State != "fallido" || !strings.Contains(s.TextLine, "se rompe aquí") {
+	if x.Exit == nil || *x.Exit != 65 || x.State != "fallido" || !strings.Contains(s.TextLine, "it breaks here") {
 		t.Errorf("%+v %q", x, s.TextLine)
 	}
 	if ts := n.finishedJobs(""); len(ts) != 2 || !ts[0].Bad || ts[0].ID != 2 {
@@ -611,27 +611,27 @@ func TestPanelRelanzar(t *testing.T) {
 		ID   int
 	}
 	n.fine("POST", "/jobs/"+ka+"/1/rerun", nil, &r)
-	a.until("termina el relanzado", 15*time.Second, func() bool { return n.job(ka, r.ID).State == "ok" })
+	a.until("the relaunched one ends", 15*time.Second, func() bool { return n.job(ka, r.ID).State == "ok" })
 	if x := n.job(ka, 1); !x.Repeatable || x.NoRelaunch != "" {
-		t.Errorf("un test se repite sin preguntar: %+v", x)
+		t.Errorf("a test is repeated without asking: %+v", x)
 	}
 	a.launches("cosas", "sh", "-c", "exit 0").es(t, "script", 0)
 	if x := n.job(ka, 3); x.Repeatable || x.NoRelaunch != "" {
-		t.Errorf("un script pide otro clic: %+v", x)
+		t.Errorf("a script asks for another click: %+v", x)
 	}
 	no := func(id int, part string) {
 		t.Helper()
 		x := n.job(ka, id)
 		var s string
 		if code := n.asks("POST", fmt.Sprintf("/jobs/%s/%d/rerun", ka, id), nil, &s); code < 400 || !strings.Contains(strings.ToLower(x.NoRelaunch), part) {
-			t.Errorf("se puede relanzar el %d (%d): %q %s", id, code, x.NoRelaunch, s)
+			t.Errorf("%d can be relaunched (%d): %q %s", id, code, x.NoRelaunch, s)
 		}
 	}
 	a.launches("cosas", "sh", "-c", "true", "MI_TOKEN=hunter2secreto").es(t, "secreto", 0)
-	no(4, "secreto")
-	a.launches("fuera", "--local", "true").es(t, "carpeta", 0)
-	os.RemoveAll(filepath.Join(a.dir, "fuera"))
-	no(5, "carpeta")
+	no(4, "secret")
+	a.launches("outside", "--local", "true").es(t, "folder", 0)
+	os.RemoveAll(filepath.Join(a.dir, "outside"))
+	no(5, "folder")
 }
 
 // CA-10 and CA-19: linking from the panel leaves the same as `trun link`; the notice of the one
@@ -651,7 +651,7 @@ func TestPanelVincular(t *testing.T) {
 		Missing string `json:"falta"`
 	}
 	var ids []string
-	a.until("salen los dos", 15*time.Second, func() bool {
+	a.until("both show up", 15*time.Second, func() bool {
 		n.fine("GET", "/link", nil, &v)
 		ids = nil
 		for _, e := range v.Peers {
@@ -668,10 +668,10 @@ func TestPanelVincular(t *testing.T) {
 	ch := n.sseEvents()
 	n.fine("POST", "/link/start", map[string]any{"ids": ids}, nil)
 	if code := n.asks("POST", "/link/start", map[string]any{"ids": ids}, nil); code < 400 {
-		t.Errorf("dos a la vez: %d", code)
+		t.Errorf("two at once: %d", code)
 	}
 	for _, x := range []*browser{m, c.eq["c"].panel()} {
-		a.until("la petición", 15*time.Second, func() bool {
+		a.until("the request", 15*time.Second, func() bool {
 			for _, y := range x.snapshot().Notices {
 				if y.Kind == "solicitud" {
 					x.fine("POST", "/link/answer", map[string]any{"id": y.ID, "si": true}, nil)
@@ -692,7 +692,7 @@ func TestPanelVincular(t *testing.T) {
 		return s.kind == "link.update" && !x.Va && len(x.Steps) == 2 && x.Steps[0].Phase == "hecho" && x.Steps[1].Phase == "hecho"
 	})
 	for _, e := range c.eq {
-		e.until("se ven todos desde "+e.name, 10*time.Second, func() bool { return len(e.machines()) == 3 && !strings.Contains(e.trun("status").out, "sin conexión") })
+		e.until("they are all seen from "+e.name, 10*time.Second, func() bool { return len(e.machines()) == 3 && !strings.Contains(e.trun("status").out, "offline") })
 	}
 	// Two notices: the linked one and one more. Once the first is closed, the second comes up.
 	os.WriteFile(filepath.Join(b.home, "config.toml"), []byte("[admision\n"), 0o600)
@@ -701,7 +701,7 @@ func TestPanelVincular(t *testing.T) {
 		Kind     string `json:"tipo"`
 		TextLine string `json:"texto"`
 	}
-	b.until("dos avisos", 8*time.Second, func() bool { before = m.snapshot().Notices; return len(before) >= 2 })
+	b.until("two notices", 8*time.Second, func() bool { before = m.snapshot().Notices; return len(before) >= 2 })
 	if before[0].Kind != "vinculado" {
 		t.Errorf("%+v", before)
 	}
@@ -710,11 +710,11 @@ func TestPanelVincular(t *testing.T) {
 		// Without counting them: there may be a passing one behind, like the one about going
 		// over Tailscale.
 		if y := m.snapshot().Notices; len(y) == 0 || y[0].ID != before[1].ID {
-			t.Errorf("tras cerrarlo: %+v; antes: %+v", y, before)
+			t.Errorf("after dismissing it: %+v; before: %+v", y, before)
 		}
 		b.shutDown() // it does not come back on restarting either
 		b.trun("status")
-		b.until("vuelve el panel", 10*time.Second, func() bool { return m.responds() })
+		b.until("the panel comes back", 10*time.Second, func() bool { return m.responds() })
 	}
 }
 
@@ -736,7 +736,7 @@ func TestPanelVuelve(t *testing.T) {
 	a := c.eq["a"]
 	n := a.panel()
 	ch := n.sseEvents()
-	n.arrives(ch, "conecta", 5*time.Second, func(s sseEvent) bool { return s.kind == "estado" })
+	n.arrives(ch, "it connects", 5*time.Second, func(s sseEvent) bool { return s.kind == "estado" })
 	a.shutDown()
 	for shuts := time.After(5 * time.Second); ; {
 		select {
@@ -745,12 +745,12 @@ func TestPanelVuelve(t *testing.T) {
 				continue
 			}
 		case <-shuts:
-			t.Fatal("la conexión no se corta")
+			t.Fatal("the connection is not cut off")
 		}
 		break
 	}
 	a.trun("status")
-	a.until("la sesión vale", 10*time.Second, n.responds)
+	a.until("the session is valid", 10*time.Second, n.responds)
 }
 
 // CA-11 and CA-23: settings hold on all of them at once; an impossible one is not stored; and
@@ -760,7 +760,7 @@ func TestPanelAjustes(t *testing.T) {
 	c := freshHome(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]
 	for i, e := range []*pc{a, b, b} { // outputs from 90 days ago, and from 5 days ago
-		e.trun("sh", "-c", "echo hola").es(t, "un trabajo", 0)
+		e.trun("sh", "-c", "echo hello").es(t, "a job", 0)
 		_ = i
 	}
 	oldOne := func(e *pc, id, days int) string {
@@ -772,7 +772,7 @@ func TestPanelAjustes(t *testing.T) {
 		return f
 	}
 	this := func(f string) bool { _, err := os.Stat(f); return err == nil }
-	b.trun("config", "set", "limpieza.log_ttl_days", "120").es(t, "b guarda más", 0)
+	b.trun("config", "set", "limpieza.log_ttl_days", "120").es(t, "b keeps more", 0)
 	a5, b5, b90 := oldOne(a, 1, 5), oldOne(b, 1, 5), oldOne(b, 2, 90)
 	c.linkTo("a", "b")
 	n, m := a.panel(), b.panel()
@@ -789,19 +789,19 @@ func TestPanelAjustes(t *testing.T) {
 		}
 		return nil
 	}
-	b.until("b espera a que se confirme", 8*time.Second, func() bool {
+	b.until("b waits for the confirmation", 8*time.Second, func() bool {
 		l := cleanup(m, kb)
 		return l != nil && l.Asks != nil && l.Asks[0] == 7 && l.Uses[0] == 120 && l.Outputs == 1
 	})
 	restarts := func() {
 		b.shutDown()
 		b.trun("status")
-		b.until("vuelve", 10*time.Second, m.responds)
+		b.until("it comes back", 10*time.Second, m.responds)
 		time.Sleep(300 * time.Millisecond)
 	}
 	restarts()
 	if !this(b90) {
-		t.Fatal("al vincularse se borró lo de 90 días")
+		t.Fatal("on linking, what was 90 days old was deleted")
 	}
 	adjusts := func(p *browser, kv ...string) (int, string) {
 		x := map[string]string{}
@@ -824,24 +824,24 @@ func TestPanelAjustes(t *testing.T) {
 	}
 	n.fine("GET", "/cleanup?salidas=3&copias=30", nil, &x)
 	if x.Outputs != 3 || x.Peers != 2 || !x.Removal {
-		t.Errorf("se borrarían %+v", x)
+		t.Errorf("%+v would be deleted", x)
 	}
 	r := a.agent(".", "config", "set", "limpieza.log_ttl_days", "3")
-	r.es(t, "un agente lo baja", 0)
+	r.es(t, "an agent lowers it", 0)
 	time.Sleep(time.Second)
 	restarts()
 	if !this(a5) || !this(b5) || !this(b90) {
-		t.Fatalf("se borró sin confirmar: %v %v %v", this(a5), this(b5), this(b90))
+		t.Fatalf("it was deleted without confirming: %v %v %v", this(a5), this(b5), this(b90))
 	}
 	var s string
-	if code := n.asks("POST", "/cleanup", map[string]any{"si": true, "dias": []int{5, 30}}, &s); code == 204 || !strings.Contains(s, "han cambiado") {
-		t.Errorf("confirma otros días de los que se piden: %d %s", code, s)
+	if code := n.asks("POST", "/cleanup", map[string]any{"si": true, "dias": []int{5, 30}}, &s); code == 204 || !strings.Contains(s, "the days changed") {
+		t.Errorf("it confirms other days than the ones asked for: %d %s", code, s)
 	}
 	n.fine("POST", "/cleanup", map[string]any{"si": true, "dias": []int{3, 30}}, nil)
-	a.until("ahora sí", 10*time.Second, func() bool { return !this(a5) && !this(b5) && !this(b90) })
+	a.until("now it is", 10*time.Second, func() bool { return !this(a5) && !this(b5) && !this(b90) })
 
 	// Imposibles.
-	for _, kv := range [][]string{{"cpu", "[20, 50]"}, {"cpu", "[150, 70]"}, {"pausa_s", "-1"}, {"dias_salidas", "0"}, {"dias_salidas", "400"}, {"noexiste", "1"}} {
+	for _, kv := range [][]string{{"cpu", "[20, 50]"}, {"cpu", "[150, 70]"}, {"pausa_s", "-1"}, {"dias_salidas", "0"}, {"dias_salidas", "400"}, {"notthere", "1"}} {
 		if code, s := adjusts(n, kv...); code != 400 || s == "" {
 			t.Errorf("%v: %d %s", kv, code, s)
 		}
@@ -850,15 +850,15 @@ func TestPanelAjustes(t *testing.T) {
 	en := func(what, k, v string) {
 		t.Helper()
 		for _, e := range c.eq {
-			e.until(what+" en "+e.name, 8*time.Second, func() bool { return value(e, k) == v })
+			e.until(what+" on "+e.name, 8*time.Second, func() bool { return value(e, k) == v })
 		}
 	}
 	// Both limits at once, from the panel; from `config set`; and by hand.
 	if code, s := adjusts(n, "cpu", "[60, 40]"); code != 204 {
 		t.Fatalf("cpu: %d %s", code, s)
 	}
-	en("cpu desde el panel", "admision.cpu_high", "60")
-	en("cpu desde el panel", "admision.cpu_low", "40")
+	en("cpu from the panel", "admision.cpu_high", "60")
+	en("cpu from the panel", "admision.cpu_low", "40")
 	b.trun("config", "set", "admision.cpu_high", "90").es(t, "config set", 0)
 	en("config set", "admision.cpu_high", "90")
 	path := filepath.Join(a.home, "config.toml")
@@ -873,18 +873,18 @@ func TestPanelAjustes(t *testing.T) {
 		} else {
 			os.WriteFile(path, []byte(bad), 0o600)
 		}
-		a.until("se avisa", 8*time.Second, func() bool { return n.snapshot().Config != "" })
-		if s := n.snapshot().Config; strings.Contains(bad, "=") && !strings.Contains(s, "línea 2") {
-			t.Errorf("no dice dónde: %q", s)
+		a.until("it is said", 8*time.Second, func() bool { return n.snapshot().Config != "" })
+		if s := n.snapshot().Config; strings.Contains(bad, "=") && !strings.Contains(s, "line 2") {
+			t.Errorf("it does not say where: %q", s)
 		}
 		a.shutDown()
 		a.trun("status")
-		a.until("vuelve", 10*time.Second, n.responds)
+		a.until("it comes back", 10*time.Second, n.responds)
 		if v := value(b, "admision.cpu_high"); v != "95" || n.snapshot().Settings["cpu"] != "[95,40]" && n.snapshot().Settings["cpu"] != "[95, 40]" {
-			t.Errorf("con %q: b tiene %s y a %s", bad, v, n.snapshot().Settings["cpu"])
+			t.Errorf("with %q: b has %s and a %s", bad, v, n.snapshot().Settings["cpu"])
 		}
 		os.WriteFile(path, []byte(good), 0o600)
-		a.until("se arregla", 8*time.Second, func() bool { return n.snapshot().Config == "" })
+		a.until("it is fixed", 8*time.Second, func() bool { return n.snapshot().Config == "" })
 	}
 }
 
@@ -908,7 +908,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 	}
 	keeps := func(e *pc, days string) {
 		e.t.Helper()
-		e.until(days+" en "+e.name, 8*time.Second, func() bool { return strings.TrimSpace(e.trun("config", "get", "limpieza.log_ttl_days").out) == days })
+		e.until(days+" on "+e.name, 8*time.Second, func() bool { return strings.TrimSpace(e.trun("config", "get", "limpieza.log_ttl_days").out) == days })
 	}
 	waits := func(n *browser, k string, days int) func() bool {
 		return func() bool {
@@ -917,7 +917,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 			})
 		}
 	}
-	t.Run("al vincular", func(t *testing.T) {
+	t.Run("on linking", func(t *testing.T) {
 		t.Parallel()
 		c := freshHome(t, "a", "b", "c")
 		c.linkTo("a", "b")
@@ -933,14 +933,14 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		time.Sleep(time.Second)
 		ea, eb, kb := oldOne(t, a), oldOne(t, b), n.key("b")
 		a.agent(".", "config", "set", "limpieza.log_ttl_days", "7").es(t, "agente", 0)
-		a.until("queda pendiente", 8*time.Second, waits(n, kb, 7))
+		a.until("it stays pending", 8*time.Second, waits(n, kb, 7))
 		c.linkTo("a", "c")
 		time.Sleep(3 * time.Second)
 		if !ea() || !eb() {
-			t.Errorf("borradas sin confirmar: a %v, b %v", !ea(), !eb())
+			t.Errorf("deleted without confirming: a %v, b %v", !ea(), !eb())
 		}
 	})
-	t.Run("los mismos días", func(t *testing.T) {
+	t.Run("the same days", func(t *testing.T) {
 		t.Parallel()
 		a := freshHome(t, "a").eq["a"]
 		a.trun("true")
@@ -951,26 +951,26 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		time.Sleep(time.Second)
 		ea := oldOne(t, a)
 		a.agent(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "agente", 0)
-		a.until("queda pendiente", 8*time.Second, waits(n, n.key("a"), 3))
+		a.until("it stays pending", 8*time.Second, waits(n, n.key("a"), 3))
 		// Whoever confirms another setting does not confirm this one, which they have not seen.
 		var s string
-		if code := n.asks("PATCH", "/config", map[string]any{"ajustes": map[string]string{"dias_copias": "20"}, "dias": []int{90, 20}}, &s); code == 204 || !strings.Contains(s, "han cambiado") {
-			t.Errorf("confirma lo que no se ha visto: %d %s", code, s)
+		if code := n.asks("PATCH", "/config", map[string]any{"ajustes": map[string]string{"dias_copias": "20"}, "dias": []int{90, 20}}, &s); code == 204 || !strings.Contains(s, "the days changed") {
+			t.Errorf("it confirms what has not been seen: %d %s", code, s)
 		}
 		if x := n.snapshot().Settings["dias_copias"]; x != "30" {
-			t.Errorf("dice que no, y guarda %s", x)
+			t.Errorf("it says no, and keeps %s", x)
 		}
 		n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"dias_copias": "20"}, "dias": []int{0, 20}}, nil)
-		a.until("solo el que ha visto", 5*time.Second, func() bool { return n.snapshot().Peers[0].Cleanup.Uses == [2]int{90, 20} })
+		a.until("only the one that has seen it", 5*time.Second, func() bool { return n.snapshot().Peers[0].Cleanup.Uses == [2]int{90, 20} })
 		time.Sleep(2 * time.Second)
 		if !ea() {
-			t.Error("borrada sin confirmar")
+			t.Error("deleted without confirming")
 		}
 		adjusts(n, true, "3")
-		a.until("confirmado", 5*time.Second, func() bool { l := n.snapshot().Peers[0].Cleanup; return l.Uses[0] == 3 && l.Asks == nil })
+		a.until("confirmed", 5*time.Second, func() bool { l := n.snapshot().Peers[0].Cleanup; return l.Uses[0] == 3 && l.Asks == nil })
 	})
 	// It is confirmed on b, offline, while a brings c into the group, which keeps more.
-	t.Run("entra otro", func(t *testing.T) {
+	t.Run("another one joins", func(t *testing.T) {
 		t.Parallel()
 		c := freshHome(t, "a", "b", "c")
 		c.linkTo("a", "b")
@@ -981,7 +981,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		ez, m := oldOne(t, z), b.panel()
 		a.agent(".", "config", "set", "limpieza.log_ttl_days", "30").es(t, "30", 0)
 		a.agent(".", "config", "set", "limpieza.log_ttl_days", "7").es(t, "7", 0)
-		b.until("llega", 8*time.Second, func() bool { return m.snapshot().Settings["dias_salidas"] == "7" })
+		b.until("it arrives", 8*time.Second, func() bool { return m.snapshot().Settings["dias_salidas"] == "7" })
 		a.shutDown()
 		adjusts(m, true, "7")
 		adjusts(m, true, "7")
@@ -990,10 +990,10 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		c.linkTo("a", "c")
 		b.trun("status")
 		n := a.panel()
-		a.until("vuelve b, y c espera a una persona", 20*time.Second, func() bool { return a.relaunched("b").State != "caida" && waits(n, n.key("c"), 7)() })
+		a.until("b comes back, and c waits for a person", 20*time.Second, func() bool { return a.relaunched("b").State != "caida" && waits(n, n.key("c"), 7)() })
 		time.Sleep(3 * time.Second)
 		if !ez() {
-			t.Error("borrada sin que nadie viera lo de c")
+			t.Error("deleted without anybody seeing what c had")
 		}
 	})
 	t.Run("apagado", func(t *testing.T) {
@@ -1008,18 +1008,18 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		time.Sleep(time.Second)
 		eb, kb := oldOne(t, b), n.key("b")
 		b.shutDown()
-		a.until("caída", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" })
+		a.until("down", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" })
 		adjusts(n, true, "3")
-		a.until("ya no espera a nadie", 5*time.Second, func() bool {
+		a.until("it no longer waits for anyone", 5*time.Second, func() bool {
 			return !slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Cleanup.Asks != nil || m.Cleanup.Uses[0] != 3 })
 		})
 		adjusts(n, false, "90")
 		a.agent(".", "config", "set", "limpieza.log_ttl_days", "7").es(t, "agente", 0)
 		b.trun("status")
-		a.until("vuelve y espera", 20*time.Second, waits(n, kb, 7))
+		a.until("it comes back and waits", 20*time.Second, waits(n, kb, 7))
 		time.Sleep(2 * time.Second)
 		if !eb() {
-			t.Error("borrada sin confirmar")
+			t.Error("deleted without confirming")
 		}
 	})
 }
@@ -1032,9 +1032,9 @@ func TestPanelConfigBorrado(t *testing.T) {
 		"panel": func(_, _ *pc, n *browser) {
 			n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "2"}}, nil)
 		},
-		"otro equipo y reinicio": func(a, b *pc, _ *browser) {
+		"another machine and a restart": func(a, b *pc, _ *browser) {
 			b.trun("config", "set", "admision.admit_spacing_s", "2")
-			a.until("rehecho", 8*time.Second, func() bool { _, err := os.Stat(filepath.Join(a.home, "config.toml")); return err == nil })
+			a.until("made again", 8*time.Second, func() bool { _, err := os.Stat(filepath.Join(a.home, "config.toml")); return err == nil })
 			a.shutDown()
 			a.trun("status")
 		},
@@ -1048,22 +1048,22 @@ func TestPanelConfigBorrado(t *testing.T) {
 			for _, kv := range [][2]string{{"admision.cpu_low", "40"}, {"admision.cpu_high", "60"}, {"limpieza.log_ttl_days", "90"}} {
 				a.trun("config", "set", kv[0], kv[1]).es(t, kv[0], 0)
 			}
-			b.until("llegan", 8*time.Second, func() bool { return value(b, "admision.cpu_high") == "60" && value(b, "limpieza.log_ttl_days") == "90" })
+			b.until("they arrive", 8*time.Second, func() bool { return value(b, "admision.cpu_high") == "60" && value(b, "limpieza.log_ttl_days") == "90" })
 			n, port := a.panel(), value(a, "panel.puerto")
 			os.Remove(filepath.Join(a.home, "config.toml"))
-			a.until("se avisa", 8*time.Second, func() bool { return n.snapshot().Config != "" })
+			a.until("it is said", 8*time.Second, func() bool { return n.snapshot().Config != "" })
 			changes(a, b, n)
 			for _, e := range []*pc{a, b} {
-				e.until("la pausa llega", 10*time.Second, func() bool { return value(e, "admision.admit_spacing_s") == "2" })
+				e.until("the pause arrives", 10*time.Second, func() bool { return value(e, "admision.admit_spacing_s") == "2" })
 			}
-			a.until("sigue el panel", 10*time.Second, func() bool { return n.responds() && n.snapshot().Config == "" })
+			a.until("the panel is still there", 10*time.Second, func() bool { return n.responds() && n.snapshot().Config == "" })
 			for _, e := range []*pc{a, b} {
 				if x := []string{value(e, "admision.cpu_high"), value(e, "admision.cpu_low"), value(e, "limpieza.log_ttl_days")}; !slices.Equal(x, []string{"60", "40", "90"}) {
-					t.Errorf("en %s han cambiado: %v", e.name, x)
+					t.Errorf("on %s they have changed: %v", e.name, x)
 				}
 			}
 			if p := value(a, "panel.puerto"); p != port {
-				t.Errorf("el puerto era %s y es %s", port, p)
+				t.Errorf("the port was %s and is %s", port, p)
 			}
 		})
 	}
@@ -1098,9 +1098,9 @@ func TestPanelCorteYNombres(t *testing.T) {
 		}
 	}
 	bars("antes")
-	n.fine("POST", "/machines/"+kb+"/rename", map[string]string{"nombre": "viejo"}, nil)
+	n.fine("POST", "/machines/"+kb+"/rename", map[string]string{"nombre": "old"}, nil)
 	n.fine("POST", "/machines/"+kc+"/rename", map[string]string{"nombre": "b"}, nil)
-	bars("con los nombres cambiados")
+	bars("with the names changed")
 }
 
 // CA-12: Claude Code's notice is put in each folder, once, without touching others; where there
@@ -1109,7 +1109,7 @@ func TestPanelAvisoClaude(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
 	a, b := c.eq["a"], c.eq["b"]
-	homeDir := func(e *pc) string { return filepath.Join(e.home, "casa") }
+	homeDir := func(e *pc) string { return filepath.Join(e.home, "home") }
 	relaunched := filepath.Join(homeDir(a), ".claude-work")
 	myOne := `{"model":"x","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"mi-aviso"}]}]}}` + "\n"
 	fs := []string{filepath.Join(homeDir(a), ".claude", "settings.json"), filepath.Join(relaunched, "settings.json"), filepath.Join(homeDir(b), ".claude", "settings.json")}
@@ -1132,7 +1132,7 @@ func TestPanelAvisoClaude(t *testing.T) {
 	theyAre := func(k string, con, de int) func() bool {
 		return func() bool { x, y := folders(k); return x == con && y == de }
 	}
-	a.until("se ven las carpetas", 40*time.Second, func() bool { return theyAre("a", 0, 2)() && theyAre("b", 0, 1)() && theyAre("c", 0, 0)() })
+	a.until("the folders are seen", 40*time.Second, func() bool { return theyAre("a", 0, 2)() && theyAre("b", 0, 1)() && theyAre("c", 0, 0)() })
 	for range 2 {
 		n.fine("POST", "/hook", map[string]any{"si": true}, nil)
 	}
@@ -1141,20 +1141,20 @@ func TestPanelAvisoClaude(t *testing.T) {
 			t.Errorf("%s: %s", f, s)
 		}
 		if g, _ := filepath.Glob(f + "*"); len(g) < 2 {
-			t.Errorf("sin copia de seguridad de %s", f)
+			t.Errorf("without a backup of %s", f)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(homeDir(c.eq["c"]), ".claude")); err == nil {
-		t.Error("se ha creado Claude Code donde no estaba")
+		t.Error("Claude Code was created where it was not")
 	}
-	a.until("se cuentan", 10*time.Second, func() bool { return theyAre("a", 2, 2)() && theyAre("b", 1, 1)() })
+	a.until("they are counted", 10*time.Second, func() bool { return theyAre("a", 2, 2)() && theyAre("b", 1, 1)() })
 	n.fine("POST", "/hook", map[string]any{"si": false}, nil)
 	for _, f := range fs {
 		var x, y any
 		json.Unmarshal([]byte(reads(f)), &x)
 		json.Unmarshal([]byte(myOne), &y)
 		if p, _ := json.Marshal(x); string(p) != func() string { q, _ := json.Marshal(y); return string(q) }() {
-			t.Errorf("no queda como estaba: %s", reads(f))
+			t.Errorf("it is not left as it was: %s", reads(f))
 		}
 	}
 }
@@ -1166,14 +1166,14 @@ func TestPanelSinConexion(t *testing.T) {
 	b := c.eq["b"]
 	n := a.panel()
 	kb := n.key("b")
-	b.launches("cosas", "--local", "sh", "-c", "echo hola; exit 3").es(t, "en b", 3)
-	a.launches("cosas", "--local", "true").es(t, "en a", 0)
-	a.until("llega el resumen", 5*time.Second, func() bool { return len(n.finishedJobs("")) == 2 })
+	b.launches("cosas", "--local", "sh", "-c", "echo hello; exit 3").es(t, "on b", 3)
+	a.launches("cosas", "--local", "true").es(t, "on a", 0)
+	a.until("the summary arrives", 5*time.Second, func() bool { return len(n.finishedJobs("")) == 2 })
 	var before, later string
 	n.fine("GET", "/stats", nil, nil)
 	n.asks("GET", "/stats", nil, &before)
 	b.shutDown()
-	a.until("se ve que no está", 15*time.Second, func() bool {
+	a.until("it shows that it is not there", 15*time.Second, func() bool {
 		for _, e := range n.snapshot().Peers {
 			if e.Key == kb {
 				return e.State == "caida"
@@ -1182,7 +1182,7 @@ func TestPanelSinConexion(t *testing.T) {
 		return false
 	})
 	if n.asks("GET", "/stats", nil, &later); later != before {
-		t.Errorf("las cifras cambian:\n%s\n%s", before, later)
+		t.Errorf("the figures change:\n%s\n%s", before, later)
 	}
 	x := n.job(kb, 1)
 	if x.NoOutput != "sin_conexion" || x.Exit == nil || *x.Exit != 3 || !x.Bad || !strings.Contains(x.NoRelaunch, "b") {
@@ -1190,11 +1190,11 @@ func TestPanelSinConexion(t *testing.T) {
 	}
 	var s string
 	if code := n.asks("GET", "/jobs/"+kb+"/1/log", nil, &s); code != 503 {
-		t.Errorf("la salida: %d %s", code, s)
+		t.Errorf("the output: %d %s", code, s)
 	}
-	n.fine("POST", "/machines/"+kb+"/rename", map[string]string{"nombre": "viejo"}, nil) // its history is still its own
+	n.fine("POST", "/machines/"+kb+"/rename", map[string]string{"nombre": "old"}, nil) // its history is still its own
 	if y := n.job(kb, 1); y.ID != 1 || y.Exit == nil || *y.Exit != 3 {
-		t.Errorf("tras cambiarle el nombre: %+v", y)
+		t.Errorf("after renaming it: %+v", y)
 	}
 }
 
@@ -1225,7 +1225,7 @@ func TestPanelSalidaEnorme(t *testing.T) {
 	}
 	n.fine("GET", "/jobs/"+ka+"/1/log", nil, &s)
 	if d := time.Since(t0); d > 2*time.Second || !strings.HasSuffix(s.TextLine, "final") || s.Lines != mb*(1<<20/100+1)+1 {
-		t.Errorf("tarda %s, %d líneas", d, s.Lines)
+		t.Errorf("it takes %s, %d lines", d, s.Lines)
 	}
 	var d struct {
 		Path string `json:"ruta"`
@@ -1237,7 +1237,7 @@ func TestPanelSalidaEnorme(t *testing.T) {
 	}
 	defer r.Body.Close()
 	if k, err := io.Copy(io.Discard, r.Body); err != nil || k != st.Size() {
-		t.Errorf("bajan %d de %d: %v", k, st.Size(), err)
+		t.Errorf("%d of %d are downloaded: %v", k, st.Size(), err)
 	}
 }
 
@@ -1247,18 +1247,18 @@ func TestPanelEnDirecto(t *testing.T) {
 	c, a := sharing(t, "a", "b")
 	b, n := c.eq["b"], a.panel()
 	kb := n.key("b")
-	step := filepath.Join(t.TempDir(), "sigue")
-	x := b.en("cosas", "--local", "sh", "-c", "echo uno; while [ ! -f "+step+" ]; do sleep 0.1; done; echo dos; printf tres")
+	step := filepath.Join(t.TempDir(), "go")
+	x := b.en("cosas", "--local", "sh", "-c", "echo one; while [ ! -f "+step+" ]; do sleep 0.1; done; echo two; printf three")
 	x.Start()
 	defer x.Process.Signal(syscall.SIGTERM)
 	var w sync.WaitGroup
-	a.until("corre", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 && n.snapshot().Jobs[0].State == "ejecutando" })
+	a.until("it runs", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 && n.snapshot().Jobs[0].State == "ejecutando" })
 	for range 2 {
 		ch := n.sseEvents()
 		var hello struct {
 			Connection string `json:"conexion"`
 		}
-		json.Unmarshal([]byte(n.arrives(ch, "hola", 5*time.Second, func(s sseEvent) bool { return s.kind == "hola" }).datum), &hello)
+		json.Unmarshal([]byte(n.arrives(ch, "hello", 5*time.Second, func(s sseEvent) bool { return s.kind == "hello" }).datum), &hello)
 		n.fine("POST", "/events/"+hello.Connection+"/follow", map[string]any{"n": "x", "equipo": kb, "id": 1, "desde": 0}, nil)
 		firstOne := make(chan struct{})
 		w.Go(func() {
@@ -1276,13 +1276,13 @@ func TestPanelEnDirecto(t *testing.T) {
 				if t1.Lines > 0 {
 					everything += t1.TextLine + "\n"
 				}
-				if everything == "uno\n" && !ready {
+				if everything == "one\n" && !ready {
 					ready = true
 					close(firstOne)
 				}
 				if t1.Ends {
-					if everything += t1.Rest; everything != "uno\ndos\ntres" {
-						t.Errorf("llega %q", everything)
+					if everything += t1.Rest; everything != "one\ntwo\nthree" {
+						t.Errorf("%q arrives", everything)
 					}
 					return
 				}
@@ -1291,7 +1291,7 @@ func TestPanelEnDirecto(t *testing.T) {
 		select {
 		case <-firstOne:
 		case <-time.After(10 * time.Second):
-			t.Fatal("no llega la primera línea mientras corre")
+			t.Fatal("the first line does not arrive while it runs")
 		}
 	}
 	a.write(step, "")
@@ -1309,47 +1309,47 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 	a, b := c.eq["a"], c.eq["b"]
 	n, f := a.panel(), filepath.Join(a.home, "config.toml")
 	_, panel, _ := strings.Cut(reads(f), "[panel]")
-	a.write(f, "admision.cpu_high = 90 # tope\nadmision.cpu_low = 80\nadmision.presupuesto = 3\n[panel]"+panel)
-	a.until("se lee", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[90,80]" })
+	a.write(f, "admision.cpu_high = 90 # top\nadmision.cpu_low = 80\nadmision.presupuesto = 3\n[panel]"+panel)
+	a.until("it is read", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[90,80]" })
 	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "3", "cpu": "[91, 80]"}}, nil)
-	a.until("se cambia", 5*time.Second, func() bool {
+	a.until("it is changed", 5*time.Second, func() bool {
 		x := reads(f)
-		return strings.Contains(x, "admision.cpu_high = 91") && strings.Contains(x, "# tope") && strings.Contains(x, "admision.admit_spacing_s = 3")
+		return strings.Contains(x, "admision.cpu_high = 91") && strings.Contains(x, "# top") && strings.Contains(x, "admision.admit_spacing_s = 3")
 	})
 	time.Sleep(3 * time.Second)
 	if x := n.snapshot(); x.Config != "" || x.Settings["pausa_s"] != "3" {
-		t.Errorf("queda %q %v\n%s", x.Config, x.Settings, reads(f))
+		t.Errorf("it is %q %v\n%s", x.Config, x.Settings, reads(f))
 	}
 	odd := "admision = { cpu_high = 92, cpu_low = 80, presupuesto = 3, admit_spacing_s = 3 }\n[panel]" + panel
 	a.write(f, odd)
-	a.until("se lee", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[92,80]" })
+	a.until("it is read", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[92,80]" })
 	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "4"}}, nil)
-	b.until("vale igual", 5*time.Second, func() bool { return b.panel().snapshot().Settings["pausa_s"] == "4" })
+	b.until("it applies just the same", 5*time.Second, func() bool { return b.panel().snapshot().Settings["pausa_s"] == "4" })
 	if v := strings.TrimSpace(a.trun("config", "get", "admision.admit_spacing_s").out); v != "4" || reads(f) != odd {
-		t.Errorf("en uso %s\n%s", v, reads(f))
+		t.Errorf("in use %s\n%s", v, reads(f))
 	}
 	// What is changed on the other one holds here all the same, and on restarting what the file
 	// said does not come back.
 	m := b.panel()
 	m.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "5", "cpu": "[60,40]"}}, nil)
-	a.until("vale en los dos", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[60,40]" })
+	a.until("it applies on both", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[60,40]" })
 	a.shutDown()
 	a.trun("status")
-	a.until("vuelven a verse", 20*time.Second, func() bool { return n.responds() && a.relaunched("b").State != "caida" })
+	a.until("they see each other again", 20*time.Second, func() bool { return n.responds() && a.relaunched("b").State != "caida" })
 	time.Sleep(3 * time.Second)
 	for _, x := range []panelSnapshot{n.snapshot(), m.snapshot()} {
 		if x.Settings["cpu"] != "[60,40]" || x.Settings["pausa_s"] != "5" || reads(f) != odd {
-			t.Errorf("al reiniciar: %v\n%s", x.Settings, reads(f))
+			t.Errorf("on restart: %v\n%s", x.Settings, reads(f))
 		}
 	}
 	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[92,80]"}}, nil) // what the file already says
-	b.until("también se puede volver a eso", 5*time.Second, func() bool { return m.snapshot().Settings["cpu"] == "[92,80]" })
+	b.until("one can also go back to that", 5*time.Second, func() bool { return m.snapshot().Settings["cpu"] == "[92,80]" })
 	a.write(f, strings.Replace(odd, "= 92", "= 93", 1))
-	b.until("y lo que alguien cambia ahí, sí llega", 8*time.Second, func() bool { x := m.snapshot().Settings; return x["cpu"] == "[93,80]" && x["pausa_s"] == "5" })
+	b.until("and what somebody changes there does arrive", 8*time.Second, func() bool { x := m.snapshot().Settings; return x["cpu"] == "[93,80]" && x["pausa_s"] == "5" })
 	os.Remove(f)
-	a.until("se avisa", 8*time.Second, func() bool { return n.snapshot().Config != "" })
-	b.trun("config", "set", "admision.admit_spacing_s", "2").es(t, "un cambio en b", 0)
-	a.until("se quita", 8*time.Second, func() bool { return n.snapshot().Config == "" && n.snapshot().Settings["pausa_s"] == "2" })
+	a.until("it is said", 8*time.Second, func() bool { return n.snapshot().Config != "" })
+	b.trun("config", "set", "admision.admit_spacing_s", "2").es(t, "a change on b", 0)
+	a.until("it is removed", 8*time.Second, func() bool { return n.snapshot().Config == "" && n.snapshot().Settings["pausa_s"] == "2" })
 }
 
 // CA-11: with a typo in config.toml, what is changed on another machine is not lost on
@@ -1367,14 +1367,14 @@ func TestPanelErrataYSinMemoria(t *testing.T) {
 		if err := os.Remove(filepath.Join(a.home, missing)); err != nil {
 			t.Fatal(err)
 		}
-		a.write(f, reads(f)+"\n[esto no\n")
+		a.write(f, reads(f)+"\n[not this\n")
 		a.trun("status")
-		a.until("avisa", 15*time.Second, func() bool { return n.responds() && n.snapshot().Config != "" })
+		a.until("it says so", 15*time.Second, func() bool { return n.responds() && n.snapshot().Config != "" })
 	}
 	corrects := func() {
 		t.Helper()
-		a.write(f, strings.Replace(reads(f), "\n[esto no\n", "", 1))
-		a.until("se arregla", 8*time.Second, func() bool { return n.snapshot().Config == "" })
+		a.write(f, strings.Replace(reads(f), "\n[not this\n", "", 1))
+		a.until("it is fixed", 8*time.Second, func() bool { return n.snapshot().Config == "" })
 		time.Sleep(2 * time.Second)
 	}
 	are := func(what string, xs ...panelSnapshot) {
@@ -1385,21 +1385,21 @@ func TestPanelErrataYSinMemoria(t *testing.T) {
 			}
 		}
 	}
-	a.until("se apunta lo leído", 5*time.Second, func() bool { _, err := os.Stat(filepath.Join(a.home, "config.leida.json")); return err == nil })
+	a.until("what was read is noted down", 5*time.Second, func() bool { _, err := os.Stat(filepath.Join(a.home, "config.leida.json")); return err == nil })
 	withTypo("config.leida.json")
-	b.until("se ven", 20*time.Second, func() bool { return b.relaunched("a").State != "caida" })
+	b.until("they are seen", 20*time.Second, func() bool { return b.relaunched("a").State != "caida" })
 	m.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[60,40]", "pausa_s": "7"}}, nil)
-	a.until("vale en a", 8*time.Second, func() bool { return n.snapshot().Settings["pausa_s"] == "7" })
+	a.until("it applies on a", 8*time.Second, func() bool { return n.snapshot().Settings["pausa_s"] == "7" })
 	corrects()
-	are("vuelve lo del fichero", n.snapshot(), m.snapshot())
+	are("what the file says is back", n.snapshot(), m.snapshot())
 
 	withTypo("grupo.json")
 	corrects()
-	are("al perder el grupo", n.snapshot())
+	are("on losing the group", n.snapshot())
 	b.shutDown()
 	c.linkTo("a", "z") // one that has never changed anything: a's lead
-	a.until("llegan", 8*time.Second, func() bool { return c.eq["z"].panel().snapshot().Settings["pausa_s"] == "7" })
-	are("al vincularse", n.snapshot(), c.eq["z"].panel().snapshot())
+	a.until("they arrive", 8*time.Second, func() bool { return c.eq["z"].panel().snapshot().Settings["pausa_s"] == "7" })
+	are("on linking", n.snapshot(), c.eq["z"].panel().snapshot())
 }
 
 // Two machines change settings at once: none is lost, and even less if "already applied" was
@@ -1420,7 +1420,7 @@ func TestPanelAjustesALaVez(t *testing.T) {
 		time.Sleep(time.Duration(i*3) * time.Millisecond)
 		m.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": cpu}}, nil)
 		<-doneCh
-		a.until("valen los dos", 5*time.Second, func() bool {
+		a.until("both apply", 5*time.Second, func() bool {
 			x, y := n.snapshot().Settings, m.snapshot().Settings
 			return x["cpu"] == cpu && y["cpu"] == cpu && x["pausa_s"] == pause && y["pausa_s"] == pause
 		})
@@ -1433,29 +1433,29 @@ func TestPanelCortadoAlParar(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	n, m := a.panel(), c.eq["b"].panel()
-	ya := filepath.Join(t.TempDir(), "ya")
+	ya := filepath.Join(t.TempDir(), "now")
 	a.write(filepath.Join(a.dir, "lento", "x.sh"), "touch "+ya+"; sleep 60\n") // not in the command: a path from outside does not leave
 	x := a.en("lento", "--host", "b", "--cores", "1", "sh", "x.sh")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("corre", 10*time.Second, func() bool { ts := n.snapshot().Jobs; return len(ts) == 1 && ts[0].State == "ejecutando" })
-	a.until("ha empezado allí", 10*time.Second, func() bool { _, err := os.Stat(ya); return err == nil }) // not started, it would be relaunched
+	a.until("it runs", 10*time.Second, func() bool { ts := n.snapshot().Jobs; return len(ts) == 1 && ts[0].State == "ejecutando" })
+	a.until("it has started there", 10*time.Second, func() bool { _, err := os.Stat(ya); return err == nil }) // not started, it would be relaunched
 	id, ka := n.snapshot().Jobs[0].ID, n.key("a")
 	a.shutDown()
 	_ = x.Wait()
 	if code := x.ProcessState.ExitCode(); code != 76 {
-		t.Errorf("sale %d", code)
+		t.Errorf("it exits %d", code)
 	}
 	a.trun("status")
-	a.until("vuelve", 15*time.Second, n.responds)
-	a.until("b lo ve", 15*time.Second, func() bool { return c.eq["b"].relaunched("a").State == "en_linea" })
+	a.until("it comes back", 15*time.Second, n.responds)
+	a.until("b sees it", 15*time.Second, func() bool { return c.eq["b"].relaunched("a").State == "en_linea" })
 	for _, q := range []*browser{n, m} {
-		a.until("consta cortado", 15*time.Second, func() bool { return q.job(ka, id).State == "cortado" })
+		a.until("it is recorded as cut off", 15*time.Second, func() bool { return q.job(ka, id).State == "cortado" })
 	}
 	time.Sleep(6 * time.Second) // the ones left halfway have been closed by now
 	if e := n.job(ka, id).State; e != "cortado" {
-		t.Errorf("acaba en %s", e)
+		t.Errorf("it ends as %s", e)
 	}
 }
 
@@ -1468,24 +1468,24 @@ func TestPanelReinicio(t *testing.T) {
 	n, kb := a.panel(), ""
 	kb = n.key("b")
 	present := func(f string) string { return filepath.Join(q, f) }
-	script := "[ -f " + present("lento") + " ] && while [ ! -f " + present("fin") + " ]; do echo pasa; echo pasa >&2; echo x >> " + present("va") + "; sleep 0.1; done; exit 3"
-	b.launches("cosas", "--local", "sh", "-c", script).es(t, "uno", 3)
+	script := "[ -f " + present("lento") + " ] && while [ ! -f " + present("fin") + " ]; do echo passes; echo passes >&2; echo x >> " + present("va") + "; sleep 0.1; done; exit 3"
+	b.launches("cosas", "--local", "sh", "-c", script).es(t, "one", 3)
 	a.write(present("lento"), "")
 	m := b.panel()
 	var r struct{ ID int }
 	m.fine("POST", "/jobs/"+kb+"/1/rerun", nil, &r)
-	b.until("corre", 10*time.Second, func() bool { return reads(present("va")) != "" })
+	b.until("it runs", 10*time.Second, func() bool { return reads(present("va")) != "" })
 	b.shutDown()
 	b.trun("status")
-	b.until("readoptado", 15*time.Second, func() bool { return len(b.state().Running) == 1 })
+	b.until("taken back", 15*time.Second, func() bool { return len(b.state().Running) == 1 })
 	time.Sleep(7 * time.Second) // longer than trund waits for the ones that do not come back
 	before := len(reads(present("va")))
-	b.until("sigue", 5*time.Second, func() bool { return len(reads(present("va"))) > before })
+	b.until("go", 5*time.Second, func() bool { return len(reads(present("va"))) > before })
 	if ts := n.finishedJobs(""); len(ts) != 1 {
-		t.Errorf("a da por acabado lo que sigue: %+v", ts)
+		t.Errorf("a considers finished what goes on: %+v", ts)
 	}
 	a.write(present("fin"), "")
-	a.until("a sabe cómo acabó", 10*time.Second, func() bool {
+	a.until("a knows how it ended", 10*time.Second, func() bool {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID && x.State == "fallido" })
 	})
 	runs := func() bool { ts := m.snapshot().Jobs; return len(ts) == 1 && ts[0].State == "ejecutando" }
@@ -1495,13 +1495,13 @@ func TestPanelReinicio(t *testing.T) {
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	b.until("corre otra vez", 10*time.Second, runs)
+	b.until("it runs again", 10*time.Second, runs)
 	b.shutDown()
 	x.Process.Kill()
 	a.write(present("fin"), "")
 	_ = x.Wait()
 	b.trun("status")
-	a.until("se da por cancelado", 20*time.Second, func() bool {
+	a.until("it is considered cancelled", 20*time.Second, func() bool {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID+1 && x.State == "cancelado" })
 	})
 	// And the one that ends just while trund is not there is recorded as it ended.
@@ -1510,12 +1510,12 @@ func TestPanelReinicio(t *testing.T) {
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	b.until("corre otra vez", 10*time.Second, runs)
+	b.until("it runs again", 10*time.Second, runs)
 	b.shutDown()
 	a.write(present("fin"), "")
 	_ = x.Wait()
 	b.trun("status")
-	a.until("consta su código", 20*time.Second, func() bool {
+	a.until("its exit code is recorded", 20*time.Second, func() bool {
 		return slices.ContainsFunc(n.finishedJobs(""), func(x panelJob) bool { return x.ID == r.ID+2 && x.State == "fallido" })
 	})
 }
@@ -1526,13 +1526,13 @@ func TestPanelSigueTrasReinicio(t *testing.T) {
 	t.Parallel()
 	a := freshHome(t, "a").eq["a"]
 	n, end := a.panel(), filepath.Join(t.TempDir(), "fin")
-	a.until("tiene nombre", 5*time.Second, func() bool { return n.snapshot().Peers[0].Name == "a" })
+	a.until("it has a name", 5*time.Second, func() bool { return n.snapshot().Peers[0].Name == "a" })
 	k := n.key("a")
 	x := a.en("cosas", "--local", "sh", "-c", "while [ ! -f "+end+" ]; do echo linea; sleep 0.1; done; echo ULTIMA")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("corre", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 })
+	a.until("it runs", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 })
 	a.shutDown()
 	go a.trun("status")
 	a.until("responde", 15*time.Second, n.responds)
@@ -1540,14 +1540,14 @@ func TestPanelSigueTrasReinicio(t *testing.T) {
 	var hello struct {
 		Connection string `json:"conexion"`
 	}
-	_ = json.Unmarshal([]byte(n.arrives(ch, "hola", 5*time.Second, func(s sseEvent) bool { return s.kind == "hola" }).datum), &hello)
+	_ = json.Unmarshal([]byte(n.arrives(ch, "hello", 5*time.Second, func(s sseEvent) bool { return s.kind == "hello" }).datum), &hello)
 	n.fine("POST", "/events/"+hello.Connection+"/follow", map[string]any{"n": "x", "equipo": k, "id": 1, "desde": 0}, nil)
 	limit, ends := time.After(8*time.Second), false
 	for !ends {
 		select {
 		case s := <-ch:
 			if s.kind == "job.output" && strings.Contains(s.datum, `"termina":true`) {
-				t.Fatal("dice que ha terminado, y sigue")
+				t.Fatal("it says it has ended, and it goes on")
 			}
 		case <-limit:
 			ends = true
@@ -1555,5 +1555,5 @@ func TestPanelSigueTrasReinicio(t *testing.T) {
 	}
 	a.write(end, "")
 	_ = x.Wait()
-	n.arrives(ch, "el final", 10*time.Second, func(s sseEvent) bool { return s.kind == "job.output" && strings.Contains(s.datum, `"termina":true`) })
+	n.arrives(ch, "the end", 10*time.Second, func(s sseEvent) bool { return s.kind == "job.output" && strings.Contains(s.datum, `"termina":true`) })
 }

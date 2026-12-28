@@ -20,23 +20,23 @@ func TestDe(t *testing.T) {
 	git("-C", api, "commit", "-q", "--allow-empty", "-m", "x")
 	git("-C", api, "worktree", "add", "-q", filepath.Join(d, "api-login"))
 	os.MkdirAll(filepath.Join(api, "src", "x"), 0o755)
-	os.Mkdir(filepath.Join(d, "suelto"), 0o755)
+	os.Mkdir(filepath.Join(d, "loose"), 0o755)
 
 	a, b := De(filepath.Join(api, "src", "x")), De(filepath.Join(d, "api-login"))
 	if a != (Repo{filepath.Join(api, ".git"), api, "api", "principal"}) {
 		t.Errorf("%+v", a)
 	}
 	if b != (Repo{a.Common, filepath.Join(d, "api-login"), "api", "api-login"}) {
-		t.Errorf("el worktree debe compartir repo: %+v", b)
+		t.Errorf("the worktree must share the repo: %+v", b)
 	}
-	if s := De(filepath.Join(d, "suelto")); s.Tree != "sin git" || s.Name != "suelto" {
+	if s := De(filepath.Join(d, "loose")); s.Tree != "no git" || s.Name != "loose" {
 		t.Errorf("%+v", s)
 	}
 }
 
 func TestProject(t *testing.T) { // CA-39 and R-28
 	for _, url := range []string{"https://github.com/Acme/API", "https://yo:x@github.com/acme/api.git", "git@github.com:acme/api.git",
-		"github-trabajo:acme/api", "ssh://git@github.com:22/acme/api.git/", "/srv/acme/api.git", `C:\repos\acme\api`} {
+		"github-work:acme/api", "ssh://git@github.com:22/acme/api.git/", "/srv/acme/api.git", `C:\repos\acme\api`} {
 		d := t.TempDir()
 		if o, err := exec.Command("git", "init", "-q", d).CombinedOutput(); err != nil {
 			t.Fatal(string(o))
@@ -47,8 +47,8 @@ func TestProject(t *testing.T) { // CA-39 and R-28
 		if p := De(d).Project(""); p != "acme/api" {
 			t.Errorf("%s: %q", url, p)
 		}
-		if p := De(d).Project("mío"); p != "mío" {
-			t.Errorf("el nombre declarado manda: %q", p)
+		if p := De(d).Project("mine"); p != "mine" {
+			t.Errorf("the declared name takes precedence: %q", p)
 		}
 	}
 	d := t.TempDir()

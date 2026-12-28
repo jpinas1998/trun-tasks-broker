@@ -12,9 +12,9 @@ import (
 // RF-58: the message says that trun chooses the machine.
 func TestMensaje(t *testing.T) {
 	m := Msg("trun pytest")
-	for _, x := range []string{"    trun pytest\n", "No añadas --local ni --host", "En tus scripts, pon `trun`"} {
+	for _, x := range []string{"    trun pytest\n", "Do not add --local or --host", "In your scripts, put `trun`"} {
 		if !strings.Contains(m, x) {
-			t.Errorf("falta %q en\n%s", x, m)
+			t.Errorf("%q is missing in\n%s", x, m)
 		}
 	}
 }
@@ -60,19 +60,19 @@ var cases = []struct{ cmd, a string }{
 	{"echo $((1+2)) && ls pytest", ""},
 	{"a=(pytest jest); echo ${a[0]}", ""},
 	{"rg pytest <<< 'pytest'", ""},
-	{"echo hola > pytest", ""},
+	{"echo hello > pytest", ""},
 	{"python - <<'E'\nimport pytest\npytest.main()\nE", ""},
 }
 
 func TestRevisar(t *testing.T) {
 	if len(cases) < 30 {
-		t.Fatal("CA-09 pide al menos 30 comandos")
+		t.Fatal("CA-09 asks for at least 30 commands")
 	}
 	rs := profile.Rules(config.Default(), nil)
 	for _, c := range cases {
 		got, blocked := Review(c.cmd, rs, "/")
 		if blocked != (c.a != "") || blocked && got != c.a {
-			t.Errorf("%q\n  → bloquear=%v %q\n  esperado %q", c.cmd, blocked, got, c.a)
+			t.Errorf("%q\n  → block=%v %q\n  expected %q", c.cmd, blocked, got, c.a)
 		}
 	}
 }
@@ -86,14 +86,14 @@ func TestEjecutar(t *testing.T) {
 		{`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"cd api && pytest"}}`, 2},
 		{`{"tool_name":"Bash","tool_input":{"command":"ls"}}`, 0},
 		{`{"tool_name":"Read","tool_input":{"file_path":"pytest"}}`, 0},
-		{`esto no es json`, 0},
+		{`this is not json`, 0},
 		{``, 0},
 	} {
 		var e bytes.Buffer
 		if code := Execute(strings.NewReader(c.in), &e, func() bool { return false }); code != c.code {
 			t.Errorf("%s → %d", c.in, code)
 		} else if code == 2 && !strings.Contains(e.String(), "\n    cd api && trun pytest\n") {
-			t.Errorf("mensaje sin el comando corregido:\n%s", e.String())
+			t.Errorf("message without the corrected command:\n%s", e.String())
 		}
 	}
 }
@@ -107,17 +107,17 @@ func TestSinMotivo(t *testing.T) {
 		"trun --local --reason '' pytest":                          true,
 		"trun --local --reason ' ' pytest":                         true,
 		"trun --host --local pytest":                               false, // it is the name of the machine
-		"trun --local --reason 'usa localhost:3000' pytest":        false,
+		"trun --local --reason 'uses localhost:3000' pytest":       false,
 		"trun --reason=servidor --local pytest":                    false,
 		"trun pytest --local":                                      false, // it belongs to the command
 		"trun -- x --local":                                        false,
-		"otro --local pytest":                                      false,
+		"other --local pytest":                                     false,
 		"echo 'trun --local pytest'":                               false,
 		"cat > x.sh <<'E'\ntrun --local pytest\nE":                 false,
 		"trun pytest":                                              false,
 	} {
 		if NoReason(cmd) != missing {
-			t.Errorf("%q: tendría que ser %v", cmd, missing)
+			t.Errorf("%q: it should be %v", cmd, missing)
 		}
 	}
 }
@@ -129,13 +129,13 @@ func TestEjecutarLocal(t *testing.T) {
 		code := Execute(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return others })
 		return code, e.String()
 	}
-	if code, s := probe("trun --local pytest", true); code != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "con el prefijo") {
+	if code, s := probe("trun --local pytest", true); code != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "with the prefix") {
 		t.Errorf("%d\n%s", code, s)
 	}
 	if code, s := probe("trun --local pytest", false); code != 0 || s != "" {
-		t.Errorf("con un solo equipo no hay nada que decir: %d\n%s", code, s)
+		t.Errorf("with a single machine there is nothing to say: %d\n%s", code, s)
 	}
-	if code, s := probe("pytest && trun --local pytest", true); code != 2 || !strings.Contains(s, "con el prefijo") || !strings.Contains(s, "--reason") {
-		t.Errorf("los dos avisos a la vez: %d\n%s", code, s)
+	if code, s := probe("pytest && trun --local pytest", true); code != 2 || !strings.Contains(s, "with the prefix") || !strings.Contains(s, "--reason") {
+		t.Errorf("both notices at once: %d\n%s", code, s)
 	}
 }

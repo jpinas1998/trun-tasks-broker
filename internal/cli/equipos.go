@@ -19,18 +19,18 @@ import (
 )
 
 func onlyPerson(what string) int {
-	fmt.Fprintf(os.Stderr, "trun: %s solo puede hacerlo una persona: ejecuta `trun %s` tú en un terminal, o hazlo en el panel.\n", what, what)
+	fmt.Fprintf(os.Stderr, "trun: only a person can do %s: run `trun %s` yourself in a terminal, or do it in the panel.\n", what, what)
 	return client.ExitUsage
 }
 
 func situation(v link.Neighbour) string {
 	s := map[string]string{
-		link.InWifi: "en tu misma wifi", link.InTailscale: "por Tailscale", link.NoTrun: "todavía no tiene trun",
-		link.Off: "apagado", link.Linked: "ya vinculado", link.NoReply: "no contesta: mira su cortafuegos",
-		link.TooOld: "su trun es demasiado viejo: instálalo otra vez", link.Closed: "no acepta: hay que vincularlo desde él",
+		link.InWifi: "on your same Wi-Fi", link.InTailscale: "over Tailscale", link.NoTrun: "has no trun yet",
+		link.Off: "off", link.Linked: "already linked", link.NoReply: "does not answer: check its firewall",
+		link.TooOld: "its trun is too old: install it again", link.Closed: "does not accept: it has to be linked from there",
 	}[v.State]
 	if len(v.WithNotice) > 0 && v.CanBe() {
-		s += ", con " + enumerate(v.WithNotice)
+		s += ", with " + enumerate(v.WithNotice)
 	}
 	return s
 }
@@ -39,18 +39,18 @@ func enumerate(s []string) string {
 	if len(s) < 2 {
 		return strings.Join(s, "")
 	}
-	return strings.Join(s[:len(s)-1], ", ") + " y " + s[len(s)-1]
+	return strings.Join(s[:len(s)-1], ", ") + " and " + s[len(s)-1]
 }
 
 // linkPeers is `trun link` (0002, R-4 to R-12).
 func linkPeers(a []string, _ bool) int {
 	if len(a) > 0 {
-		return usage("`trun link` no lleva argumentos: los equipos se eligen en la lista")
+		return usage("`trun link` takes no arguments: machines are chosen from the list")
 	}
 	if !client.Person() {
 		return onlyPerson("link")
 	}
-	fmt.Print(color(dim, "Buscando tus equipos…"))
+	fmt.Print(color(dim, "Looking for your machines…"))
 	var vs daemon.Neighbours
 	err := client.Action("vecinos", nil, &vs)
 	fmt.Print("\r\x1b[K")
@@ -58,19 +58,19 @@ func linkPeers(a []string, _ bool) int {
 		return failure(err)
 	}
 	if vs.Missing != "" {
-		fmt.Println(vs.Missing + " Después repite `trun link`.")
+		fmt.Println(vs.Missing + " Then run `trun link` again.")
 		return 1
 	}
 	if n := updateOld(); n >= 0 {
 		return n
 	}
 	if len(vs.Peers) == 0 {
-		fmt.Println("En tu cuenta de Tailscale solo está este equipo. Entra con la misma cuenta en el otro y repite `trun link`.")
+		fmt.Println("This machine is the only one in your Tailscale account. Sign in with the same account on the other one and run `trun link` again.")
 		return 1
 	}
 	ids, ok := choosePeers(vs.Peers)
 	if !ok {
-		fmt.Println("No se ha cambiado nada.")
+		fmt.Println("Nothing has been changed.")
 		return 0
 	}
 	if ids == nil {
@@ -80,17 +80,17 @@ func linkPeers(a []string, _ bool) int {
 	if err := client.Action("previo", daemon.Choice{IDs: ids}, &p); err != nil {
 		return failure(err)
 	}
-	fmt.Printf("\nQuedarán juntos %s.\n", enumerate(p.Peers))
+	fmt.Printf("\nThese will be together: %s.\n", enumerate(p.Peers))
 	if len(p.Changes) > 0 {
-		fmt.Println("Hay dos nombres iguales: " + renames(p.Changes) + ".")
+		fmt.Println("There are two equal names: " + renames(p.Changes) + ".")
 	}
 	if len(p.Away) > 0 {
-		fmt.Printf("%s no entra%s: se desvinculó desde otro de tus equipos. Para que vuelva, vincúlalo después.\n", enumerate(p.Away), map[bool]string{true: "n"}[len(p.Away) > 1])
+		fmt.Printf("%s will not join: it was unlinked from another of your machines. To bring it back, link it afterwards.\n", enumerate(p.Away))
 	}
-	fmt.Printf("El orden y los ajustes serán los de «%s».\n", p.SettingsOf)
+	fmt.Printf("The order and the settings will be those of \"%s\".\n", p.SettingsOf)
 	fmt.Println(color(dim, permissions))
-	if r, ok := query("¿Los vinculo?", "s", "n"); !ok || r != "s" {
-		fmt.Println("No se ha cambiado nada.")
+	if r, ok := query("Link them?", "y", "n"); !ok || r != "y" {
+		fmt.Println("Nothing has been changed.")
 		return 0
 	}
 	fmt.Println()
@@ -117,7 +117,7 @@ func linkPeers(a []string, _ bool) int {
 	paint()
 	rs, err := client.Link(ctx, ids, func(p link.Step) { steps[p.ID] = p; paint() })
 	if errors.Is(err, context.Canceled) {
-		fmt.Println("Cancelado. Los que ya habían terminado se quedan vinculados.")
+		fmt.Println("Cancelled. The ones that had already finished stay linked.")
 		return 130
 	}
 	if err != nil {
@@ -141,7 +141,7 @@ func linkPeers(a []string, _ bool) int {
 		}
 	}
 	if different {
-		fmt.Println(color(amber, "! ") + "No llevan la misma versión de trun: repite `trun link` para actualizar el más viejo.")
+		fmt.Println(color(amber, "! ") + "They do not have the same version of trun: run `trun link` again to update the older one.")
 	}
 	if bad == len(rs) {
 		return 1
@@ -153,7 +153,7 @@ func linkPeers(a []string, _ bool) int {
 				n += m.Budget
 			}
 		}
-		fmt.Printf("\n%s%s\n", color(bold, "Ya trabajan juntos. "), color(dim, fmt.Sprintf("%d núcleos entre tus %d equipos.", n, len(e.Machines))))
+		fmt.Printf("\n%s%s\n", color(bold, "They now work together. "), color(dim, fmt.Sprintf("%d cores across your %d machines.", n, len(e.Machines))))
 	}
 	var without []string
 	for _, v := range vs.Peers {
@@ -162,7 +162,7 @@ func linkPeers(a []string, _ bool) int {
 		}
 	}
 	if len(without) > 0 {
-		fmt.Printf("\n%s todavía no tiene%s trun. ", enumerate(without), map[bool]string{true: "n"}[len(without) > 1])
+		fmt.Printf("\n%s still %s no trun. ", enumerate(without), map[bool]string{true: "have", false: "has"}[len(without) > 1])
 		howToInstall()
 	}
 	if bad > 0 {
@@ -182,7 +182,7 @@ func upperFirst(s string) string {
 func renames(c map[string]string) string {
 	var r []string
 	for de, a := range c {
-		r = append(r, fmt.Sprintf("«%s» pasa a llamarse «%s»", de, a))
+		r = append(r, fmt.Sprintf("\"%s\" is now called \"%s\"", de, a))
 	}
 	slices.Sort(r)
 	return enumerate(r)
@@ -193,19 +193,19 @@ func stepLine(p link.Step) string {
 	case link.PhaseDone:
 		what := "vinculado"
 		if p.Network != "" {
-			what = fmt.Sprintf("%s, %d ms", p.Network, p.MS)
+			what = fmt.Sprintf("%s, %d ms", network.Label(p.Network), p.MS)
 		}
 		return color(green, "✓ ") + fmt.Sprintf("%-20s ", p.Name) + color(dim, what)
 	case link.PhaseFailed:
-		return color(red, "× ") + fmt.Sprintf("%-20s ", p.Name) + color(dim, "no se ha vinculado")
+		return color(red, "× ") + fmt.Sprintf("%-20s ", p.Name) + color(dim, "it has not been linked")
 	case link.PhaseWaiting:
-		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(amber, "Acéptalo en ese equipo: escribe allí `trun` o abre su panel")
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(amber, "Accept it on that machine: type `trun` there or open its panel")
 	case link.PhaseTrying:
-		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "probando la conexión…")
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "testing the connection…")
 	case link.PhaseLinking:
-		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "vinculando…")
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "linking…")
 	}
-	return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "conectando…")
+	return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "connecting…")
 }
 
 // choosePeers shows the list and lets the person tick. ok is false if it is cancelled; nil, if
@@ -231,7 +231,7 @@ func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
 		if noTrun {
 			howToInstall()
 		} else {
-			fmt.Println("Ahora no hay ninguno que se pueda vincular.")
+			fmt.Println("There is none that can be linked right now.")
 		}
 		return nil, true
 	}
@@ -250,7 +250,7 @@ func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
 	notice := ""
 	for {
 		var b strings.Builder
-		b.WriteString(color(bold, "¿Qué equipos vinculamos?") + "\n")
+		b.WriteString(color(bold, "Which machines shall we link?") + "\n")
 		for i, v := range vs {
 			if !v.CanBe() {
 				b.WriteString(color(offC, fmt.Sprintf("    %-*s  %s", width, v.Name, situation(v))) + "\n")
@@ -267,7 +267,7 @@ func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
 			}
 			b.WriteString(row(m, v) + "\n")
 		}
-		b.WriteString(color(dim, "  Espacio para marcar, Intro para seguir, Esc para salir") + "\n")
+		b.WriteString(color(dim, "  Space to tick, Enter to continue, Esc to leave") + "\n")
 		if notice != "" {
 			b.WriteString(color(amber, "  "+notice) + "\n")
 		}
@@ -292,7 +292,7 @@ func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
 			if len(ids) > 0 {
 				return ids, true
 			}
-			notice = "Marca al menos uno."
+			notice = "Tick at least one."
 		}
 	}
 }
@@ -303,7 +303,7 @@ func howToInstall() {
 	if l == "" {
 		return
 	}
-	fmt.Printf("Para poner trun en otro equipo Mac o Linux, pega esto en su terminal y repite `trun link`:\n\n  %s\n\n", l)
+	fmt.Printf("To put trun on another Mac or Linux machine, paste this in its terminal and run `trun link` again:\n\n  %s\n\n", l)
 }
 
 func installLine() string {
@@ -328,13 +328,13 @@ func updateOld() int {
 	if len(ks) == 0 {
 		return -1
 	}
-	fmt.Printf("%s no lleva%s la misma versión de trun que este equipo.\n", enumerate(ns), map[bool]string{true: "n"}[len(ns) > 1])
-	fmt.Println(color(dim, "Se pone al día el más viejo de cada pareja, cuando acabe lo que tenga en marcha."))
-	r, ok := query("¿Sigo?", "s", "n")
+	fmt.Printf("%s %s not have the same version of trun as this machine.\n", enumerate(ns), map[bool]string{true: "do", false: "does"}[len(ns) > 1])
+	fmt.Println(color(dim, "The older one of each pair is updated when it finishes what it has running."))
+	r, ok := query("Continue?", "y", "n")
 	if !ok {
 		return 0
 	}
-	if r != "s" {
+	if r != "y" {
 		return -1
 	}
 	for _, k := range ks {
@@ -342,13 +342,13 @@ func updateOld() int {
 			return failure(err)
 		}
 	}
-	fmt.Print("Actualizando…")
+	fmt.Print("Updating…")
 	for t0 := time.Now(); time.Since(t0) < 3*time.Minute; time.Sleep(time.Second) {
 		if e, err = snapshot(); err != nil {
 			continue
 		}
 		for _, m := range e.Machines {
-			if slices.Contains(ks, m.Key) && m.State == daemon.OtherVersion && strings.HasPrefix(m.Notice, "no se pudo") {
+			if slices.Contains(ks, m.Key) && m.State == daemon.OtherVersion && strings.HasPrefix(m.Notice, "could not") {
 				fmt.Printf("\r\x1b[K%s%s: %s.\n", color(red, "× "), m.Name, m.Notice)
 				return 1
 			}
@@ -356,18 +356,18 @@ func updateOld() int {
 		if !slices.ContainsFunc(e.Machines, func(m daemon.MachineState) bool {
 			return slices.Contains(ks, m.Key) && m.State != daemon.OnlineState && m.State != daemon.HeldBack && m.State != daemon.SwitchedOff
 		}) {
-			fmt.Println("\r\x1b[K" + color(green, "✓ ") + "Todos llevan la misma versión.")
+			fmt.Println("\r\x1b[K" + color(green, "✓ ") + "They all have the same version.")
 			return 0
 		}
 	}
-	fmt.Println("\r\x1b[KSigue pendiente: se actualizará solo cuando acabe lo que tiene en marcha.")
+	fmt.Println("\r\x1b[KStill pending: it will update on its own when it finishes what it has running.")
 	return 0
 }
 
 // unlink is `trun unlink <machine>` (R-16).
 func unlink(a []string, _ bool) int {
 	if len(a) != 1 || a[0] == "" {
-		return usage("se usa `trun unlink <equipo>`")
+		return usage("usage: `trun unlink <machine>`")
 	}
 	if !client.Person() {
 		return onlyPerson("unlink")
@@ -382,51 +382,51 @@ func unlink(a []string, _ bool) int {
 		for _, m := range e.Machines {
 			ns = append(ns, m.Name)
 		}
-		return failure(fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", a[0], strings.Join(ns, ", ")))
+		return failure(fmt.Errorf("there is no machine called %q; there are: %s", a[0], strings.Join(ns, ", ")))
 	}
 	if len(e.Machines) < 2 {
-		fmt.Println("Este equipo no está vinculado con ningún otro.")
+		fmt.Println("This machine is not linked to any other.")
 		return 0
 	}
 	m := e.Machines[i]
 	if m.Yo {
-		fmt.Printf("«%s» es este equipo: saldrá del grupo y se quedará solo, con sus ajustes. Los demás siguen juntos.\n", m.Name)
+		fmt.Printf("\"%s\" is this machine: it will leave the group and stay on its own, with its settings. The others stay together.\n", m.Name)
 	} else {
-		fmt.Printf("«%s» se quita de todos tus equipos y no podrá volver a conectarse hasta que lo vincules otra vez.\n", m.Name)
+		fmt.Printf("\"%s\" is removed from all your machines and will not be able to connect again until you link it again.\n", m.Name)
 	}
 	// What runs on it for others and what it has running on others is cut off.
 	var en []string
 	for _, x := range e.Machines {
 		for _, c := range x.RunningJobs {
 			if x.State != daemon.Down && (x.Key == m.Key) != (c.Origin == m.Key) {
-				en = append(en, fmt.Sprintf("%s de %s", c.Runner, c.Repo))
+				en = append(en, fmt.Sprintf("%s from %s", c.Runner, c.Repo))
 			}
 		}
 	}
 	if len(en) > 0 {
-		fmt.Printf("Tiene %s en marcha y se cortará%s: %s.\n", text.Plural(len(en), "trabajo", "trabajos"), map[bool]string{true: "n"}[len(en) > 1], enumerate(en))
+		fmt.Printf("It has %s running that will be cut off: %s.\n", text.Plural(len(en), "job", "jobs"), enumerate(en))
 	}
 	erase := false
 	if !m.Yo {
-		r, ok := query("¿Borro también las copias de tu código que tiene?", "s", "n")
+		r, ok := query("Shall I also delete the copies of your code it has?", "y", "n")
 		if !ok {
 			return 130
 		}
-		erase = r == "s"
+		erase = r == "y"
 	}
-	if r, ok := query("¿Sigo?", "s", "n"); !ok || r != "s" {
-		fmt.Println("No se ha cambiado nada.")
+	if r, ok := query("Continue?", "y", "n"); !ok || r != "y" {
+		fmt.Println("Nothing has been changed.")
 		return 0
 	}
 	if err := client.Action("desvincular", map[string]any{"equipo": m.Key, "borrar": erase}, nil); err != nil {
 		return failure(err)
 	}
 	if m.Yo {
-		fmt.Println("Este equipo ya no está en el grupo.")
+		fmt.Println("This machine is no longer in the group.")
 	} else if m.State == daemon.Down {
-		fmt.Printf("Desvinculado. «%s» está sin conexión: se enterará cuando vuelva.\n", m.Name)
+		fmt.Printf("Unlinked. \"%s\" is offline: it will find out when it comes back.\n", m.Name)
 	} else {
-		fmt.Println("Desvinculado.")
+		fmt.Println("Unlinked.")
 	}
 	return 0
 }

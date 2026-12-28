@@ -209,7 +209,7 @@ func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 	c := &connection{ch: make(chan event, 256), cuts: cuts, ctx: ctx, goOn: map[string]context.CancelFunc{}}
 	id := rand.Text()
 	hello, _ := json.Marshal(object{"conexion": id})
-	c.ch <- event{"hola", hello}
+	c.ch <- event{"hello", hello}
 	v, _ := json.Marshal(p.v.snapshot())
 	c.ch <- event{"link.update", v}
 	p.inV.mu.Lock()
@@ -263,7 +263,7 @@ func (p *panel) connection(w http.ResponseWriter, r *http.Request) *connection {
 	c := p.inV.cs[r.PathValue("conexion")]
 	p.inV.mu.Unlock()
 	if c == nil {
-		failWith(w, http.StatusNotFound, daemon.NotThere, "esa conexión ya no está abierta")
+		failWith(w, http.StatusNotFound, daemon.NotThere, "that connection is no longer open")
 	}
 	return c
 }

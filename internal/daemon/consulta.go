@@ -73,22 +73,22 @@ func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessag
 	name := d.name(key)
 	d.mu.Unlock()
 	if d.network.Doc().Member(d.network.Yo(), key) == nil {
-		return nil, nil, &Failure{NotThere, "ese equipo ya no está vinculado"}
+		return nil, nil, &Failure{NotThere, "that machine is no longer linked"}
 	}
 	if !d.network.Situation(key).Connected {
-		return nil, nil, &Failure{SinConexion, "no hay conexión con " + name}
+		return nil, nil, &Failure{SinConexion, "there is no connection with " + name}
 	}
 	b, _ := json.Marshal(c)
 	ax, end := context.WithTimeout(ctx, queryDeadline)
 	defer end()
 	e, err := d.network.Open(ax, key, link.Header{Kind: "consulta", Body: b})
 	if err != nil {
-		return nil, nil, &Failure{SinConexion, name + " no contesta"}
+		return nil, nil, &Failure{SinConexion, name + " does not answer"}
 	}
 	var r answers
 	if err := e.Receive(&r, queryDeadline); err != nil {
 		e.Close()
-		return nil, nil, &Failure{SinConexion, name + " no contesta"}
+		return nil, nil, &Failure{SinConexion, name + " does not answer"}
 	}
 	if r.Error != "" {
 		e.Close()
@@ -188,7 +188,7 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if !d.plan.Bump(c.ID) {
-			return nil, nil, fmt.Errorf("#%d no está en la cola", c.ID)
+			return nil, nil, fmt.Errorf("#%d is not in the queue", c.ID)
 		}
 		d.evaluate()
 		d.tellOthers()
@@ -203,7 +203,7 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		return [2]int{s, k}, nil, nil
 	case "aviso": // Claude Code's (R-16)
 		if PutNotice == nil {
-			return nil, nil, errors.New("no se puede poner el aviso")
+			return nil, nil, errors.New("the notice cannot be set")
 		}
 		d.mu.Lock()
 		env := d.environ
@@ -215,7 +215,7 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		d.lookInstallation()
 		return nil, nil, err
 	}
-	return nil, nil, fmt.Errorf("petición desconocida: %s", c.What)
+	return nil, nil, fmt.Errorf("unknown request: %s", c.What)
 }
 
 // What the package that installs knows, without depending on it here.
@@ -249,7 +249,7 @@ func (d *Daemon) lookInstallation() {
 // setCores changes how many cores this machine leaves for trun.
 func (d *Daemon) setCores(n int) error {
 	if n < 1 || n > config.Logical() {
-		return fmt.Errorf("pueden ser de 1 a %d núcleos", config.Logical())
+		return fmt.Errorf("it can be from 1 to %d cores", config.Logical())
 	}
 	if err := config.Set("admision.presupuesto", itoa(n)); err != nil {
 		return err
@@ -306,14 +306,14 @@ func (d *Daemon) detail(id int) (*Detail, error) {
 	d.mu.Unlock()
 	if !x.Live {
 		if d.hist == nil {
-			return nil, &Failure{NotThere, "no hay historial en ese equipo"}
+			return nil, &Failure{NotThere, "there is no history on that machine"}
 		}
 		t, err := d.hist.Uno(id)
 		if err != nil {
 			return nil, err
 		}
 		if t == nil {
-			return nil, &Failure{NotThere, fmt.Sprintf("no existe el trabajo #%d", id)}
+			return nil, &Failure{NotThere, fmt.Sprintf("job #%d does not exist", id)}
 		}
 		x.Job = *t
 		x.Live = t.End.IsZero() // trund has just started and it is not yet known whether it goes on
@@ -321,7 +321,7 @@ func (d *Daemon) detail(id int) (*Detail, error) {
 	if _, err := os.Stat(outputPath(id)); err != nil {
 		x.NoOutput = Deleted
 		if x.StartedAt.IsZero() || x.ExitCode != nil && *x.ExitCode == 127 && x.CmdFinal == "" {
-			x.NoOutput = "nunca hubo"
+			x.NoOutput = "there never was one"
 		}
 	}
 	if !x.Live {
@@ -348,9 +348,9 @@ func (d *Daemon) stillAlive(id int) bool {
 func noRelaunch(r *history.Relaunch) string {
 	switch {
 	case r == nil:
-		return "Se lanzó con una versión anterior de trun, que no guardaba cómo repetirlo."
+		return "It was launched with an earlier version of trun, which did not store how to repeat it."
 	case r.Secret:
-		return "El comando llevaba un secreto, y trun no lo guarda: lánzalo tú."
+		return "The command had a secret, and trun does not store it: launch it yourself."
 	}
 	f, err := os.Open(r.Cwd)
 	if err == nil {
@@ -359,11 +359,11 @@ func noRelaunch(r *history.Relaunch) string {
 	}
 	switch {
 	case os.IsNotExist(err):
-		return "Su carpeta ya no existe: " + r.Cwd
+		return "Its folder no longer exists: " + r.Cwd
 	case errors.Is(err, os.ErrPermission) && runtime.GOOS == "darwin":
-		return "macOS no deja a trun leer " + r.Cwd + ". Dale permiso en Ajustes del Sistema › Privacidad y seguridad › Archivos y carpetas."
+		return "macOS does not let trun read " + r.Cwd + ". Give it permission in System Settings › Privacy & Security › Files and Folders."
 	case errors.Is(err, os.ErrPermission):
-		return "trun no puede leer " + r.Cwd + "."
+		return "trun cannot read " + r.Cwd + "."
 	}
 	return ""
 }
@@ -371,7 +371,7 @@ func noRelaunch(r *history.Relaunch) string {
 func (d *Daemon) outputOf(id int) (string, error) {
 	r := outputPath(id)
 	if _, err := os.Stat(r); err != nil {
-		return "", &Failure{Deleted, "la salida ya no está"}
+		return "", &Failure{Deleted, "the output is no longer there"}
 	}
 	return r, nil
 }
@@ -384,7 +384,7 @@ func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
 		return 0, err
 	}
 	if x.Live {
-		return 0, errors.New("todavía está en marcha")
+		return 0, errors.New("it is still running")
 	}
 	if x.NoRelaunch != "" {
 		return 0, errors.New(x.NoRelaunch)
@@ -419,7 +419,7 @@ func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
 	go func() { ends <- c.Wait() }()
 	select {
 	case n := <-ch:
-		d.reg.Printf("#%d se relanza como #%d", id, n)
+		d.reg.Printf("#%d is launched again as #%d", id, n)
 		return n, nil
 	case <-ends:
 		select {
@@ -427,10 +427,10 @@ func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
 			return n, nil
 		default:
 		}
-		return 0, fmt.Errorf("no se pudo relanzar: %s", strings.TrimSpace(says.String()))
+		return 0, fmt.Errorf("could not be launched again: %s", strings.TrimSpace(says.String()))
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	case <-time.After(queryDeadline - time.Second):
-		return 0, errors.New("se ha lanzado, pero aún no ha llegado a la cola")
+		return 0, errors.New("it was launched, but it has not reached the queue yet")
 	}
 }

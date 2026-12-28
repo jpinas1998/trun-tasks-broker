@@ -56,12 +56,12 @@ func Load(ctx context.Context, trun string) ([]string, error) {
 	var env []string
 	if len(p) < 3 || json.Unmarshal(p[1], &env) != nil {
 		if err == nil {
-			err = errors.New("no ha devuelto nada")
+			err = errors.New("it returned nothing")
 		}
 		if ctx.Err() != nil {
-			err = fmt.Errorf("tarda más de %s", deadline)
+			err = fmt.Errorf("it takes longer than %s", deadline)
 		}
-		return nil, fmt.Errorf("no se pudo leer el entorno de tu terminal con %s: %w", Shell(), err)
+		return nil, fmt.Errorf("your terminal's environment could not be read with %s: %w", Shell(), err)
 	}
 	return cleaned(env), nil
 }

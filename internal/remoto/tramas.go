@@ -18,9 +18,9 @@ import (
 // Kinds of frame.
 const (
 	THost       = 'A' // trund → executor: HostInfo, first of all
-	TOrder      = 'O' // quien lanza → ejecutor: Orden
+	TOrder      = 'O' // whoever launches → executor: Order
 	THas        = 'T' // executor → whoever launches: which copy is already there
-	TCopy       = 'C' // quien lanza → ejecutor: Copia
+	TCopy       = 'C' // whoever launches → executor: Copy
 	TData       = 'D' // chunk of the package of the copy, or of what comes back
 	TDataEnd    = 'd'
 	TPhase      = 'F' // ejecutor → quien lanza: Fase
@@ -75,7 +75,7 @@ func (t *Pipe) Receive() (kind byte, b []byte, err error) {
 	}
 	n := binary.BigEndian.Uint32(c[1:])
 	if n > maxFrame {
-		return 0, nil, fmt.Errorf("trama de %d bytes", n)
+		return 0, nil, fmt.Errorf("frame of %d bytes", n)
 	}
 	b = make([]byte, n)
 	_, err = io.ReadFull(t.r, b)

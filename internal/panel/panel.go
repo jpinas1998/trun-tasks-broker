@@ -46,8 +46,8 @@ type panel struct {
 func ServeAll(ctx context.Context, d *daemon.Daemon) func() (string, error) {
 	l, err := openKeys()
 	if err != nil {
-		d.Log("el panel no se puede abrir: %v", err)
-		return func() (string, error) { return "", fmt.Errorf("el panel no se puede abrir: %w", err) }
+		d.Log("the panel cannot be opened: %v", err)
+		return func() (string, error) { return "", fmt.Errorf("the panel cannot be opened: %w", err) }
 	}
 	p := &panel{d: d, ctx: ctx, l: l, downloads: map[string]download{}}
 	p.inV = newLiveView(ctx, d)
@@ -84,15 +84,15 @@ func (p *panel) listen(ready chan struct{}) {
 				}
 				hears, before, p.port, p.busy = newOne, n, n, ""
 				go func() { _ = s.Serve(newOne) }()
-				p.d.Log("panel en http://127.0.0.1:%d", n)
+				p.d.Log("panel at http://127.0.0.1:%d", n)
 			case errors.Is(err, syscall.EADDRINUSE):
 				q := ""
 				if x := system.WhoListens(n); x != "" {
-					q = " por " + x
+					q = " by " + x
 				}
-				p.busy = fmt.Sprintf("el puerto %d, el del panel, está ocupado%s. Cierra ese programa o elige otro con `trun config set panel.puerto %d`", n, q, n+100)
+				p.busy = fmt.Sprintf("port %d, the panel's, is taken%s. Close that program or choose another one with `trun config set panel.puerto %d`", n, q, n+100)
 			default:
-				p.busy = fmt.Sprintf("no se puede abrir el puerto %d, el del panel: %v", n, err)
+				p.busy = fmt.Sprintf("port %d, the panel's, cannot be opened: %v", n, err)
 			}
 			if err != nil && before == 0 {
 				p.port = 0
@@ -131,7 +131,7 @@ func (p *panel) paths() http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		if !p.fromHere(r) {
-			failWith(w, http.StatusForbidden, "", "esta dirección no es la del panel")
+			failWith(w, http.StatusForbidden, "", "this address is not the panel's")
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -140,7 +140,7 @@ func (p *panel) paths() http.Handler {
 		}
 		h.Set("Cache-Control", "no-store")
 		if q := p.l.de(r); q == nobody && r.URL.Path != "/api/session" {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "abre el panel con `trun panel`")
+			failWith(w, http.StatusUnauthorized, "sin_sesion", "open the panel with `trun panel`")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -214,7 +214,7 @@ func fails(w http.ResponseWriter, err error) {
 	var f *daemon.Failure
 	switch {
 	case errors.Is(err, daemon.ErrPerson):
-		failWith(w, http.StatusForbidden, "persona", "esto solo puede hacerlo una persona, desde el panel o un terminal")
+		failWith(w, http.StatusForbidden, "persona", "only a person can do this, from the panel or a terminal")
 	case errors.As(err, &f) && states[f.Code] != 0:
 		failWith(w, states[f.Code], f.Code, f.TextLine)
 	default:

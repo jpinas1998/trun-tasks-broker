@@ -164,11 +164,11 @@ func (g *Manager) look(ctx context.Context, dir string) (*Introduction, string, 
 		return nil, "", err
 	}
 	if m.Present == nil || m.Present.Doc == nil {
-		return nil, "", errors.New("contesta algo que no se entiende")
+		return nil, "", errors.New("it answers something that cannot be understood")
 	}
 	m.Present.Doc = m.Present.Doc.Clone()
 	if m.Present.Doc.Peers[e.Key] == nil {
-		return nil, "", errors.New("contesta algo que no se entiende")
+		return nil, "", errors.New("it answers something that cannot be understood")
 	}
 	return m.Present, e.Key, nil
 }
@@ -280,20 +280,20 @@ type choice struct {
 	leads string
 }
 
-var errCancelled = errors.New("cancelado: no se ha vinculado")
+var errCancelled = errors.New("cancelled: it has not been linked")
 
 func explain(ctx context.Context, err error, name string) error {
 	if ctx.Err() != nil {
 		return errCancelled
 	}
 	if errors.Is(err, channel.ErrRefused) {
-		return fmt.Errorf("%s contesta, pero no acepta la conexión: comprueba que los dos equipos usan la misma cuenta de Tailscale y que trun está al día en ellos", name)
+		return fmt.Errorf("%s answers, but does not accept the connection: check that both machines use the same Tailscale account and that trun is up to date on them", name)
 	}
 	switch situation(err) {
 	case NoTrun:
-		return fmt.Errorf("%s no tiene trun, o no está en marcha: instálalo allí con la línea de instalación", name)
+		return fmt.Errorf("%s has no trun, or it is not running: install it there with the installation line", name)
 	default:
-		return fmt.Errorf("%s no contesta: comprueba que está encendido y que su cortafuegos y las reglas de Tailscale dejan pasar el puerto de trun", name)
+		return fmt.Errorf("%s does not answer: check that it is on and that its firewall and Tailscale's rules let trun's port through", name)
 	}
 }
 
@@ -301,7 +301,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 	phase := func(f string) { p.Phase = f; progress(*p) }
 	phase(PhaseConnecting)
 	if !v.peerNode.OnlineState {
-		return fmt.Errorf("%s está apagado o sin red: enciéndelo y vuelve a intentarlo", v.Name)
+		return fmt.Errorf("%s is off or has no network: turn it on and try again", v.Name)
 	}
 	e, err := g.id.DialNew(ctx, g.dirOf(v.peerNode))
 	if err != nil {
@@ -337,7 +337,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 		switch m.T {
 		case "sigo":
 			if time.Now().After(limit) {
-				return fmt.Errorf("nadie lo ha aceptado en %s: vuelve a intentarlo y acéptalo allí", v.Name)
+				return fmt.Errorf("nobody has accepted it on %s: try again and accept it there", v.Name)
 			}
 		case "espera":
 			phase(PhaseWaiting)
@@ -345,10 +345,10 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 			return errors.New(m.Reason)
 		case "acepto":
 			if m.Present == nil || m.Present.Doc == nil {
-				return errors.New("contesta algo que no se entiende")
+				return errors.New("it answers something that cannot be understood")
 			}
 			if m.Present.Protocol < Protocol {
-				return fmt.Errorf("la versión de trun de %s es demasiado vieja: vuelve a instalarlo allí con la línea de instalación", v.Name)
+				return fmt.Errorf("the version of trun on %s is too old: install it again there with the installation line", v.Name)
 			}
 			own = m.Present.Doc.Clone()
 			if isAlready() {
@@ -357,7 +357,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 		}
 	}
 	if own.Peers[e.Key] == nil {
-		return errors.New("contesta algo que no se entiende")
+		return errors.New("it answers something that cannot be understood")
 	}
 	if err := g.whatWasSaid(v, said, own); err != nil {
 		return err
@@ -391,7 +391,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 			g.replace(func(m *memory) { m.Doc.Undo(id) })
 			return explain(ctx, err, v.Name)
 		}
-		g.Log("vinculado con %s (%s)", v.Name, e.Key)
+		g.Log("linked with %s (%s)", v.Name, e.Key)
 		g.share(true)
 	}
 	release()
@@ -451,10 +451,10 @@ func (g *Manager) whatWasSaid(v Neighbour, said choice, own *group.Doc) error {
 		return nil
 	}
 	if own.Peers[v.Key] == nil {
-		return fmt.Errorf("%s contesta con otra clave que hace un momento: vuelve a mirar la lista y repítelo", v.Name)
+		return fmt.Errorf("%s answers with another key than a moment ago: look at the list again and repeat", v.Name)
 	}
 	d, before := g.Doc(), v.introduction.Doc
-	relaunched := fmt.Errorf("%s ha cambiado mientras tanto y entrarían otros equipos o quedarían otros ajustes: vuelve a mirar la lista y repítelo", v.Name)
+	relaunched := fmt.Errorf("%s has changed in the meantime and other machines would join or other settings would stay: look at the list again and repeat", v.Name)
 	for _, e := range own.Members(v.Key) {
 		if before.Member(v.Key, e.Key) == nil && d.Member(g.yo, e.Key) == nil {
 			return relaunched
@@ -504,7 +504,7 @@ func (g *Manager) tryIt(ctx context.Context, key string, p *Step, progress func(
 			return nil
 		}
 		if time.Now().After(limit) {
-			p.Phase, p.Notice = PhaseDone, "Vinculado, pero todavía no contesta. trun lo seguirá intentando solo."
+			p.Phase, p.Notice = PhaseDone, "Linked, but it does not answer yet. trun will keep trying on its own."
 			return nil
 		}
 		select {
@@ -522,9 +522,9 @@ func TailscaleCause(s Situation) string {
 		return ""
 	}
 	if network.System() == "macos" {
-		return "Los dos están en la misma wifi y aun así va por Tailscale. Mira si trun tiene permiso en Ajustes del Sistema › Privacidad y seguridad › Red local, el cortafuegos del otro equipo, o si la wifi aísla a sus equipos."
+		return "Both are on the same Wi-Fi and it still goes over Tailscale. Check whether trun has permission in System Settings › Privacy & Security › Local Network, the other machine's firewall, or whether the Wi-Fi isolates its devices."
 	}
-	return "Los dos están en la misma wifi y aun así va por Tailscale. Mira el cortafuegos de los dos equipos, el permiso «Red local» si uno es un Mac, o si la wifi aísla a sus equipos."
+	return "Both are on the same Wi-Fi and it still goes over Tailscale. Check the firewall of both machines, the \"Local Network\" permission if one is a Mac, or whether the Wi-Fi isolates its devices."
 }
 
 // first serves the first contact of a machine of the same account, over Tailscale.
@@ -551,10 +551,10 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 	g.mu.Unlock()
 	switch {
 	case closed:
-		no("%s no acepta vinculaciones: alguien pulsó allí «No he sido yo». Vincúlalo desde ese equipo", yo)
+		no("%s accepts no links: somebody pressed \"It wasn't me\" there. Link it from that machine", yo)
 		return
 	case p.Protocol != Protocol:
-		no("%s lleva una versión de trun que no se entiende con esta: actualiza la más vieja con la línea de instalación", yo)
+		no("%s has a version of trun that does not understand this one: update the older one with the installation line", yo)
 		return
 	}
 	end := make(chan struct{})
@@ -565,13 +565,13 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 		name = p.Name
 	}
 	if !direct && !g.query(e, name) {
-		no("no se ha aceptado en %s", yo)
+		no("it was not accepted on %s", yo)
 		return
 	}
 	select {
 	case g.one <- struct{}{}:
 	case <-time.After(20 * time.Second):
-		no("%s está ocupado con otra vinculación: inténtalo otra vez", yo)
+		no("%s is busy with another link: try again", yo)
 		return
 	}
 	defer func() { <-g.one }()
@@ -590,7 +590,7 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 	}
 	d := m.Doc.Clone()
 	if d.Member(g.yo, e.Key) == nil || !d.Peers[g.yo].Is() {
-		no("la vinculación que llega no se entiende")
+		no("the incoming link cannot be understood")
 		return
 	}
 	g.mu.Lock()
@@ -598,7 +598,7 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 	g.save()
 	g.mu.Unlock()
 	_ = e.Send(Msj{T: "ok"})
-	g.Log("vinculado por %s (%s)", name, e.Key)
+	g.Log("linked by %s (%s)", name, e.Key)
 	g.share(true)
 }
 
@@ -614,7 +614,7 @@ func (g *Manager) query(e *channel.Conn, name string) bool {
 	}
 	g.askedOnes[id] = s
 	g.mu.Unlock()
-	g.Log("%s pide vincularse con este equipo", name)
+	g.Log("%s asks to link with this machine", name)
 	takeOff := func() {
 		g.mu.Lock()
 		delete(g.askedOnes, id)

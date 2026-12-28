@@ -212,7 +212,7 @@ Que no empeore:
 | CA-5 | `e2e/remoto_test.go` |
 | CA-6 | `e2e/remoto_test.go` |
 | CA-7 | `internal/plan/plan_test.go` |
-| CA-8 | `e2e/remoto_test.go` y manual: en el Ubuntu, con `scripts/probar-en.sh` |
+| CA-8 | `e2e/remoto_test.go` y manual: en el Ubuntu, con `scripts/test-on.sh` |
 | CA-9 | `internal/historial/historial_test.go`, con una base de datos de la versión anterior; y manual: volver a ella |
 | CA-10 | `internal/historial/historial_test.go`, con los mensajes de la versión anterior |
 | CA-11 | `internal/historial/historial_test.go` |
@@ -228,10 +228,10 @@ Que no empeore:
 
 - **Historial:** columnas y dos tablas nuevas, y ningún cambio en lo guardado.
 - **Rendimiento:** guardar al admitir añade una escritura por trabajo; el sobrecoste sigue por debajo de 150 ms (RNF-02).
-- **Pruebas:** la de R-16 añade más de un minuto a `make probar`, que hoy tarda uno: corre en su propio grupo, a la vez que las demás.
+- **Pruebas:** la de R-16 añade más de un minuto a `make test`, que hoy tarda uno: corre en su propio grupo, a la vez que las demás.
 - **Panel:** el bloque de R-11 necesita su lámina, y tu visto bueno, antes de programarlo.
 - **GitHub:** las pruebas corren en sus máquinas cuando subas la rama. Nada se sube sin que lo pidas.
-- **Documentación:** `docs/SPEC.md` 1.5 (RF-74, RF-100, RNF-25, 6.5), `AGENTS.md` («Probar») y `docs/casos.md`.
+- **Documentación:** `docs/SPEC.md` 1.5 (RF-74, RF-100, RNF-25, 6.5), `AGENTS.md` («Probar») y `docs/cases.md`.
 
 ## Preguntas abiertas
 
@@ -251,7 +251,7 @@ Ninguna.
 - **D-4** (al escribirla, delicada) ¿Va en el repositorio un historial real? → Sí, sin nada que identifique (R-15).
   - Por qué: uno inventado no tiene los atascos de verdad, que es lo que hay que vigilar.
   - Otras opciones: B) uno inventado; C) uno real solo en tu equipo, que no serviría en las pruebas de cada pull request.
-- **D-5** (al escribirla) ¿Dónde corren las pruebas de cada pull request? → En GitHub, solo con Linux; en el Mac, `make probar` como hasta ahora (R-17).
+- **D-5** (al escribirla) ¿Dónde corren las pruebas de cada pull request? → En GitHub, solo con Linux; en el Mac, `make test` como hasta ahora (R-17).
   - Por qué: los minutos de macOS en GitHub cuestan más que los de Linux.
   - Otras opciones: B) también macOS; C) en tus equipos, con trun.
 - **D-6** (idea) ¿Quitar la pausa de 1,5 s entre trabajos? → Fuera. Se mide su coste (causa `pause`) y se decide con ese dato.

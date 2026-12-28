@@ -1,17 +1,17 @@
 E
 ======================================================================
-ERROR: tienda.pruebas.roto_test (unittest.loader._FailedTest.tienda.pruebas.roto_test)
+ERROR: store.tests.broken_test (unittest.loader._FailedTest.store.tests.broken_test)
 ----------------------------------------------------------------------
-ImportError: Failed to import test module: tienda.pruebas.roto_test
+ImportError: Failed to import test module: store.tests.broken_test
 Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
     module = self._get_module_from_name(name)
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
     __import__(name)
-  File "/proyecto/tienda/pruebas/roto_test.py", line 1, in <module>
-    import no_existe
-ModuleNotFoundError: No module named 'no_existe'
+  File "/project/store/tests/broken_test.py", line 1, in <module>
+    import not_there
+ModuleNotFoundError: No module named 'not_there'
 
 
 ----------------------------------------------------------------------

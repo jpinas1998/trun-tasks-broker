@@ -12,12 +12,12 @@ import (
 // CA-6: it does not matter where the output is split.
 func TestRutas(t *testing.T) {
 	const there, here = "/home/yo/.trun/work/mac-1a/api@principal-9f", "/Users/yo/Documents/mi api"
-	enters := "FAILED " + there + "/tests/a.py:3\n/home/yo/otra cosa\nfile://" + there + "/x.ts:1:2 y " + there + "\n/home/yo/.trun/work/mac-1a/ap"
+	enters := "FAILED " + there + "/tests/a.py:3\n/home/me/another thing\nfile://" + there + "/x.ts:1:2 and " + there + "\n/home/yo/.trun/work/mac-1a/ap"
 	want := strings.ReplaceAll(enters, there, here)
 	for seed := range 300 {
 		r := rand.New(rand.NewSource(int64(seed)))
 		var b bytes.Buffer
-		w := NewPaths(&b, here, there, "/otra/forma")
+		w := NewPaths(&b, here, there, "/another/way")
 		for x := []byte(enters); len(x) > 0; {
 			n := 1 + r.Intn(min(len(x), 40))
 			if k, err := w.Write(x[:n]); k != n || err != nil {
@@ -27,23 +27,23 @@ func TestRutas(t *testing.T) {
 		}
 		w.Drain()
 		if b.String() != want {
-			t.Fatalf("semilla %d:\n%s\nse esperaba\n%s", seed, b.String(), want)
+			t.Fatalf("seed %d:\n%s\nexpected\n%s", seed, b.String(), want)
 		}
 	}
 	// What is held back does not wait for the next chunk: a "¿seguir? /" is seen right away.
 	var b bytes.Buffer
 	w := NewPaths(&b, here, there)
-	_, _ = w.Write([]byte("¿seguir? /"))
+	_, _ = w.Write([]byte("continue? /"))
 	for i := 0; i < 100; i++ {
 		time.Sleep(5 * time.Millisecond)
 		w.mu.Lock()
 		s := b.String()
 		w.mu.Unlock()
-		if s == "¿seguir? /" {
+		if s == "continue? /" {
 			return
 		}
 	}
-	t.Error("se ha quedado retenido")
+	t.Error("it was held back")
 }
 
 func TestTraducir(t *testing.T) {

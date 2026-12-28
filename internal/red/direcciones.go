@@ -16,6 +16,14 @@ const (
 	Tailscale = "Tailscale"
 )
 
+// Label is how a network is shown to a person; Wifi is the name that travels and is stored.
+func Label(n string) string {
+	if n == Wifi {
+		return "local Wi-Fi"
+	}
+	return n
+}
+
 var (
 	cgnat  = netip.MustParsePrefix("100.64.0.0/10")
 	tsIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")

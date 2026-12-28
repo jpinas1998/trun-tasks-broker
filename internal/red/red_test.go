@@ -21,19 +21,19 @@ func TestElegir(t *testing.T) {
 		which int
 		until time.Duration
 	}{
-		{"la wifi validada gana aunque Tailscale llegara antes", []Attempt{{Tailscale, 5 * ms, 9 * ms, false}, {Wifi, 80 * ms, 90 * ms, false}}, 90 * ms, 1, 0},
-		{"Tailscale lista: se da 500 ms a la wifi para abrir", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, p, p, false}}, 40 * ms, WaitUntil, 520 * ms},
-		{"pasados, Tailscale", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, p, p, false}}, 521 * ms, 0, 0},
-		{"la wifi abrió a tiempo: hasta 2 s para la clave", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, 400 * ms, p, false}}, 600 * ms, WaitUntil, 2400 * ms},
-		{"no la comprobó a tiempo", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, 400 * ms, p, false}}, 2401 * ms, 0, 0},
-		{"la wifi rechazada: Tailscale ya", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, 30 * ms, p, true}}, 50 * ms, 0, 0},
-		{"sin Tailscale, se espera a la wifi", []Attempt{{Tailscale, p, p, true}, {Wifi, p, p, false}}, 3 * time.Second, WaitUntil, 0},
-		{"la wifi falla y Tailscale va lenta", []Attempt{{Tailscale, p, p, false}, {Wifi, p, p, true}}, time.Second, WaitUntil, 0},
-		{"nada", []Attempt{{Tailscale, p, p, true}, {Wifi, p, p, true}}, time.Second, None, 0},
+		{"the validated Wi-Fi wins even if Tailscale arrived first", []Attempt{{Tailscale, 5 * ms, 9 * ms, false}, {Wifi, 80 * ms, 90 * ms, false}}, 90 * ms, 1, 0},
+		{"Tailscale ready: the Wi-Fi gets 500 ms to open", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, p, p, false}}, 40 * ms, WaitUntil, 520 * ms},
+		{"once they pass, Tailscale", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, p, p, false}}, 521 * ms, 0, 0},
+		{"the Wi-Fi opened in time: up to 2 s for the key", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, 400 * ms, p, false}}, 600 * ms, WaitUntil, 2400 * ms},
+		{"it did not check it in time", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, 400 * ms, p, false}}, 2401 * ms, 0, 0},
+		{"the Wi-Fi rejected: Tailscale now", []Attempt{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, 30 * ms, p, true}}, 50 * ms, 0, 0},
+		{"without Tailscale, the Wi-Fi is waited for", []Attempt{{Tailscale, p, p, true}, {Wifi, p, p, false}}, 3 * time.Second, WaitUntil, 0},
+		{"the Wi-Fi fails and Tailscale is slow", []Attempt{{Tailscale, p, p, false}, {Wifi, p, p, true}}, time.Second, WaitUntil, 0},
+		{"nothing", []Attempt{{Tailscale, p, p, true}, {Wifi, p, p, true}}, time.Second, None, 0},
 	}
 	for _, c := range cases {
 		if which, until := Choose(c.is, c.now); which != c.which || until != c.until {
-			t.Errorf("%s: %d hasta %s, esperado %d hasta %s", c.what, which, until, c.which, c.until)
+			t.Errorf("%s: %d until %s, expected %d until %s", c.what, which, until, c.which, c.until)
 		}
 	}
 }
@@ -87,14 +87,14 @@ func TestMarcar(t *testing.T) {
 	// CA-4: at the local address there is another one with another key.
 	impostor := func(_ context.Context, c net.Conn) (net.Conn, error) {
 		if c.RemoteAddr().String() == wifi {
-			return nil, errors.New("la clave no es la suya")
+			return nil, errors.New("the key is not its own")
 		}
 		return c, nil
 	}
 	if _, r, err = MarkIt(context.Background(), []string{ts, wifi}, impostor); err != nil || r != Tailscale {
 		t.Errorf("%s %v", r, err)
 	}
-	if _, _, err = MarkIt(context.Background(), []string{wifi}, impostor); err == nil || err.Error() != "la clave no es la suya" {
+	if _, _, err = MarkIt(context.Background(), []string{wifi}, impostor); err == nil || err.Error() != "the key is not its own" {
 		t.Errorf("%v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestMismaRed(t *testing.T) {
 		}
 	}
 	if (Local{Ranges: []string{"192.168.1.0/24"}}).SameNetwork(Local{Ranges: []string{"192.168.1.0/24"}}) {
-		t.Error("sin router no se puede afirmar")
+		t.Error("without a router it cannot be stated")
 	}
 }
 
@@ -141,17 +141,17 @@ func fake(t *testing.T, state, who string) {
 }
 
 func TestMiCuenta(t *testing.T) {
-	fake(t, `{"BackendState":"Running","Self":{"ID":"yo","DNSName":"mac.x.ts.net.","OS":"macOS","UserID":1,"TailscaleIPs":["100.1.1.1"]},"Peer":{
-		"a":{"ID":"a","DNSName":"mesa.x.ts.net.","OS":"linux","UserID":1,"TailscaleIPs":["100.1.1.2"],"Online":true},
-		"b":{"ID":"b","DNSName":"otro.x.ts.net.","OS":"linux","UserID":2,"TailscaleIPs":["100.1.1.3"]},
-		"c":{"ID":"c","DNSName":"servidor.x.ts.net.","OS":"linux","UserID":1,"Tags":["tag:srv"],"TailscaleIPs":["100.1.1.4"]},
+	fake(t, `{"BackendState":"Running","Self":{"ID":"me","DNSName":"mac.x.ts.net.","OS":"macOS","UserID":1,"TailscaleIPs":["100.1.1.1"]},"Peer":{
+		"a":{"ID":"a","DNSName":"desk.x.ts.net.","OS":"linux","UserID":1,"TailscaleIPs":["100.1.1.2"],"Online":true},
+		"b":{"ID":"b","DNSName":"other.x.ts.net.","OS":"linux","UserID":2,"TailscaleIPs":["100.1.1.3"]},
+		"c":{"ID":"c","DNSName":"server.x.ts.net.","OS":"linux","UserID":1,"Tags":["tag:srv"],"TailscaleIPs":["100.1.1.4"]},
 		"d":{"ID":"d","DNSName":"iphone.x.ts.net.","OS":"iOS","UserID":1,"TailscaleIPs":["100.1.1.5"]}}}`,
-		`{"Node":{"StableID":"a","Name":"mesa.x.ts.net.","User":1},"UserProfile":{"ID":1}}`)
+		`{"Node":{"StableID":"a","Name":"desk.x.ts.net.","User":1},"UserProfile":{"ID":1}}`)
 	c := MyAccount(context.Background())
-	if c.Missing != "" || c.Yo.Name != "mac" || len(c.Peers) != 1 || c.Peers[0].Name != "mesa" || !c.Peers[0].OnlineState {
+	if c.Missing != "" || c.Yo.Name != "mac" || len(c.Peers) != 1 || c.Peers[0].Name != "desk" || !c.Peers[0].OnlineState {
 		t.Errorf("%+v", c)
 	}
-	if n, err := Who(context.Background(), "100.1.1.2:9"); err != nil || n.ID != "a" || n.Name != "mesa" {
+	if n, err := Who(context.Background(), "100.1.1.2:9"); err != nil || n.ID != "a" || n.Name != "desk" {
 		t.Errorf("%+v %v", n, err)
 	}
 	for state, missing := range map[string]string{"NeedsLogin": NeedsLogin, "NeedsMachineAuth": NeedsApproval, "Stopped": NeedsStart} {
@@ -160,18 +160,18 @@ func TestMiCuenta(t *testing.T) {
 			t.Errorf("%s: %+v", state, c)
 		}
 	}
-	t.Setenv(envTailscale, "/no/existe")
+	t.Setenv(envTailscale, "/not/there")
 	if c := MyAccount(context.Background()); c.Missing == "" {
 		t.Errorf("%+v", c)
 	}
 }
 
 func TestQuienRechaza(t *testing.T) {
-	yo := `{"BackendState":"Running","Self":{"ID":"yo","UserID":1,"TailscaleIPs":["100.1.1.1"]}}`
+	yo := `{"BackendState":"Running","Self":{"ID":"me","UserID":1,"TailscaleIPs":["100.1.1.1"]}}`
 	for _, w := range []string{
 		`{"Node":{"StableID":"a","User":2},"UserProfile":{"ID":2}}`,
 		`{"Node":{"StableID":"a","Tags":["tag:x"]},"UserProfile":{"ID":1}}`,
-		`{"Node":{"StableID":"a"},"UserProfile":{}}`, `no es json`} {
+		`{"Node":{"StableID":"a"},"UserProfile":{}}`, `not json`} {
 		fake(t, yo, w)
 		if n, err := Who(context.Background(), "100.1.1.2:9"); err == nil {
 			t.Errorf("%s → %+v", w, n)
@@ -186,7 +186,7 @@ func TestDeTailscale(t *testing.T) {
 		}
 	}
 	if l := (Local{Ranges: []string{"192.168.1.0/24"}}); !l.InLocalRange("192.168.1.13:41641") || l.InLocalRange("37.1.2.3:4") {
-		t.Error("EnRangoLocal")
+		t.Error("InLocalRange")
 	}
 }
 
@@ -195,7 +195,7 @@ func TestAquiLocal(t *testing.T) {
 	t.Logf("%+v", l)
 	for _, d := range l.Addresses {
 		if OfTailscale(d) {
-			t.Errorf("%s es de Tailscale", d)
+			t.Errorf("%s is from Tailscale", d)
 		}
 	}
 }

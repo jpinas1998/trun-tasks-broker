@@ -16,7 +16,7 @@ import (
 )
 
 // The screens of 0004 in a real Chrome, driven by its debugging protocol through two pipes.
-// Without one installed, they are skipped. TRUN_CHROME says which one to use, and TRUN_CAPTURAS,
+// Without one installed, they are skipped. TRUN_CHROME says which one to use, and TRUN_SCREENSHOTS,
 // a folder to leave a picture of each screen in.
 
 func findChrome() string {
@@ -352,7 +352,7 @@ func (p *tab) reviews(what string) {
 
 func (p *tab) capture(name string) {
 	p.t.Helper()
-	d := os.Getenv("TRUN_CAPTURAS")
+	d := os.Getenv("TRUN_SCREENSHOTS")
 	if d == "" {
 		return
 	}

@@ -7,7 +7,7 @@ Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una 
 
 - Ciclo de desarrollo (análisis → spec → desarrollo → pruebas → puerta → revisión → documentación → cierre):
   `docs/ciclo-de-desarrollo.md`. Specs en `docs/specs/`; decisiones de fondo en `docs/adr/`.
-- Qué va a otro equipo, qué viaja y qué falta por resolver, por tipo de comando: `docs/casos.md`. Un caso nuevo se apunta
+- Qué va a otro equipo, qué viaja y qué falta por resolver, por tipo de comando: `docs/cases.md`. Un caso nuevo se apunta
   allí.
 - Puerta de calidad: `harness gate pre-commit` (hook de git), `harness gate feature` (el ciclo), `harness gate
   static`. Un chequeo en rojo se arregla: nunca `--no-verify` ni subir una línea base.
@@ -16,15 +16,15 @@ Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una 
 
 ## Probar
 
-- `make probar`: todo, con las e2e en cuatro grupos a la vez (un minuto). Con `go test`, siempre `-count=1`: las e2e
+- `make test`: todo, con las e2e en cuatro grupos a la vez (un minuto). Con `go test`, siempre `-count=1`: las e2e
   compilan el binario por su cuenta y Go daría por buena la última vez.
 - `go test -count=1 ./internal/...`: planificador, perfiles, hook, analizadores y configuración (segundos).
 - `go test -count=1 ./e2e -run 'TestRemoto'`: criterios de aceptación con el binario real; cada prueba usa su propio
   `TRUN_HOME`, y `e2e/remoto_test.go` hace de varios equipos con distintos programas.
-- `TRUN_CAPTURAS=carpeta go test -count=1 ./e2e -run TestNavegador`: el panel en un Chrome de verdad (`TRUN_CHROME`, o se
+- `TRUN_SCREENSHOTS=carpeta go test -count=1 ./e2e -run TestNavegador`: el panel en un Chrome de verdad (`TRUN_CHROME`, o se
   salta), con una imagen de cada pantalla.
 - `python3 e2e/ca02.py …`: CPU con 4 suites a la vez (RNF-01); el criterio formal son 30 minutos.
-- `scripts/probar-en.sh usuario@equipo [patrón] [paquete…]`: las mismas pruebas en un Linux de verdad, sin instalar nada.
+- `scripts/test-on.sh usuario@equipo [patrón] [paquete…]`: las mismas pruebas en un Linux de verdad, sin instalar nada.
 - Nunca pruebes contra `~/.trun` ni contra `~/.claude/settings.json`: usa `TRUN_HOME`, `CLAUDE_CONFIG_DIR` y
   `TRUN_SIN_SERVICIO=1`.
 

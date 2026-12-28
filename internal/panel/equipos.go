@@ -215,7 +215,7 @@ func (p *panel) begin(ids []string) error {
 	p.v.mu.Lock()
 	if p.v.va {
 		p.v.mu.Unlock()
-		return &daemon.Failure{TextLine: "ya se está vinculando: espera a que termine o cancélalo"}
+		return &daemon.Failure{TextLine: "it is already linking: wait for it to finish or cancel it"}
 	}
 	ctx, cuts := context.WithCancel(p.ctx)
 	p.v.va, p.v.cuts, p.v.bad, p.v.steps = true, cuts, "", nil

@@ -1,19 +1,19 @@
 E.FFFEsx
 ======================================================================
-ERROR: setUpClass (tienda.pruebas.test_precio.Montaje)
+ERROR: setUpClass (store.tests.test_price.Setup)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 45, in setUpClass
-    raise RuntimeError("sin tienda")
-RuntimeError: sin tienda
+  File "/project/store/tests/test_price.py", line 45, in setUpClass
+    raise RuntimeError("no store")
+RuntimeError: no store
 
 ======================================================================
-ERROR: test_revienta (tienda.pruebas.test_precio.Precio.test_revienta)
+ERROR: test_blows_up (store.tests.test_price.Price.test_blows_up)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 28, in test_revienta
+  File "/project/store/tests/test_price.py", line 28, in test_blows_up
     divide(1, 0)
-  File "/proyecto/tienda/pruebas/test_precio.py", line 7, in divide
+  File "/project/store/tests/test_price.py", line 7, in divide
     return a / b
            ~~^~~
 ZeroDivisionError: division by zero
@@ -21,24 +21,24 @@ ZeroDivisionError: division by zero
 The above exception was the direct cause of the following exception:
 
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 30, in test_revienta
-    raise ValueError("precio raro") from e
-ValueError: precio raro
+  File "/project/store/tests/test_price.py", line 30, in test_blows_up
+    raise ValueError("odd price") from e
+ValueError: odd price
 
 ======================================================================
-FAIL: test_falla (tienda.pruebas.test_precio.Precio.test_falla)
-El precio lleva los impuestos.
+FAIL: test_fails (store.tests.test_price.Price.test_fails)
+The price includes taxes.
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 16, in test_falla
+  File "/project/store/tests/test_price.py", line 16, in test_fails
     self.assertEqual(121, 100)
 AssertionError: 121 != 100
 
 ======================================================================
-FAIL: test_lista (tienda.pruebas.test_precio.Precio.test_lista)
+FAIL: test_list (store.tests.test_price.Price.test_list)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 19, in test_lista
+  File "/project/store/tests/test_price.py", line 19, in test_list
     self.assertEqual([1, 2], [1, 3])
 AssertionError: Lists differ: [1, 2] != [1, 3]
 
@@ -54,10 +54,10 @@ First differing element 1:
 
 
 ======================================================================
-FAIL: test_por_pais (tienda.pruebas.test_precio.Precio.test_por_pais) (pais='FR')
+FAIL: test_per_country (store.tests.test_price.Price.test_per_country) (country='FR')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 24, in test_por_pais
+  File "/project/store/tests/test_price.py", line 24, in test_per_country
     self.assertEqual(p, "ES")
 AssertionError: 'FR' != 'ES'
 - FR

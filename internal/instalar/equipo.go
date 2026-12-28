@@ -40,12 +40,12 @@ func ServeAll(yo string, port func() int) http.Handler {
 	m.HandleFunc("GET /instalar", func(w http.ResponseWriter, r *http.Request) {
 		// The address is the one it used to get here.
 		if !regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`).MatchString(r.Host) {
-			http.Error(w, "petición no válida", http.StatusBadRequest)
+			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		name := regexp.MustCompile(`[^\p{L}\p{N} ._-]`).ReplaceAllString(system.Name(), "")
-		_, _ = strings.NewReplacer("@BASE@", "http://"+r.Host, "@CLAVE@", yo, "@EQUIPO@", name).WriteString(w, script)
+		_, _ = strings.NewReplacer("@BASE@", "http://"+r.Host, "@KEY@", yo, "@MACHINE@", name).WriteString(w, script)
 	})
 	for _, p := range programs.Platforms {
 		m.HandleFunc("GET /"+programs.File(p), func(w http.ResponseWriter, _ *http.Request) {
@@ -78,24 +78,24 @@ func Target() string {
 }
 
 // Install puts this same program in ~/.local/bin with its service. It is called by another
-// machine's script (--desde http://…) or `make instalar` (--desde folder).
+// machine's script (--from http://…) or `make install` (--from folder).
 func Install(args []string, _ bool) int {
 	since, key := "", ""
 	for i := 0; i+1 < len(args); i += 2 {
 		switch args[i] {
-		case "--desde":
+		case "--from":
 			since = args[i+1]
-		case "--clave":
+		case "--key":
 			key = args[i+1]
 		}
 	}
 	remote := strings.HasPrefix(since, "http://")
 	if since == "" || len(args)%2 != 0 || remote != validKey.MatchString(key) {
-		fmt.Fprintln(os.Stderr, "trun: para instalar en otro equipo usa la línea que da `trun link`; en este, `make instalar`")
+		fmt.Fprintln(os.Stderr, "trun: to install on another machine use the line `trun link` gives; on this one, `make install`")
 		return client.ExitUsage
 	}
 	if os.Geteuid() == 0 {
-		fmt.Fprintln(os.Stderr, "trun: no se instala como root: repite con tu usuario, sin sudo")
+		fmt.Fprintln(os.Stderr, "trun: it is not installed as root: repeat with your user, without sudo")
 		return 1
 	}
 	if err := install(since, key, remote); err != nil {
@@ -119,7 +119,7 @@ func install(since, key string, remote bool) error {
 	}
 	dest := Target()
 	if v := versionOf(dest); version.Compare(v, version.Full()) > 0 {
-		fmt.Printf("✔ Este equipo ya tiene un trun más nuevo (%s): no se toca.\n", version.Cuts(v))
+		fmt.Printf("✔ This machine already has a newer trun (%s): it is not touched.\n", version.Cuts(v))
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -128,7 +128,7 @@ func install(since, key string, remote bool) error {
 	if err := config.WriteAtomic(dest, ps[programs.Is()], 0o755); err != nil {
 		return err
 	}
-	fmt.Printf("✔ Programa: %s\n", dest)
+	fmt.Printf("✔ Program: %s\n", dest)
 	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func install(since, key string, remote bool) error {
 		c := exec.Command(dest, "setup")
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		if err := c.Run(); err != nil {
-			return errors.New("`trun setup` no terminó bien")
+			return errors.New("`trun setup` did not finish well")
 		}
 		warnPATH(dest)
 		return nil
@@ -152,12 +152,12 @@ func install(since, key string, remote bool) error {
 	steps := []struct {
 		what string
 		f    func() (string, error)
-	}{{"Configuración", createConfig}, {"Servicio", func() (string, error) { return service(dest) }}}
+	}{{"Configuration", createConfig}, {"Service", func() (string, error) { return service(dest) }}}
 	if runtime.GOOS == "linux" {
 		steps = append(steps, struct {
 			what string
 			f    func() (string, error)
-		}{"Sin sesión abierta", followNoSession})
+		}{"Without an open session", followNoSession})
 	}
 	for _, p := range steps {
 		d, err := p.f()
@@ -165,13 +165,13 @@ func install(since, key string, remote bool) error {
 			return fmt.Errorf("%s: %w", strings.ToLower(p.what), err)
 		}
 		fine := "✔"
-		if p.what == "Sin sesión abierta" && LingerCommand() != "" {
+		if p.what == "Without an open session" && LingerCommand() != "" {
 			fine = "!"
 		}
 		fmt.Printf("%s %s: %s\n", fine, p.what, d)
 	}
 	warnPATH(dest)
-	fmt.Println("\nListo. Vuelve al otro equipo y vincúlalo con `trun link` o desde su panel.")
+	fmt.Println("\nDone. Go back to the other machine and link it with `trun link` or from its panel.")
 	return nil
 }
 
@@ -181,7 +181,7 @@ func downloadFrom(base string) (map[string][]byte, error) {
 	for _, p := range programs.Platforms {
 		x, err := h.Get(base + "/" + programs.File(p))
 		if err != nil {
-			return nil, errors.New("la descarga se cortó: repite la línea")
+			return nil, errors.New("the download was cut off: repeat the line")
 		}
 		b, err := io.ReadAll(io.LimitReader(x.Body, programs.Maximum))
 		x.Body.Close()
@@ -189,9 +189,9 @@ func downloadFrom(base string) (map[string][]byte, error) {
 		case x.StatusCode == http.StatusNotFound && p != programs.Is():
 			continue // the other one does not have it: this one will not be able to install that system
 		case err != nil || x.StatusCode != http.StatusOK || x.ContentLength >= 0 && int64(len(b)) != x.ContentLength:
-			return nil, errors.New("la descarga se cortó: repite la línea")
+			return nil, errors.New("the download was cut off: repeat the line")
 		case x.Header.Get(versionHeader) != version.Full():
-			return nil, errors.New("el otro equipo se está actualizando: repite la línea en un minuto")
+			return nil, errors.New("the other machine is being updated: repeat the line in a minute")
 		}
 		r[p] = b
 	}
@@ -218,22 +218,22 @@ func warnPATH(dest string) {
 	case "bash":
 		file = "~/.bashrc"
 	}
-	fmt.Printf("\nTu terminal todavía no encuentra `trun`. Pega esta línea y abre otro terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)
+	fmt.Printf("\nYour terminal cannot find `trun` yet. Paste this line and open another terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)
 }
 
 // followNoSession makes the Linux service stay alive without an open session (R-3).
 func followNoSession() (string, error) {
 	if os.Getenv(NoService) != "" {
-		return "omitido", nil
+		return "skipped", nil
 	}
 	if LingerCommand() == "" {
-		return "trun sigue en marcha aunque cierres la sesión", nil
+		return "trun goes on running even if you close the session", nil
 	}
 	_ = exec.Command("loginctl", "--no-ask-password", "enable-linger").Run()
 	if o := LingerCommand(); o != "" {
-		return "hace falta administrador para que siga al cerrar la sesión: " + o, nil
+		return "an administrator is needed for it to go on after the session closes: " + o, nil
 	}
-	return "activado: trun sigue en marcha aunque cierres la sesión", nil
+	return "enabled: trun goes on running even if you close the session", nil
 }
 
 // LingerCommand is the command still needed for trun to go on without a session; empty if it is

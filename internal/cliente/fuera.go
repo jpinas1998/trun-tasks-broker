@@ -17,6 +17,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/historial"
+	"trun/internal/red"
 	"trun/internal/remoto"
 	"trun/internal/resultado"
 	"trun/internal/shell"
@@ -59,7 +60,7 @@ func (p *round) where() string {
 	if p.adm.Network == "" {
 		return p.adm.Machine
 	}
-	return p.adm.Machine + " por " + p.adm.Network
+	return p.adm.Machine + " over " + network.Label(p.adm.Network)
 }
 
 func (p *round) lasts() time.Duration {
@@ -100,7 +101,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	var stdout, bad io.Writer = os.Stdout, os.Stderr
 	if e.isHeld(m.FirstRun) {
 		p.output = &heldRun{onFull: func() {
-			e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine}, "  la salida pasa de %d MB: se ve ya, sin saber si vale", maxHeld>>20)
+			e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine}, "  the output goes over %d MB: it is shown now, without knowing whether it counts", maxHeld>>20)
 		}}
 		stdout, bad = p.output.channel(os.Stdout), p.output.channel(os.Stderr)
 	}
@@ -122,10 +123,10 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			}
 			if said = since; n < 0 {
 				e.s.phase("sincronizacion", fields{"id": m.ID, "maquina": m.Machine, "leyendo": true, "ms": since.Milliseconds()},
-					"⇡ #%d se lee el proyecto para copiarlo a %s · %s", m.ID, m.Machine, text.Duration(since))
+					"⇡ #%d reading the project to copy it to %s · %s", m.ID, m.Machine, text.Duration(since))
 			} else {
 				e.s.phase("sincronizacion", fields{"id": m.ID, "maquina": m.Machine, "bytes": n, "ms": since.Milliseconds()},
-					"⇡ #%d se copia el proyecto a %s · %s MB en %s", m.ID, m.Machine, text.Decimal(float64(n)/(1<<20)), text.Duration(since))
+					"⇡ #%d copying the project to %s · %s MB in %s", m.ID, m.Machine, text.Decimal(float64(n)/(1<<20)), text.Duration(since))
 			}
 		},
 		OnPhase: func(f remote.Phase) {
@@ -133,7 +134,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			switch f.Phase {
 			case remote.PhaseInstalling:
 				e.s.phase("dependencias", fields{"id": m.ID, "maquina": m.Machine, "comando": f.TextLine, "sync_ms": f.SyncMS},
-					"⚙ #%d se instalan las dependencias en %s · %s", m.ID, m.Machine, f.TextLine)
+					"⚙ #%d installing the dependencies on %s · %s", m.ID, m.Machine, f.TextLine)
 			case remote.PhaseRunning:
 				p.startMark = true
 				e.s.phase("sincronizacion", fields{"id": m.ID, "maquina": m.Machine, "ms": f.SyncMS, "hecho": true}, "")
@@ -252,10 +253,10 @@ func (e *execution) begins(p *round, waits time.Duration, f remote.Phase) {
 		changedCh += " · " + m.Before
 	}
 	e.s.phase("ejecucion", fields{"id": m.ID, "perfil": e.class.Name, "maquina": m.Machine, "red": m.Network, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
-		"▶ #%d %s · %s · %s · %s · espera %s · copia %s%s%s", m.ID, e.class.Name, p.where(), text.Plural(m.Cores, "núcleo", "núcleos"), m.Limit.TextLine,
+		"▶ #%d %s · %s · %s · %s · waited %s · copy %s%s%s", m.ID, e.class.Name, p.where(), text.Plural(m.Cores, "core", "cores"), m.Limit.TextLine,
 		text.Duration(waits), text.Duration(time.Duration(f.SyncMS)*time.Millisecond), withDeps(f.DepsMS), changedCh)
 	if p.output != nil {
-		e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "estreno": true}, "  primera vez en %s: la salida se ve al terminar, cuando se sepa cuál vale", m.Machine)
+		e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "estreno": true}, "  first time on %s: the output is shown at the end, once it is known which one counts", m.Machine)
 	}
 }
 
@@ -263,7 +264,7 @@ func withDeps(ms int64) string {
 	if ms == 0 {
 		return ""
 	}
-	return " · dependencias " + text.Duration(time.Duration(ms)*time.Millisecond)
+	return " · dependencies " + text.Duration(time.Duration(ms)*time.Millisecond)
 }
 
 // heldRun is the output held back while it is not known which one counts (R-31), in order and

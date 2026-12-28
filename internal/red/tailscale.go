@@ -39,10 +39,10 @@ type Account struct {
 }
 
 const (
-	NeedsInstall  = "Falta Tailscale en este equipo: instálalo desde https://tailscale.com/download y entra con tu cuenta."
-	NeedsLogin    = "Falta entrar en Tailscale con tu cuenta: ábrelo e inicia sesión, o ejecuta `tailscale up`."
-	NeedsApproval = "Tailscale está puesto, pero falta aprobar este equipo en tu cuenta: hazlo en https://login.tailscale.com/admin/machines."
-	NeedsStart    = "Tailscale está parado: ábrelo, o ejecuta `tailscale up`."
+	NeedsInstall  = "Tailscale is missing on this machine: install it from https://tailscale.com/download and sign in with your account."
+	NeedsLogin    = "You have not signed in to Tailscale: open it and log in, or run `tailscale up`."
+	NeedsApproval = "Tailscale is installed, but this machine still has to be approved in your account: do it at https://login.tailscale.com/admin/machines."
+	NeedsStart    = "Tailscale is stopped: open it, or run `tailscale up`."
 )
 
 // envTailscale allows using another program in tests.
@@ -138,7 +138,7 @@ func MyAccount(ctx context.Context) Account {
 func Who(ctx context.Context, remoteOne string) (PeerNode, error) {
 	b, err := ask(ctx, "whois", "--json", remoteOne)
 	if err != nil {
-		return PeerNode{}, errors.New("no se sabe de quién es la conexión: Tailscale no contesta por ella")
+		return PeerNode{}, errors.New("it is not known whose the connection is: Tailscale does not answer for it")
 	}
 	var w struct {
 		Node struct {
@@ -156,9 +156,9 @@ func Who(ctx context.Context, remoteOne string) (PeerNode, error) {
 	case c.Missing != "":
 		return PeerNode{}, errors.New(c.Missing)
 	case len(w.Node.Tags) > 0:
-		return PeerNode{}, errors.New("es un equipo etiquetado, sin dueño")
+		return PeerNode{}, errors.New("it is a tagged machine, without an owner")
 	case w.UserProfile.ID == 0 || w.UserProfile.ID != c.OwnerID:
-		return PeerNode{}, errors.New("es de otra cuenta de Tailscale")
+		return PeerNode{}, errors.New("it is from another Tailscale account")
 	}
 	n, _, _ := strings.Cut(w.Node.Name, ".")
 	if n == "" {

@@ -31,7 +31,7 @@ func De(dir string) Repo {
 		}
 		parent := filepath.Dir(d)
 		if parent == d {
-			return Repo{Common: dir, Root: dir, Name: filepath.Base(dir), Tree: "sin git"}
+			return Repo{Common: dir, Root: dir, Name: filepath.Base(dir), Tree: "no git"}
 		}
 		d = parent
 	}
@@ -78,7 +78,7 @@ func (r Repo) Project(declared string) string {
 }
 
 // HasGit says whether the folder is in a repository.
-func (r Repo) HasGit() bool { return r.Tree != "sin git" }
+func (r Repo) HasGit() bool { return r.Tree != "no git" }
 
 // origin reads the owner and the repository from the git configuration, whether written with
 // https, with git@ or with an SSH alias.

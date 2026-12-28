@@ -10,7 +10,7 @@ import (
 var factory = Factory{"admision.cpu": "[85, 70]", "limpieza.log_ttl_days": "7"}
 
 func only(k string) *Doc {
-	d := New(k, k, Card{System: "linux", PeerNode: "nodo-" + k})
+	d := New(k, k, Card{System: "linux", PeerNode: "node-" + k})
 	for a, v := range factory {
 		d.Settings[a] = Datum[string]{V: v}
 	}
@@ -94,7 +94,7 @@ func (r *network) members(k string) string {
 func (r *network) waits(who, waited string) {
 	r.t.Helper()
 	if m := r.members(who); m != waited {
-		r.t.Errorf("%s ve [%s], esperado [%s]", who, m, waited)
+		r.t.Errorf("%s sees [%s], expected [%s]", who, m, waited)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestSeConocenTodos(t *testing.T) {
 		r.waits(k, "a b c")
 	}
 	if !r.d["b"].Same(r.d["c"]) {
-		t.Error("las copias no convergen")
+		t.Error("the copies do not converge")
 	}
 }
 
@@ -131,7 +131,7 @@ func TestJuntarDosGrupos(t *testing.T) {
 	for _, k := range []string{"a", "b", "c", "d"} {
 		r.waits(k, "a b d c")
 		if v := r.d[k].Settings["admision.cpu"].V; v != "[90, 80]" {
-			t.Errorf("%s tiene %s", k, v)
+			t.Errorf("%s has %s", k, v)
 		}
 	}
 }
@@ -209,20 +209,20 @@ func TestReinstalado(t *testing.T) {
 	r.speaks()
 	r.d["a"].Rename("a", "b", "Mesa")
 	r.d["a"].Sort("a", []string{"b", "a", "c"})
-	r.d["b2"] = New("b2", "b", Card{PeerNode: "nodo-b"})
+	r.d["b2"] = New("b2", "b", Card{PeerNode: "node-b"})
 	delete(r.d, "b")
 	r.linkTo("a", "b2")
 	r.speaks()
 	r.waits("c", "b2 a c")
 	if n := r.d["c"].Names("c")["b2"]; n != "Mesa" {
-		t.Errorf("nombre %q", n)
+		t.Errorf("name %q", n)
 	}
 	// And without having ordered anything by hand, it keeps its place all the same.
 	r = newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("a", "c")
 	r.speaks()
-	r.d["b2"] = New("b2", "b", Card{PeerNode: "nodo-b"})
+	r.d["b2"] = New("b2", "b", Card{PeerNode: "node-b"})
 	r.linkTo("b2", "a") // and also if it is linked from the reinstalled one
 	r.waits("a", "a b2 c")
 }
@@ -248,8 +248,8 @@ func TestLaBajaGana(t *testing.T) {
 	r.linkTo("a", "c")
 	r.speaks()
 	r.d["a"].Remove("c", Unlinked, true)
-	r.d["b"].Rename("b", "c", "uno")
-	r.d["b"].Rename("b", "c", "dos")
+	r.d["b"].Rename("b", "c", "one")
+	r.d["b"].Rename("b", "c", "two")
 	r.speaks()
 	r.waits("a", "a b")
 	r.waits("b", "a b")
@@ -276,32 +276,32 @@ func TestSalir(t *testing.T) {
 
 // CA-27: the settings of whoever had changed them lead.
 func TestAjustesDelQueLosCambio(t *testing.T) {
-	r := newer(t, "nuevo", "viejo")
-	r.d["viejo"].Adjust("viejo", "admision.cpu", "[60, 50]")
-	_, p := r.linkTo("nuevo", "viejo")
-	if p.SettingsOf != "viejo" || r.d["nuevo"].Settings["admision.cpu"].V != "[60, 50]" {
-		t.Errorf("%+v %v", p, r.d["nuevo"].Settings)
+	r := newer(t, "new", "old")
+	r.d["old"].Adjust("old", "admision.cpu", "[60, 50]")
+	_, p := r.linkTo("new", "old")
+	if p.SettingsOf != "old" || r.d["new"].Settings["admision.cpu"].V != "[60, 50]" {
+		t.Errorf("%+v %v", p, r.d["new"].Settings)
 	}
-	if fmt.Sprint(p.Joining) != "[nuevo]" {
-		t.Errorf("entran %v", p.Joining)
+	if fmt.Sprint(p.Joining) != "[new]" {
+		t.Errorf("%v join", p.Joining)
 	}
 }
 
 func TestNombresRepetidosSinConexion(t *testing.T) {
 	r := newer(t, "a", "b")
 	r.linkTo("a", "b")
-	r.d["a"].Rename("a", "a", "Casa")
-	r.d["b"].Rename("b", "b", "casa")
+	r.d["a"].Rename("a", "a", "Home")
+	r.d["b"].Rename("b", "b", "home")
 	r.speaks()
 	n := r.d["a"].Names("a")
-	if n["a"] != "Casa" || n["b"] != "casa 2" {
+	if n["a"] != "Home" || n["b"] != "home 2" {
 		t.Errorf("%v", n)
 	}
-	if r.d["a"].Rename("a", "b", "CASA") {
-		t.Error("dejó repetir un nombre")
+	if r.d["a"].Rename("a", "b", "HOME") {
+		t.Error("it allowed a repeated name")
 	}
-	if e := r.d["a"].ByName("a", "CASA 2"); e == nil || e.Key != "b" {
-		t.Error("--host debe aceptar mayúsculas")
+	if e := r.d["a"].ByName("a", "HOME 2"); e == nil || e.Key != "b" {
+		t.Error("--host must accept upper case")
 	}
 }
 
@@ -313,8 +313,8 @@ func TestColores(t *testing.T) {
 			t.Fatalf("p%d → %d", i, c)
 		}
 	}
-	if c, _ := r.d["a"].Colour("a", "noveno", 9000); c != 0 || r.d["a"].Colours["p0"].V.C != NoColour {
-		t.Errorf("el noveno toma el del que lleva más sin usarse: %d", c)
+	if c, _ := r.d["a"].Colour("a", "ninth", 9000); c != 0 || r.d["a"].Colours["p0"].V.C != NoColour {
+		t.Errorf("the ninth takes that of the one unused for longest: %d", c)
 	}
 	r.d["b"].Colour("b", "x", 1)
 	r.d["c"].Colour("c", "a-antes", 1)
@@ -325,14 +325,14 @@ func TestColores(t *testing.T) {
 		t.Errorf("x=%d a-antes=%d", x, y)
 	}
 	// Handed out at once on two machines with no connection.
-	r.d["b"].Colour("b", "uno", 5)
-	r.d["c"].Colour("c", "dos", 5)
+	r.d["b"].Colour("b", "one", 5)
+	r.d["c"].Colour("c", "two", 5)
 	r.speaks()
 	r.d["b"].SplitColours("b")
 	r.d["c"].SplitColours("c")
 	r.speaks()
-	if a, b := r.d["b"].Colours["uno"].V.C, r.d["b"].Colours["dos"].V.C; a == b || !r.d["b"].Same(r.d["c"]) {
-		t.Errorf("uno=%d dos=%d", a, b)
+	if a, b := r.d["b"].Colours["one"].V.C, r.d["b"].Colours["two"].V.C; a == b || !r.d["b"].Same(r.d["c"]) {
+		t.Errorf("one=%d two=%d", a, b)
 	}
 }
 
@@ -345,7 +345,7 @@ func TestConfirmar(t *testing.T) {
 	r.d["a"].Adjust("a", "dias", "3")
 	r.d["a"].Confirm("a", map[string]string{"dias": "5"})
 	if si("a") {
-		t.Error("confirma otro valor")
+		t.Error("it confirms another value")
 	}
 	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
 	r.speaks()
@@ -355,20 +355,20 @@ func TestConfirmar(t *testing.T) {
 	r.linkTo("c", "a")
 	r.speaks()
 	if r.d["c"].Settings["dias"].V != "3" || !si("a") || !si("b") || si("c") {
-		t.Errorf("al entrar otro: a %v, b %v, c %v, %v", si("a"), si("b"), si("c"), r.d["c"].Settings)
+		t.Errorf("when another joins: a %v, b %v, c %v, %v", si("a"), si("b"), si("c"), r.d["c"].Settings)
 	}
 	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
 	r.d["b"].Adjust("b", "dias", "90")
 	r.d["b"].Adjust("b", "dias", "3")
 	r.speaks()
 	if si("a") || si("b") {
-		t.Error("vale para una bajada posterior")
+		t.Error("it is valid for a later decrease")
 	}
 	r.d["a"].Adjust("a", "copias", "9")
 	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
 	r.d["a"].Confirm("a", map[string]string{"copias": "9"})
 	if !si("a") || r.d["a"].Confirmed("a", "copias") != "9" {
-		t.Errorf("confirmar otro ajuste olvida el de antes: %+v", r.d["a"].ConfirmedAt)
+		t.Errorf("confirming another setting forgets the previous one: %+v", r.d["a"].ConfirmedAt)
 	}
 }
 
@@ -383,7 +383,7 @@ func TestConfirmarGrupoPerdido(t *testing.T) {
 	r.d["a"].Confirm("a", map[string]string{"dias": "7"})
 	r.speaks()
 	if r.d["d"].Confirmed("d", "dias") != "7" {
-		t.Fatal("d no lo tiene confirmado")
+		t.Fatal("d does not have it confirmed")
 	}
 	r.d["d"] = only("d")
 	r.d["d"].Peers["d"].Born = 2
@@ -394,11 +394,11 @@ func TestConfirmarGrupoPerdido(t *testing.T) {
 	r.speaks()
 	r.waits("d", "a b d z")
 	if a, b := r.d["a"].Confirmed("a", "dias"), r.d["b"].Confirmed("b", "dias"); a != "7" || b != "7" {
-		t.Errorf("a y b ya lo habían confirmado: %q %q", a, b)
+		t.Errorf("a and b had already confirmed it: %q %q", a, b)
 	}
 	for _, k := range []string{"d", "z"} {
 		if v := r.d[k].Confirmed(k, "dias"); v != "" {
-			t.Errorf("%s borraría sin preguntar, con %s días", k, v)
+			t.Errorf("%s would delete without asking, with %s days", k, v)
 		}
 	}
 }
@@ -429,7 +429,7 @@ func TestConfirmarSinConexion(t *testing.T) {
 			r.speaks()
 			for _, k := range []string{"c", "d"} {
 				if v := r.d[k].Confirmed(k, "dias"); v != "" || r.d[k].Settings["dias"].V != "7" {
-					t.Errorf("confirma %s %d veces: en %s, %q confirmado y %v", two, attempts, k, v, r.d[k].Settings)
+					t.Errorf("%s confirms %d times: on %s, %q confirmed and %v", two, attempts, k, v, r.d[k].Settings)
 				}
 			}
 		}

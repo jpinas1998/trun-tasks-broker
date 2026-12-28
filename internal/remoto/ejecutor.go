@@ -74,7 +74,7 @@ func Execute(input io.Reader, output io.Writer) error {
 			return err
 		}
 		if kind != x.kind {
-			return fmt.Errorf("se esperaba %c y llegó %c", x.kind, kind)
+			return fmt.Errorf("%c was expected and %c arrived", x.kind, kind)
 		}
 		if err := json.Unmarshal(b, x.v); err != nil {
 			return err
@@ -172,7 +172,7 @@ func (e *executor) terminate(m time.Duration) {
 
 func (e *executor) job(ctx context.Context) error {
 	if e.o.Copy == "" || e.o.Copy != filepath.Base(e.o.Copy) || !filepath.IsLocal(e.o.Copy) || !filepath.IsLocal(e.a.Peer) {
-		return errors.New("nombre de copia no válido")
+		return errors.New("invalid copy name")
 	}
 	syscall.Umask(e.o.Umask & 0o777)
 	e.d = mirror.Target{Store: config.Path("mirrors", e.a.Peer, e.o.Copy+".git"), Folder: config.Path("work", e.a.Peer, e.o.Copy)}
@@ -255,7 +255,7 @@ func (e *executor) receive(ctx context.Context, c Copy) error {
 	doneCh := make(chan error, 1)
 	go func() {
 		err := e.d.Receive(ctx, r, c.Excludes)
-		r.CloseWithError(errors.New("git ha terminado")) // if they are still writing, they must not be left waiting
+		r.CloseWithError(errors.New("git has ended")) // if they are still writing, they must not be left waiting
 		doneCh <- err
 	}()
 	for {
@@ -463,7 +463,7 @@ func whoIsMissing(b []byte) string {
 }
 
 func (e *executor) missing(prog string) error {
-	e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, prog, 127, "no se encuentra "+prog
+	e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, prog, 127, "not found: "+prog
 	return nil
 }
 
@@ -542,12 +542,12 @@ func (e *executor) runCmd(ctx context.Context) error {
 	bad.Drain()
 	e.end.Code, e.end.MS = code, time.Since(t0).Milliseconds()
 	if code == 127 && e.o.Repeats { // a script may have done things before: its code counts (R-25)
-		e.end.Stage, e.end.Missing, e.end.Detail = StageMissing, whoIsMissing(final.final()), "el comando terminó con 127"
+		e.end.Stage, e.end.Missing, e.end.Detail = StageMissing, whoIsMissing(final.final()), "the command ended with 127"
 		return nil
 	}
 	m, err := e.d.Look(ctx)
 	if err != nil {
-		e.end.Detail = "no se pudo mirar qué ficheros dejó: " + err.Error()
+		e.end.Detail = "the files it left could not be looked at: " + err.Error()
 	}
 	e.end.Changed, e.end.Added, e.end.Ignored = m.Changed, e.d.Open(m.Added, e.o.ComesBack), e.d.Open(m.Ignored, e.o.ComesBack)
 	return e.giveBack(ctx)

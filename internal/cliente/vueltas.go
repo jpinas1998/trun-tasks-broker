@@ -116,12 +116,12 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			if m.Position == 0 { // it only says that it has arrived
 				break
 			}
-			runningJobs := "nada en ejecución"
+			runningJobs := "nothing running"
 			if len(m.Running) > 0 {
-				runningJobs = "en ejecución: " + strings.Join(m.Running, ", ")
+				runningJobs = "running: " + strings.Join(m.Running, ", ")
 			}
 			e.s.phase("cola", fields{"id": m.ID, "posicion": m.Position, "motivo": m.Reason, "en_curso": m.Running, "cpu": int(m.CPU)},
-				"⏳ #%d en cola, puesto %d · %s · %s · CPU %.0f %%", m.ID, m.Position, m.Reason, runningJobs, m.CPU)
+				"⏳ #%d queued, position %d · %s · %s · CPU %.0f %%", m.ID, m.Position, m.Reason, runningJobs, m.CPU)
 		case "cancel":
 			return m, finished, e.giveUp(c, "cancelado", exitCancelled)
 		case "error":
@@ -136,10 +136,10 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			m = r.m
 		case <-limit:
 			if p := e.earlier; p != nil { // there is no time to check it: the one there counts (R-29)
-				return m, finished, e.unchecked(c, "no quedaba espera para repetirlo aquí")
+				return m, finished, e.unchecked(c, "there was no waiting time left to repeat it here")
 			}
 			_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: ExitRetry})
-			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d sigue en cola tras %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
+			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d is still queued after %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
 			return m, finished, ExitRetry
 		case s := <-e.signalsOf:
 			return m, finished, e.giveUp(c, "cancelado", 128+int(s.(syscall.Signal)))
@@ -154,9 +154,9 @@ func (e *execution) giveUp(c *Connection, state string, code int) int {
 	if e.earlier != nil {
 		e.earlier.collected.Discard()
 		e.earlier.output.show()
-		e.s.phase("aviso", fields{"id": e.id, "comprobado": false}, "  lo de arriba es de %s y no se llegó a comprobar aquí", e.earlier.adm.Machine)
+		e.s.phase("aviso", fields{"id": e.id, "comprobado": false}, "  what is above comes from %s and was never checked here", e.earlier.adm.Machine)
 	}
-	e.s.phase("resultado", fields{"id": e.id, "estado": state, "exit_code": code}, "■ #%d %s en la cola", e.id, state)
+	e.s.phase("resultado", fields{"id": e.id, "estado": state, "exit_code": code}, "■ #%d %s in the queue", e.id, text.State(state))
 	return code
 }
 
@@ -189,8 +189,8 @@ func (e *execution) afterAway(p *round) bool {
 		}
 		return true
 	case p.data:
-		e.ped.Here = "recibe datos por la entrada estándar"
-		e.s.phase("aviso", fields{"id": m.ID, "detalle": e.ped.Here}, "↩ #%d %s: corre aquí", m.ID, e.ped.Here)
+		e.ped.Here = "it receives data on standard input"
+		e.s.phase("aviso", fields{"id": m.ID, "detalle": e.ped.Here}, "↩ #%d %s: it runs here", m.ID, e.ped.Here)
 		return false
 	case errors.As(p.err, &here):
 		return e.noCopy(p, here.Error(), true)
@@ -216,7 +216,7 @@ func (e *execution) afterAway(p *round) bool {
 	}
 	if holds {
 		if doubt != "" {
-			e.remark("Primera vez en %s, sin comprobar: %s.", m.Machine, doubt)
+			e.remark("First time on %s, unchecked: %s.", m.Machine, doubt)
 		} else if p.state == "ok" {
 			e.note(daemon.Learned{Peer: m.Key, Good: true, Skipped: trial(p).Skipped, Uses: e.uses()})
 		}
@@ -224,7 +224,7 @@ func (e *execution) afterAway(p *round) bool {
 		return true
 	}
 	e.earlier, e.ped.Recheck, e.repeatedFrom = p, true, m.Machine
-	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": doubt, "repite": true}, "⟲ #%d %s: se repite aquí, y vale lo de aquí", m.ID, doubt)
+	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": doubt, "repite": true}, "⟲ #%d %s: it is repeated here, and the result here counts", m.ID, doubt)
 	return false
 }
 
@@ -239,9 +239,9 @@ func (e *execution) putInto(p *round, ya bool) bool {
 		return true
 	}
 	p.collected.Discard()
-	e.s.Notice("SYNC_FAILED", "no se pudieron escribir aquí los ficheros que deja: "+err.Error())
+	e.s.Notice("SYNC_FAILED", "the files it leaves could not be written here: "+err.Error())
 	if e.earlier == nil && e.canRepeat() {
-		e.ped.Here = "aquí no se pudieron escribir los ficheros que dejó en " + p.adm.Machine
+		e.ped.Here = "the files it left could not be written here, from " + p.adm.Machine
 		return false
 	}
 	p.code, p.state = max(1, p.code), "fallido"
@@ -264,17 +264,17 @@ func (e *execution) doubt(p *round) string {
 	firstRun, r, where := trial(p), p.res, p.adm.Machine
 	switch {
 	case p.state == "fallido" && !firstRun.Past:
-		return "ha fallado en " + where + ", donde nunca había pasado"
+		return "it failed on " + where + ", where it had never passed"
 	case p.state != "ok":
 		return ""
 	case e.class.Name == profile.Test && r == nil:
-		e.remark("No se sabe cuántos tests corrieron en %s: trun no entiende la salida de %s.", where, e.class.Runner)
+		e.remark("It is not known how many tests ran on %s: trun does not understand the output of %s.", where, e.class.Runner)
 	case r != nil && r.Zero():
-		return "en " + where + " no corrió ningún test"
+		return "on " + where + " no test ran"
 	case r != nil && r.Skipped > firstRun.Skipped:
-		return fmt.Sprintf("en %s se %s %s", where, map[bool]string{true: "ha omitido", false: "han omitido"}[r.Skipped == 1], text.Plural(r.Skipped, "test", "tests"))
+		return fmt.Sprintf("on %s %s %s skipped", where, text.Plural(r.Skipped, "test", "tests"), map[bool]string{true: "was", false: "were"}[r.Skipped == 1])
 	case e.known && (len(p.rem.StillMissing) > 0 || len(p.leftBehind(e, true)) > 0):
-		return "en " + where + " no dejó los ficheros que se esperaban"
+		return "on " + where + " it did not leave the expected files"
 	}
 	return ""
 }
@@ -289,24 +289,24 @@ func (e *execution) cutOff(p *round) bool {
 	case !e.repeats && p.startMark:
 		p.output.show()
 		p.code, p.state = ExitCut, "cortado"
-		e.s.Error("LINK_LOST", fmt.Sprintf("se cortó la conexión con %s a mitad de #%d, y no se sabe si acabó: un script no se repite solo", m.Machine, m.ID))
+		e.s.Error("LINK_LOST", fmt.Sprintf("the connection with %s was cut off halfway through #%d, and it is not known whether it finished: a script is not repeated on its own", m.Machine, m.ID))
 		return true
 	case e.cuttings > 0 && (e.o.Host != "" || e.ped.Forbid):
 		p.output.show()
 		p.code, p.state = ExitCut, "cortado"
-		e.s.Error("LINK_LOST", fmt.Sprintf("se ha cortado dos veces la conexión, la última con %s", m.Machine))
+		e.s.Error("LINK_LOST", fmt.Sprintf("the connection has been cut off twice, the last time with %s", m.Machine))
 		return true
 	case e.cuttings > 0:
-		e.ped.Here = "se ha cortado dos veces en otros equipos"
+		e.ped.Here = "it has been cut off twice on other machines"
 	case e.o.Host == "" && !e.lost:
-		e.avoid(m.Key, "se cortó la conexión")
+		e.avoid(m.Key, "the connection was cut off")
 	}
 	e.cuttings++
-	what := "se relanza"
+	what := "it is launched again"
 	if runs == nil {
-		what += "; lo de arriba no vale"
+		what += "; what is above no longer counts"
 	}
-	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": "se cortó la conexión", "relanza": true}, "⟲ #%d se cortó la conexión con %s: %s", m.ID, m.Machine, what)
+	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": "the connection was cut off", "relanza": true}, "⟲ #%d the connection with %s was cut off: %s", m.ID, m.Machine, what)
 	return false
 }
 
@@ -314,17 +314,17 @@ func (e *execution) cutOff(p *round) bool {
 // no difference.
 func (e *execution) noCopy(p *round, detail string, here bool) bool {
 	m := p.adm
-	e.s.Notice("SYNC_FAILED", fmt.Sprintf("no se pudo copiar el proyecto a %s: %s", m.Machine, detail))
-	e.stage("copia", m, time.Since(p.began), "falló: "+detail)
+	e.s.Notice("SYNC_FAILED", fmt.Sprintf("the project could not be copied to %s: %s", m.Machine, detail))
+	e.stage("copia", m, time.Since(p.began), "it failed: "+detail)
 	if here && (e.o.Host != "" || e.ped.Forbid) {
 		p.code, p.state = 1, "fallido"
 		return true
 	}
 	if here {
-		e.ped.Here = "el proyecto no se puede copiar"
+		e.ped.Here = "the project cannot be copied"
 		return false
 	}
-	e.avoid(m.Key, "falló la copia")
+	e.avoid(m.Key, "the copy failed")
 	e.pending = p
 	return false
 }
@@ -334,12 +334,12 @@ func (e *execution) noCopy(p *round, detail string, here bool) bool {
 func (e *execution) missing(p *round) {
 	m := p.adm
 	p.rem.Missing, p.rem.Detail = e.censor.Redact(p.rem.Missing), e.censor.Redact(p.rem.Detail) // they come from what it wrote, and are stored
-	code, reason := "REMOTE_PATH_MISSING", "no tiene "+p.rem.Missing
+	code, reason := "REMOTE_PATH_MISSING", "it does not have "+p.rem.Missing
 	if p.rem.Missing == "" {
-		reason = "le falta algún programa"
+		reason = "it lacks some program"
 	}
 	if p.rem.Stage == remote.StageDeps {
-		code, reason = "DEPS_INSTALL_FAILED", "no se instalan las dependencias ("+p.rem.Detail+")"
+		code, reason = "DEPS_INSTALL_FAILED", "the dependencies do not install ("+p.rem.Detail+")"
 	}
 	says := ""
 	if u := lastLine(p.rem.Output); u != "" && p.rem.Stage == remote.StageDeps {
@@ -374,7 +374,7 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 		p.output.show()
 		os.Stderr.Write(p.rem.Output)
 		p.code, p.state = max(1, p.rem.Code), "fallido"
-		e.remark("Falló en %s, y no queda otro equipo donde probar: %s.", p.adm.Machine, m.Reason)
+		e.remark("It failed on %s, and there is no other machine left to try: %s.", p.adm.Machine, m.Reason)
 		return e.finish(c, p)
 	}
 	code, why := ExitRetry, m.Code
@@ -385,7 +385,7 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 		}
 	}
 	_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: code})
-	e.s.Error(why, fmt.Sprintf("#%d no ha podido correr: %s", e.id, m.Reason))
+	e.s.Error(why, fmt.Sprintf("#%d could not run: %s", e.id, m.Reason))
 	return code
 }
 
@@ -395,7 +395,7 @@ func (e *execution) unchecked(c *Connection, why string) int {
 	e.putInto(p, true)
 	e.earlier, e.repeatedFrom = nil, ""
 	p.output.show()
-	e.remark("Primera vez en %s, sin comprobar: %s.", p.adm.Machine, why)
+	e.remark("First time on %s, unchecked: %s.", p.adm.Machine, why)
 	return e.finish(c, p)
 }
 
@@ -407,7 +407,7 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
 		}
-		e.s.Error("COMMAND_NOT_FOUND", "no se encuentra el comando "+e.argv[0])
+		e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
 		return ExitNotFound
 	}
 	equal := true
@@ -423,15 +423,15 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 		e.compare(v, p, equal)
 	}
 	if m.Last && e.class.LocalFallback == "avisar" {
-		e.remark("No equivalente: corrió aquí porque ningún otro equipo podía (%s).", m.Before)
+		e.remark("Not equivalent: it ran here because no other machine could (%s).", m.Before)
 	}
 	if m.Last {
 		e.fallback = m.Before
 	}
 	if q := e.staying; q.how != "" && !e.o.Local {
-		e.remark("No salió de este equipo: %s. Para que pueda, declara %s.", q.why, q.how)
+		e.remark("It did not leave this machine: %s. To let it, declare %s.", q.why, q.how)
 	} else if q.sayIt && !e.o.Local {
-		e.remark("No salió de este equipo: %s.", q.why)
+		e.remark("It did not leave this machine: %s.", q.why)
 	}
 	return e.finish(c, p)
 }
@@ -448,7 +448,7 @@ func (e *execution) compare(there, here *round, equal bool) {
 	where := there.adm.Machine
 	if here.state == "cancelado" {
 		there.output.show()
-		e.remark("Lo de %s no se llegó a comprobar aquí.", where)
+		e.remark("What came from %s was never checked here.", where)
 		return
 	}
 	good := daemon.Learned{Peer: there.adm.Key, Good: true, Uses: e.uses()}
@@ -458,42 +458,42 @@ func (e *execution) compare(there, here *round, equal bool) {
 	what := func(p *round) string {
 		switch {
 		case p.state == "timeout":
-			return "se agota el tiempo"
+			return "it runs out of time"
 		case p.res != nil && p.res.Failed > 0:
-			return map[bool]string{true: "falla ", false: "fallan "}[p.res.Failed == 1] + text.Plural(p.res.Failed, "test", "tests")
+			return "it fails " + text.Plural(p.res.Failed, "test", "tests")
 		case p.code != 0:
-			return fmt.Sprintf("sale %d", p.code)
+			return fmt.Sprintf("it exits %d", p.code)
 		case p.res != nil && p.res.Skipped > 0:
-			return fmt.Sprintf("pasa, con %s", text.Plural(p.res.Skipped, "test omitido", "tests omitidos"))
+			return fmt.Sprintf("it passes, with %s", text.Plural(p.res.Skipped, "skipped test", "skipped tests"))
 		}
-		return "pasa"
+		return "it passes"
 	}
-	digest := fmt.Sprintf("allí %s y aquí %s", what(there), what(here))
+	digest := fmt.Sprintf("there %s and here %s", what(there), what(here))
 	better, knowledge, stays := e.betterHere(there, here)
 	switch {
 	case stays != "" && here.state == "ok":
 		e.note(daemon.Learned{Stays: stays})
-		e.remark("Repetido aquí: en %s no dejó los ficheros que trun conoce. Desde ahora se queda aquí; para que salga, declara %s.", where, stays)
+		e.remark("Repeated here: on %s it did not leave the files trun knows. From now on it stays here; to let it leave, declare %s.", where, stays)
 	case !equal:
-		e.remark("Repetido aquí: %s. El código cambió entre las dos, así que no dice nada de %s.", digest, where)
+		e.remark("Repeated here: %s. The code changed between the two, so it says nothing about %s.", digest, where)
 	case here.state == "timeout":
-		e.remark("Repetido aquí: %s.", digest)
+		e.remark("Repeated here: %s.", digest)
 	case !knowledge:
-		e.remark("Repetido aquí: %s, y no se sabe si es por lo mismo. La próxima vez se vuelve a comprobar.", digest)
+		e.remark("Repeated here: %s, and it is not known whether it is for the same reason. Next time it is checked again.", digest)
 	case better:
 		only := there.state != "ok" && onlyThatOne(e.class.Runner, there.res)
 		e.note(daemon.Learned{Peer: there.adm.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}})
-		what := e.class.Runner + " de este proyecto"
+		what := e.class.Runner + " of this project"
 		if only {
-			what = "este comando"
+			what = "this command"
 		}
-		e.remark("Repetido aquí: %s. %s deja de recibir %s durante un día.", digest, where, what)
+		e.remark("Repeated here: %s. %s stops taking %s for a day.", digest, where, what)
 		if env := e.origin.Secrets(context.Background()); len(env) > 0 {
-			e.remark("Puede ser por %s, que no se copia: declara %s.", env[0], e.include(env))
+			e.remark("It may be because of %s, which is not copied: declare %s.", env[0], e.include(env))
 		}
 	default:
 		e.note(good)
-		e.remark("Repetido aquí: sale lo mismo que en %s, que queda por bueno para este comando.", where)
+		e.remark("Repeated here: the result is the same as on %s, which is taken as good for this command.", where)
 	}
 }
 
@@ -627,22 +627,22 @@ func (e *execution) remarksFromAway(p *round) {
 		return
 	}
 	if n := p.leftBehind(e, e.blindly); len(n) > 0 {
-		e.s.Notice("FILES_LEFT", fmt.Sprintf("el trabajo creó o cambió ficheros en %s que no han vuelto: %s", where, list(n)))
+		e.s.Notice("FILES_LEFT", fmt.Sprintf("the job created or changed files on %s that have not come back: %s", where, list(n)))
 	}
 	if len(p.collected.LeftAlone) > 0 {
-		e.remark("No se ha sobrescrito %s: git lo sigue.", list(p.collected.LeftAlone))
+		e.remark("%s has not been overwritten: git tracks it.", list(p.collected.LeftAlone))
 	}
 	if len(p.collected.Touched) > 0 {
-		e.remark("No se ha sobrescrito %s: ha cambiado aquí mientras tanto.", list(p.collected.Touched))
+		e.remark("%s has not been overwritten: it changed here in the meantime.", list(p.collected.Touched))
 	}
 	if p.collected.Guest != "" {
-		e.s.Notice("FOREIGN_BINARIES", fmt.Sprintf("lo que ha vuelto de %s lleva programas de otro sistema, como %s", where, p.collected.Guest))
+		e.s.Notice("FOREIGN_BINARIES", fmt.Sprintf("what came back from %s has programs of another system, such as %s", where, p.collected.Guest))
 	}
 	if p.state != "fallido" {
 		return
 	}
 	if env := e.origin.Secrets(context.Background()); len(env) > 0 {
-		e.remark("Aquí hay un %s que no se copia: si hace falta, declara %s.", env[0], e.include(env))
+		e.remark("There is a %s here that is not copied: if it is needed, declare %s.", env[0], e.include(env))
 	}
-	e.remark("Para comprobarlo aquí: trun --local %s", e.censor.Redact(e.original))
+	e.remark("To check it here: trun --local %s", e.censor.Redact(e.original))
 }

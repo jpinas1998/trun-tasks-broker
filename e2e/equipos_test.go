@@ -124,7 +124,7 @@ func freePort(t *testing.T) int {
 			return p
 		}
 	}
-	t.Fatal("no hay puertos libres")
+	t.Fatal("there are no free ports")
 	return 0
 }
 
@@ -138,8 +138,8 @@ func freshHome(t *testing.T, names ...string) *homeDir {
 		t.Cleanup(e.wifi.cut)
 		b, _ := json.Marshal(map[string]any{"direcciones": []string{e.wifi.dir}, "rangos": []string{"::1/128"}, "router": "aa:bb"})
 		e.write(filepath.Join(e.ts, "red.json"), string(b))
-		e.write(filepath.Join(e.ts, "tailscale"), "#!/bin/sh\ncase $1 in status) cat "+e.ts+"/estado;; whois) cat "+e.ts+"/quien;; esac\n")
-		e.write(filepath.Join(e.ts, "quien"), `{"Node":{"StableID":"x","Name":"alguien.x.","User":1},"UserProfile":{"ID":1}}`)
+		e.write(filepath.Join(e.ts, "tailscale"), "#!/bin/sh\ncase $1 in status) cat "+e.ts+"/estado;; whois) cat "+e.ts+"/who;; esac\n")
+		e.write(filepath.Join(e.ts, "who"), `{"Node":{"StableID":"x","Name":"someone.x.","User":1},"UserProfile":{"ID":1}}`)
 		e.env = append(e.env, "TRUN_TAILSCALE="+filepath.Join(e.ts, "tailscale"), "TRUN_RED_PRUEBA="+filepath.Join(e.ts, "red.json"), "TRUN_SIN_SERVICIO=1")
 		c.eq[n] = e
 	}
@@ -178,7 +178,7 @@ func (e *pc) machines() (ms []machine) {
 		Machines []machine `json:"maquinas"`
 	}
 	if err := json.Unmarshal([]byte(r.out), &x); err != nil {
-		e.t.Fatalf("status de %s: %v\n%s%s", e.name, err, r.out, r.err)
+		e.t.Fatalf("status of %s: %v\n%s%s", e.name, err, r.out, r.err)
 	}
 	return x.Machines
 }
@@ -253,7 +253,7 @@ func (x *terminal) waits(text, keystrokes string) *terminal {
 			break
 		}
 		if time.Since(t0) > 20*time.Second {
-			x.t.Fatalf("no sale %q en:\n%s", text, s)
+			x.t.Fatalf("%q does not come out in:\n%s", text, s)
 		}
 	}
 	if keystrokes != "" {
@@ -270,7 +270,7 @@ func (x *terminal) end() (int, string) {
 	select {
 	case <-ready:
 	case <-time.After(20 * time.Second):
-		x.t.Fatalf("no termina:\n%s", x.everything())
+		x.t.Fatalf("it does not end:\n%s", x.everything())
 	}
 	<-x.f
 	return x.c.ProcessState.ExitCode(), x.everything()
@@ -282,7 +282,7 @@ func (c *homeDir) linkTo(a string, others ...string) string {
 	for _, o := range others {
 		e := c.eq[o]
 		e.trun("status")
-		e.until(o+" escucha", 10*time.Second, func() bool {
+		e.until(o+" listens", 10*time.Second, func() bool {
 			c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", e.port))
 			if err == nil {
 				c.Close()
@@ -291,14 +291,14 @@ func (c *homeDir) linkTo(a string, others ...string) string {
 		})
 	}
 	c.t.Helper()
-	x := c.eq[a].terminal("link").waits("Intro para seguir", "\r").waits("¿Los vinculo?", "s\n")
+	x := c.eq[a].terminal("link").waits("Enter to continue", "\r").waits("Link them?", "y\n")
 	for _, o := range others {
-		c.eq[o].until("llega la petición", 10*time.Second, func() bool { return strings.Contains(c.eq[o].trun("status").out, "quiere vincularse") })
-		c.eq[o].terminal().waits("¿Lo aceptas?", "s\n").waits("Salir", "q").end()
+		c.eq[o].until("the request arrives", 10*time.Second, func() bool { return strings.Contains(c.eq[o].trun("status").out, "wants to link") })
+		c.eq[o].terminal().waits("Do you accept it?", "y\n").waits("Leave", "q").end()
 	}
 	code, s := x.end()
 	if code != 0 {
-		c.t.Fatalf("link terminó con %d:\n%s", code, s)
+		c.t.Fatalf("link ended with %d:\n%s", code, s)
 	}
 	return s
 }
@@ -317,14 +317,14 @@ func TestVincular(t *testing.T) {
 		return err == nil
 	}
 	b := c.eq["b"]
-	b.until("escucha en Tailscale", 5*time.Second, func() bool { return opened(b, fmt.Sprintf("127.0.0.1:%d", b.port)) })
+	b.until("it listens on Tailscale", 5*time.Second, func() bool { return opened(b, fmt.Sprintf("127.0.0.1:%d", b.port)) })
 	if opened(b, fmt.Sprintf("[::1]:%d", b.port)) {
-		t.Error("sin nada vinculado, escucha también fuera de Tailscale")
+		t.Error("with nothing linked, it also listens outside Tailscale")
 	}
 	s := c.linkTo("a", "b", "c")
-	contains(t, s, "Quedarán juntos a, b y c", "serán los de «a»", "ejecutar trabajos y copiarse el código", "✓ b", "✓ c", "wifi local", "9 núcleos entre tus 3 equipos")
+	contains(t, s, "These will be together: a, b and c", "will be those of \"a\"", "run jobs and copy code", "✓ b", "✓ c", "local Wi-Fi", "9 cores across your 3 machines")
 	for _, e := range c.eq {
-		e.until(e.name+" los ve a todos por la wifi", 10*time.Second, func() bool {
+		e.until(e.name+" sees them all over the Wi-Fi", 10*time.Second, func() bool {
 			ms := e.machines()
 			for _, m := range ms {
 				if !m.Yo && (m.State != "en_linea" || m.Network != "wifi local") {
@@ -334,22 +334,22 @@ func TestVincular(t *testing.T) {
 			return len(ms) == 3 && e.ve() == "a b c"
 		})
 	}
-	contains(t, c.eq["b"].trun("status").out, "wifi local, ", "«a» vinculó este equipo")
+	contains(t, c.eq["b"].trun("status").out, "local Wi-Fi, ", "\"a\" linked this machine")
 	// Repeating it does nothing odd: they are already there.
 	code, s := c.eq["a"].terminal("link").end()
-	if code != 1 || strings.Count(s, "ya vinculado") != 2 {
+	if code != 1 || strings.Count(s, "already linked") != 2 {
 		t.Errorf("%d\n%s", code, s)
 	}
 	// "It wasn't me", from the terminal: a and b stay together.
 	contains(t, func() string {
-		_, s := c.eq["c"].terminal().waits("escribe «no» y se deshace.", "no\n").waits("Salir", "q").end()
+		_, s := c.eq["c"].terminal().waits("type \"no\" and it is undone.", "no\n").waits("Leave", "q").end()
 		return s
-	}(), "Deshecho.")
+	}(), "Undone.")
 	if c.eq["c"].ve() != "c" {
 		t.Errorf("c ve %s", c.eq["c"].ve())
 	}
 	for _, n := range []string{"a", "b"} {
-		c.eq[n].until(n+" sin c", 5*time.Second, func() bool { return c.eq[n].ve() == "a b" })
+		c.eq[n].until(n+" without c", 5*time.Second, func() bool { return c.eq[n].ve() == "a b" })
 	}
 }
 
@@ -360,15 +360,15 @@ func TestSinWifi(t *testing.T) {
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	a.until("por la wifi", 5*time.Second, func() bool { return a.relaunched("b").Network == "wifi local" })
+	a.until("over the Wi-Fi", 5*time.Second, func() bool { return a.relaunched("b").Network == "wifi local" })
 	a.wifi.cut()
 	b.wifi.cut()
-	a.until("pasa a Tailscale", 10*time.Second, func() bool { m := a.relaunched("b"); return m.Network == "Tailscale" && m.State == "en_linea" })
-	contains(t, a.trun("status").out, "Tailscale, ", "misma wifi y aun así va por Tailscale")
+	a.until("it moves to Tailscale", 10*time.Second, func() bool { m := a.relaunched("b"); return m.Network == "Tailscale" && m.State == "en_linea" })
+	contains(t, a.trun("status").out, "Tailscale, ", "same Wi-Fi and it still goes over Tailscale")
 	contains(t, a.trun("doctor").out, "Tailscale, ")
 	b.wifi.open(t)
-	d := a.until("vuelve a la wifi", 40*time.Second, func() bool { return a.relaunched("b").Network == "wifi local" })
-	t.Logf("de vuelta en la wifi en %s", d)
+	d := a.until("back to the Wi-Fi", 40*time.Second, func() bool { return a.relaunched("b").Network == "wifi local" })
+	t.Logf("back on the Wi-Fi in %s", d)
 }
 
 // CA-3 and R-23: b disappears without a goodbye, as if the power had gone.
@@ -377,15 +377,15 @@ func TestSinLuz(t *testing.T) {
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	a.until("conectados", 5*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
+	a.until("connected", 5*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
 	pid := regexp.MustCompile(`"pid": (\d+)`).FindStringSubmatch(b.trun("status", "--json").out)[1]
 	exec.Command("kill", "-STOP", pid).Run()
-	d := a.until("se nota", 20*time.Second, func() bool { m := a.relaunched("b"); return m.State == "caida" && m.Since > 0 })
-	contains(t, a.trun("status").out, "sin conexión desde las ")
+	d := a.until("it is noticed", 20*time.Second, func() bool { m := a.relaunched("b"); return m.State == "caida" && m.Since > 0 })
+	contains(t, a.trun("status").out, "offline since ")
 	exec.Command("kill", "-CONT", pid).Run()
-	a.until("vuelve solo", 15*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
+	a.until("it comes back on its own", 15*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
 	if d < 10*time.Second {
-		t.Errorf("se dio por perdido en %s: demasiado pronto", d)
+		t.Errorf("it was given up in %s: too soon", d)
 	}
 }
 
@@ -396,22 +396,22 @@ func TestSoloUnaPersona(t *testing.T) {
 	a := c.eq["a"]
 	for _, args := range [][]string{nil, {"link"}, {"unlink", "b"}} {
 		if r := a.trun(args...); r.code != 2 {
-			t.Errorf("%v sin terminal: %+v", args, r)
+			t.Errorf("%v without a terminal: %+v", args, r)
 		}
 		a.env = append(a.env, "CLAUDECODE=1")
-		if code, s := a.terminal(args...).end(); code != 2 || strings.Contains(s, "Buscando") {
-			t.Errorf("%v con un agente: %d %s", args, code, s)
+		if code, s := a.terminal(args...).end(); code != 2 || strings.Contains(s, "Looking") {
+			t.Errorf("%v with an agent: %d %s", args, code, s)
 		}
 		a.env = a.env[:len(a.env)-1]
 	}
-	contains(t, a.trun().out, "Uso:")
-	a.until("sigue solo", 5*time.Second, func() bool { return a.ve() == "a" })
-	code, s := a.terminal().waits("› Ver en vivo", "\x1b[B").waits("› Vincular equipos", "\x1b[B").waits("› Cambiar el orden", "\x1b[B").
-		waits("› Pausar", "\r").waits("› Reanudar", "\r").waits("› Pausar", "q").end()
+	contains(t, a.trun().out, "Usage:")
+	a.until("still alone", 5*time.Second, func() bool { return a.ve() == "a" })
+	code, s := a.terminal().waits("› Watch live", "\x1b[B").waits("› Link machines", "\x1b[B").waits("› Change the order", "\x1b[B").
+		waits("› Pause", "\r").waits("› Resume", "\r").waits("› Pause", "q").end()
 	if code != 0 {
-		t.Errorf("menú: %d\n%s", code, s)
+		t.Errorf("menu: %d\n%s", code, s)
 	}
-	contains(t, s, "Nada en marcha", "La cola está en pausa")
+	contains(t, s, "Nothing running", "The queue is paused")
 }
 
 // CA-22 and CA-14: removing one from the terminal; it is said and cut off.
@@ -420,19 +420,19 @@ func TestDesvincular(t *testing.T) {
 	c := freshHome(t, "a", "b", "c")
 	c.linkTo("a", "b", "c")
 	a, b := c.eq["a"], c.eq["b"]
-	b.until("los tres", 10*time.Second, func() bool { return b.ve() == "a b c" })
-	code, s := a.terminal("unlink", "B").waits("copias de tu código", "n\n").waits("¿Sigo?", "s\n").end()
+	b.until("the three", 10*time.Second, func() bool { return b.ve() == "a b c" })
+	code, s := a.terminal("unlink", "B").waits("copies of your code", "n\n").waits("Continue?", "y\n").end()
 	if code != 0 {
 		t.Fatalf("%d\n%s", code, s)
 	}
-	contains(t, s, "«b» se quita de todos", "Desvinculado.")
-	b.until("se queda solo", 5*time.Second, func() bool { return b.ve() == "b" })
-	contains(t, b.trun("status").out, "Desvincularon este equipo")
-	c.eq["c"].until("c se entera", 5*time.Second, func() bool { return c.eq["c"].ve() == "a c" })
-	_, s = c.eq["c"].terminal("unlink", "c").waits("¿Sigo?", "s\n").end()
-	contains(t, s, "saldrá del grupo", "ya no está en el grupo")
-	a.until("a se queda solo", 5*time.Second, func() bool { return a.ve() == "a" })
-	if code, s = a.terminal("unlink", "zzz").end(); code != 1 || !strings.Contains(s, "no hay ningún equipo") {
+	contains(t, s, "\"b\" is removed from all", "Unlinked.")
+	b.until("it stays on its own", 5*time.Second, func() bool { return b.ve() == "b" })
+	contains(t, b.trun("status").out, "This machine was unlinked from another of yours")
+	c.eq["c"].until("c finds out", 5*time.Second, func() bool { return c.eq["c"].ve() == "a c" })
+	_, s = c.eq["c"].terminal("unlink", "c").waits("Continue?", "y\n").end()
+	contains(t, s, "it will leave the group", "is no longer in the group")
+	a.until("a stays on its own", 5*time.Second, func() bool { return a.ve() == "a" })
+	if code, s = a.terminal("unlink", "zzz").end(); code != 1 || !strings.Contains(s, "there is no machine called") {
 		t.Errorf("%d %s", code, s)
 	}
 }
@@ -451,7 +451,7 @@ func TestPuertoOcupado(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 	pid := fmt.Sprintf("(PID %d)", os.Getpid())
-	a.until("se sabe quién es", 10*time.Second, func() bool { return strings.Contains(a.trun("status").out, pid) })
+	a.until("it is known who it is", 10*time.Second, func() bool { return strings.Contains(a.trun("status").out, pid) })
 	contains(t, a.trun("doctor").out, pid)
 }
 
@@ -463,23 +463,23 @@ func TestActualizar(t *testing.T) {
 	a, b := c.eq["a"], c.eq["b"]
 	a.version("200")
 	b.version("100")
-	contains(t, c.linkTo("a", "b"), "No llevan la misma versión")
-	a.until("se avisa", 5*time.Second, func() bool { return a.relaunched("b").State == "otra_version" })
-	contains(t, a.trun("status").out, "otra versión de trun")
+	contains(t, c.linkTo("a", "b"), "do not have the same version")
+	a.until("it is said", 5*time.Second, func() bool { return a.relaunched("b").State == "otra_version" })
+	contains(t, a.trun("status").out, "another version of trun")
 	contains(t, a.trun("doctor").out, "VERSION_MISMATCH")
 	long := b.cmd("--cores", "1", "sh", "-c", "sleep 4; exit 9")
 	long.Start()
-	b.until("en marcha", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
-	code, s := a.terminal("link").waits("¿Sigo?", "s\n").waits("Todos llevan la misma versión", "").end()
+	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
+	code, s := a.terminal("link").waits("Continue?", "y\n").waits("They all have the same version", "").end()
 	if code != 0 {
 		t.Errorf("%d\n%s", code, s)
 	}
 	long.Wait()
 	if long.ProcessState.ExitCode() != 9 {
-		t.Errorf("lo que estaba en marcha terminó con %d", long.ProcessState.ExitCode())
+		t.Errorf("what was running ended with %d", long.ProcessState.ExitCode())
 	}
 	if v := strings.TrimSpace(b.trun("--version", "--completa").out); !strings.HasSuffix(v, "+200") {
-		t.Errorf("b lleva %s", v)
+		t.Errorf("b has %s", v)
 	}
 	if a.relaunched("b").State != "en_linea" || a.ve() != "a b" {
 		t.Errorf("%+v", a.machines())
@@ -496,13 +496,13 @@ func TestAjustesComunes(t *testing.T) {
 	before, _ := os.ReadFile(path)
 	os.WriteFile(path, []byte(strings.Replace(string(before), "admit_spacing_s = 0", "admit_spacing_s = 1.5", 1)), 0o600)
 	value := func(e *pc) string { return strings.TrimSpace(e.trun("config", "get", "admision.admit_spacing_s").out) }
-	b.until("llega a b", 8*time.Second, func() bool { return value(b) == "1.5" })
+	b.until("it reaches b", 8*time.Second, func() bool { return value(b) == "1.5" })
 	os.WriteFile(path, []byte("[admision\nadmit_spacing_s = 9"), 0o600)
-	a.until("se avisa", 5*time.Second, func() bool { return strings.Contains(a.trun("status").out, "config.toml tiene un error") })
+	a.until("it is said", 5*time.Second, func() bool { return strings.Contains(a.trun("status").out, "config.toml has an error") })
 	if value(b) != "1.5" {
-		t.Errorf("la errata llegó a b: %s", value(b))
+		t.Errorf("the typo reached b: %s", value(b))
 	}
 	if len(a.machines()) != 2 {
-		t.Error("se perdió el grupo")
+		t.Error("the group was lost")
 	}
 }

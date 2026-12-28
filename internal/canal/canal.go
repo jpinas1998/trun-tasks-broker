@@ -96,7 +96,7 @@ func (e *Conn) Receive(v any, deadline time.Duration) error {
 			return err
 		}
 		if len(l) > maxLine {
-			return errors.New("mensaje demasiado largo")
+			return errors.New("message too long")
 		}
 	}
 }
@@ -114,10 +114,10 @@ func (id *Identity) greet(ctx context.Context, c net.Conn, expected, proto strin
 	key := ""
 	cfg.VerifyConnection = func(cs tls.ConnectionState) (err error) {
 		if key, err = keyOf(cs); err == nil && expected != "" && key != expected {
-			err = errors.New("en su dirección contesta otro equipo, con otra clave")
+			err = errors.New("another machine answers at its address, with another key")
 		}
 		if err == nil && cs.NegotiatedProtocol != proto {
-			err = errors.New("lo que contesta no es trun")
+			err = errors.New("what answers is not trun")
 		}
 		return err
 	}
@@ -155,7 +155,7 @@ func (id *Identity) MarkIt(ctx context.Context, dirs []string, key string) (*Con
 // DialNew makes the first contact with a machine that is not in the group.
 func (id *Identity) DialNew(ctx context.Context, dir string) (*Conn, error) {
 	if !network.OfTailscale(dir) {
-		return nil, errors.New("el primer contacto es solo por Tailscale")
+		return nil, errors.New("the first contact is only over Tailscale")
 	}
 	c, err := (&net.Dialer{Timeout: helloDeadline}).DialContext(ctx, "tcp", dir)
 	if err != nil {
@@ -173,7 +173,7 @@ func (id *Identity) DialNew(ctx context.Context, dir string) (*Conn, error) {
 }
 
 // ErrRefused: there is someone at that address, but it does not accept the connection.
-var ErrRefused = errors.New("no acepta la conexión")
+var ErrRefused = errors.New("it does not accept the connection")
 
 // Server serves trun's port. The first byte says whether it is TLS or the installer.
 type Server struct {
@@ -285,7 +285,7 @@ func (s *Server) receive(c net.Conn) {
 					return err
 				}
 				if e.Key, e.Treatment = k, s.Recognizes(k); e.Treatment == Unknown {
-					return errors.New("clave desconocida")
+					return errors.New("unknown key")
 				}
 				return nil
 			}
@@ -301,7 +301,7 @@ func (s *Server) receive(c net.Conn) {
 				return err
 			}
 		default:
-			return nil, errors.New("no es para trun")
+			return nil, errors.New("it is not for trun")
 		}
 		return x, nil
 	}
@@ -404,7 +404,7 @@ func (v *Live) Read(b []byte) (int, error) {
 		case c[0] == frameData && n <= maxStretch:
 			v.rest = n
 		case c[0] != frameHeartbeat:
-			return 0, fmt.Errorf("%w: tramo no válido", ErrCut)
+			return 0, fmt.Errorf("%w: invalid chunk", ErrCut)
 		}
 	}
 	n, err := v.e.Read(b[:min(len(b), v.rest)])
@@ -416,7 +416,7 @@ func (v *Live) Read(b []byte) (int, error) {
 }
 
 // ErrCut: the connection was lost without a goodbye.
-var ErrCut = errors.New("se cortó la conexión")
+var ErrCut = errors.New("the connection was cut off")
 
 func cutOff(err error) error { return fmt.Errorf("%w (%v)", ErrCut, err) }
 

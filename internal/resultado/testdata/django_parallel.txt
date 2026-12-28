@@ -2,23 +2,23 @@ Found 9 test(s).
 System check identified no issues (0 silenced).
 E..FFFEsx
 ======================================================================
-ERROR: setUpClass (tienda.pruebas.test_precio.Montaje)
+ERROR: setUpClass (store.tests.test_price.Setup)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/suite.py", line 166, in _handleClassSetUp
     setUpClass()
-  File "/proyecto/tienda/pruebas/test_precio.py", line 45, in setUpClass
-    raise RuntimeError("sin tienda")
+  File "/project/store/tests/test_price.py", line 45, in setUpClass
+    raise RuntimeError("no store")
     ^^^^^^^^^^^^^^^^^
-RuntimeError: sin tienda
+RuntimeError: no store
 
 ======================================================================
-ERROR: test_revienta (tienda.pruebas.test_precio.Precio.test_revienta)
+ERROR: test_blows_up (store.tests.test_price.Price.test_blows_up)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/proyecto/tienda/pruebas/test_precio.py", line 28, in test_revienta
+  File "/project/store/tests/test_price.py", line 28, in test_blows_up
     divide(1, 0)
-  File "/proyecto/tienda/pruebas/test_precio.py", line 7, in divide
+  File "/project/store/tests/test_price.py", line 7, in divide
     return a / b
       ^^^^^^^^^^^
 ZeroDivisionError: division by zero
@@ -34,14 +34,14 @@ Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/case.py", line 589, in _callTestMethod
     if method() is not None:
     ^^^^^^^^^^^^^^^^^
-  File "/proyecto/tienda/pruebas/test_precio.py", line 30, in test_revienta
-    raise ValueError("precio raro") from e
+  File "/project/store/tests/test_price.py", line 30, in test_blows_up
+    raise ValueError("odd price") from e
     ^^^^^^^^^^^^^^^^^
-ValueError: precio raro
+ValueError: odd price
 
 ======================================================================
-FAIL: test_falla (tienda.pruebas.test_precio.Precio.test_falla)
-El precio lleva los impuestos.
+FAIL: test_fails (store.tests.test_price.Price.test_fails)
+The price includes taxes.
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/case.py", line 58, in testPartExecutor
@@ -52,7 +52,7 @@ Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/case.py", line 589, in _callTestMethod
     if method() is not None:
     ^^^^^^^^^^^^^^^^^
-  File "/proyecto/tienda/pruebas/test_precio.py", line 16, in test_falla
+  File "/project/store/tests/test_price.py", line 16, in test_fails
     self.assertEqual(121, 100)
     ^^^^^^^^^^^^^^^^^
   File "/usr/lib/python3.12/unittest/case.py", line 885, in assertEqual
@@ -64,7 +64,7 @@ Traceback (most recent call last):
 AssertionError: 121 != 100
 
 ======================================================================
-FAIL: test_lista (tienda.pruebas.test_precio.Precio.test_lista)
+FAIL: test_list (store.tests.test_price.Price.test_list)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/case.py", line 58, in testPartExecutor
@@ -75,7 +75,7 @@ Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/case.py", line 589, in _callTestMethod
     if method() is not None:
     ^^^^^^^^^^^^^^^^^
-  File "/proyecto/tienda/pruebas/test_precio.py", line 19, in test_lista
+  File "/project/store/tests/test_price.py", line 19, in test_list
     self.assertEqual([1, 2], [1, 3])
     ^^^^^^^^^^^^^^^^^
   File "/usr/lib/python3.12/unittest/case.py", line 885, in assertEqual
@@ -103,14 +103,14 @@ First differing element 1:
 
 
 ======================================================================
-FAIL: test_por_pais (tienda.pruebas.test_precio.Precio.test_por_pais) [<object object at 0x7ea1f9179af0>] (pais='FR')
+FAIL: test_per_country (store.tests.test_price.Price.test_per_country) [<object object at 0x7ea1f9179af0>] (country='FR')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "/usr/lib/python3.12/unittest/case.py", line 58, in testPartExecutor
     yield
   File "/usr/lib/python3.12/unittest/case.py", line 539, in subTest
     yield
-  File "/proyecto/tienda/pruebas/test_precio.py", line 24, in test_por_pais
+  File "/project/store/tests/test_price.py", line 24, in test_per_country
     self.assertEqual(p, "ES")
     ^^^^^^^^^^^^^^^^^
   File "/usr/lib/python3.12/unittest/case.py", line 885, in assertEqual

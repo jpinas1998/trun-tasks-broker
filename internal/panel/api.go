@@ -26,7 +26,7 @@ func (p *panel) api() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		if q := p.l.de(r); q == nobody {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "abre el panel con `trun panel`")
+			failWith(w, http.StatusUnauthorized, "sin_sesion", "open the panel with `trun panel`")
 		} else {
 			reply(w, object{"persona": q == person})
 		}
@@ -40,14 +40,14 @@ func (p *panel) api() http.Handler {
 		}
 		token, expires, ok := p.l.enter(c.Code)
 		if !ok {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "ese código ya no vale: abre el panel con `trun panel`")
+			failWith(w, http.StatusUnauthorized, "sin_sesion", "that code is no longer valid: open the panel with `trun panel`")
 			return
 		}
 		reply(w, object{"llave": token, "vence": expires.UnixMilli()})
 	})
 	m.HandleFunc("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		if p.l.de(r) != person {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "no hay ninguna sesión que cerrar")
+			failWith(w, http.StatusUnauthorized, "sin_sesion", "there is no session to close")
 			return
 		}
 		answer(w, nil, p.l.leave(r.Header.Get(HeaderSession)))
@@ -104,7 +104,7 @@ func (p *panel) api() http.Handler {
 	m.HandleFunc("GET /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		s, k := integer(r, "salidas", 0), integer(r, "copias", 0)
 		if s < 1 || k < 1 {
-			failWith(w, http.StatusBadRequest, "", "faltan los días de salidas y de copias")
+			failWith(w, http.StatusBadRequest, "", "the days of outputs and copies are missing")
 			return
 		}
 		reply(w, p.d.WouldBeSurplus(r.Context(), [2]int{s, k}))
@@ -142,7 +142,7 @@ func (p *panel) api() http.Handler {
 
 func read(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		failWith(w, http.StatusBadRequest, "", "la petición no se entiende")
+		failWith(w, http.StatusBadRequest, "", "the request cannot be understood")
 		return false
 	}
 	return true
@@ -174,7 +174,7 @@ func (p *panel) do(w http.ResponseWriter, r *http.Request, what string, c object
 func (p *panel) which(w http.ResponseWriter, r *http.Request) (key string, id int, ok bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id < 1 {
-		failWith(w, http.StatusNotFound, daemon.NotThere, "ese trabajo no existe")
+		failWith(w, http.StatusNotFound, daemon.NotThere, "that job does not exist")
 		return "", 0, false
 	}
 	k, err := p.d.Peer(r.PathValue("equipo"))
@@ -209,7 +209,7 @@ func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if state != "" && state != "finished" && state != "failed" {
-		failWith(w, http.StatusBadRequest, "", "state es active, finished o failed")
+		failWith(w, http.StatusBadRequest, "", "state is active, finished or failed")
 		return
 	}
 	since := time.Now().AddDate(0, 0, -p.d.KeepsDays())
@@ -360,7 +360,7 @@ func (p *panel) downloadFrom(w http.ResponseWriter, r *http.Request) {
 	delete(p.downloads, h)
 	p.mu.Unlock()
 	if !ok || time.Now().After(b.until) {
-		http.Error(w, "Esta descarga ha caducado: pídela otra vez desde el panel.", http.StatusGone)
+		http.Error(w, "This download has expired: ask for it again from the panel.", http.StatusGone)
 		return
 	}
 	_, f, err := p.d.QueryPeer(r.Context(), b.key, daemon.Query{What: "bajar", ID: b.id})
@@ -416,7 +416,7 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 		i := slices.IndexFunc(ks, func(h doneCh) bool { return h.Key == k })
 		if i < 0 {
 			i = len(ks)
-			ks = append(ks, doneCh{k, cmp.Or(names[k], t.Machine, "Otro equipo"), 0})
+			ks = append(ks, doneCh{k, cmp.Or(names[k], t.Machine, "Another machine"), 0})
 		}
 		ks[i].N++
 	}

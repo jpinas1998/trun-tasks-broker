@@ -154,7 +154,7 @@ func (g *Manager) knowsMe(key string, dirs []string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if guest && !g.guests[key] {
-		g.Log("%s no conoce a este equipo: hay que volver a vincularlo", key)
+		g.Log("%s does not know this machine: it has to be linked again", key)
 	}
 	g.guests[key] = guest
 }
@@ -285,7 +285,7 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 		}
 		g.mu.Unlock()
 		if myOne && entered {
-			g.Log("sin conexión con %s", e.Key)
+			g.Log("no connection with %s", e.Key)
 			if g.OnDrop != nil {
 				g.OnDrop(e.Key)
 			}
@@ -310,7 +310,7 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 		doc := g.m.Doc.Clone()
 		g.mu.Unlock()
 		entered = true
-		g.Log("conectado con %s por %s", e.Key, e.Network)
+		g.Log("connected with %s over %s", e.Key, network.Label(e.Network))
 		if !dialedMe && e.Send(g.heartbeat(c)) != nil {
 			return false
 		}
@@ -439,7 +439,7 @@ func (g *Manager) Send(key, kind string, body any) error {
 }
 
 // ErrOffline: the machine is in the group, but does not answer now.
-var ErrOffline = errors.New("no está conectado")
+var ErrOffline = errors.New("it is not connected")
 
 // goOn says whether a connection is the valid one of a machine of the group. With g.mu held.
 func (g *Manager) goOn(c *control) bool {
@@ -479,7 +479,7 @@ func (g *Manager) merge(c *control, own *group.Doc) {
 func (g *Manager) rejected(key string, r group.Rejection, doc *group.Doc) {
 	switch r.Reason {
 	case group.Output:
-		g.Log("%s ha salido del grupo", key)
+		g.Log("%s has left the group", key)
 		g.replace(func(m *memory) {
 			if m.Doc.Member(g.yo, key) == nil {
 				return
@@ -512,7 +512,7 @@ func (g *Manager) Open(ctx context.Context, key string, c Header) (*channel.Conn
 	ctl := g.controls[key]
 	g.mu.Unlock()
 	if m == nil {
-		return nil, errors.New("no está vinculado")
+		return nil, errors.New("it is not linked")
 	}
 	e, err := g.id.MarkIt(ctx, m.Card.V.Addresses, key)
 	if ctl != nil && (err != nil || e.Network == network.Tailscale && ctl.e.Network == network.Wifi) {
@@ -530,7 +530,7 @@ func (g *Manager) Open(ctx context.Context, key string, c Header) (*channel.Conn
 	}
 	if !g.note(e) {
 		e.Close()
-		return nil, errors.New("ya no está vinculado")
+		return nil, errors.New("it is no longer linked")
 	}
 	if err := e.Send(c); err != nil {
 		e.Close()

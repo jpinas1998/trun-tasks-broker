@@ -74,24 +74,24 @@ func onlyLocal(ops []string) bool {
 	return local && !reason
 }
 
-const localMessage = `Bloqueado por trun: --local deja el trabajo en este equipo aunque otro esté libre.
-Quítalo y trun elegirá el equipo; si algo no puede salir de aquí, ya se queda solo.
-Si necesita algo de este equipo, como un servidor en marcha, di qué:
+const localMessage = `Blocked by trun: --local keeps the job on this machine even if another one is free.
+Remove it and trun will choose the machine; if something cannot leave, it already stays on its own.
+If it needs something on this machine, such as a running server, say what:
 
-    trun --local --reason "usa el servidor de localhost:3000" <comando>
+    trun --local --reason "uses the server at localhost:3000" <command>
 `
 
 func Msg(corrected string) string {
-	return fmt.Sprintf(`Bloqueado por trun: en esta máquina los tests, builds y scripts pesados se ejecutan
-a través del broker de CPU. Vuelve a lanzar el comando con el prefijo `+"`trun`"+`:
+	return fmt.Sprintf(`Blocked by trun: on this machine heavy tests, builds and scripts run through
+the CPU broker. Launch the command again with the prefix `+"`trun`"+`:
 
     %s
 
-trun espera turno, ajusta los workers y devuelve la salida y el exit code reales.
-Puede tardar en empezar si hay otros trabajos en cola: usa un timeout amplio.
-No añadas --local ni --host: trun elige el equipo que tiene sitio. --local es solo para lo que
-necesita algo de este equipo, como un servidor en marcha. En tus scripts, pon `+"`trun`"+` delante de
-cada comando pesado, no del script entero.
+trun waits its turn, adjusts the workers and returns the real output and exit code.
+It may take a while to start if there are other jobs in the queue: use a generous timeout.
+Do not add --local or --host: trun chooses the machine with room. --local is only for what
+needs something on this machine, such as a running server. In your scripts, put `+"`trun`"+` before
+each heavy command, not before the whole script.
 `, strings.ReplaceAll(corrected, "\n", "\n    "))
 }
 

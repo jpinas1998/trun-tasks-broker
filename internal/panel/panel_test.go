@@ -25,21 +25,21 @@ func TestLlaves(t *testing.T) {
 	c := l.code()
 	l.codes[fingerprint(c)] = time.Now().Add(-time.Second)
 	if _, _, ok := l.enter(c); ok {
-		t.Error("vale un código caducado")
+		t.Error("an expired code is valid")
 	}
 	if c = l.code(); l.codes[fingerprint(c)].After(time.Now().Add(30 * time.Second)) {
-		t.Error("un código dura más de 30 s")
+		t.Error("a code lasts more than 30 s")
 	}
 	token, expires, ok := l.enter(c)
 	if !ok || expires.Before(time.Now().Add(29*24*time.Hour)) {
-		t.Fatal("no entra", expires)
+		t.Fatal("it does not get in", expires)
 	}
 	if _, _, ok := l.enter(c); ok {
-		t.Error("un código vale dos veces")
+		t.Error("a code is valid twice")
 	}
 	b, _ := os.ReadFile(sessionsPath())
 	if len(b) == 0 || strings.Contains(string(b), token) {
-		t.Errorf("la llave está en el disco: %s", b)
+		t.Errorf("the key is on the disk: %s", b)
 	}
 	for _, f := range []string{sessionsPath(), tokenPath()} {
 		if st, err := os.Stat(f); err != nil || st.Mode().Perm() != 0o600 {
@@ -48,14 +48,14 @@ func TestLlaves(t *testing.T) {
 	}
 	m, err := openKeys()
 	if err != nil || m.token != l.token || m.sessions[fingerprint(token)] == 0 {
-		t.Fatal("al reiniciar se pierde la sesión o cambia el token", err)
+		t.Fatal("on restart the session is lost or the token changes", err)
 	}
 	m.sessions[fingerprint(token)] -= 1000
 	for range maxSession {
 		m.enter(m.code())
 	}
 	if m.sessions[fingerprint(token)] != 0 || len(m.sessions) != maxSession {
-		t.Errorf("hay %d sesiones", len(m.sessions))
+		t.Errorf("there are %d sessions", len(m.sessions))
 	}
 }
 
@@ -76,11 +76,11 @@ func TestPantallasSinNadaDeFuera(t *testing.T) {
 		case ".js", ".css", ".html", ".svg":
 			for _, u := range away.FindAllString(string(b), -1) {
 				if !links[u] {
-					t.Errorf("%s lleva fuera: %s", path, u)
+					t.Errorf("%s leads outside: %s", path, u)
 				}
 			}
 			if m := html.FindString(string(b)); m != "" {
-				t.Errorf("%s usa %s", path, m)
+				t.Errorf("%s uses %s", path, m)
 			}
 		}
 		return err
@@ -108,8 +108,8 @@ func TestEnDirecto(t *testing.T) {
 		reads io.Reader
 		iWant chunk
 	}{
-		"acaba":    {strings.NewReader("hola\nadi"), chunk{TextLine: "hola", Rest: "adi", Lines: 1, Ends: true}},
-		"se cortó": {io.MultiReader(strings.NewReader("hola\n"), iotest.ErrReader(io.ErrUnexpectedEOF)), chunk{Fails: true}},
+		"it ends":        {strings.NewReader("hello\nby"), chunk{TextLine: "hello", Rest: "by", Lines: 1, Ends: true}},
+		"it was cut off": {io.MultiReader(strings.NewReader("hello\n"), iotest.ErrReader(io.ErrUnexpectedEOF)), chunk{Fails: true}},
 	} {
 		var lastIdx chunk
 		tail(t.Context(), x.reads, func(y chunk) { lastIdx = y })

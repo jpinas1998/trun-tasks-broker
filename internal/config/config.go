@@ -154,11 +154,11 @@ func Load() (Global, error) {
 	case os.IsNotExist(err) && !had:
 		return before, nil
 	case os.IsNotExist(err):
-		return before, fmt.Errorf("falta %s: siguen los ajustes que había", Path(file))
+		return before, fmt.Errorf("%s is missing: the previous settings still apply", Path(file))
 	case err != nil:
 		return before, err
 	case strings.TrimSpace(string(b)) == "" && had:
-		return before, fmt.Errorf("config.toml está vacío: siguen los ajustes que había")
+		return before, fmt.Errorf("config.toml is empty: the previous settings still apply")
 	}
 	return interpret(string(b), before)
 }
@@ -217,45 +217,45 @@ func plainly(err error, text string) error {
 	}
 	what, _, value := strings.Cut(strings.TrimSpace(ls[n-1]), "=")
 	if what = strings.TrimSpace(what); what == "" {
-		return fmt.Errorf("la línea %d no se entiende", n)
+		return fmt.Errorf("line %d cannot be understood", n)
 	}
 	if r := []rune(what); len(r) > 40 {
 		what = string(r[:40]) + "…"
 	}
 	if value {
-		return fmt.Errorf("línea %d: el valor de %s no vale", n, what)
+		return fmt.Errorf("line %d: the value of %s is not valid", n, what)
 	}
-	return fmt.Errorf("línea %d: no se entiende %q", n, what)
+	return fmt.Errorf("line %d: %q cannot be understood", n, what)
 }
 
 func (g Global) validate() error {
 	a := g.Admission
 	switch {
 	case !validBudget(a.Budget):
-		return fmt.Errorf("admision.presupuesto debe ser una fracción entre 0 y 1 (0.75) o un número entero de núcleos")
+		return fmt.Errorf("admision.presupuesto must be a fraction between 0 and 1 (0.75) or a whole number of cores")
 	case a.CPUHigh <= 0 || a.CPUHigh > 100 || a.CPULow <= 0 || a.CPULow > a.CPUHigh:
-		return fmt.Errorf("admision: debe cumplirse 0 < cpu_low ≤ cpu_high ≤ 100")
+		return fmt.Errorf("admision: it must hold that 0 < cpu_low ≤ cpu_high ≤ 100")
 	case a.AdmitSpacingS < 0:
-		return fmt.Errorf("admision.admit_spacing_s no puede ser negativo")
+		return fmt.Errorf("admision.admit_spacing_s cannot be negative")
 	case a.MachineWaitS < 0 || a.LocalPreference < 0:
-		return fmt.Errorf("admision: los tiempos de espera no pueden ser negativos")
+		return fmt.Errorf("admision: waiting times cannot be negative")
 	case g.Cleanup.MinFreeGB < 0:
-		return fmt.Errorf("limpieza.min_free_gb no puede ser negativo")
+		return fmt.Errorf("limpieza.min_free_gb cannot be negative")
 	case !validDays(g.Cleanup.LogTTLDays) || !validDays(g.Cleanup.WorkTTLDays):
-		return fmt.Errorf("limpieza: los días van de 1 a %d", maxDays)
+		return fmt.Errorf("limpieza: days go from 1 to %d", maxDays)
 	case !validPort(g.Network.Port) || !validPort(g.Panel.Port) || g.Network.Port == g.Panel.Port:
-		return fmt.Errorf("red.puerto y panel.puerto deben ser distintos y estar entre 1024 y 65535")
+		return fmt.Errorf("red.puerto and panel.puerto must be different and between 1024 and 65535")
 	case g.SO.Nice < 0 || g.SO.Nice > 20:
-		return fmt.Errorf("so.nice debe estar entre 0 y 20")
+		return fmt.Errorf("so.nice must be between 0 and 20")
 	}
 	if _, _, err := Concurrency(a.Concurrency); err != nil {
 		return err
 	}
 	if !one(g.SO.MacPolicy, "auto", "background", "nice", "none") {
-		return fmt.Errorf("so.mac_politica: %q no es auto, background, nice ni none", g.SO.MacPolicy)
+		return fmt.Errorf("so.mac_politica: %q is not auto, background, nice or none", g.SO.MacPolicy)
 	}
 	if !one(g.SO.LinuxPolicy, "auto", "background", "systemd", "nice", "none") {
-		return fmt.Errorf("so.linux_politica: %q no es auto, background, systemd, nice ni none", g.SO.LinuxPolicy)
+		return fmt.Errorf("so.linux_politica: %q is not auto, background, systemd, nice or none", g.SO.LinuxPolicy)
 	}
 	return validateProfiles(g.Profiles)
 }
@@ -268,10 +268,10 @@ func validPort(n int) bool { return n >= 1024 && n <= 65535 }
 func validateProfiles(ps map[string]Profile) error {
 	for n, p := range ps {
 		if p.Cores != nil && *p.Cores < 1 {
-			return fmt.Errorf("perfil.%s.nucleos debe ser al menos 1", n)
+			return fmt.Errorf("perfil.%s.nucleos must be at least 1", n)
 		}
 		if p.LocalFallback != "" && !one(p.LocalFallback, "permitir", "prohibir", "avisar") {
-			return fmt.Errorf("perfil.%s.vuelta_a_local: %q no es permitir, prohibir ni avisar", n, p.LocalFallback)
+			return fmt.Errorf("perfil.%s.vuelta_a_local: %q is not permitir, prohibir or avisar", n, p.LocalFallback)
 		}
 	}
 	return nil
@@ -304,7 +304,7 @@ func Concurrency(v any) (mode string, n int, err error) {
 			return "repo", x, nil
 		}
 	}
-	return "repo", 1, fmt.Errorf("concurrencia: %v no es \"repo\", \"worktree\" ni un número ≥ 1", v)
+	return "repo", 1, fmt.Errorf("concurrencia: %v is not \"repo\", \"worktree\" or a number ≥ 1", v)
 }
 
 // CoresBudget are the cores this machine gives to trun (RF-13). A whole number is cores and a
@@ -351,7 +351,7 @@ func LoadProject(dir string) (*Project, error) {
 			}
 			for _, i := range p.Copy.Include { // nothing from outside the project travels
 				if !filepath.IsLocal(i) {
-					return nil, fmt.Errorf("%s: copia.incluir: %q no está dentro del proyecto", f, i)
+					return nil, fmt.Errorf("%s: copia.incluir: %q is not inside the project", f, i)
 				}
 			}
 			return p, nil
@@ -368,17 +368,17 @@ func LoadProject(dir string) (*Project, error) {
 }
 
 // Initial is the config.toml that `trun setup` writes, with the default values in sight.
-const Initial = `# Configuración de trun en esta máquina. Se puede cambiar en caliente con
-# ` + "`trun config set <sección.clave> <valor>`" + `.
+const Initial = `# Configuration of trun on this machine. It can be changed live with
+# ` + "`trun config set <section.key> <value>`" + `.
 
 [admision]
-presupuesto = 0.75            # fracción de núcleos, o un entero
-cpu_high = 85                 # % CPU total: deja de admitir
-cpu_low = 70                  # % CPU total: vuelve a admitir
+presupuesto = 0.75            # fraction of cores, or a whole number
+cpu_high = 85                 # total CPU %: stops admitting
+cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
 concurrencia = "repo"         # repo | worktree | N
 local_preference_s = 20
-espera_equipo_s = 600         # al único equipo que puede, si ahora no recibe trabajos
+espera_equipo_s = 600         # for the only machine that can, if it takes no jobs now
 
 [so]
 mac_politica = "auto"         # auto | background | nice | none
@@ -390,7 +390,7 @@ hilos_blas_a_uno = true
 [limpieza]
 work_ttl_days = 30
 log_ttl_days = 7
-min_free_gb = 5               # con menos disco libre, no recibe trabajos de otros
+min_free_gb = 5               # with less free disk, it takes no jobs from others
 
 [vigilante]
 activo = true
@@ -402,7 +402,7 @@ lista_blanca = ["Google Chrome", "Safari", "Camtasia", "Code", "trund"]
 puerto = 7878
 
 [red]
-puerto = 7879                 # el mismo en todos los equipos
+puerto = 7879                 # the same on every machine
 `
 
 // WriteAtomic replaces a file without ever leaving it half written (RNF-09). If it is a symbolic
@@ -436,7 +436,7 @@ func WriteAtomic(path string, data []byte, mode os.FileMode) error {
 func Baseline() []byte {
 	if _, had := lastValid(); had {
 		if b, err := os.ReadFile(Path(valid)); err == nil {
-			return append([]byte("# trun ha rehecho este fichero con los ajustes que había, porque faltaba.\n"), b...)
+			return append([]byte("# trun has rebuilt this file with the previous settings, because it was missing.\n"), b...)
 		}
 	}
 	return []byte(Initial)
@@ -462,7 +462,7 @@ func SetSeveral(changesList [][2]string) error {
 	for _, c := range changesList {
 		i := strings.LastIndex(c[0], ".")
 		if i <= 0 || i == len(c[0])-1 {
-			return fmt.Errorf("la clave debe ser sección.clave, por ejemplo admision.cpu_high")
+			return fmt.Errorf("the key must be section.key, for example admision.cpu_high")
 		}
 		newOne = setIn(newOne, c[0][:i], c[0][i+1:], literal(c[1]))
 	}
@@ -475,7 +475,7 @@ func SetSeveral(changesList [][2]string) error {
 	for _, u := range md.Undecoded() {
 		for _, c := range changesList {
 			if u.String() == c[0] {
-				return fmt.Errorf("no existe la clave %s", c[0])
+				return fmt.Errorf("there is no key %s", c[0])
 			}
 		}
 	}
@@ -584,7 +584,7 @@ func ValueOf(key string) (any, error) {
 	for _, p := range strings.Split(key, ".") {
 		t, ok := v.(map[string]any)
 		if !ok || t[p] == nil {
-			return nil, fmt.Errorf("no existe la clave %s", key)
+			return nil, fmt.Errorf("there is no key %s", key)
 		}
 		v = t[p]
 	}

@@ -29,7 +29,7 @@ func TestMedirCPUConCarga(t *testing.T) {
 		other.Measure()
 		time.Sleep(200 * time.Millisecond)
 		if v := c.Measure(); v < 30 {
-			t.Errorf("CPU al %.0f %% con la mitad de los núcleos ocupados", v)
+			t.Errorf("CPU at %.0f %% with half of the cores busy", v)
 		}
 	}
 }

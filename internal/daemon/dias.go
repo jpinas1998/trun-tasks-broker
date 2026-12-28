@@ -49,7 +49,7 @@ func (d *Daemon) asks() [2]int { return [2]int{d.cfg.Cleanup.LogTTLDays, d.cfg.C
 func (d *Daemon) saveDays() {
 	b, _ := json.Marshal(d.days)
 	if err := config.WriteAtomic(daysPath(), b, 0o600); err != nil {
-		d.reg.Printf("no se pudieron guardar los días de limpieza: %v", err)
+		d.reg.Printf("the clean-up days could not be saved: %v", err)
 	}
 }
 
@@ -72,7 +72,7 @@ func (d *Daemon) adjustDays() {
 	removal := d.days[0] < before[0] || d.days[1] < before[1]
 	if d.days != before {
 		d.saveDays()
-		d.reg.Printf("limpieza: se guardan %d días de salidas y %d de copias", d.days[0], d.days[1])
+		d.reg.Printf("clean-up: %d days of outputs and %d of copies are kept", d.days[0], d.days[1])
 	}
 	d.mu.Unlock()
 	d.countCleanup()
@@ -161,6 +161,6 @@ func (d *Daemon) cleanLogs() {
 		}
 	}
 	if n > 0 {
-		d.reg.Printf("limpieza: %d salidas borradas", n)
+		d.reg.Printf("clean-up: %d outputs deleted", n)
 	}
 }

@@ -59,7 +59,7 @@ func runCmd(c *exec.Cmd, input io.Reader) ([]byte, error) {
 	c.Stdin, c.Stdout, c.Stderr = input, &stdout, &bad
 	if err := c.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, errors.New("falta git")
+			return nil, errors.New("git is missing")
 		}
 		if m := strings.TrimSpace(bad.String()); m != "" {
 			err = errors.New(m[strings.LastIndexByte(m, '\n')+1:])
@@ -339,7 +339,7 @@ func (o Origin) TakeSnapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	if len(guests) > 0 {
-		return Snapshot{}, fmt.Errorf("tiene otro repositorio dentro (%s)", guests[0])
+		return Snapshot{}, fmt.Errorf("it has another repository inside (%s)", guests[0])
 	}
 	f := Snapshot{Excludes: o.excludes(ctx)}
 	if o.Common != "" {
@@ -423,7 +423,7 @@ func (o Origin) byForce(ctx context.Context) (map[string]bool, error) {
 		}
 		present, err := filepath.Glob(filepath.Join(literalGlob(o.Root), p))
 		if err != nil {
-			return nil, fmt.Errorf("[copia] incluir: %q no es un patrón válido", p)
+			return nil, fmt.Errorf("[copia] incluir: %q is not a valid pattern", p)
 		}
 		for _, h := range present {
 			_ = filepath.WalkDir(h, func(path string, d fs.DirEntry, err error) error {
