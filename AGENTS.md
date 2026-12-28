@@ -18,14 +18,17 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 
 ## Testing
 
-- `make test`: everything, with the e2e in four groups at once (a minute). With `go test`, always `-count=1`: the e2e
+- `make test`: everything, with the e2e in groups at once (two minutes). With `go test`, always `-count=1`: the e2e
   build the binary on their own and Go would take the last run as good.
+- `scripts/coverage.sh`: the same with the coverage, also of what the e2e go through; it is what each pull request runs.
+- `go test ./internal/simulate`: a real history through the planner. If the wait changes by more than 5 %, the spec that
+  causes it says so and `-store` keeps the new figure (RNF-25).
 - `go test -count=1 ./internal/...`: planner, profiles, hook, parsers and configuration (seconds).
 - `go test -count=1 ./e2e -run 'TestRemote'`: acceptance criteria with the real binary; each test uses its own
   `TRUN_HOME`, and `e2e/remote_test.go` plays several machines with different programs.
 - `TRUN_SCREENSHOTS=folder go test -count=1 ./e2e -run TestBrowser`: the panel in a real Chrome (`TRUN_CHROME`, or it is
   skipped), with a picture of each screen.
-- `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run TestOldVersion`: updating from an earlier version, with its program.
+- `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run 'TestOldVersion|TestStatsEarlier'`: an earlier version, with its program.
 - `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01); the formal criterion is 30 minutes.
 - `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux, installing nothing.
 - Never test against `~/.trun` or `~/.claude/settings.json`: use `TRUN_HOME`, `CLAUDE_CONFIG_DIR` and

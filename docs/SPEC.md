@@ -495,7 +495,7 @@ The CLI, the panel, `trun top` and the menu bar icon are clients of `trund`'s AP
 | `trun tasks` | Lists the tasks of the repo. | RF-33 |
 | `trun status [--json]` | State: machines, what is running, queue. | RF-74 |
 | `trun top` | Live view in the terminal. | RF-75 |
-| `trun stats [--days N] [--summary] [--json]` | Statistics per repo and runner. | RF-74 |
+| `trun stats [--days N] [--summary] [--json]` | How the split is going, its targets and the figures per repo and runner. | RF-74, RF-100 |
 | `trun logs <id> [-f]` | Output of a job, with follow. | RF-73 |
 | `trun cancel [<machine>/]<id>` / `trun bump <id>` | Cancels or bumps a job; with the machine, one launched from another. | RF-22 |
 | `trun pause` / `trun resume` | Pauses or resumes the queue. | RF-21 |

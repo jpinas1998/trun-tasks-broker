@@ -243,24 +243,24 @@ Not getting worse:
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/history/history_test.go` and `e2e/panel_test.go` |
-| CA-2 | `e2e/panel_test.go`, with the stop at that exact point; and manual, 50 times |
-| CA-3 | `e2e/e2e_test.go` |
-| CA-4 | `internal/plan/plan_test.go` and `e2e/e2e_test.go` |
-| CA-5 | `e2e/remote_test.go` |
-| CA-6 | `e2e/remote_test.go` |
-| CA-7 | `internal/plan/plan_test.go` |
-| CA-8 | `e2e/remote_test.go` and manual: on the Ubuntu, with `scripts/test-on.sh` |
-| CA-9 | `internal/history/history_test.go`, with a database from the earlier version; and manual: go back to it |
-| CA-10 | `internal/history/history_test.go`, with the messages of the earlier version |
-| CA-11 | `internal/history/history_test.go` |
-| CA-12 | `internal/history/history_test.go` and `e2e/browser_test.go` |
-| CA-13 | `internal/plan/plan_test.go` and `internal/history/history_test.go` |
-| CA-14 | `internal/simulate`, new test |
-| CA-15 | `internal/simulate`, new test |
-| CA-16 | `e2e/e2e_test.go` |
+| CA-1 | `internal/history/measures_test.go::TestMeasuresOfOthers` and `e2e/stats_test.go::TestStatsLeft` |
+| CA-2 | `e2e/stats_test.go::TestStatsRestart`; and manual, 50 times each, with `TRUN_RESTARTS=100` |
+| CA-3 | `e2e/stats_test.go::TestStatsQueueRestart` and `internal/history/measures_test.go::TestOrphans` |
+| CA-4 | `internal/plan/plan_test.go` and `e2e/stats_test.go::TestStatsCauses` |
+| CA-5 | `e2e/stats_test.go::TestStatsRepeated` |
+| CA-6 | `e2e/stats_test.go::TestStatsReply` |
+| CA-7 | `internal/plan/plan_test.go` and `e2e/stats_test.go::TestStatsCauses` |
+| CA-8 | `e2e/stats_test.go::TestStatsUse`, `internal/proc/use_test.go`; and manual: on the Ubuntu, with `scripts/test-on.sh` |
+| CA-9 | `e2e/stats_test.go::TestStatsEarlier`, with the program of the earlier version; and manual: go back to it |
+| CA-10 | `internal/history/measures_test.go::TestMeasuresOfOthers`, with the messages of the earlier version |
+| CA-11 | `internal/history/measures_test.go::TestSummary` and `TestUsage` |
+| CA-12 | `internal/history/measures_test.go::TestGoals`; the panel, `e2e/browser_test.go`, with its block |
+| CA-13 | `internal/history/measures_test.go::TestGoals` and `internal/plan/plan_test.go` |
+| CA-14 | `internal/simulate/simulate_test.go::TestTheWaitDoesNotGetWorse` and `TestCompare` |
+| CA-15 | `internal/simulate/simulate_test.go::TestAnonymous` |
+| CA-16 | `e2e/stats_test.go::TestLoad` |
 | CA-17 | manual: a test pull request with a failure on purpose |
-| CA-18 | manual: CPU of all the processes of trun for 10 minutes with each version |
+| CA-18 | manual: CPU of all the processes of trun with each version |
 
 ## Impacto
 
@@ -325,10 +325,31 @@ None.
 - **D-15** (al programar) Do the keys of `trun stats --json` stay as they were (R-10)? → Their meaning does; their names went to English with everything else (RNF-18): `horas_cpu` is `cpu_hours` and `espera_media_s` is `mean_wait_s`.
   - Por qué: nothing of trun reads them, and two names for each figure would be there for ever.
   - Otras opciones: B) give both names for a while.
+- **D-16** (al programar) Which memory is counted on the Mac? → The one Activity Monitor shows, which includes what the system has compressed.
+  - Por qué: with little memory left, macOS compresses that of the programs: one with 500 MB came out as 4.
+  - Otras opciones: B) only what is in memory at that moment, as `ps` does.
+- **D-17** (al programar) What does the simulation reproduce (R-14)? → A planner on each machine, asking the others for room, with the pause, the turns and the repeats. Not the CPU: how busy it was is not in the history.
+  - Por qué: that history waited 88.6 h and the simulation gives 50.2. It is good for comparing two versions, not for foretelling the wait.
+  - Otras opciones: B) invent a CPU that brings the figure closer.
+- **D-18** (al programar) Up to how many days are compared with the ones before? → 15: what is measured is kept for 30.
+  - Por qué: keeping it longer would make what the machines tell each other grow, and the targets look at 7.
+  - Otras opciones: B) keep it for 60 days.
 
 ## Solución
 
-_Pendiente: written while developing._
+- **Causes.** `internal/plan/wait.go` adds up each second to its cause, or to the reason why the free cores of a machine
+  are no good. `trund` stores it when it changes, every 15 s and on stopping.
+- **Losing nothing.** The start is stored before it is told. On stopping, `trund` stores what it has halfway and from
+  then on neither starts nor writes anything. Whoever asks for a turn again sends its number and gets back its place,
+  its wait and its causes; also if it ends up running without `trund`.
+- **Use.** `internal/proc` looks at the tree every 5 s and just before cutting it off; the executor of another machine
+  sends it with the end. Each machine adds up its own use every half second and stores it every minute.
+- **Between machines.** `give_measures` and `measures`, with a turn of their own: on connecting, on finishing any job and
+  every 10 minutes. An earlier version ignores them.
+- **Summary.** `internal/history/summary.go`, with no clock and no database: `trun stats` and `GET /api/stats` use the
+  same one. The block of the panel (R-11) waits for its mock-up to be approved.
+- **Not getting worse.** `internal/simulate`, `TestLoad` and `.github/workflows/tests.yml`, which runs
+  `scripts/coverage.sh`.
 
 ## Resultado
 
