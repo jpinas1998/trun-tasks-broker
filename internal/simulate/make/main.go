@@ -162,7 +162,11 @@ func anonymous(ts []history.Job, machines int) ([]simulate.Job, error) {
 			first = t.QueuedAt
 		}
 		from := cmp.Or(t.From, self)
-		j := simulate.Job{AtMS: t.QueuedAt.Sub(first).Milliseconds(), From: slices.Index(keys, from), Project: projects.of(cmp.Or(t.Project, from+t.Cwd)), Folder: folders.of(from + t.Cwd),
+		folder := from + "\x00" + t.Cwd
+		if t.Cwd == "" { // of another machine: it only tells the project and the worktree
+			folder = from + "\x00" + cmp.Or(t.Project, t.Repo) + "\x00" + t.Worktree
+		}
+		j := simulate.Job{AtMS: t.QueuedAt.Sub(first).Milliseconds(), From: slices.Index(keys, from), Project: projects.of(cmp.Or(t.Project, from+t.Cwd)), Folder: folders.of(folder),
 			Command: commands.of(command(t)), Runner: kind(t.Runner), Cores: max(1, t.CoresRequested)}
 		if j.From < 0 {
 			return nil, fmt.Errorf("job %d was launched by a machine that ran nothing", t.ID)

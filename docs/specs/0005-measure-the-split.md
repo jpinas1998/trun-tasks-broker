@@ -331,7 +331,7 @@ None.
   - Por qué: with little memory left, macOS compresses that of the programs: one with 500 MB came out as 4.
   - Otras opciones: B) only what is in memory at that moment, as `ps` does.
 - **D-17** (al programar) What does the simulation reproduce (R-14)? → A planner on each machine, asking the others for room, with the pause, the turns and the repeats. Not the CPU: how busy it was is not in the history.
-  - Por qué: that history waited 88.6 h and the simulation gives 50.2. It is good for comparing two versions, not for foretelling the wait.
+  - Por qué: that history waited 88.6 h and the simulation gives 36.3. It is good for comparing two versions, not for foretelling the wait.
   - Otras opciones: B) invent a CPU that brings the figure closer.
 - **D-18** (al programar) Up to how many days are compared with the ones before? → 15: what is measured is kept for 30.
   - Por qué: keeping it longer would make what the machines tell each other grow, and the targets look at 7.
@@ -390,3 +390,4 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 | 2026-12-28 | aprobación | Joaquín, on seeing the mock-up of the panel block (R-11): "it is perfect, go all the way. I love it" |
 | 2026-12-28 | revisión 3 | One reviewer, of the panel block and of what was corrected in the second one. No serious ones, 3 important and 7 minor, all real and corrected: a target that was met could contradict its own sentence, the time the queue was stopped was in one figure and not in the next, and "it can only run here" was said on a machine that was not the one that launched it |
 | 2026-12-28 | puerta | `harness gate feature`, with the panel block and the third review: the 16 checks in green |
+| 2026-12-28 | corrección | Found while building 0006: the jobs launched from the other machine do not say their folder, and the history put them all in the same one, so they waited for each other. Each project and worktree has its own now, and the stored wait goes from 50.2 h to 36.3 |
