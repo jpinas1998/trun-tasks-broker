@@ -27,6 +27,7 @@ import (
 	"trun/internal/plan"
 	"trun/internal/proc"
 	"trun/internal/programs"
+	"trun/internal/repo"
 	"trun/internal/system"
 	"trun/internal/text"
 	"trun/internal/version"
@@ -119,8 +120,7 @@ type Daemon struct {
 	serial         int
 	knowledge      *knowledge
 	overlaps       map[string]*Overlap // who ran with whom here, by machine/number
-	names          map[string][]string // the projects of each short name
-	wantsResource  bool                // somebody wrote it in config.toml, and one machine does not understand it yet
+	names          repo.Names          // the projects of each short name
 	environ        []string            // what the person's terminal sees; nil until it is read
 	disk           int64
 	changedCh      chan struct{}
@@ -674,8 +674,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		if t.reg.ID == 0 || d.jobs[t.reg.ID] != nil {
 			return nil
 		}
-		t.plan = m.Request.plan(t.reg.ID)
-		d.cap(t.plan)
+		t.plan = d.planFor(t.reg.ID, m.Request)
 		t.plan.Granted = t.reg.CoresGranted
 		t.pid, t.startMark = m.PID, proc.StartedAt(m.PID)
 		d.jobs[t.reg.ID] = t
@@ -704,7 +703,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 	}
 	d.jobs[t.reg.ID] = t
 	if !m.Request.Loose {
-		d.nameIt(t.reg.Repo, m.Request.Project)
+		d.nameIt(t.reg.Repo, m.Request.Project, time.Now())
 	}
 	d.plan.Enqueue(t.plan)
 	d.evaluate()

@@ -1523,6 +1523,44 @@ func TestPanelAtOnce(t *testing.T) {
 	}
 }
 
+// Two machines that do not know the same of a third one, which is off, do not undo each other's
+// change (0006, R-16).
+func TestAtOnceWithThree(t *testing.T) {
+	t.Parallel()
+	c := freshHome(t, "a", "b", "c")
+	c.linkTo("a", "b")
+	c.linkTo("a", "c")
+	a, b := c.eq["a"], c.eq["b"]
+	a.until("they all see each other", 10*time.Second, func() bool {
+		return a.relaunched("b").State == "online" && a.relaunched("c").State == "online" && b.relaunched("c").State == "online"
+	})
+	c.eq["c"].shutDown()
+	a.until("c is off", 10*time.Second, func() bool { return a.relaunched("c").State == "down" && b.relaunched("c").State == "down" })
+	for _, e := range []*pc{a, b} {
+		e.asBefore(`"repo"`)
+	}
+	f := filepath.Join(a.home, "machines.json") // a heard c with this version; b, before it
+	a.write(f, strings.ReplaceAll(reads(f), `"by_resource":false`, `"by_resource":true`))
+	a.trun("status")
+	b.trun("status")
+	a.until("it moves", 10*time.Second, func() bool { return a.atOnce() == "resource" && b.atOnce() == "resource" })
+	turns := func() string {
+		var g struct {
+			Doc struct {
+				Settings map[string]struct {
+					M struct{ N int }
+				}
+			}
+		}
+		_ = json.Unmarshal([]byte(reads(filepath.Join(b.home, "group.json"))), &g)
+		return fmt.Sprint(g.Doc.Settings["at_once"].M.N)
+	}
+	time.Sleep(3 * time.Second)
+	if s := turns(); s != "1" || a.atOnce() != "resource" || b.atOnce() != "resource" {
+		t.Errorf("changed %s times: %s and %s", s, a.atOnce(), b.atOnce())
+	}
+}
+
 // Two machines change settings at once: none is lost, and even less if "already applied" was
 // said.
 func TestPanelSettingsAtOnce(t *testing.T) {

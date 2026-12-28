@@ -33,11 +33,21 @@ type remotePeer struct {
 	skew  time.Duration // what has to be added to its time to get the one here
 }
 
+// fromFactory are the values the common settings come with, and came with before 0006.
+func fromFactory() group.Factory {
+	f := group.Factory{}
+	for k, v := range config.Default().Shared() {
+		f[k] = []string{v}
+	}
+	f[config.SettingAtOnce] = append(f[config.SettingAtOnce], onePerRepo)
+	return f
+}
+
 // startPeers reads the group and starts looking for the linked ones. It is called before serving
 // anyone. If it fails, trun goes on working on this machine.
 func (d *Daemon) startPeers(ctx context.Context) error {
 	g := &link.Manager{Dir: config.Dir(), Version: version.Full(), Name: system.Name(), Log: d.reg.Printf, Delete: func() { go d.deleteCopies() }, OnLeave: d.leavesGroup,
-		Factory: group.Factory(config.Default().Shared()), State: func() any { return d.heartbeat() },
+		Factory: fromFactory(), State: func() any { return d.heartbeat() },
 		OnHeartbeat: d.heartbeatArrives, OnDrop: d.peerDrops, OnMessage: d.messageArrives, OnChange: d.groupChanges, Serve: d.servePeer, PortTaker: system.WhoListens}
 	if Installer != nil {
 		id, err := channel.Identify(config.Path("key"))
@@ -184,6 +194,11 @@ func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
 	l := &remotePeer{state: e}
 	if x := time.Since(time.UnixMilli(e.Clock)); e.Clock > 0 && (x > 2*time.Second || x < -2*time.Second) {
 		l.skew = x.Truncate(time.Second)
+		for i := range l.state.RunningJobs {
+			if t := &l.state.RunningJobs[i]; !t.StartedAt.IsZero() {
+				t.StartedAt = t.StartedAt.Add(l.skew)
+			}
+		}
 		for i := range l.state.LaunchedJobs {
 			t := &l.state.LaunchedJobs[i]
 			t.QueuedAt = t.QueuedAt.Add(l.skew)

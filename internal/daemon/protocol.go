@@ -114,6 +114,7 @@ type Request struct {
 
 	OwnMode bool  `json:"own_mode,omitempty"` // Mode and Max are the project's, and not the common setting
 	Alone   bool  `json:"alone,omitempty"`    // with no other of its project on that machine (0006, R-8)
+	Again   bool  `json:"again,omitempty"`    // because it overlapped with others, and not because --alone asks for it
 	Use     *Use  `json:"use,omitempty"`      // nil: it comes from an earlier version
 	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; trund fills it in for the others
 }

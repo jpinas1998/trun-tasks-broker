@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// Factory says whether a setting is still as it comes from the factory.
-type Factory map[string]string
+// Factory says whether a setting is still as it comes from the factory: which values it comes, or
+// came in earlier versions, with.
+type Factory map[string][]string
 
 // Previous is what is shown before the "yes" (R-9).
 type Previous struct {
@@ -25,9 +26,11 @@ func (d *Doc) changed(f Factory) bool {
 		return true
 	}
 	for k, v := range d.Settings {
-		if x, ok := f[k]; ok && v.V != x {
-			return true
+		xs, ok := f[k]
+		if !ok || v.V == xs[0] || v.M.Automatic() && slices.Contains(xs, v.V) {
+			continue
 		}
+		return true
 	}
 	return false
 }
@@ -265,8 +268,8 @@ func keys(es []*Peer) []string {
 // its own group.
 func remainAs[T any](d *Datum[T], leads, enters Datum[T], from string) {
 	*d = leads
-	if leads.M.Automatic() && enters.M.Automatic() {
-		from = "" // nobody had chosen either of the two
+	if leads.M.Automatic() {
+		from = "" // nobody had chosen it, and linking is not choosing it
 	}
 	if enters.M.wins(leads.M) || enters.M == leads.M && text(enters.V) != text(leads.V) {
 		d.M = Mark{enters.M.N + 1, from}

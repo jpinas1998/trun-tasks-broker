@@ -412,9 +412,9 @@ func (d *Doc) Use(self, key string, yes bool) {
 	}
 }
 
-// Move changes a setting without a person, if it still has the value it moves from.
-func (d *Doc) Move(key, from, to string) {
-	if a := d.Settings[key]; a.V == from {
+// Move changes a setting without a person, if it still has the mark and the value it moves from.
+func (d *Doc) Move(key string, from Datum[string], to string) {
+	if a := d.Settings[key]; a == from {
 		a.putInto(to, "")
 		d.Settings[key] = a
 	}
@@ -521,7 +521,7 @@ func (d *Doc) Recover(self string, a Before) {
 	d.PauseAll(self, a.Pause)
 	for k, v := range a.Settings {
 		if slices.Contains(a.Untouched, k) {
-			d.Move(k, d.Settings[k].V, v) // giving it back is not changing it
+			d.Move(k, d.Settings[k], v) // giving it back is not changing it
 		} else {
 			d.Adjust(self, k, v)
 		}

@@ -180,7 +180,7 @@ func (t *job) release() {
 // again gives back to the queue a job that had already left: it was cut off, something was
 // missing there or it has to be checked here. With d.mu held.
 func (d *Daemon) again(t *job, p *Request) {
-	if p.Alone { // it ran with others of its project around it, and is repeated alone (0006, R-8)
+	if p.Alone && p.Again { // it ran with others of its project around it, and is repeated alone (0006, R-8)
 		m := d.local
 		if x := d.plan.Machine(p.Host); x != nil && p.Here == "" {
 			m = x

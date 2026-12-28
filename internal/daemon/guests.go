@@ -64,7 +64,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 		case d.stopped:
 			r.Reason = "it is stopping"
 		case d.guests[k] != nil:
-			r.Reason = "it is still finishing that same job"
+			r.Reason, r.Waits, r.Cause = "it is still finishing that same job", true, plan.Wait{Cause: plan.CauseReply}
 		case d.environ == nil:
 			r.Reason, r.Waits, r.Cause = "it is starting", true, plan.Wait{Cause: plan.CauseStopped}
 		case d.lowDisk():

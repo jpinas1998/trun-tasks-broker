@@ -100,7 +100,10 @@ func (c *homeDir) start(n, dir string) *peer {
 	e := c.eq[n]
 	ctx, end := context.WithCancel(context.Background())
 	e.stop = end
-	factory := group.Factory(config.Default().Shared())
+	factory := group.Factory{}
+	for k, v := range config.Default().Shared() {
+		factory[k] = []string{v}
+	}
 	e.Manager = &Manager{Dir: dir, Version: "1", Name: n, Factory: factory, Log: func(f string, a ...any) {}, Delete: func() { e.deleted.Store(true) },
 		Account: func(context.Context) network.Account {
 			if c.missing != "" {
@@ -126,7 +129,7 @@ func (c *homeDir) start(n, dir string) *peer {
 			return network.Local{Addresses: []string{"[::1]:" + strconv.Itoa(p)}, Ranges: []string{"::1/128"}, Router: "aa"}
 		}}
 	myOnes := map[string]string{}
-	maps.Copy(myOnes, factory)
+	maps.Copy(myOnes, config.Default().Shared())
 	if n == c.odd {
 		myOnes["cpu"] = "[60,50]" // what its config.toml said the first time it started
 	}

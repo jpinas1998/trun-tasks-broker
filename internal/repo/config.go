@@ -2,8 +2,10 @@ package repo
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
+	"time"
 
 	"trun/internal/config"
 )
@@ -38,7 +40,7 @@ func Load(dir string, g config.Global) (k Known, err error) {
 		short = declared
 	}
 	if short != id && g.Projects[short] != nil {
-		if ids := Names()[short]; slices.ContainsFunc(ids, func(o string) bool { return o != id }) {
+		if ids := ReadNames().Of(short); slices.ContainsFunc(ids, func(o string) bool { return o != id }) {
 			k.Notice = "two projects are called " + short + ", so what [project.\"" + short + "\"] says in config.toml holds for neither: name this one \"" + id + "\" there"
 			short = ""
 		}
@@ -47,9 +49,38 @@ func Load(dir string, g config.Global) (k Known, err error) {
 	return k, err
 }
 
-// Names are the projects of each short name.
-func Names() map[string][]string {
-	r := map[string][]string{}
+// Names are the projects of each short name, and when each was last used with it.
+type Names map[string]map[string]time.Time
+
+// nameLasts is how long a project that is no longer used still makes its short name ambiguous.
+const nameLasts = 30 * 24 * time.Hour
+
+// Of are the projects that use a short name.
+func (ns Names) Of(name string) (ids []string) {
+	for id, when := range ns[name] {
+		if time.Since(when) < nameLasts {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// Note says whether it is worth saving: once a day is enough.
+func (ns Names) Note(name, project string, when time.Time) bool {
+	if was, ok := ns[name][project]; ok && when.Sub(was) < 24*time.Hour {
+		return false
+	}
+	if ns[name] == nil {
+		ns[name] = map[string]time.Time{}
+	}
+	ns[name][project] = when
+	maps.DeleteFunc(ns[name], func(_ string, last time.Time) bool { return time.Since(last) >= nameLasts })
+	return true
+}
+
+func ReadNames() Names {
+	r := Names{}
 	if b, err := os.ReadFile(config.Path(namesFile)); err == nil {
 		_ = json.Unmarshal(b, &r)
 	}
@@ -57,7 +88,7 @@ func Names() map[string][]string {
 }
 
 // SaveNames is for trund only.
-func SaveNames(ns map[string][]string) error {
+func SaveNames(ns Names) error {
 	b, _ := json.Marshal(ns)
 	return config.WriteAtomic(config.Path(namesFile), b, 0o600)
 }

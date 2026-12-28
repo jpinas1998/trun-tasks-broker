@@ -113,13 +113,16 @@ func apartOnes(ps []ApartPair) (r []plan.Pair) {
 }
 
 // noteTogether adds to what is known of the pairs that a job made. If it went well,
-// only the ones where the other one has already ended well count: the other one adds the rest.
+// only the ones where the other one has already ended well count: the other one adds the rest. One
+// run counts once for each pair, however many of the same runner it had around.
 func (s *knowledge) noteTogether(o *Overlap, x Together, now time.Time) {
+	seen := map[plan.Pair]bool{}
 	for _, m := range o.With {
-		if m.Types || x.How == WentWell && !m.Fine {
+		k := o.pairWith(m)
+		if m.Types || x.How == WentWell && !m.Fine || seen[k] {
 			continue
 		}
-		k := o.pairWith(m)
+		seen[k] = true
 		p := s.pair(k)
 		if p == nil {
 			p = &pair{Pair: k}
@@ -135,10 +138,15 @@ func (s *knowledge) noteTogether(o *Overlap, x Together, now time.Time) {
 			p.Streak = 0
 		case Clashed:
 			p.Streak, p.Sign = 0, x.Sign
-			if p.Until = now.Add(firstApart); !p.Clash.IsZero() && now.Sub(p.Clash) < pairTTL {
-				p.Until = now.Add(pairTTL)
+			until := now.Add(firstApart)
+			// If it was already running when the last one was noted, it is the same clash, told by
+			// the other one.
+			if !p.Clash.IsZero() && now.Sub(p.Clash) < pairTTL && o.When.After(p.Clash) {
+				until = now.Add(pairTTL)
 			}
-			p.Clash = now
+			if p.Clash = now; until.After(p.Until) {
+				p.Until = until
+			}
 		}
 		p.Last = now
 	}
@@ -184,6 +192,7 @@ func readOverlaps() map[string]*Overlap {
 // after a restart keeps what it had. With d.mu held.
 func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 	now := time.Now()
+	d.forgetOverlaps(now)
 	k := keyText(plan.Key{Origin: t.Origin, ID: t.ID})
 	o := d.overlaps[k]
 	changed := false
@@ -212,7 +221,7 @@ func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 		changed = other.meets(t) || changed
 	}
 	if changed {
-		d.saveOverlaps(now)
+		d.saveOverlaps()
 	}
 }
 
@@ -229,12 +238,15 @@ func (o *Overlap) meets(x *plan.Job) bool {
 	return true
 }
 
-func (d *Daemon) saveOverlaps(now time.Time) {
+func (d *Daemon) forgetOverlaps(now time.Time) {
 	for k, o := range d.overlaps {
 		if now.Sub(o.When) > keepOverlaps && !d.running(k) {
 			delete(d.overlaps, k)
 		}
 	}
+}
+
+func (d *Daemon) saveOverlaps() {
 	saved := map[string]*Overlap{}
 	for k, o := range d.overlaps {
 		if len(o.With) > 0 || o.Earlier != nil {
@@ -310,7 +322,7 @@ func (d *Daemon) together(x Together) {
 		d.reg.Printf("%s of %s clashed here with another job of its project (%s)", o.Kind, o.Project, x.Sign)
 	}
 	delete(d.overlaps, keyText(me))
-	d.saveOverlaps(now)
+	d.saveOverlaps()
 	d.saveKnown()
 	d.tellOthers()
 }

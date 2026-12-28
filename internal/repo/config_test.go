@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"trun/internal/config"
 )
@@ -37,7 +38,17 @@ func TestLoad(t *testing.T) {
 			t.Errorf("%s: %+v %v", n, k, err)
 		}
 	}
-	if err := SaveNames(map[string][]string{"shop": {id, "github.com/other/shop"}}); err != nil {
+	if err := SaveNames(Names{"shop": {id: time.Now(), "github.com/other/shop": time.Now().Add(-nameLasts)}}); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := Load(d, section("shop")); k.Config == nil || k.Notice != "" {
+		t.Errorf("the other one has not been used for a month: %+v", k)
+	}
+	ns := ReadNames()
+	if !ns.Note("shop", "github.com/other/shop", time.Now()) || ns.Note("shop", "github.com/other/shop", time.Now()) {
+		t.Error("once a day is enough")
+	}
+	if err := SaveNames(ns); err != nil {
 		t.Fatal(err)
 	}
 	if k, _ := Load(d, section("shop")); k.Config != nil || k.Notice == "" {

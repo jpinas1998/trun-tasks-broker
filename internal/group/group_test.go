@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-var factory = Factory{"admission.cpu": "[85, 70]", "cleanup.log_ttl_days": "7"}
+var factory = Factory{"admission.cpu": {"[85, 70]"}, "cleanup.log_ttl_days": {"7"}, "at_once": {"resource", "repo"}}
 
 func only(k string) *Doc {
 	d := New(k, k, Card{System: "linux", PeerNode: "node-" + k})
 	for a, v := range factory {
-		d.Settings[a] = Datum[string]{V: v}
+		d.Settings[a] = Datum[string]{V: v[0]}
 	}
 	return d
 }
@@ -451,12 +451,18 @@ func TestAutomatic(t *testing.T) {
 	if x := d.Settings["cpu"]; x.V != "[60,50]" || x.M.Automatic() {
 		t.Errorf("somebody had: %+v", x)
 	}
-	d.Move("at_once", "worktree", "resource")
-	if x := d.Settings["at_once"]; x.V != "repo" {
-		t.Errorf("it had another value: %+v", x)
+	was0 := d.Settings["at_once"]
+	d.Move("at_once", Datum[string]{V: "worktree"}, "resource")
+	chosen := d.Clone()
+	chosen.Adjust("a", "at_once", "repo") // a person chose the same it had
+	chosen.Move("at_once", was0, "resource")
+	for _, x := range []Datum[string]{d.Settings["at_once"], chosen.Settings["at_once"]} {
+		if x.V != "repo" {
+			t.Errorf("it was no longer the same: %+v", x)
+		}
 	}
 	o := d.Clone()
-	d.Move("at_once", "repo", "resource")
+	d.Move("at_once", was0, "resource")
 	o.Adjust("b", "at_once", "3")
 	for _, x := range [][2]*Doc{{d.Clone(), o}, {o.Clone(), d}} {
 		if x[0].Merge(x[1]); x[0].Settings["at_once"].V != "3" {
@@ -467,5 +473,24 @@ func TestAutomatic(t *testing.T) {
 	remainAs(&x, Datum[string]{V: "repo"}, Datum[string]{V: "resource"}, "a")
 	if x.V != "repo" || !x.M.Automatic() {
 		t.Errorf("nobody had chosen either: %+v", x)
+	}
+	byHand := Datum[string]{V: "2", M: Mark{4, "z"}}
+	if remainAs(&x, Datum[string]{V: "repo"}, byHand, "a"); x.V != "repo" || !x.M.Automatic() || !x.M.wins(byHand.M) {
+		t.Errorf("linking is not choosing what the group had: %+v", x)
+	}
+	if remainAs(&x, Datum[string]{V: "repo", M: Mark{1, "a"}}, byHand, "a"); x.V != "repo" || x.M.Automatic() {
+		t.Errorf("that one was chosen: %+v", x)
+	}
+
+	// An untouched one of an earlier version has not changed anything: the other one leads.
+	old, touched := only("a"), only("b")
+	old.Settings["at_once"] = Datum[string]{V: "repo"}
+	touched.Settings["cleanup.log_ttl_days"] = Datum[string]{V: "9"}
+	if k := Leads([]Candidate{{"a", old}, {"b", touched}}, factory); k != "b" {
+		t.Errorf("%s leads", k)
+	}
+	old.Adjust("a", "at_once", "repo")
+	if k := Leads([]Candidate{{"a", old}, {"b", touched}}, factory); k != "a" {
+		t.Errorf("a chose it: %s leads", k)
 	}
 }

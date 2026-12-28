@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"trun/internal/config"
@@ -17,25 +18,29 @@ const (
 	onePerRepo = `"repo"`
 )
 
-// behind are the other machines that are not known to understand "resource". An earlier version
-// would apply none of the settings if it received it. With d.mu held.
-func (d *Daemon) behind(known bool) (names []string) {
+// behind are the other machines that do not understand "resource": an earlier version would apply
+// none of the settings if it received it. With certain, only the ones that are saying so now; if not,
+// also the ones it is not known of. With d.mu held.
+func (d *Daemon) behind(certain bool) (names []string) {
 	if d.network == nil {
 		return nil
 	}
 	doc, self := d.network.Doc(), d.network.Self()
 	ns := doc.Names(self)
 	for _, m := range doc.Members(self) {
-		if l := d.remotePeers[m.Key]; m.Key != self && (l == nil && !known || l != nil && !l.state.ByResource) {
-			names = append(names, ns[m.Key])
+		l := d.remotePeers[m.Key]
+		if m.Key == self || l != nil && l.state.ByResource || certain && (l == nil || !l.since.IsZero()) {
+			continue
 		}
+		names = append(names, ns[m.Key])
 	}
 	return names
 }
 
 // moveAtOnce changes the setting without a person: to the new one when all the machines
-// understand it and nobody ever changed it, or somebody asked for it before; and back while one does
-// not. With d.mu held.
+// understand it and nobody ever changed it; and back when one that does not is heard. What was last
+// known of a machine that is off is not enough to go back: another one may know better, and the two
+// would undo each other's change for ever. With d.mu held.
 func (d *Daemon) moveAtOnce() {
 	if d.network == nil {
 		return
@@ -43,13 +48,9 @@ func (d *Daemon) moveAtOnce() {
 	a := d.network.Doc().Settings[config.SettingAtOnce]
 	switch {
 	case a.V == byResource && len(d.behind(true)) > 0:
-		go d.network.Move(config.SettingAtOnce, byResource, onePerRepo)
-	case len(d.behind(false)) > 0 || a.V == byResource:
-	case d.wantsResource:
-		d.wantsResource = false
-		go d.network.Adjust(map[string]string{config.SettingAtOnce: byResource})
-	case a.V == onePerRepo && a.M.Automatic():
-		go d.network.Move(config.SettingAtOnce, onePerRepo, byResource)
+		go d.network.Move(config.SettingAtOnce, a, onePerRepo)
+	case a.V == onePerRepo && a.M.Automatic() && len(d.behind(false)) == 0:
+		go d.network.Move(config.SettingAtOnce, a, byResource)
 	}
 }
 
@@ -63,24 +64,23 @@ func (d *Daemon) moved() bool {
 }
 
 // notYet takes the new setting out of what somebody has written in config.toml while a machine does
-// not understand it: it is applied later, by itself. With d.mu held.
+// not understand it: it cannot be chosen yet, and the file goes back to what the group has. With d.mu
+// held.
 func (d *Daemon) notYet(changing map[string]string) {
 	if changing[config.SettingAtOnce] != byResource {
 		return
 	}
 	if late := d.behind(false); len(late) > 0 {
 		delete(changing, config.SettingAtOnce)
-		d.wantsResource = true
-		d.reg.Printf("concurrency = \"resource\" waits until it is known that %v have this version", late)
+		d.reg.Printf("concurrency = \"resource\" cannot be chosen yet: %s has to be updated first", strings.Join(late, " and "))
 	}
 }
 
 // nameIt notes down which project has a short name. With d.mu held.
-func (d *Daemon) nameIt(name, project string) {
-	if name == "" || project == "" || name == project || slices.Contains(d.names[name], project) {
+func (d *Daemon) nameIt(name, project string, when time.Time) {
+	if name == "" || project == "" || name == project || !d.names.Note(name, project, when) {
 		return
 	}
-	d.names[name] = append(d.names[name], project)
 	if err := repo.SaveNames(d.names); err != nil {
 		d.reg.Printf("the names of the projects could not be saved: %v", err)
 	}
@@ -88,7 +88,7 @@ func (d *Daemon) nameIt(name, project string) {
 
 // readNames takes them from the history the first time.
 func (d *Daemon) readNames() {
-	if d.names = repo.Names(); len(d.names) > 0 || d.hist == nil {
+	if d.names = repo.ReadNames(); len(d.names) > 0 || d.hist == nil {
 		return
 	}
 	ts, err := d.hist.Finished(history.Filter{Since: time.Now().Add(-pairTTL)})
@@ -97,15 +97,15 @@ func (d *Daemon) readNames() {
 	}
 	for _, t := range ts {
 		if t.From == "" && !t.Loose {
-			d.nameIt(t.Repo, t.Project)
+			d.nameIt(t.Repo, t.Project, t.QueuedAt)
 		}
 	}
 }
 
 // twoWithName are the names of config.toml that belong to two projects. With d.mu held.
 func (d *Daemon) twoWithName() (names []string) {
-	for n, ids := range d.names {
-		if len(ids) > 1 && d.cfg.Projects[n] != nil {
+	for n := range d.names {
+		if len(d.names.Of(n)) > 1 && d.cfg.Projects[n] != nil {
 			names = append(names, n)
 		}
 	}

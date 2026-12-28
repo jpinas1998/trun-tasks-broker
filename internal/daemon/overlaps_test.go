@@ -29,13 +29,21 @@ func TestKeptApart(t *testing.T) {
 		t.Errorf("after a day: %v", got)
 	}
 	again := now.Add(48 * time.Hour)
-	s.noteTogether(o, clash, again)
+	o.When = again
+	s.noteTogether(o, clash, again.Add(time.Minute))
 	if got := of(again.Add(29 * 24 * time.Hour)); !slices.Equal(got, want) {
 		t.Errorf("the second time, 30 days: %v", got)
 	}
 	s.forgetPairs(again.Add(31 * 24 * time.Hour))
 	if len(s.Pairs) != 0 {
 		t.Errorf("then it is forgotten: %+v", s.Pairs[0])
+	}
+	// Several of the same runner around it, and the other one that tells the same clash, are one.
+	three := &Overlap{Project: "web", Kind: "vitest", When: now, With: []Met{{Kind: "vitest", ID: 1}, {Kind: "vitest", ID: 2}}}
+	s.noteTogether(three, clash, now.Add(time.Minute))
+	s.noteTogether(three, clash, now.Add(2*time.Minute))
+	if got := of(now.Add(25 * time.Hour)); len(got) != 0 {
+		t.Errorf("a single clash, more than a day: %v", got)
 	}
 	s.noteTogether(o, clash, now)
 	s.tryIt("web")
@@ -64,6 +72,10 @@ func TestProvenPair(t *testing.T) {
 	}
 	if s.noteTogether(o, Together{How: WentWell}, now); !proven(now) || proven(now.Add(pairTTL)) {
 		t.Error("the third time in a row it is proven, for 30 days")
+	}
+	many := &Overlap{Project: "api", Kind: "pytest", With: []Met{{Kind: "pytest", ID: 1}, {Kind: "pytest", ID: 2}, {Kind: "pytest", ID: 3}}}
+	if s.noteTogether(many, Together{How: Same}, now); s.pair(many.pairWith(many.With[0])).Streak != 1 {
+		t.Error("one run counts once, however many it had around")
 	}
 	if s.noteTogether(o, Together{How: Flaky}, now); proven(now) || len(s.keptApart(now)) != 0 {
 		t.Error("a flaky one starts the count again, and does not keep them apart")
@@ -130,6 +142,11 @@ func TestWhoOverlapped(t *testing.T) {
 		}
 	}
 	d.getsIn(&plan.Job{ID: 2, Project: "web", Kind: "vitest"}, false) // still next to #1
+	d.overlaps["/9"] = &Overlap{When: time.Now().Add(-2 * keepOverlaps)}
+	d.getsIn(job(5, "alone", "go"), false)
+	if d.overlaps["/9"] != nil {
+		t.Error("what no longer matters is still in memory")
+	}
 	d.together(Together{ID: 2, How: Clashed, Sign: "a port in use", Before: true})
 	if len(d.knowledge.keptApart(time.Now())) != 1 {
 		t.Error("what is learnt is about the run before")
