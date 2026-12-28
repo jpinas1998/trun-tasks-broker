@@ -1,5 +1,6 @@
 .DS_Store
 /dist/
+/coverage/
 /trun
 
 # Common harness: metrics and local state (they do not go in git)
