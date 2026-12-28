@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -113,11 +114,26 @@ func (p *step) cut() {
 
 var lastPort atomic.Int32
 
+// portRange is a stretch of ports for this process alone: the groups of e2e run at once.
+var portRange = sync.OnceValue(func() int {
+	for n := range 24 {
+		f, err := os.OpenFile(filepath.Join(os.TempDir(), fmt.Sprintf("trun-e2e-ports-%d", n)), os.O_CREATE|os.O_RDWR, 0o600)
+		if err == nil && syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			portFile = f // held until the process ends
+			return n
+		}
+		f.Close()
+	}
+	return os.Getpid() % 24
+})
+
+var portFile *os.File
+
 func freePort(t *testing.T) int {
 	// Outside the range the system hands out: otherwise a connection from another test may take
 	// it between choosing it and trund opening it.
 	for range 2000 {
-		p := 20000 + (os.Getpid()%24*500+int(lastPort.Add(1)))%12000
+		p := 20000 + (portRange()*500+int(lastPort.Add(1)))%12000
 		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
 		if err == nil {
 			l.Close()
