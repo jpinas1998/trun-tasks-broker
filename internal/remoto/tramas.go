@@ -105,40 +105,40 @@ func (t *Pipe) Writer(kind byte) io.Writer { return writer{t, kind} }
 
 // HostInfo is what the machine that runs it provides.
 type HostInfo struct {
-	Peer    string       `json:"equipo"` // key of whoever launches
-	Limit   system.Limit `json:"limite"`
-	Threads bool         `json:"hilos"` // a single thread in the numeric libraries (RF-27)
-	Environ []string     `json:"entorno"`
+	Peer    string       `json:"peer"` // key of whoever launches
+	Limit   system.Limit `json:"limit"`
+	Threads bool         `json:"threads"` // a single thread in the numeric libraries (RF-27)
+	Environ []string     `json:"environ"`
 }
 
 // Order is what whoever launches asks for.
 type Order struct {
 	ID        int                  `json:"id"`
-	Root      string               `json:"raiz"`  // where it is launched
-	Copy      string               `json:"copia"` // name of the folder at the target
-	Cwd       string               `json:"cwd"`   // inside the project
+	Root      string               `json:"root"` // where it is launched
+	Copy      string               `json:"copy"` // name of the folder at the target
+	Cwd       string               `json:"cwd"`  // inside the project
 	Argv      []string             `json:"argv"`
 	Vars      []string             `json:"vars"`    // written before the command
-	Environ   []string             `json:"entorno"` // the ones that do travel (R-13)
+	Environ   []string             `json:"environ"` // the ones that do travel (R-13)
 	Umask     int                  `json:"umask"`
-	Cores     int                  `json:"nucleos"`
+	Cores     int                  `json:"cores"`
 	Terminal  process.Terminal     `json:"terminal"`
-	Quiet     bool                 `json:"callada,omitempty"` // the input is a pipe that brings nothing yet: it must wait there too
+	Quiet     bool                 `json:"quiet,omitempty"` // the input is a pipe that brings nothing yet: it must wait there too
 	Deps      []profile.Dependency `json:"deps"`
-	ComesBack []string             `json:"vuelve"`            // salidas
-	WholeOnes bool                 `json:"enteras,omitempty"` // that command generates them: they replace the ones here
-	Repeats   bool                 `json:"repite,omitempty"`  // it can be run again on another machine
-	Reports   []string             `json:"informes"`          // files the command names, with the paths from here
+	ComesBack []string             `json:"comes_back"`          // salidas
+	WholeOnes bool                 `json:"all_whole,omitempty"` // that command generates them: they replace the ones here
+	Repeats   bool                 `json:"repeats,omitempty"`   // it can be run again on another machine
+	Reports   []string             `json:"reports"`             // files the command names, with the paths from here
 }
 
 // Copy announces which snapshot is to be put in place. Without HasData, the executor already has
 // it.
 type Copy struct {
 	Commit   string `json:"commit"`
-	Excludes string `json:"excluye"`
-	Branch   string `json:"rama,omitempty"` // empty if git is not used there
-	Whole    bool   `json:"entera"`
-	HasData  bool   `json:"datos"`
+	Excludes string `json:"excludes"`
+	Branch   string `json:"branch,omitempty"` // empty if git is not used there
+	Whole    bool   `json:"whole"`
+	HasData  bool   `json:"has_data"`
 }
 
 // Has is the last copy there. Error says why it has to be sent whole.
@@ -149,38 +149,38 @@ type Has struct {
 
 // Phases of a job on another machine.
 const (
-	PhaseInstalling = "instalando"
-	PhaseRunning    = "ejecutando"
+	PhaseInstalling = "installing"
+	PhaseRunning    = "running"
 )
 
 type Phase struct {
-	Phase    string `json:"fase"`
-	TextLine string `json:"texto,omitempty"`
+	Phase    string `json:"phase"`
+	TextLine string `json:"text,omitempty"`
 	SyncMS   int64  `json:"sync_ms,omitempty"`
 	DepsMS   int64  `json:"deps_ms,omitempty"`
 }
 
 // Stages it can end at without the command having run.
 const (
-	StageCopy    = "copia"
-	StageDeps    = "dependencias"
-	StageMissing = "falta"
+	StageCopy    = "copy"
+	StageDeps    = "dependencies"
+	StageMissing = "missing"
 )
 
 // End says how it ended.
 type End struct {
-	Code         int      `json:"codigo"`
-	Stage        string   `json:"etapa,omitempty"` // empty: the command ran
-	Detail       string   `json:"detalle,omitempty"`
-	Missing      string   `json:"falta,omitempty"`  // the tool that is not there
-	Output       []byte   `json:"salida,omitempty"` // that of the installation that failed
+	Code         int      `json:"code"`
+	Stage        string   `json:"stage,omitempty"` // empty: the command ran
+	Detail       string   `json:"detail,omitempty"`
+	Missing      string   `json:"missing,omitempty"` // the tool that is not there
+	Output       []byte   `json:"output,omitempty"`  // that of the installation that failed
 	SyncMS       int64    `json:"sync_ms"`
 	DepsMS       int64    `json:"deps_ms"`
 	MS           int64    `json:"ms"`
-	System       string   `json:"sistema"`
-	Changed      []string `json:"cambiados,omitempty"`
-	Added        []string `json:"nuevos,omitempty"`
-	Ignored      []string `json:"ignorados,omitempty"`
-	StillMissing []string `json:"faltan,omitempty"`     // outputs that were expected and are not there
-	NoFallback   string   `json:"sin_vuelta,omitempty"` // the command ended, but what it leaves could not be sent
+	System       string   `json:"system"`
+	Changed      []string `json:"changed,omitempty"`
+	Added        []string `json:"added,omitempty"`
+	Ignored      []string `json:"ignored,omitempty"`
+	StillMissing []string `json:"still_missing,omitempty"` // outputs that were expected and are not there
+	NoFallback   string   `json:"no_fallback,omitempty"`   // the command ended, but what it leaves could not be sent
 }

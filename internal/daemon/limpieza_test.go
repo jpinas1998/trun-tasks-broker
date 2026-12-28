@@ -19,7 +19,7 @@ func TestLimpiarCopias(t *testing.T) {
 	d := &Daemon{cfg: cfg, days: [2]int{30, 30}, reg: &registry{path: config.Path("daemon.log")}, guests: map[plan.Key]*guest{}}
 	peer := "nuc-" + mirror.Fingerprint("k")
 	add := func(root string, days int) string {
-		n := "web@principal-" + mirror.Fingerprint(root)
+		n := "web@main-" + mirror.Fingerprint(root)
 		c := config.Path("work", peer, n)
 		for _, x := range []string{c, config.Path("mirrors", peer, n+".git")} {
 			if err := os.MkdirAll(filepath.Join(x, "inside"), 0o755); err != nil {

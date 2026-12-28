@@ -80,11 +80,12 @@ var values = map[string]map[string]string{
 		"limpiar": "prune", "sobran": "surplus", "elegidos": "chosen", "limpieza": "cleanup", "aviso": "notice", "nucleos": "cores", "ajustar": "settings"},
 	"what": {"detalle": "detail", "salida": "output", "buscar": "search", "bajar": "download", "seguir": "follow", "relanzar": "relaunch",
 		"cancelar": "cancel", "subir": "bump", "nucleos": "cores", "sobran": "surplus", "aviso": "notice"},
-	"mode":    {"orden": "order", "libre": "freest"},
-	"reason":  {"desvinculado": "unlinked", "salida": "left", "deshecha": "undone", "reinstalado": "reinstalled"},
-	"startup": {"solo": "auto"},
-	"cede":    {"discreto": "discreet", "potencia": "power"},
-	"network": {"wifi local": "local Wi-Fi"},
+	"mode":     {"orden": "order", "libre": "freest"},
+	"reason":   {"desvinculado": "unlinked", "salida": "left", "deshecha": "undone", "reinstalado": "reinstalled"},
+	"startup":  {"solo": "auto"},
+	"cede":     {"discreto": "discreet", "potencia": "power"},
+	"network":  {"wifi local": "local Wi-Fi"},
+	"worktree": {"principal": "main"}, // the folder of the repository itself
 }
 
 // prefixes are the beginnings of a value: the rest is free text.

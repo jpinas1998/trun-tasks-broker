@@ -13,17 +13,17 @@ import (
 // names; each machine writes them in its config.toml, translated to its system.
 const (
 	SettingCPU     = "cpu" // the two limits together: [stop, resume]
-	SettingAtOnce  = "a_la_vez"
-	SettingPause   = "pausa_s"
-	SettingCede    = "ceder" // auto, discreet or power
-	SettingOutputs = "dias_salidas"
-	SettingCopies  = "dias_copias"
+	SettingAtOnce  = "at_once"
+	SettingPause   = "pause_s"
+	SettingCede    = "cede" // auto, discreet or power
+	SettingOutputs = "log_days"
+	SettingCopies  = "copy_days"
 )
 
 const (
 	CedeAuto     = "auto"
-	CedeDiscreet = "discreto"
-	CedePower    = "potencia"
+	CedeDiscreet = "discreet"
+	CedePower    = "power"
 )
 
 func (g *Global) policy() (*string, string) {

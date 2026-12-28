@@ -33,7 +33,7 @@ func order(a []string, js bool) int {
 		if len(ns) > 0 {
 			peers = ns
 		}
-		if err := client.Action("orden", map[string]any{"equipos": peers, "modo": mode}, nil); err != nil {
+		if err := client.Action("order", map[string]any{"peers": peers, "mode": mode}, nil); err != nil {
 			return failure(err)
 		}
 	}
@@ -46,7 +46,7 @@ func order(a []string, js bool) int {
 		for _, m := range e.Machines {
 			r = append(r, m.Name)
 		}
-		return toJSON(map[string]any{"modo": e.Mode, "equipos": r})
+		return toJSON(map[string]any{"mode": e.Mode, "peers": r})
 	}
 	fmt.Println(orderText(e))
 	return 0
@@ -78,7 +78,7 @@ func use(si bool) func([]string, bool) int {
 		if len(a) != 1 {
 			return usage("usage: `trun " + map[bool]string{true: "undrain", false: "drain"}[si] + " <machine>`")
 		}
-		if err := client.Action("usar", map[string]any{"equipo": a[0], "si": si}, nil); err != nil {
+		if err := client.Action("use", map[string]any{"peer": a[0], "yes": si}, nil); err != nil {
 			return failure(err)
 		}
 		if si {
@@ -96,7 +96,7 @@ func unstick(a []string, _ bool) int {
 		return usage("usage: `trun unlock <machine>`")
 	}
 	var n int
-	if err := client.Action("soltar", map[string]any{"equipo": a[0]}, &n); err != nil {
+	if err := client.Action("release", map[string]any{"peer": a[0]}, &n); err != nil {
 		return failure(err)
 	}
 	if n == 0 {
@@ -113,7 +113,7 @@ func clean([]string, bool) int {
 		return onlyPerson("prune")
 	}
 	var r daemon.Cleaned
-	if err := client.Action("limpiar", nil, &r); err != nil {
+	if err := client.Action("prune", nil, &r); err != nil {
 		return failure(err)
 	}
 	fmt.Printf("%s on this machine.", text.Plural(r.Here, "copy deleted", "copies deleted"))

@@ -40,12 +40,12 @@ type Target struct {
 	Folder string // where the job runs
 }
 
-const refLast = "refs/trun/ultimo"
+const refLast = "refs/trun/last"
 
 func (d Target) git() git { return git{d.Store, d.Folder} }
 
 // installed stores which files the installation of dependencies left.
-func (d Target) installed() string { return filepath.Join(d.Store, "instalado") }
+func (d Target) installed() string { return filepath.Join(d.Store, "installed") }
 
 // Latest is the copy already there; empty if none.
 func (d Target) Latest(ctx context.Context) string {

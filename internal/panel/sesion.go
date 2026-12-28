@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -27,7 +28,8 @@ const (
 	sessionTTL = 30 * 24 * time.Hour
 	maxSession = 20
 
-	HeaderSession = "X-Trun-Sesion"
+	HeaderSession = "X-Trun-Session"
+	oldSession    = "X-Trun-Sesion" // what a page still open from a version that spoke Spanish sends
 	HeaderToken   = "X-Trun-Token"
 )
 
@@ -53,7 +55,7 @@ func fingerprint(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func sessionsPath() string { return config.Path("sesiones.json") }
+func sessionsPath() string { return config.Path("sessions.json") }
 func tokenPath() string    { return config.Path("token") }
 
 func openKeys() (*tokens, error) {
@@ -156,10 +158,14 @@ func (l *tokens) onLeave(token string) (c chan struct{}, forget func()) {
 	}
 }
 
+func sessionOf(r *http.Request) string {
+	return cmp.Or(r.Header.Get(HeaderSession), r.Header.Get(oldSession))
+}
+
 func (l *tokens) de(r *http.Request) who {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if s := r.Header.Get(HeaderSession); s != "" && l.sessions[fingerprint(s)] > time.Now().UnixMilli() {
+	if s := sessionOf(r); s != "" && l.sessions[fingerprint(s)] > time.Now().UnixMilli() {
 		return person
 	}
 	if t := r.Header.Get(HeaderToken); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(l.token)) == 1 {

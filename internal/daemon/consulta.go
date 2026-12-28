@@ -25,21 +25,21 @@ import (
 
 // Query is a question to a machine of the group.
 type Query struct {
-	What     string `json:"que"`
+	What     string `json:"what"`
 	ID       int    `json:"id,omitempty"`
 	N        int    `json:"n,omitempty"`
-	Since    int64  `json:"desde,omitempty"`
-	TextLine string `json:"texto,omitempty"`
-	Si       bool   `json:"si,omitempty"`
-	Days     [2]int `json:"dias,omitzero"`
-	Who      string `json:"quien,omitempty"` // the machine it is asked from
+	Since    int64  `json:"since,omitempty"`
+	TextLine string `json:"text,omitempty"`
+	Si       bool   `json:"yes,omitempty"`
+	Days     [2]int `json:"days,omitzero"`
+	Who      string `json:"who,omitempty"` // the machine it is asked from
 }
 
 type answers struct {
 	Error  string          `json:"error,omitempty"`
-	Code   string          `json:"codigo,omitempty"`
-	Body   json.RawMessage `json:"cuerpo,omitempty"`
-	Stream bool            `json:"flujo,omitempty"` // the bytes come after it
+	Code   string          `json:"code,omitempty"`
+	Body   json.RawMessage `json:"body,omitempty"`
+	Stream bool            `json:"stream,omitempty"` // the bytes come after it
 }
 
 // Failure that the panel can explain.
@@ -48,9 +48,9 @@ type Failure struct{ Code, TextLine string }
 func (f *Failure) Error() string { return f.TextLine }
 
 const (
-	NotThere    = "no_esta"
-	SinConexion = "sin_conexion"
-	Deleted     = "borrada"
+	NotThere    = "not_there"
+	SinConexion = "offline"
+	Deleted     = "deleted"
 )
 
 const queryDeadline = 10 * time.Second
@@ -81,7 +81,7 @@ func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessag
 	b, _ := json.Marshal(c)
 	ax, end := context.WithTimeout(ctx, queryDeadline)
 	defer end()
-	e, err := d.network.Open(ax, key, link.Header{Kind: "consulta", Body: b})
+	e, err := d.network.Open(ax, key, link.Header{Kind: "query", Body: b})
 	if err != nil {
 		return nil, nil, &Failure{SinConexion, name + " does not answer"}
 	}
@@ -150,41 +150,41 @@ func (d *Daemon) receiveQuery(e *channel.Conn, head link.Header) {
 // answer replies to a query on this machine.
 func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error) {
 	switch c.What {
-	case "detalle":
+	case "detail":
 		x, err := d.detail(c.ID)
 		return x, nil, err
-	case "salida":
+	case "output":
 		path, err := d.outputOf(c.ID)
 		if err != nil {
 			return nil, nil, err
 		}
 		s, err := readOutput(path, c.N)
 		return s, nil, err
-	case "buscar":
+	case "search":
 		path, err := d.outputOf(c.ID)
 		if err != nil {
 			return nil, nil, err
 		}
 		h, err := findOutput(ctx, path, c.TextLine)
 		return h, nil, err
-	case "bajar":
+	case "download":
 		path, err := d.outputOf(c.ID)
 		if err != nil {
 			return nil, nil, err
 		}
 		f, err := os.Open(path)
 		return nil, f, err
-	case "seguir":
+	case "follow":
 		f, err := follow(ctx, outputPath(c.ID), c.Since, func() bool { return d.stillAlive(c.ID) })
 		return nil, f, err
-	case "relanzar":
+	case "relaunch":
 		id, err := d.relaunchJob(ctx, c.ID)
 		return id, nil, err
-	case "cancelar":
+	case "cancel":
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		return nil, nil, d.cancelJob(c.ID, c.Who)
-	case "subir":
+	case "bump":
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if !d.plan.Bump(c.ID) {
@@ -193,15 +193,15 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		d.evaluate()
 		d.tellOthers()
 		return nil, nil, nil
-	case "nucleos":
+	case "cores":
 		return nil, nil, d.setCores(c.N)
-	case "sobran":
+	case "surplus":
 		d.mu.Lock()
 		uses := d.days
 		d.mu.Unlock()
 		s, k := surplusOnes(uses, c.Days)
 		return [2]int{s, k}, nil, nil
-	case "aviso": // Claude Code's (R-16)
+	case "notice": // Claude Code's (R-16)
 		if PutNotice == nil {
 			return nil, nil, errors.New("the notice cannot be set")
 		}
@@ -269,12 +269,12 @@ func itoa(n int) string { return fmt.Sprint(n) }
 // Detail is everything that is shown about a job.
 type Detail struct {
 	history.Job
-	Position   int    `json:"posicion,omitempty"`
-	Reason     string `json:"motivo,omitempty"`
-	NoOutput   string `json:"sin_salida,omitempty"`   // deleted, or there never was one
-	NoRelaunch string `json:"sin_relanzar,omitempty"` // why it cannot
-	Live       bool   `json:"vivo,omitempty"`         // queued or running
-	Maximum    string `json:"maximo,omitempty"`       // the seconds of `--timeout`, if it was launched with it
+	Position   int    `json:"position,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	NoOutput   string `json:"no_output,omitempty"`   // deleted, or there never was one
+	NoRelaunch string `json:"no_relaunch,omitempty"` // why it cannot
+	Live       bool   `json:"live,omitempty"`        // queued or running
+	Maximum    string `json:"maximum,omitempty"`     // the seconds of `--timeout`, if it was launched with it
 }
 
 // maximum looks for `--timeout` among the options, which go before the command.
@@ -299,7 +299,7 @@ func (d *Daemon) detail(id int) (*Detail, error) {
 		x.Job, x.Live = t.reg, true
 		for i, p := range d.plan.Queue {
 			if p.ID == id {
-				x.State, x.Position, x.Reason = "en_cola", i+1, p.Reason
+				x.State, x.Position, x.Reason = "queued", i+1, p.Reason
 			}
 		}
 	}
@@ -408,7 +408,7 @@ func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
 	}
 	c := exec.Command(exe, x.Relaunch.Args...)
 	c.Dir = x.Relaunch.Cwd
-	c.Env = append(env[:len(env):len(env)], "TRUN_HOME="+config.Dir(), "TRUN_FICHA="+card, "TRUN_ORIGEN=panel", "PWD="+x.Relaunch.Cwd)
+	c.Env = append(env[:len(env):len(env)], "TRUN_HOME="+config.Dir(), "TRUN_CARD="+card, "TRUN_ORIGIN=panel", "PWD="+x.Relaunch.Cwd)
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // it goes on if trund restarts
 	var says strings.Builder
 	c.Stderr = &firstOnes{w: &says}

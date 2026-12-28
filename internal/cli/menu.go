@@ -414,7 +414,7 @@ func sortBy() {
 				ks = append(ks, m.Key)
 			}
 			l.erase()
-			if err := client.Action("orden", map[string]any{"equipos": ks, "modo": modes[mode]}, nil); err != nil {
+			if err := client.Action("order", map[string]any{"peers": ks, "mode": modes[mode]}, nil); err != nil {
 				failure(err)
 			}
 			return
@@ -430,7 +430,7 @@ func answerNotices() {
 	}
 	for _, a := range e.Notices {
 		fmt.Println(client.NoticeText(a))
-		shut := func() error { return client.Action("cerrar_aviso", map[string]any{"id": a.ID}, nil) }
+		shut := func() error { return client.Action("close_notice", map[string]any{"id": a.ID}, nil) }
 		var err error
 		switch a.Kind {
 		case link.NoticeRequest:
@@ -439,7 +439,7 @@ func answerNotices() {
 			if !ok {
 				return
 			}
-			err = client.Action("responder", map[string]any{"id": a.ID, "si": yes == "y"}, nil)
+			err = client.Action("answer", map[string]any{"id": a.ID, "yes": yes == "y"}, nil)
 			if err == nil && yes == "y" {
 				fmt.Println(color(green, "✓ ") + "Accepted. It will be linked in a moment.")
 			}
@@ -449,7 +449,7 @@ func answerNotices() {
 				return
 			}
 			if r == "no" {
-				if err = client.Action("deshacer", map[string]any{"id": a.Union}, nil); err == nil {
+				if err = client.Action("undo", map[string]any{"id": a.Union}, nil); err == nil {
 					fmt.Println("Undone. Nobody will be able to link with this machine until you do it from it.")
 				}
 			} else {

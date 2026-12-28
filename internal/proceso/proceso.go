@@ -25,12 +25,12 @@ import (
 
 // Terminal says which streams of whoever launches are a terminal, and its size.
 type Terminal struct {
-	Input    bool   `json:"entrada,omitempty"`
-	Output   bool   `json:"salida,omitempty"`
+	Input    bool   `json:"input,omitempty"`
+	Output   bool   `json:"output,omitempty"`
 	Error    bool   `json:"error,omitempty"`
-	Together bool   `json:"juntas,omitempty"` // output and error go to the same place
-	Rows     uint16 `json:"filas,omitempty"`
-	Columns  uint16 `json:"columnas,omitempty"`
+	Together bool   `json:"together,omitempty"` // output and error go to the same place
+	Rows     uint16 `json:"rows,omitempty"`
+	Columns  uint16 `json:"columns,omitempty"`
 }
 
 // MyTerminal describes the streams of this process.

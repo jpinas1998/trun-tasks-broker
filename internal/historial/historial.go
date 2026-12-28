@@ -16,49 +16,49 @@ import (
 	"trun/internal/resultado"
 )
 
-// Job is the row of the `trabajos` table and also what travels through the API.
+// Job is the row of the `jobs` table and also what travels through the API.
 type Job struct {
 	ID             int             `json:"id"`
-	Origin         string          `json:"origen"`
+	Origin         string          `json:"origin"`
 	Repo           string          `json:"repo"`
 	Worktree       string          `json:"worktree"`
 	Cwd            string          `json:"cwd"`
-	Profile        string          `json:"perfil"`
+	Profile        string          `json:"profile"`
 	Runner         string          `json:"runner"`
 	CmdOriginal    string          `json:"cmd_original"`
 	CmdFinal       string          `json:"cmd_final,omitempty"`
-	Machine        string          `json:"maquina,omitempty"`
-	CoresRequested int             `json:"nucleos_pedidos"`
-	CoresGranted   int             `json:"nucleos_concedidos,omitempty"`
-	OSLimit        string          `json:"limite_so,omitempty"`
-	State          string          `json:"estado"`
-	QueuedAt       time.Time       `json:"t_encolado"`
-	StartedAt      time.Time       `json:"t_inicio,omitzero"`
-	End            time.Time       `json:"t_fin,omitzero"`
+	Machine        string          `json:"machine,omitempty"`
+	CoresRequested int             `json:"cores_requested"`
+	CoresGranted   int             `json:"cores_granted,omitempty"`
+	OSLimit        string          `json:"os_limit,omitempty"`
+	State          string          `json:"state"`
+	QueuedAt       time.Time       `json:"t_queued"`
+	StartedAt      time.Time       `json:"t_start,omitzero"`
+	End            time.Time       `json:"t_end,omitzero"`
 	SyncMS         int64           `json:"t_sync_ms,omitempty"`
 	DepsMS         int64           `json:"t_deps_ms,omitempty"`
 	ExitCode       *int            `json:"exit_code,omitempty"`
 	Tests          *outcome.Digest `json:"tests,omitempty"`
-	LocalFallback  string          `json:"vuelta_a_local,omitempty"` // reason; empty = there was none
-	SnapshotID     string          `json:"instantanea,omitempty"`
+	LocalFallback  string          `json:"local_fallback,omitempty"` // reason; empty = there was none
+	SnapshotID     string          `json:"snapshot,omitempty"`
 	Log            string          `json:"log,omitempty"`
 
 	// Varios equipos (0003)
-	Project        string  `json:"proyecto,omitempty"` // identidad (R-28)
-	Fingerprint    string  `json:"huella,omitempty"`   // of the command and its folder: it is "the same one" again
-	Key            string  `json:"maquina_clave,omitempty"`
-	Network        string  `json:"red,omitempty"`          // empty if it did not leave the machine
-	RelaunchedFrom string  `json:"relanzado_de,omitempty"` // machine where it was cut off
-	RepeatedFrom   string  `json:"repetido,omitempty"`     // machine where it ran before being checked here
-	Journey        []Stage `json:"recorrido,omitempty"`
+	Project        string  `json:"project,omitempty"`     // identidad (R-28)
+	Fingerprint    string  `json:"fingerprint,omitempty"` // of the command and its folder: it is "the same one" again
+	Key            string  `json:"machine_key,omitempty"`
+	Network        string  `json:"network,omitempty"`         // empty if it did not leave the machine
+	RelaunchedFrom string  `json:"relaunched_from,omitempty"` // machine where it was cut off
+	RepeatedFrom   string  `json:"repeated_from,omitempty"`   // machine where it ran before being checked here
+	Journey        []Stage `json:"journey,omitempty"`
 
 	// Panel (0004)
-	De            string    `json:"de,omitempty"`     // key of the machine that launched it; empty if it is this one
-	Turn          int64     `json:"cierre,omitempty"` // turn in which it ended: to bring the others up to date
-	Needs         []string  `json:"exige,omitempty"`  // system and tools its project needs
-	CancelledFrom string    `json:"cancelado_desde,omitempty"`
-	Repeatable    bool      `json:"repetible,omitempty"` // relaunching it does not do the same thing twice
-	Loose         bool      `json:"suelto,omitempty"`    // of a folder without a project
+	De            string    `json:"from,omitempty"`  // key of the machine that launched it; empty if it is this one
+	Turn          int64     `json:"turn,omitempty"`  // turn in which it ended: to bring the others up to date
+	Needs         []string  `json:"needs,omitempty"` // system and tools its project needs
+	CancelledFrom string    `json:"cancelled_from,omitempty"`
+	Repeatable    bool      `json:"repeatable,omitempty"` // relaunching it does not do the same thing twice
+	Loose         bool      `json:"loose,omitempty"`      // of a folder without a project
 	Relaunch      *Relaunch `json:"-"`
 }
 
@@ -66,42 +66,42 @@ type Job struct {
 type Relaunch struct {
 	Args   []string `json:"args,omitempty"` // options, `--` if needed, and the command
 	Cwd    string   `json:"cwd"`
-	Secret bool     `json:"secreto,omitempty"` // the command had one: it has not been stored
+	Secret bool     `json:"secret,omitempty"` // the command had one: it has not been stored
 }
 
 // Stage is a stretch of a job's life: waiting, copying, installing, running…
 type Stage struct {
-	Phase    string `json:"fase"`
-	Peer     string `json:"equipo,omitempty"`
-	Key      string `json:"clave,omitempty"` // the machine's, which may change its name
+	Phase    string `json:"phase"`
+	Peer     string `json:"peer,omitempty"`
+	Key      string `json:"key,omitempty"` // the machine's, which may change its name
 	MS       int64  `json:"ms"`
-	TextLine string `json:"texto,omitempty"`
+	TextLine string `json:"text,omitempty"`
 }
 
-const schema = `CREATE TABLE IF NOT EXISTS trabajos (
+const schema = `CREATE TABLE IF NOT EXISTS jobs (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	origen TEXT, repo TEXT, worktree TEXT, cwd TEXT, perfil TEXT, runner TEXT,
-	cmd_original TEXT, cmd_final TEXT, maquina TEXT,
-	nucleos_pedidos INTEGER, nucleos_concedidos INTEGER, limite_so TEXT, estado TEXT,
-	t_encolado INTEGER, t_inicio INTEGER, t_fin INTEGER, t_sync_ms INTEGER, t_deps_ms INTEGER,
-	exit_code INTEGER, tests_ok INTEGER, tests_fallidos INTEGER, tests_omitidos INTEGER, fallos TEXT,
-	vuelta_a_local INTEGER, vuelta_motivo TEXT, instantanea TEXT, log TEXT);
-CREATE INDEX IF NOT EXISTS trabajos_fin ON trabajos(t_fin);`
+	origin TEXT, repo TEXT, worktree TEXT, cwd TEXT, profile TEXT, runner TEXT,
+	cmd_original TEXT, cmd_final TEXT, machine TEXT,
+	cores_requested INTEGER, cores_granted INTEGER, os_limit TEXT, state TEXT,
+	t_queued INTEGER, t_start INTEGER, t_end INTEGER, t_sync_ms INTEGER, t_deps_ms INTEGER,
+	exit_code INTEGER, tests_ok INTEGER, tests_failed INTEGER, tests_skipped INTEGER, failures TEXT,
+	local_fallback INTEGER, fallback_reason TEXT, snapshot TEXT, log TEXT);
+CREATE INDEX IF NOT EXISTS jobs_end ON jobs(t_end);`
 
 // Columns the table has been gaining: an earlier history gets them empty.
-var columns = []string{"proyecto TEXT", "huella TEXT", "maquina_clave TEXT", "red TEXT", "relanzado_de TEXT", "repetido TEXT", "recorrido TEXT",
-	"cierre INTEGER", "exige TEXT", "cancelado_desde TEXT", "repetible INTEGER", "relanzar TEXT", "suelto INTEGER"}
+var columns = []string{"project TEXT", "fingerprint TEXT", "machine_key TEXT", "network TEXT", "relaunched_from TEXT", "repeated_from TEXT", "journey TEXT",
+	"turn INTEGER", "needs TEXT", "cancelled_from TEXT", "repeatable INTEGER", "relaunch TEXT", "loose INTEGER"}
 
 // What other machines tell about their finished jobs: the same columns, but each one is named by
 // machine and number (0004, R-3).
-const peersSchema = `CREATE TABLE IF NOT EXISTS resumenes (de TEXT, id INTEGER, t_fin INTEGER, cierre INTEGER, proyecto TEXT, trabajo TEXT, PRIMARY KEY (de, id));
-CREATE INDEX IF NOT EXISTS resumenes_fin ON resumenes(t_fin);
-CREATE INDEX IF NOT EXISTS trabajos_cierre ON trabajos(cierre);`
+const peersSchema = `CREATE TABLE IF NOT EXISTS digests (owner TEXT, id INTEGER, t_end INTEGER, turn INTEGER, project TEXT, job TEXT, PRIMARY KEY (owner, id));
+CREATE INDEX IF NOT EXISTS digests_end ON digests(t_end);
+CREATE INDEX IF NOT EXISTS jobs_turn ON jobs(turn);`
 
 type DB struct{ db *sql.DB }
 
 func (d *DB) extend() error {
-	f, err := d.db.Query(`SELECT name FROM pragma_table_info('trabajos')`)
+	f, err := d.db.Query(`SELECT name FROM pragma_table_info('jobs')`)
 	if err != nil {
 		return err
 	}
@@ -119,12 +119,12 @@ func (d *DB) extend() error {
 	for _, c := range columns {
 		n, _, _ := strings.Cut(c, " ")
 		if !present[n] {
-			if _, err := d.db.Exec(`ALTER TABLE trabajos ADD COLUMN ` + c); err != nil {
+			if _, err := d.db.Exec(`ALTER TABLE jobs ADD COLUMN ` + c); err != nil {
 				return err
 			}
 		}
 	}
-	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS trabajos_huella ON trabajos(huella);` + peersSchema)
+	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);` + peersSchema)
 	return err
 }
 
@@ -134,6 +134,10 @@ func Open() (*DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	if err := modernise(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, err
@@ -170,7 +174,7 @@ func ms(t time.Time) any {
 
 // Create reserves the id of a new job.
 func (d *DB) Create(t *Job) error {
-	r, err := d.db.Exec(`INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, runner, cmd_original, nucleos_pedidos, estado, t_encolado, proyecto, huella, exige, repetible, relanzar, suelto)
+	r, err := d.db.Exec(`INSERT INTO jobs (origin, repo, worktree, cwd, profile, runner, cmd_original, cores_requested, state, t_queued, project, fingerprint, needs, repeatable, relaunch, loose)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
 		toJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, toJSON(t.Relaunch, t.Relaunch != nil), t.Loose)
 	if err != nil {
@@ -197,11 +201,11 @@ func (d *DB) Save(t *Job) error {
 	if !t.End.IsZero() {
 		closing = time.Now().UnixMilli()
 	}
-	err := d.db.QueryRow(`UPDATE trabajos SET runner=?, cmd_final=?, maquina=?, nucleos_concedidos=?, limite_so=?, estado=?, t_inicio=?, t_fin=?,
-		t_sync_ms=?, t_deps_ms=?, exit_code=?, tests_ok=?, tests_fallidos=?, tests_omitidos=?, fallos=?, vuelta_a_local=?, vuelta_motivo=?,
-		instantanea=?, log=?, maquina_clave=?, red=?, relanzado_de=?, repetido=?, recorrido=?, cancelado_desde=?,
-		cierre=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(cierre, MAX(?, (SELECT COALESCE(MAX(cierre),0)+1 FROM trabajos))) END
-		WHERE id=? RETURNING COALESCE(cierre,0)`,
+	err := d.db.QueryRow(`UPDATE jobs SET runner=?, cmd_final=?, machine=?, cores_granted=?, os_limit=?, state=?, t_start=?, t_end=?,
+		t_sync_ms=?, t_deps_ms=?, exit_code=?, tests_ok=?, tests_failed=?, tests_skipped=?, failures=?, local_fallback=?, fallback_reason=?,
+		snapshot=?, log=?, machine_key=?, network=?, relaunched_from=?, repeated_from=?, journey=?, cancelled_from=?,
+		turn=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(turn, MAX(?, (SELECT COALESCE(MAX(turn),0)+1 FROM jobs))) END
+		WHERE id=? RETURNING COALESCE(turn,0)`,
 		t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
 		output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
 		t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, closing, closing, t.ID).Scan(&t.Turn)
@@ -215,8 +219,8 @@ func (d *DB) Save(t *Job) error {
 // many there were.
 func (d *DB) Orphans(stillGoing []int) (int64, error) {
 	b, _ := json.Marshal(append([]int{}, stillGoing...))
-	r, err := d.db.Exec(`UPDATE trabajos SET estado='cancelado', t_fin=COALESCE(t_inicio, t_encolado), cierre=?+id
-		WHERE t_fin IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, time.Now().UnixMilli(), string(b))
+	r, err := d.db.Exec(`UPDATE jobs SET state='cancelled', t_end=COALESCE(t_start, t_queued), turn=?+id
+		WHERE t_end IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, time.Now().UnixMilli(), string(b))
 	if err != nil {
 		return 0, err
 	}
@@ -225,7 +229,7 @@ func (d *DB) Orphans(stillGoing []int) (int64, error) {
 
 // StillRunning are the ones that were running on this machine when trund stopped.
 func (d *DB) StillRunning(key string) (ids []int, err error) {
-	ts, err := d.read(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, key)
+	ts, err := d.read(`WHERE t_end IS NULL AND state='running' AND COALESCE(machine_key,'') IN ('', ?)`, key)
 	for _, t := range ts {
 		ids = append(ids, t.ID)
 	}
@@ -234,7 +238,7 @@ func (d *DB) StillRunning(key string) (ids []int, err error) {
 
 // Recent returns the last n finished jobs.
 func (d *DB) Recent(n int) ([]Job, error) {
-	return d.read(`WHERE t_fin IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
+	return d.read(`WHERE t_end IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
 
 func (d *DB) Uno(id int) (*Job, error) {
@@ -246,12 +250,12 @@ func (d *DB) Uno(id int) (*Job, error) {
 }
 
 func (d *DB) read(where string, args ...any) ([]Job, error) {
-	f, err := d.db.Query(`SELECT id, origen, repo, worktree, cwd, perfil, COALESCE(runner,''), cmd_original, COALESCE(cmd_final,''), COALESCE(maquina,''),
-		nucleos_pedidos, COALESCE(nucleos_concedidos,0), COALESCE(limite_so,''), estado, t_encolado, COALESCE(t_inicio,0), COALESCE(t_fin,0),
-		exit_code, tests_ok, tests_fallidos, tests_omitidos, COALESCE(fallos,''), COALESCE(vuelta_motivo,''), COALESCE(log,''),
-		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(proyecto,''), COALESCE(huella,''), COALESCE(maquina_clave,''), COALESCE(red,''),
-		COALESCE(relanzado_de,''), COALESCE(repetido,''), COALESCE(recorrido,''), COALESCE(cierre,t_fin,0), COALESCE(exige,''), COALESCE(cancelado_desde,''),
-		COALESCE(repetible,0), COALESCE(relanzar,''), COALESCE(suelto,0) FROM trabajos `+where, args...)
+	f, err := d.db.Query(`SELECT id, origin, repo, worktree, cwd, profile, COALESCE(runner,''), cmd_original, COALESCE(cmd_final,''), COALESCE(machine,''),
+		cores_requested, COALESCE(cores_granted,0), COALESCE(os_limit,''), state, t_queued, COALESCE(t_start,0), COALESCE(t_end,0),
+		exit_code, tests_ok, tests_failed, tests_skipped, COALESCE(failures,''), COALESCE(fallback_reason,''), COALESCE(log,''),
+		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(project,''), COALESCE(fingerprint,''), COALESCE(machine_key,''), COALESCE(network,''),
+		COALESCE(relaunched_from,''), COALESCE(repeated_from,''), COALESCE(journey,''), COALESCE(turn,t_end,0), COALESCE(needs,''), COALESCE(cancelled_from,''),
+		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0) FROM jobs `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -299,8 +303,8 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 // Usual is the median of what that command took the last 5 times, on any machine and not
 // counting the copy or the installation (0003, R-4). ok is false without a history.
 func (d *DB) Usual(project, fingerprint string) (lasts time.Duration, ok bool) {
-	f, err := d.db.Query(`SELECT t_fin-t_inicio-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM trabajos
-		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, fingerprint, project)
+	f, err := d.db.Query(`SELECT t_end-t_start-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM jobs
+		WHERE fingerprint=? AND project=? AND state IN ('ok','failed') AND t_start IS NOT NULL ORDER BY id DESC LIMIT 5`, fingerprint, project)
 	if err != nil {
 		return 0, false
 	}

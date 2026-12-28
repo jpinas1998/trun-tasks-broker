@@ -23,10 +23,10 @@ import (
 
 // offer describes a program that is about to be sent.
 type offer struct {
-	Platform string `json:"plataforma"`
+	Platform string `json:"platform"`
 	Version  string `json:"version,omitempty"`
 	Bytes    int64  `json:"bytes,omitempty"`
-	Sum      string `json:"suma,omitempty"`
+	Sum      string `json:"sum,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
 
@@ -57,7 +57,7 @@ func (d *Daemon) askProgram(key, platform string) (b []byte, show string, err er
 	ctx, end := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer end()
 	c, _ := json.Marshal(offer{Platform: platform})
-	e, err := d.network.Open(ctx, key, link.Header{Kind: "programa", Body: c})
+	e, err := d.network.Open(ctx, key, link.Header{Kind: "program", Body: c})
 	if err != nil {
 		return nil, "", err
 	}
@@ -97,7 +97,7 @@ func (d *Daemon) update(key string) error {
 		return nil
 	case 1:
 		d.beginsUpdate(key)
-		if err := d.network.Send(key, "actualizate", nil); err != nil {
+		if err := d.network.Send(key, "update", nil); err != nil {
 			d.updateFailed(key, err.Error())
 			return err
 		}
@@ -147,7 +147,7 @@ func (d *Daemon) catchUp(key string, request bool) {
 	if err != nil {
 		d.updateFailed(key, err.Error())
 		if request {
-			_ = d.network.Send(key, "no_actualizado", err.Error())
+			_ = d.network.Send(key, "not_updated", err.Error())
 		}
 	}
 }

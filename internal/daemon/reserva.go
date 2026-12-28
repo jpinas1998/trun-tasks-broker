@@ -23,17 +23,17 @@ const (
 // is made on is the reservation: it lasts as long as that does, and the job goes over it
 // afterwards.
 type asksRoom struct {
-	Request    *Request   `json:"pedido"`
-	RunningJob RunningJob `json:"corre"`
-	Alive      []int      `json:"vivos,omitempty"` // the ones it already has there; the rest are ending
+	Request    *Request   `json:"request"`
+	RunningJob RunningJob `json:"running_job"`
+	Alive      []int      `json:"alive,omitempty"` // the ones it already has there; the rest are ending
 }
 
 type givesRoom struct {
-	Cores    int       `json:"nucleos"`
-	Reason   string    `json:"motivo,omitempty"`
-	Waits    bool      `json:"espera,omitempty"` // only the pause between two jobs is missing
-	Limit    string    `json:"limite,omitempty"`
-	FirstRun *FirstRun `json:"estreno,omitempty"`
+	Cores    int       `json:"cores"`
+	Reason   string    `json:"reason,omitempty"`
+	Waits    bool      `json:"waits,omitempty"` // only the pause between two jobs is missing
+	Limit    string    `json:"limit,omitempty"`
+	FirstRun *FirstRun `json:"first_run,omitempty"`
 
 	Cause plan.Wait   `json:"cause,omitzero"` // why not (0005, R-4)
 	Held  []plan.Wait `json:"held,omitempty"` // how long the request was held, by cause
@@ -69,7 +69,7 @@ func (d *Daemon) reserve(t *job, key string) {
 
 	ctx, end := context.WithTimeout(context.Background(), roomDeadline)
 	defer end()
-	e, err := d.network.Open(ctx, key, link.Header{Kind: "trabajo", Body: b})
+	e, err := d.network.Open(ctx, key, link.Header{Kind: "job", Body: b})
 	var r givesRoom
 	if err == nil {
 		err = e.Receive(&r, roomDeadline+roomWait)
@@ -116,7 +116,7 @@ func (d *Daemon) reserve(t *job, key string) {
 func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string, firstRun *FirstRun) {
 	p, now := t.plan, time.Now()
 	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, lim.TextLine
-	t.reg.State, t.reg.StartedAt = "ejecutando", now
+	t.reg.State, t.reg.StartedAt = "running", now
 	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
 		lim.TextLine, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
 	t.cx.send(Msg{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Away: !m.Yo, Network: network, Cores: p.Granted, Reason: p.Assigned,
@@ -166,7 +166,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	t.release()
 	t.request, t.pid = p, 0
 	p.putInto(t.plan)
-	t.reg.State, t.position = "en_cola", -1
+	t.reg.State, t.position = "queued", -1
 	d.plan.Requeue(t.plan)
 	d.reg.Printf("#%d goes back to the queue: check here %v, without %d machines", t.reg.ID, p.Recheck, len(p.Avoid))
 	d.evaluate()

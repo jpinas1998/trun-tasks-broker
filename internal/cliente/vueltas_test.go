@@ -27,7 +27,7 @@ func res(ok, bad, om int, failures ...string) *outcome.Digest {
 
 func once(state string, r *outcome.Digest) *round {
 	p := &round{state: state, res: r, adm: daemon.Msg{Machine: "nuc"}}
-	if state == "fallido" {
+	if state == "failed" {
 		p.code = 1
 	}
 	return p
@@ -45,23 +45,23 @@ func TestMejorAqui(t *testing.T) {
 		better      bool
 		knowledge   bool
 	}{
-		"it fails there and passes here":            {once("fallido", res(1, 1, 0, "a")), once("ok", res(2, 0, 0)), true, true},
-		"the same ones fail":                        {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(1, 2, 0, "b", "a")), false, true},
-		"as many, but different ones":               {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 1, 0, "b")), true, true},
-		"one more there":                            {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(2, 1, 0, "b")), true, true},
-		"one more here":                             {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 2, 0, "a", "b")), false, true},
-		"without names, by number":                  {once("fallido", res(0, 200, 0)), once("fallido", res(199, 1, 0)), true, true},
-		"there they do not load and here one fails": {once("fallido", nil), once("fallido", res(4, 1, 0, "a")), true, true},
-		"there one fails and here they do not load": {once("fallido", res(4, 1, 0, "a")), once("fallido", nil), false, false},
-		"without a parser, the same":                {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "x"), false, true},
-		"without a parser, another output":          {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "y"), false, false},
-		"without a parser, another exit code":       {con(once("fallido", nil), 2, "x"), con(once("fallido", nil), 1, "x"), false, false},
+		"it fails there and passes here":            {once("failed", res(1, 1, 0, "a")), once("ok", res(2, 0, 0)), true, true},
+		"the same ones fail":                        {once("failed", res(1, 2, 0, "a", "b")), once("failed", res(1, 2, 0, "b", "a")), false, true},
+		"as many, but different ones":               {once("failed", res(1, 1, 0, "a")), once("failed", res(1, 1, 0, "b")), true, true},
+		"one more there":                            {once("failed", res(1, 2, 0, "a", "b")), once("failed", res(2, 1, 0, "b")), true, true},
+		"one more here":                             {once("failed", res(1, 1, 0, "a")), once("failed", res(1, 2, 0, "a", "b")), false, true},
+		"without names, by number":                  {once("failed", res(0, 200, 0)), once("failed", res(199, 1, 0)), true, true},
+		"there they do not load and here one fails": {once("failed", nil), once("failed", res(4, 1, 0, "a")), true, true},
+		"there one fails and here they do not load": {once("failed", res(4, 1, 0, "a")), once("failed", nil), false, false},
+		"without a parser, the same":                {con(once("failed", nil), 1, "x"), con(once("failed", nil), 1, "x"), false, true},
+		"without a parser, another output":          {con(once("failed", nil), 1, "x"), con(once("failed", nil), 1, "y"), false, false},
+		"without a parser, another exit code":       {con(once("failed", nil), 2, "x"), con(once("failed", nil), 1, "x"), false, false},
 		"green on both, same skipped":               {once("ok", res(5, 0, 33)), once("ok", res(5, 0, 33)), false, true},
 		"fewer are skipped here":                    {once("ok", res(5, 0, 33)), once("ok", res(38, 0, 0)), true, true},
 		"more are skipped here":                     {once("ok", res(5, 0, 3)), once("ok", res(4, 0, 4)), false, true},
 		"none there, none here":                     {once("ok", res(0, 0, 0)), once("ok", res(0, 0, 0)), false, true},
 		"none there, some here":                     {once("ok", res(0, 0, 0)), once("ok", res(3, 0, 0)), true, true},
-		"green there and red here":                  {once("ok", res(5, 0, 1)), once("fallido", res(5, 1, 0, "a")), true, true},
+		"green there and red here":                  {once("ok", res(5, 0, 1)), once("failed", res(5, 1, 0, "a")), true, true},
 	} {
 		if m, s, q := e.betterHere(c.there, c.here); m != c.better || s != c.knowledge || q != "" {
 			t.Errorf("%s: better %v, known %v, stays %q", n, m, s, q)
@@ -136,13 +136,13 @@ func TestDuda(t *testing.T) {
 		p     *round
 		doubt bool
 	}{
-		"fails without a first run":   {probe("test", true, false), con(once("fallido", res(0, 1, 0)), daemon.FirstRun{}, remote.End{}), true},
-		"fails after a first run":     {probe("test", true, false), con(once("fallido", res(0, 1, 0)), tried, remote.End{}), false},
+		"fails without a first run":   {probe("test", true, false), con(once("failed", res(0, 1, 0)), daemon.FirstRun{}, remote.End{}), true},
+		"fails after a first run":     {probe("test", true, false), con(once("failed", res(0, 1, 0)), tried, remote.End{}), false},
 		"passes without a first run":  {probe("test", true, false), con(once("ok", res(1, 0, 0)), daemon.FirstRun{}, remote.End{}), false},
 		"the usual skipped ones":      {probe("test", true, false), con(once("ok", res(1, 0, 3)), tried, remote.End{}), false},
 		"one more":                    {probe("test", true, false), con(once("ok", res(1, 0, 4)), tried, remote.End{}), true},
 		"none":                        {probe("test", true, false), con(once("ok", res(0, 0, 0)), tried, remote.End{}), true},
-		"a script is not repeated":    {probe("script", false, false), con(once("fallido", nil), daemon.FirstRun{}, remote.End{}), false},
+		"a script is not repeated":    {probe("script", false, false), con(once("failed", nil), daemon.FirstRun{}, remote.End{}), false},
 		"build bien":                  {probe("build", true, true), con(once("ok", nil), daemon.FirstRun{}, remote.End{Ignored: []string{".next/"}}), false},
 		"build without its folder":    {probe("build", true, true), con(once("ok", nil), tried, remote.End{StillMissing: []string{".next"}}), true},
 		"build with another folder":   {probe("build", true, true), con(once("ok", nil), tried, remote.End{Ignored: []string{"outside/"}}), true},

@@ -14,9 +14,10 @@ import (
 	"unicode/utf8"
 
 	"trun/internal/daemon"
+	"trun/internal/version"
 )
 
-// What changes reaches the browser through a single connection (R-17): "estado", with the whole
+// What changes reaches the browser through a single connection (R-17): "state", with the whole
 // snapshot, and one event for each thing that has happened, for other programs.
 
 const (
@@ -122,7 +123,7 @@ func (v *liveView) lookNow() {
 		es = differences(v.snapshot, f)
 	}
 	v.snapshot, v.datum = f, b
-	es = append(es, event{"estado", b})
+	es = append(es, event{"state", b})
 	for _, c := range v.cs {
 		for _, e := range es {
 			c.sendTo(e)
@@ -145,9 +146,9 @@ func differences(a, b *daemon.Snapshot) (r []event) {
 		now[k(l)] = true
 		x, had := before[k(l)]
 		switch {
-		case !had && l.State == "en_cola", had && x.State != "en_cola" && l.State == "en_cola":
+		case !had && l.State == "queued", had && x.State != "queued" && l.State == "queued":
 			add("job.queued", l)
-		case !had || x.State == "en_cola" && l.State != "en_cola":
+		case !had || x.State == "queued" && l.State != "queued":
 			add("job.admitted", l)
 		case x.State != l.State:
 			add("job.phase", l)
@@ -182,11 +183,11 @@ func differences(a, b *daemon.Snapshot) (r []event) {
 		}
 	}
 	if a.Paused != b.Paused {
-		add("queue.paused", object{"pausada": b.Paused})
+		add("queue.paused", object{"paused": b.Paused})
 	}
 	x, _ := json.Marshal(a.Settings)
 	if y, _ := json.Marshal(b.Settings); !bytes.Equal(x, y) || a.Config != b.Config {
-		add("config.changed", object{"ajustes": b.Settings, "error": b.Config})
+		add("config.changed", object{"settings": b.Settings, "error": b.Config})
 	}
 	return r
 }
@@ -195,7 +196,7 @@ func differences(a, b *daemon.Snapshot) (r []event) {
 func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 	ctx, cuts := context.WithCancel(r.Context())
 	defer cuts()
-	if token := r.Header.Get(HeaderSession); token != "" && p.l.de(r) == person {
+	if token := sessionOf(r); token != "" && p.l.de(r) == person {
 		c, forget := p.l.onLeave(token)
 		defer forget()
 		go func() {
@@ -208,13 +209,17 @@ func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &connection{ch: make(chan event, 256), cuts: cuts, ctx: ctx, goOn: map[string]context.CancelFunc{}}
 	id := rand.Text()
-	hello, _ := json.Marshal(object{"conexion": id})
+	hello, _ := json.Marshal(object{"connection": id})
 	c.ch <- event{"hello", hello}
+	if r.Header.Get(oldSession) != "" { // that page reloads itself on seeing another version
+		again, _ := json.Marshal(object{"version": version.Full()})
+		c.ch <- event{"estado", again}
+	}
 	v, _ := json.Marshal(p.v.snapshot())
 	c.ch <- event{"link.update", v}
 	p.inV.mu.Lock()
 	if p.inV.datum != nil {
-		c.ch <- event{"estado", p.inV.datum}
+		c.ch <- event{"state", p.inV.datum}
 	}
 	p.inV.cs[id] = c
 	p.inV.mu.Unlock()
@@ -240,7 +245,7 @@ func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-time.After(heartbeat):
-			if !write(": sigo\n\n") {
+			if !write(": still here\n\n") {
 				return
 			}
 		}
@@ -249,18 +254,18 @@ func (p *panel) events(w http.ResponseWriter, r *http.Request) {
 
 // chunk is what is new in a live output.
 type chunk struct {
-	N        string `json:"n"`                 // the name the page gave it
-	TextLine string `json:"texto,omitempty"`   // whole lines
-	Rest     string `json:"resto"`             // the last one, unfinished: it replaces the previous one
-	Lines    int    `json:"lineas,omitempty"`  // how many there are in Text
-	Skips    int    `json:"salta,omitempty"`   // lines that are not sent: they go too fast
-	Ends     bool   `json:"termina,omitempty"` // there is no more
-	Fails    bool   `json:"falla,omitempty"`   // it was cut off: it has to be asked for again
+	N        string `json:"n"`               // the name the page gave it
+	TextLine string `json:"text,omitempty"`  // whole lines
+	Rest     string `json:"rest"`            // the last one, unfinished: it replaces the previous one
+	Lines    int    `json:"lines,omitempty"` // how many there are in Text
+	Skips    int    `json:"skips,omitempty"` // lines that are not sent: they go too fast
+	Ends     bool   `json:"ends,omitempty"`  // there is no more
+	Fails    bool   `json:"fails,omitempty"` // it was cut off: it has to be asked for again
 }
 
 func (p *panel) connection(w http.ResponseWriter, r *http.Request) *connection {
 	p.inV.mu.Lock()
-	c := p.inV.cs[r.PathValue("conexion")]
+	c := p.inV.cs[r.PathValue("connection")]
 	p.inV.mu.Unlock()
 	if c == nil {
 		failWith(w, http.StatusNotFound, daemon.NotThere, "that connection is no longer open")
@@ -272,9 +277,9 @@ func (p *panel) connection(w http.ResponseWriter, r *http.Request) *connection {
 func (p *panel) follow(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		N     string
-		Peer  string `json:"equipo"`
+		Peer  string `json:"peer"`
 		ID    int
-		Since int64 `json:"desde"`
+		Since int64 `json:"since"`
 	}
 	c := p.connection(w, r)
 	if c == nil || !read(w, r, &q) {
@@ -286,7 +291,7 @@ func (p *panel) follow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cuts := context.WithCancel(c.ctx)
-	_, f, err := p.d.QueryPeer(ctx, k, daemon.Query{What: "seguir", ID: q.ID, Since: q.Since})
+	_, f, err := p.d.QueryPeer(ctx, k, daemon.Query{What: "follow", ID: q.ID, Since: q.Since})
 	if err != nil {
 		cuts()
 		fails(w, err)

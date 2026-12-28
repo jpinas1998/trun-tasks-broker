@@ -14,10 +14,10 @@ import (
 // Cleanup is how many days a machine keeps and, if it has been asked to keep fewer and nobody
 // has confirmed it, how much would be deleted (0004, R-25).
 type Cleanup struct {
-	Uses    [2]int  `json:"usa"` // outputs and copies
-	Asks    *[2]int `json:"pide,omitempty"`
-	Outputs int     `json:"salidas,omitempty"` // the ones that would be deleted
-	Copies  int     `json:"copias,omitempty"`
+	Uses    [2]int  `json:"uses"` // outputs and copies
+	Asks    *[2]int `json:"asks,omitempty"`
+	Outputs int     `json:"outputs,omitempty"` // the ones that would be deleted
+	Copies  int     `json:"copies,omitempty"`
 }
 
 var ofCleanup = [2]string{config.SettingOutputs, config.SettingCopies}
@@ -27,7 +27,7 @@ func asSettings(days [2]int) map[string]string {
 	return map[string]string{ofCleanup[0]: itoa(days[0]), ofCleanup[1]: itoa(days[1])}
 }
 
-func daysPath() string { return config.Path("limpieza.json") }
+func daysPath() string { return config.Path("cleanup.json") }
 
 // readDays are the days it was cleaning with. A machine that has not stored anything yet starts
 // with the ones it has set.

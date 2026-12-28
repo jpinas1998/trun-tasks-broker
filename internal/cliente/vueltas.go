@@ -74,14 +74,14 @@ func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 			e.s.Notice("DAEMON_UNAVAILABLE", m.Error)
 			return e.noDaemon(), true
 		}
-		e.stage("espera", daemon.Msg{}, waits, "")
+		e.stage("wait", daemon.Msg{}, waits, "")
 		if m.T == "none" {
 			return e.noRoom(c, m), true
 		}
 		e.notHere = m.NotHere != ""
-		e.stage("dado", m, 0, strings.TrimSuffix(m.Reason+"; "+m.Before, "; "))
+		e.stage("given", m, 0, strings.TrimSuffix(m.Reason+"; "+m.Before, "; "))
 		if m.Notice != "" {
-			e.s.phase("aviso", fields{"id": m.ID, "detalle": m.Notice}, "⚠ %s", m.Notice)
+			e.s.phase("notice", fields{"id": m.ID, "detail": m.Notice}, "⚠ %s", m.Notice)
 		}
 		if !m.Away {
 			return e.here(c, ch, m, waits), true
@@ -120,10 +120,10 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			if len(m.Running) > 0 {
 				runningJobs = "running: " + strings.Join(m.Running, ", ")
 			}
-			e.s.phase("cola", fields{"id": m.ID, "posicion": m.Position, "motivo": m.Reason, "en_curso": m.Running, "cpu": int(m.CPU)},
+			e.s.phase("queue", fields{"id": m.ID, "position": m.Position, "reason": m.Reason, "running": m.Running, "cpu": int(m.CPU)},
 				"⏳ #%d queued, position %d · %s · %s · CPU %.0f %%", m.ID, m.Position, m.Reason, runningJobs, m.CPU)
 		case "cancel":
-			return m, finished, e.giveUp(c, "cancelado", exitCancelled)
+			return m, finished, e.giveUp(c, "cancelled", exitCancelled)
 		case "error":
 			return m, broken, 0
 		}
@@ -138,11 +138,11 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			if p := e.earlier; p != nil { // there is no time to check it: the one there counts (R-29)
 				return m, finished, e.unchecked(c, "there was no waiting time left to repeat it here")
 			}
-			_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: ExitRetry})
+			_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: ExitRetry})
 			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d is still queued after %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
 			return m, finished, ExitRetry
 		case s := <-e.signalsOf:
-			return m, finished, e.giveUp(c, "cancelado", 128+int(s.(syscall.Signal)))
+			return m, finished, e.giveUp(c, "cancelled", 128+int(s.(syscall.Signal)))
 		}
 	}
 }
@@ -154,9 +154,9 @@ func (e *execution) giveUp(c *Connection, state string, code int) int {
 	if e.earlier != nil {
 		e.earlier.collected.Discard()
 		e.earlier.output.show()
-		e.s.phase("aviso", fields{"id": e.id, "comprobado": false}, "  what is above comes from %s and was never checked here", e.earlier.adm.Machine)
+		e.s.phase("notice", fields{"id": e.id, "checked": false}, "  what is above comes from %s and was never checked here", e.earlier.adm.Machine)
 	}
-	e.s.phase("resultado", fields{"id": e.id, "estado": state, "exit_code": code}, "■ #%d %s in the queue", e.id, text.State(state))
+	e.s.phase("result", fields{"id": e.id, "state": state, "exit_code": code}, "■ #%d %s in the queue", e.id, text.State(state))
 	return code
 }
 
@@ -174,23 +174,23 @@ func (e *execution) canRepeat() bool {
 // it leaves in e.ped how a turn has to be asked for again.
 func (e *execution) afterAway(p *round) bool {
 	m := p.adm
-	e.stage("copia", m, time.Duration(p.rem.SyncMS)*time.Millisecond, "")
+	e.stage("copy", m, time.Duration(p.rem.SyncMS)*time.Millisecond, "")
 	if p.rem.DepsMS > 0 {
-		e.stage("dependencias", m, time.Duration(p.rem.DepsMS)*time.Millisecond, "")
+		e.stage("dependencies", m, time.Duration(p.rem.DepsMS)*time.Millisecond, "")
 	}
-	if p.err != nil || p.data || p.state == "cancelado" {
+	if p.err != nil || p.data || p.state == "cancelled" {
 		p.collected.Discard()
 	}
 	var here remote.ErrHere
 	switch {
-	case p.state == "cancelado" || p.state == "timeout":
+	case p.state == "cancelled" || p.state == "timeout":
 		if p.output.show(); p.collected.Error == nil {
 			_ = p.collected.Put()
 		}
 		return true
 	case p.data:
 		e.ped.Here = "it receives data on standard input"
-		e.s.phase("aviso", fields{"id": m.ID, "detalle": e.ped.Here}, "↩ #%d %s: it runs here", m.ID, e.ped.Here)
+		e.s.phase("notice", fields{"id": m.ID, "detail": e.ped.Here}, "↩ #%d %s: it runs here", m.ID, e.ped.Here)
 		return false
 	case errors.As(p.err, &here):
 		return e.noCopy(p, here.Error(), true)
@@ -208,7 +208,7 @@ func (e *execution) afterAway(p *round) bool {
 		e.note(daemon.Learned{Peer: m.Key, DidInstall: true})
 	}
 	p.res, p.fingerprint = e.parse(p.adm.ID)
-	e.stage("ejecucion", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
+	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	doubt := e.doubt(p)
 	holds := doubt == "" || !e.canRepeat() // if it is going to be repeated, nothing is put in the project
 	if !e.putInto(p, holds) {
@@ -224,7 +224,7 @@ func (e *execution) afterAway(p *round) bool {
 		return true
 	}
 	e.earlier, e.ped.Recheck, e.repeatedFrom = p, true, m.Machine
-	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": doubt, "repite": true}, "⟲ #%d %s: it is repeated here, and the result here counts", m.ID, doubt)
+	e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "detail": doubt, "repeats": true}, "⟲ #%d %s: it is repeated here, and the result here counts", m.ID, doubt)
 	return false
 }
 
@@ -244,7 +244,7 @@ func (e *execution) putInto(p *round, ya bool) bool {
 		e.ped.Here = "the files it left could not be written here, from " + p.adm.Machine
 		return false
 	}
-	p.code, p.state = max(1, p.code), "fallido"
+	p.code, p.state = max(1, p.code), "failed"
 	return true
 }
 
@@ -263,7 +263,7 @@ func (e *execution) doubt(p *round) string {
 	}
 	firstRun, r, where := trial(p), p.res, p.adm.Machine
 	switch {
-	case p.state == "fallido" && !firstRun.Past:
+	case p.state == "failed" && !firstRun.Past:
 		return "it failed on " + where + ", where it had never passed"
 	case p.state != "ok":
 		return ""
@@ -283,17 +283,17 @@ func (e *execution) doubt(p *round) string {
 func (e *execution) cutOff(p *round) bool {
 	m := p.adm
 	e.relaunchedFrom = m.Machine
-	e.stage("corte", m, time.Since(p.began), "")
+	e.stage("cut", m, time.Since(p.began), "")
 	runs := p.output // what was seen no longer counts
 	switch {
 	case !e.repeats && p.startMark:
 		p.output.show()
-		p.code, p.state = ExitCut, "cortado"
+		p.code, p.state = ExitCut, "cut_off"
 		e.s.Error("LINK_LOST", fmt.Sprintf("the connection with %s was cut off halfway through #%d, and it is not known whether it finished: a script is not repeated on its own", m.Machine, m.ID))
 		return true
 	case e.cuttings > 0 && (e.o.Host != "" || e.ped.Forbid):
 		p.output.show()
-		p.code, p.state = ExitCut, "cortado"
+		p.code, p.state = ExitCut, "cut_off"
 		e.s.Error("LINK_LOST", fmt.Sprintf("the connection has been cut off twice, the last time with %s", m.Machine))
 		return true
 	case e.cuttings > 0:
@@ -306,7 +306,7 @@ func (e *execution) cutOff(p *round) bool {
 	if runs == nil {
 		what += "; what is above no longer counts"
 	}
-	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": "the connection was cut off", "relanza": true}, "⟲ #%d the connection with %s was cut off: %s", m.ID, m.Machine, what)
+	e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "detail": "the connection was cut off", "relaunches": true}, "⟲ #%d the connection with %s was cut off: %s", m.ID, m.Machine, what)
 	return false
 }
 
@@ -315,9 +315,9 @@ func (e *execution) cutOff(p *round) bool {
 func (e *execution) noCopy(p *round, detail string, here bool) bool {
 	m := p.adm
 	e.s.Notice("SYNC_FAILED", fmt.Sprintf("the project could not be copied to %s: %s", m.Machine, detail))
-	e.stage("copia", m, time.Since(p.began), "it failed: "+detail)
+	e.stage("copy", m, time.Since(p.began), "it failed: "+detail)
 	if here && (e.o.Host != "" || e.ped.Forbid) {
-		p.code, p.state = 1, "fallido"
+		p.code, p.state = 1, "failed"
 		return true
 	}
 	if here {
@@ -346,7 +346,7 @@ func (e *execution) missing(p *round) {
 		says = ": " + e.censor.Redact(u)
 	}
 	e.s.Notice(code, m.Machine+": "+reason+says)
-	e.stage("falta", m, time.Since(p.began), reason)
+	e.stage("missing", m, time.Since(p.began), reason)
 	e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.rem.Missing, Lock: e.ped.Lock}})
 	e.avoid(m.Key, reason)
 	e.ped.WasMissing = true
@@ -373,7 +373,7 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 	if p := e.pending; p != nil && m.Code == plan.NoOther { // what failed there counts (R-7)
 		p.output.show()
 		os.Stderr.Write(p.rem.Output)
-		p.code, p.state = max(1, p.rem.Code), "fallido"
+		p.code, p.state = max(1, p.rem.Code), "failed"
 		e.remark("It failed on %s, and there is no other machine left to try: %s.", p.adm.Machine, m.Reason)
 		return e.finish(c, p)
 	}
@@ -384,7 +384,7 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 			why, code = plan.NoFallback, ExitRetry
 		}
 	}
-	_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: code})
+	_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: code})
 	e.s.Error(why, fmt.Sprintf("#%d could not run: %s", e.id, m.Reason))
 	return code
 }
@@ -403,7 +403,7 @@ func (e *execution) unchecked(c *Connection, why string) int {
 // came out on another.
 func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) int {
 	if !exists(e.argv[0], e.vars) {
-		_ = c.Send(daemon.Msg{T: "done", State: "fallido", Exit: ExitNotFound})
+		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound})
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
 		}
@@ -418,7 +418,7 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 		}
 	}
 	p := e.runHere(c, ch, m, waits)
-	e.stage("ejecucion", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
+	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	if v := e.earlier; v != nil {
 		e.compare(v, p, equal)
 	}
@@ -446,7 +446,7 @@ func (p *round) show() {
 // (R-20 and R-27). The one here always counts.
 func (e *execution) compare(there, here *round, equal bool) {
 	where := there.adm.Machine
-	if here.state == "cancelado" {
+	if here.state == "cancelled" {
 		there.output.show()
 		e.remark("What came from %s was never checked here.", where)
 		return
@@ -613,7 +613,7 @@ func (p *round) note(end daemon.Msg) {
 func (e *execution) doneCh(p *round) *history.Job {
 	m := p.adm
 	for _, n := range e.remarks {
-		e.stage("nota", daemon.Msg{}, 0, n)
+		e.stage("note", daemon.Msg{}, 0, n)
 	}
 	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores,
 		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.rem.SyncMS, DepsMS: p.rem.DepsMS, SnapshotID: p.commit, LocalFallback: e.fallback,
@@ -623,7 +623,7 @@ func (e *execution) doneCh(p *round) *history.Job {
 // remarksFromAway tells what has to be known about a result that comes from another machine.
 func (e *execution) remarksFromAway(p *round) {
 	where := p.adm.Machine
-	if p.rem.Stage != "" || p.state == "cortado" {
+	if p.rem.Stage != "" || p.state == "cut_off" {
 		return
 	}
 	if n := p.leftBehind(e, e.blindly); len(n) > 0 {
@@ -638,7 +638,7 @@ func (e *execution) remarksFromAway(p *round) {
 	if p.collected.Guest != "" {
 		e.s.Notice("FOREIGN_BINARIES", fmt.Sprintf("what came back from %s has programs of another system, such as %s", where, p.collected.Guest))
 	}
-	if p.state != "fallido" {
+	if p.state != "failed" {
 		return
 	}
 	if env := e.origin.Secrets(context.Background()); len(env) > 0 {

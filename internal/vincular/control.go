@@ -18,28 +18,28 @@ import (
 type Msj struct {
 	T         string           `json:"t"`
 	Doc       *group.Doc       `json:"doc,omitempty"`
-	Rejection *group.Rejection `json:"rechazo,omitempty"`
-	Card      string           `json:"ficha,omitempty"` // to recognise the connection the other one dials
+	Rejection *group.Rejection `json:"rejection,omitempty"`
+	Card      string           `json:"card,omitempty"` // to recognise the connection the other one dials
 	Version   string           `json:"version,omitempty"`
 	Local     *network.Local   `json:"local,omitempty"`
 	N         int64            `json:"n,omitempty"`
-	Kind      string           `json:"tipo,omitempty"`
-	Body      json.RawMessage  `json:"cuerpo,omitempty"`
-	Present   *Introduction    `json:"presente,omitempty"`
-	Name      string           `json:"nombre,omitempty"`
-	Reason    string           `json:"motivo,omitempty"`
+	Kind      string           `json:"kind,omitempty"`
+	Body      json.RawMessage  `json:"body,omitempty"`
+	Present   *Introduction    `json:"introduction,omitempty"`
+	Name      string           `json:"name,omitempty"`
+	Reason    string           `json:"reason,omitempty"`
 }
 
 // Header says what a connection between machines of the group is opened for.
 type Header struct {
-	Kind string          `json:"tipo"`
-	Card string          `json:"ficha,omitempty"`
-	Body json.RawMessage `json:"cuerpo,omitempty"`
+	Kind string          `json:"kind"`
+	Card string          `json:"card,omitempty"`
+	Body json.RawMessage `json:"body,omitempty"`
 }
 
 const (
 	controlKind = "control"
-	inverseKind = "inversa"
+	inverseKind = "inverse"
 )
 
 // control is the open connection with a machine of the group.
@@ -57,14 +57,14 @@ type control struct {
 
 // Situation is how the connection with a machine of the group is.
 type Situation struct {
-	Connected bool          `json:"conectado"`
-	Network   string        `json:"red,omitempty"`
-	Latency   time.Duration `json:"latencia,omitempty"`
+	Connected bool          `json:"connected"`
+	Network   string        `json:"network,omitempty"`
+	Latency   time.Duration `json:"latency,omitempty"`
 	Version   string        `json:"version,omitempty"`
-	SameWifi  bool          `json:"misma_wifi,omitempty"`
-	Direct    bool          `json:"directo,omitempty"`   // Tailscale va directo
-	Repeater  string        `json:"repetidor,omitempty"` // or over the internet, through this one
-	Guest     bool          `json:"ajeno,omitempty"`     // it answers, but does not know that this one belongs to its group
+	SameWifi  bool          `json:"same_wifi,omitempty"`
+	Direct    bool          `json:"direct,omitempty"` // Tailscale va directo
+	Repeater  string        `json:"relay,omitempty"`  // or over the internet, through this one
+	Guest     bool          `json:"guest,omitempty"`  // it answers, but does not know that this one belongs to its group
 }
 
 func (g *Manager) Situation(key string) Situation {
@@ -189,7 +189,7 @@ func (g *Manager) arrives(e *channel.Conn) {
 		g.mu.Unlock()
 		if ok && e.Send(bye) == nil {
 			var m Msj
-			if e.Receive(&m, 5*time.Second) == nil && m.T == "enterado" && r.Reason == group.Output {
+			if e.Receive(&m, 5*time.Second) == nil && m.T == "understood" && r.Reason == group.Output {
 				g.dismissedPeer(e.Key)
 			}
 		}
@@ -233,7 +233,7 @@ func (g *Manager) note(e *channel.Conn) bool {
 
 // removal is what is sent to one that no longer belongs.
 func (g *Manager) removal(r group.Rejection) *Msj {
-	m := &Msj{T: "baja", Rejection: &r}
+	m := &Msj{T: "removal", Rejection: &r}
 	if r.Reason == group.Output {
 		m.Doc = g.m.Last
 	}
@@ -310,11 +310,11 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 		doc := g.m.Doc.Clone()
 		g.mu.Unlock()
 		entered = true
-		g.Log("connected with %s over %s", e.Key, network.Label(e.Network))
+		g.Log("connected with %s over %s", e.Key, e.Network)
 		if !dialedMe && e.Send(g.heartbeat(c)) != nil {
 			return false
 		}
-		if e.Send(Msj{T: "grupo", Doc: doc}) != nil {
+		if e.Send(Msj{T: "group", Doc: doc}) != nil {
 			return false
 		}
 		go func() {
@@ -339,9 +339,9 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 		if err := e.Receive(&m, channel.Silence); err != nil {
 			return
 		}
-		if m.T == "baja" {
+		if m.T == "removal" {
 			if m.Rejection != nil {
-				_ = e.Send(Msj{T: "enterado"})
+				_ = e.Send(Msj{T: "understood"})
 				g.rejected(e.Key, *m.Rejection, m.Doc)
 			}
 			return
@@ -356,38 +356,38 @@ func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
 		goOn := g.goOn(c)
 		g.mu.Unlock()
 		if !goOn {
-			if m.T == "enterado" {
+			if m.T == "understood" {
 				g.dismissedPeer(e.Key)
 				return
 			}
 			continue
 		}
 		switch m.T {
-		case "latido":
+		case "heartbeat":
 			g.mu.Lock()
 			c.version = m.Version
 			if m.Local != nil {
 				c.local = *m.Local
 			}
 			g.mu.Unlock()
-			_ = e.Send(Msj{T: "eco", N: m.N})
+			_ = e.Send(Msj{T: "echo", N: m.N})
 			if g.OnHeartbeat != nil && len(m.Body) > 0 {
 				g.OnHeartbeat(e.Key, m.Body)
 			}
-		case "eco":
+		case "echo":
 			g.mu.Lock()
 			if t, ok := c.sent[m.N]; ok {
 				c.latency = time.Since(t)
 				delete(c.sent, m.N)
 			}
 			g.mu.Unlock()
-		case "grupo":
+		case "group":
 			if m.Doc != nil {
 				g.merge(c, m.Doc.Clone())
 			}
-		case "marca":
+		case "dial":
 			go g.dialBack(e.Key, m.Card)
-		case "mensaje":
+		case "message":
 			if g.OnMessage != nil {
 				g.OnMessage(e.Key, m.Kind, m.Body)
 			}
@@ -407,7 +407,7 @@ func (g *Manager) heartbeat(c *control) Msj {
 	c.sent[c.n] = time.Now()
 	l := g.local
 	l.Addresses = nil
-	return Msj{T: "latido", N: c.n, Version: g.Version, Local: &l, Body: b}
+	return Msj{T: "heartbeat", N: c.n, Version: g.Version, Local: &l, Body: b}
 }
 
 // Beat sends the state to everyone now, without waiting for the next heartbeat.
@@ -435,7 +435,7 @@ func (g *Manager) Send(key, kind string, body any) error {
 	if c == nil {
 		return ErrOffline
 	}
-	return c.e.Send(Msj{T: "mensaje", Kind: kind, Body: b})
+	return c.e.Send(Msj{T: "message", Kind: kind, Body: b})
 }
 
 // ErrOffline: the machine is in the group, but does not answer now.
@@ -471,7 +471,7 @@ func (g *Manager) merge(c *control, own *group.Doc) {
 		}
 	})
 	if d := g.Doc(); goOn && !d.Same(own) {
-		_ = c.e.Send(Msj{T: "grupo", Doc: d})
+		_ = c.e.Send(Msj{T: "group", Doc: d})
 	}
 }
 
@@ -597,7 +597,7 @@ func (g *Manager) askMark(ctx context.Context, c *control) *channel.Conn {
 			return nil
 		}
 	}
-	if c.e.Send(Msj{T: "marca", Card: f}) != nil {
+	if c.e.Send(Msj{T: "dial", Card: f}) != nil {
 		return forget()
 	}
 	select {
@@ -677,7 +677,7 @@ func told(e *channel.Conn, m *Msj) bool {
 		if e.Receive(m, 5*time.Second) != nil {
 			return false
 		}
-		if m.T == "enterado" || m.T == "baja" { // "baja": it already knew they were not together
+		if m.T == "understood" || m.T == "removal" { // "removal": it already knew they were not together
 			return true
 		}
 	}

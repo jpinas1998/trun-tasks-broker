@@ -378,7 +378,7 @@ Ninguna: las dudas están en «Decisiones», para verlas juntas en el informe.
 - `internal/panel` es solo la puerta: `sesion.go` (quién entra), `api.go` y `equipos.go` (las rutas), `envivo.go` (los cambios, en una
   conexión por navegador). `daemon` no lo conoce: se engancha con `daemon.Panel`.
 - `internal/panel/web` son las pantallas, un módulo cada una sobre `base.js`, que pinta sin dependencias y nunca convierte un
-  texto en HTML. `trabajador.js` es la conexión que comparten las pestañas.
+  texto en HTML. `worker.js` es la conexión que comparten las pestañas.
 - `internal/config` traduce los errores del fichero a «línea 15: el valor de cpu_high no vale», sin repetir el valor, que podría ser un
   secreto, y guarda la última configuración válida.
 

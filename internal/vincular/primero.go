@@ -20,35 +20,35 @@ import (
 // Introduction is what a machine of your account says of itself on the first contact, before the
 // "yes".
 type Introduction struct {
-	Protocol int           `json:"protocolo"`
+	Protocol int           `json:"protocol"`
 	Version  string        `json:"version"`
-	Name     string        `json:"nombre"`
+	Name     string        `json:"name"`
 	Doc      *group.Doc    `json:"doc"`
 	Local    network.Local `json:"local"`
-	Closed   bool          `json:"cerrado,omitempty"`
+	Closed   bool          `json:"closed,omitempty"`
 }
 
 // Situation of a machine of the account (R-4).
 const (
 	InWifi      = "wifi"
 	InTailscale = "tailscale"
-	NoTrun      = "sin_trun"
-	Off         = "apagado"
-	Linked      = "vinculado"
-	NoReply     = "sin_respuesta"
+	NoTrun      = "no_trun"
+	Off         = "off"
+	Linked      = "linked"
+	NoReply     = "no_answer"
 	TooOld      = "version"
-	Closed      = "cerrado"
+	Closed      = "closed"
 )
 
 // Neighbour is a machine of your account that can be linked.
 type Neighbour struct {
 	ID           string   `json:"id"` // in Tailscale
-	Name         string   `json:"nombre"`
-	System       string   `json:"sistema"`
-	State        string   `json:"estado"`
-	Key          string   `json:"clave,omitempty"`
+	Name         string   `json:"name"`
+	System       string   `json:"system"`
+	State        string   `json:"state"`
+	Key          string   `json:"key,omitempty"`
 	Version      string   `json:"version,omitempty"`
-	WithNotice   []string `json:"con,omitempty"` // the ones it already has linked: they would join too
+	WithNotice   []string `json:"with,omitempty"` // the ones it already has linked: they would join too
 	introduction *Introduction
 	peerNode     network.PeerNode
 }
@@ -156,7 +156,7 @@ func (g *Manager) look(ctx context.Context, dir string) (*Introduction, string, 
 		return nil, "", err
 	}
 	defer e.Close()
-	if err := e.Send(Msj{T: "mirar"}); err != nil {
+	if err := e.Send(Msj{T: "look"}); err != nil {
 		return nil, "", err
 	}
 	var m Msj
@@ -208,7 +208,7 @@ func (g *Manager) previous(d *group.Doc, vs []Neighbour) (group.Previous, []stri
 		if v.Key == who {
 			r.SettingsOf = v.introduction.Name
 		}
-		n, p := group.Join(d, v.introduction.Doc, g.yo, v.Key, fmt.Sprint("previo", i), 0, who)
+		n, p := group.Join(d, v.introduction.Doc, g.yo, v.Key, fmt.Sprint("preview", i), 0, who)
 		d = n
 		r.Peers, order = p.Peers, p.Expected()
 		r.Away = append(r.Away, p.Away...)
@@ -226,25 +226,25 @@ func (g *Manager) previous(d *group.Doc, vs []Neighbour) (group.Previous, []stri
 
 // Phases each machine goes through when it is being linked.
 const (
-	PhaseConnecting = "conectando"
-	PhaseWaiting    = "espera" // somebody has to accept it there
-	PhaseLinking    = "vinculando"
-	PhaseTrying     = "probando"
-	PhaseDone       = "hecho"
-	PhaseFailed     = "fallo"
+	PhaseConnecting = "connecting"
+	PhaseWaiting    = "wait" // somebody has to accept it there
+	PhaseLinking    = "linking"
+	PhaseTrying     = "testing"
+	PhaseDone       = "done"
+	PhaseFailed     = "failure"
 )
 
 // Step is the progress of one machine.
 type Step struct {
 	ID        string `json:"id"`
-	Name      string `json:"nombre"`
-	Phase     string `json:"fase"`
-	Detail    string `json:"detalle,omitempty"` // why it failed and what to do
-	Network   string `json:"red,omitempty"`
+	Name      string `json:"name"`
+	Phase     string `json:"phase"`
+	Detail    string `json:"detail,omitempty"` // why it failed and what to do
+	Network   string `json:"network,omitempty"`
 	MS        int64  `json:"ms,omitempty"`
-	Notice    string `json:"aviso,omitempty"`
-	Key       string `json:"clave,omitempty"`
-	Different bool   `json:"distinta,omitempty"` // another version of trun
+	Notice    string `json:"notice,omitempty"`
+	Key       string `json:"key,omitempty"`
+	Different bool   `json:"different,omitempty"` // another version of trun
 }
 
 // Link links the chosen machines, each one on its own (R-11). It returns when all of them have
@@ -314,7 +314,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 		return g.tryIt(ctx, e.Key, p, progress)
 	}
 	pr := g.introduceItself()
-	if err := e.Send(Msj{T: "vincular", Present: pr}); err != nil {
+	if err := e.Send(Msj{T: "join", Present: pr}); err != nil {
 		return explain(ctx, err, v.Name)
 	}
 	end := make(chan struct{})
@@ -335,15 +335,15 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 			}
 		}
 		switch m.T {
-		case "sigo":
+		case "still_here":
 			if time.Now().After(limit) {
 				return fmt.Errorf("nobody has accepted it on %s: try again and accept it there", v.Name)
 			}
-		case "espera":
+		case "wait":
 			phase(PhaseWaiting)
 		case "no":
 			return errors.New(m.Reason)
-		case "acepto":
+		case "accept":
 			if m.Present == nil || m.Present.Doc == nil {
 				return errors.New("it answers something that cannot be understood")
 			}
@@ -380,7 +380,7 @@ func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step
 		g.save()
 		g.mu.Unlock()
 		var m Msj
-		err := e.Send(Msj{T: "hecho", Doc: joinedTo})
+		err := e.Send(Msj{T: "joined", Doc: joinedTo})
 		for err == nil && m.T != "ok" {
 			err = e.Receive(&m, channel.Silence)
 		}
@@ -482,7 +482,7 @@ func follow(e *channel.Conn, end chan struct{}) {
 		case <-end:
 			return
 		case <-t.C:
-			if e.Send(Msj{T: "sigo"}) != nil {
+			if e.Send(Msj{T: "still_here"}) != nil {
 				return
 			}
 		}
@@ -535,9 +535,9 @@ func (g *Manager) first(e *channel.Conn) {
 		return
 	}
 	switch {
-	case m.T == "mirar":
-		_ = e.Send(Msj{T: "soy", Present: g.introduceItself()})
-	case m.T == "vincular" && m.Present != nil && m.Present.Doc != nil:
+	case m.T == "look":
+		_ = e.Send(Msj{T: "introduction", Present: g.introduceItself()})
+	case m.T == "join" && m.Present != nil && m.Present.Doc != nil:
 		g.receiveLink(e, m.Present)
 	}
 }
@@ -575,12 +575,12 @@ func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 		return
 	}
 	defer func() { <-g.one }()
-	if e.Send(Msj{T: "acepto", Present: g.introduceItself()}) != nil {
+	if e.Send(Msj{T: "accept", Present: g.introduceItself()}) != nil {
 		return
 	}
 	var m Msj
 	limit := time.Now().Add(30 * time.Second)
-	for m.T != "hecho" {
+	for m.T != "joined" {
 		if e.Receive(&m, channel.Silence) != nil || time.Now().After(limit) {
 			return
 		}
@@ -623,7 +623,7 @@ func (g *Manager) query(e *channel.Conn, name string) bool {
 	}
 	defer takeOff()
 	g.warnChange()
-	if e.Send(Msj{T: "espera"}) != nil {
+	if e.Send(Msj{T: "wait"}) != nil {
 		return false
 	}
 	// In the meantime the other one sends signs of life: if it cancels, the question is

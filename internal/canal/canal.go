@@ -15,12 +15,17 @@ import (
 	"sync"
 	"time"
 
+	"trun/internal/legacy"
 	"trun/internal/red"
 )
 
 const (
-	protocol      = "trun/1"          // entre equipos vinculados
-	newProto      = "trun-vincular/1" // first contact: only over Tailscale and from the same account
+	protocol = "trun/2"      // between linked machines
+	newProto = "trun-link/2" // first contact: only over Tailscale and from the same account
+	// Those of the versions that spoke Spanish (RNF-18): they are answered with their words.
+	oldProtocol = "trun/1"
+	oldNewProto = "trun-vincular/1"
+
 	helloDeadline = 5 * time.Second
 
 	Heartbeat = 5 * time.Second  // RF-50
@@ -48,12 +53,14 @@ type Conn struct {
 	PeerNode  network.PeerNode // who it is according to Tailscale, on the first contact
 
 	OnClose func()
+	old     bool // the other one has a version that spoke Spanish
 	r       *bufio.Reader
 	mu      sync.Mutex
 }
 
-func newConn(c net.Conn, key string) *Conn {
-	return &Conn{Conn: c, Key: key, Network: network.Name(c.RemoteAddr().String()), r: bufio.NewReaderSize(c, 64<<10)}
+func newConn(c *tls.Conn, key string) *Conn {
+	p := c.ConnectionState().NegotiatedProtocol
+	return &Conn{Conn: c, Key: key, old: p == oldProtocol || p == oldNewProto, Network: network.Name(c.RemoteAddr().String()), r: bufio.NewReaderSize(c, 64<<10)}
 }
 
 func (e *Conn) Read(b []byte) (int, error) { return e.r.Read(b) }
@@ -70,6 +77,9 @@ func (e *Conn) Send(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
+	}
+	if e.old {
+		b = legacy.Old(b)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -90,6 +100,9 @@ func (e *Conn) Receive(v any, deadline time.Duration) error {
 		p, err := e.r.ReadSlice('\n')
 		l = append(l, p...)
 		if err == nil {
+			if e.old {
+				l = legacy.Modern(l)
+			}
 			return json.Unmarshal(l, v)
 		}
 		if !errors.Is(err, bufio.ErrBufferFull) {
@@ -106,17 +119,17 @@ func (id *Identity) config() *tls.Config {
 }
 
 // greet acts as the client. expected is the key the other one has to have; empty, whichever it
-// has (first contact, over Tailscale).
-func (id *Identity) greet(ctx context.Context, c net.Conn, expected, proto string) (*Conn, error) {
+// has (first contact, over Tailscale). Of protos, the other one takes the first it knows.
+func (id *Identity) greet(ctx context.Context, c net.Conn, expected string, protos ...string) (*Conn, error) {
 	cfg := id.config()
 	cfg.InsecureSkipVerify = true // there are no authorities: the key is compared, right below
-	cfg.NextProtos = []string{proto}
+	cfg.NextProtos = protos
 	key := ""
 	cfg.VerifyConnection = func(cs tls.ConnectionState) (err error) {
 		if key, err = keyOf(cs); err == nil && expected != "" && key != expected {
 			err = errors.New("another machine answers at its address, with another key")
 		}
-		if err == nil && cs.NegotiatedProtocol != proto {
+		if err == nil && !slices.Contains(protos, cs.NegotiatedProtocol) {
 			err = errors.New("what answers is not trun")
 		}
 		return err
@@ -135,7 +148,7 @@ func (id *Identity) MarkIt(ctx context.Context, dirs []string, key string) (*Con
 	var mu sync.Mutex
 	es := map[net.Conn]*Conn{}
 	c, _, err := network.MarkIt(ctx, dirs, func(ctx context.Context, c net.Conn) (net.Conn, error) {
-		e, err := id.greet(ctx, c, key, protocol)
+		e, err := id.greet(ctx, c, key, protocol, oldProtocol)
 		if err != nil {
 			return nil, err
 		}
@@ -161,7 +174,7 @@ func (id *Identity) DialNew(ctx context.Context, dir string) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	e, err := id.greet(ctx, c, "", newProto)
+	e, err := id.greet(ctx, c, "", newProto, oldNewProto)
 	if err != nil {
 		c.Close()
 		var deadline net.Error
@@ -276,9 +289,12 @@ func (s *Server) receive(c net.Conn) {
 	cfg.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
 		x := cfg.Clone()
 		x.GetConfigForClient = nil
+		offers := func(ps ...string) bool {
+			return slices.ContainsFunc(ps, func(p string) bool { return slices.Contains(h.SupportedProtos, p) })
+		}
 		switch {
-		case slices.Contains(h.SupportedProtos, protocol):
-			x.NextProtos = []string{protocol}
+		case offers(protocol, oldProtocol):
+			x.NextProtos = []string{protocol, oldProtocol}
 			x.VerifyConnection = func(cs tls.ConnectionState) error {
 				k, err := keyOf(cs)
 				if err != nil {
@@ -289,12 +305,12 @@ func (s *Server) receive(c net.Conn) {
 				}
 				return nil
 			}
-		case slices.Contains(h.SupportedProtos, newProto) && network.OfTailscale(remoteOne):
+		case offers(newProto, oldNewProto) && network.OfTailscale(remoteOne):
 			n, err := s.Who(h.Context(), remoteOne)
 			if err != nil {
 				return nil, err
 			}
-			x.NextProtos = []string{newProto}
+			x.NextProtos = []string{newProto, oldNewProto}
 			x.VerifyConnection = func(cs tls.ConnectionState) (err error) {
 				e.Key, err = keyOf(cs)
 				e.New, e.PeerNode = true, n

@@ -108,10 +108,16 @@ func createConfig() (string, error) {
 }
 
 // NoService allows trying setup without registering anything in the system.
-const NoService = "TRUN_SIN_SERVICIO"
+const (
+	NoService    = "TRUN_NO_SERVICE"
+	oldNoService = "TRUN_SIN_SERVICIO" // its name before RNF-18
+)
+
+// WithoutService says whether nothing has to be registered.
+func WithoutService() bool { return os.Getenv(NoService) != "" || os.Getenv(oldNoService) != "" }
 
 func service(exe string) (string, error) {
-	if os.Getenv(NoService) != "" {
+	if WithoutService() {
 		return "skipped", nil
 	}
 	path := client.ServicePath()
@@ -207,8 +213,8 @@ func claudeFolders(env []string, someOne bool) (r []string) {
 
 func init() {
 	daemon.Installation = func(env []string) (startup, noSession string, c daemon.Claude) {
-		if _, err := os.Stat(client.ServicePath()); err == nil && os.Getenv(NoService) == "" {
-			startup = "solo"
+		if _, err := os.Stat(client.ServicePath()); err == nil && !WithoutService() {
+			startup = "auto"
 		}
 		for _, d := range claudeFolders(env, false) {
 			c.Folders++

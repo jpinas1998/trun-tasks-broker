@@ -136,11 +136,11 @@ func freshHome(t *testing.T, names ...string) *homeDir {
 		e.wifi = &step{a: fmt.Sprintf("[::1]:%d", e.port)}
 		e.wifi.open(t)
 		t.Cleanup(e.wifi.cut)
-		b, _ := json.Marshal(map[string]any{"direcciones": []string{e.wifi.dir}, "rangos": []string{"::1/128"}, "router": "aa:bb"})
-		e.write(filepath.Join(e.ts, "red.json"), string(b))
-		e.write(filepath.Join(e.ts, "tailscale"), "#!/bin/sh\ncase $1 in status) cat "+e.ts+"/estado;; whois) cat "+e.ts+"/who;; esac\n")
+		b, _ := json.Marshal(map[string]any{"addresses": []string{e.wifi.dir}, "ranges": []string{"::1/128"}, "router": "aa:bb"})
+		e.write(filepath.Join(e.ts, "network.json"), string(b))
+		e.write(filepath.Join(e.ts, "tailscale"), "#!/bin/sh\ncase $1 in status) cat "+e.ts+"/state;; whois) cat "+e.ts+"/who;; esac\n")
 		e.write(filepath.Join(e.ts, "who"), `{"Node":{"StableID":"x","Name":"someone.x.","User":1},"UserProfile":{"ID":1}}`)
-		e.env = append(e.env, "TRUN_TAILSCALE="+filepath.Join(e.ts, "tailscale"), "TRUN_RED_PRUEBA="+filepath.Join(e.ts, "red.json"), "TRUN_SIN_SERVICIO=1")
+		e.env = append(e.env, "TRUN_TAILSCALE="+filepath.Join(e.ts, "tailscale"), "TRUN_TEST_NETWORK="+filepath.Join(e.ts, "network.json"), "TRUN_NO_SERVICE=1")
 		c.eq[n] = e
 	}
 	peerNode := func(n string) map[string]any {
@@ -154,28 +154,28 @@ func freshHome(t *testing.T, names ...string) *homeDir {
 			}
 		}
 		b, _ := json.Marshal(map[string]any{"BackendState": "Running", "Self": peerNode(n), "Peer": others})
-		c.eq[n].write(filepath.Join(c.eq[n].ts, "estado"), string(b))
+		c.eq[n].write(filepath.Join(c.eq[n].ts, "state"), string(b))
 	}
 	return c
 }
 
 type machine struct {
-	Use     bool   `json:"usar"`
-	State   string `json:"estado"`
-	Network string `json:"red"`
+	Use     bool   `json:"use"`
+	State   string `json:"state"`
+	Network string `json:"network"`
 	Version string
-	Key     string `json:"clave"`
-	Name    string `json:"nombre"`
-	Notice  string `json:"aviso"`
-	Yo      bool
-	Since   int64 `json:"desde"`
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Notice  string `json:"notice"`
+	Yo      bool   `json:"self"`
+	Since   int64  `json:"since"`
 }
 
 func (e *pc) machines() (ms []machine) {
 	e.t.Helper()
 	r := e.trun("status", "--json")
 	var x struct {
-		Machines []machine `json:"maquinas"`
+		Machines []machine `json:"machines"`
 	}
 	if err := json.Unmarshal([]byte(r.out), &x); err != nil {
 		e.t.Fatalf("status of %s: %v\n%s%s", e.name, err, r.out, r.err)
@@ -327,7 +327,7 @@ func TestVincular(t *testing.T) {
 		e.until(e.name+" sees them all over the Wi-Fi", 10*time.Second, func() bool {
 			ms := e.machines()
 			for _, m := range ms {
-				if !m.Yo && (m.State != "en_linea" || m.Network != "wifi local") {
+				if !m.Yo && (m.State != "online" || m.Network != "local Wi-Fi") {
 					return false
 				}
 			}
@@ -360,14 +360,14 @@ func TestSinWifi(t *testing.T) {
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	a.until("over the Wi-Fi", 5*time.Second, func() bool { return a.relaunched("b").Network == "wifi local" })
+	a.until("over the Wi-Fi", 5*time.Second, func() bool { return a.relaunched("b").Network == "local Wi-Fi" })
 	a.wifi.cut()
 	b.wifi.cut()
-	a.until("it moves to Tailscale", 10*time.Second, func() bool { m := a.relaunched("b"); return m.Network == "Tailscale" && m.State == "en_linea" })
+	a.until("it moves to Tailscale", 10*time.Second, func() bool { m := a.relaunched("b"); return m.Network == "Tailscale" && m.State == "online" })
 	contains(t, a.trun("status").out, "Tailscale, ", "same Wi-Fi and it still goes over Tailscale")
 	contains(t, a.trun("doctor").out, "Tailscale, ")
 	b.wifi.open(t)
-	d := a.until("back to the Wi-Fi", 40*time.Second, func() bool { return a.relaunched("b").Network == "wifi local" })
+	d := a.until("back to the Wi-Fi", 40*time.Second, func() bool { return a.relaunched("b").Network == "local Wi-Fi" })
 	t.Logf("back on the Wi-Fi in %s", d)
 }
 
@@ -377,13 +377,13 @@ func TestSinLuz(t *testing.T) {
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	a.until("connected", 5*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
+	a.until("connected", 5*time.Second, func() bool { return a.relaunched("b").State == "online" })
 	pid := regexp.MustCompile(`"pid": (\d+)`).FindStringSubmatch(b.trun("status", "--json").out)[1]
 	exec.Command("kill", "-STOP", pid).Run()
-	d := a.until("it is noticed", 20*time.Second, func() bool { m := a.relaunched("b"); return m.State == "caida" && m.Since > 0 })
+	d := a.until("it is noticed", 20*time.Second, func() bool { m := a.relaunched("b"); return m.State == "down" && m.Since > 0 })
 	contains(t, a.trun("status").out, "offline since ")
 	exec.Command("kill", "-CONT", pid).Run()
-	a.until("it comes back on its own", 15*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
+	a.until("it comes back on its own", 15*time.Second, func() bool { return a.relaunched("b").State == "online" })
 	if d < 10*time.Second {
 		t.Errorf("it was given up in %s: too soon", d)
 	}
@@ -464,7 +464,7 @@ func TestActualizar(t *testing.T) {
 	a.version("200")
 	b.version("100")
 	contains(t, c.linkTo("a", "b"), "do not have the same version")
-	a.until("it is said", 5*time.Second, func() bool { return a.relaunched("b").State == "otra_version" })
+	a.until("it is said", 5*time.Second, func() bool { return a.relaunched("b").State == "other_version" })
 	contains(t, a.trun("status").out, "another version of trun")
 	contains(t, a.trun("doctor").out, "VERSION_MISMATCH")
 	long := b.cmd("--cores", "1", "sh", "-c", "sleep 4; exit 9")
@@ -478,10 +478,10 @@ func TestActualizar(t *testing.T) {
 	if long.ProcessState.ExitCode() != 9 {
 		t.Errorf("what was running ended with %d", long.ProcessState.ExitCode())
 	}
-	if v := strings.TrimSpace(b.trun("--version", "--completa").out); !strings.HasSuffix(v, "+200") {
+	if v := strings.TrimSpace(b.trun("--version", "--full").out); !strings.HasSuffix(v, "+200") {
 		t.Errorf("b has %s", v)
 	}
-	if a.relaunched("b").State != "en_linea" || a.ve() != "a b" {
+	if a.relaunched("b").State != "online" || a.ve() != "a b" {
 		t.Errorf("%+v", a.machines())
 	}
 }

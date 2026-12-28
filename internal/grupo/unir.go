@@ -11,12 +11,12 @@ type Factory map[string]string
 
 // Previous is what is shown before the "yes" (R-9).
 type Previous struct {
-	Peers      []string          `json:"equipos"`         // all of them, in the order they will be in
-	Joining    []string          `json:"entran"`          // the ones whose settings change
-	Away       []string          `json:"fuera,omitempty"` // the ones one side unlinked and the other still had: they do not join
-	SettingsOf string            `json:"ajustes_de"`      // whose the ones that stay are
+	Peers      []string          `json:"peers"`          // all of them, in the order they will be in
+	Joining    []string          `json:"joining"`        // the ones whose settings change
+	Away       []string          `json:"away,omitempty"` // the ones one side unlinked and the other still had: they do not join
+	SettingsOf string            `json:"settings_from"`  // whose the ones that stay are
 	keys       []string          // those of Peers
-	Changes    map[string]string `json:"cambios,omitempty"` // repeated name → the one it will have
+	Changes    map[string]string `json:"changes,omitempty"` // repeated name → the one it will have
 }
 
 // changed: someone touched the order, the mode or a setting.

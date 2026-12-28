@@ -23,7 +23,7 @@ func TestDe(t *testing.T) {
 	os.Mkdir(filepath.Join(d, "loose"), 0o755)
 
 	a, b := De(filepath.Join(api, "src", "x")), De(filepath.Join(d, "api-login"))
-	if a != (Repo{filepath.Join(api, ".git"), api, "api", "principal"}) {
+	if a != (Repo{filepath.Join(api, ".git"), api, "api", "main"}) {
 		t.Errorf("%+v", a)
 	}
 	if b != (Repo{a.Common, filepath.Join(d, "api-login"), "api", "api-login"}) {

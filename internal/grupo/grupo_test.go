@@ -341,63 +341,63 @@ func TestColores(t *testing.T) {
 func TestConfirmar(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
-	si := func(k string) bool { return r.d[k].Confirmed(k, "dias") == r.d[k].Settings["dias"].V }
-	r.d["a"].Adjust("a", "dias", "3")
-	r.d["a"].Confirm("a", map[string]string{"dias": "5"})
+	si := func(k string) bool { return r.d[k].Confirmed(k, "days") == r.d[k].Settings["days"].V }
+	r.d["a"].Adjust("a", "days", "3")
+	r.d["a"].Confirm("a", map[string]string{"days": "5"})
 	if si("a") {
 		t.Error("it confirms another value")
 	}
-	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
+	r.d["a"].Confirm("a", map[string]string{"days": "3"})
 	r.speaks()
 	if !si("a") || !si("b") {
 		t.Errorf("a %v, b %v", si("a"), si("b"))
 	}
 	r.linkTo("c", "a")
 	r.speaks()
-	if r.d["c"].Settings["dias"].V != "3" || !si("a") || !si("b") || si("c") {
+	if r.d["c"].Settings["days"].V != "3" || !si("a") || !si("b") || si("c") {
 		t.Errorf("when another joins: a %v, b %v, c %v, %v", si("a"), si("b"), si("c"), r.d["c"].Settings)
 	}
-	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
-	r.d["b"].Adjust("b", "dias", "90")
-	r.d["b"].Adjust("b", "dias", "3")
+	r.d["a"].Confirm("a", map[string]string{"days": "3"})
+	r.d["b"].Adjust("b", "days", "90")
+	r.d["b"].Adjust("b", "days", "3")
 	r.speaks()
 	if si("a") || si("b") {
 		t.Error("it is valid for a later decrease")
 	}
-	r.d["a"].Adjust("a", "copias", "9")
-	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
-	r.d["a"].Confirm("a", map[string]string{"copias": "9"})
-	if !si("a") || r.d["a"].Confirmed("a", "copias") != "9" {
+	r.d["a"].Adjust("a", "copies", "9")
+	r.d["a"].Confirm("a", map[string]string{"days": "3"})
+	r.d["a"].Confirm("a", map[string]string{"copies": "9"})
+	if !si("a") || r.d["a"].Confirmed("a", "copies") != "9" {
 		t.Errorf("confirming another setting forgets the previous one: %+v", r.d["a"].ConfirmedAt)
 	}
 }
 
-// 0004, R-25: whoever loses their grupo.json starts with the same joining as before, and another
+// 0004, R-25: whoever loses their group.json starts with the same joining as before, and another
 // one brings it back to a group that still counted on it.
 func TestConfirmarGrupoPerdido(t *testing.T) {
 	r := newer(t, "a", "b", "d", "z")
 	r.linkTo("a", "b")
 	r.linkTo("a", "d")
 	r.speaks()
-	r.d["a"].Adjust("a", "dias", "7")
-	r.d["a"].Confirm("a", map[string]string{"dias": "7"})
+	r.d["a"].Adjust("a", "days", "7")
+	r.d["a"].Confirm("a", map[string]string{"days": "7"})
 	r.speaks()
-	if r.d["d"].Confirmed("d", "dias") != "7" {
+	if r.d["d"].Confirmed("d", "days") != "7" {
 		t.Fatal("d does not have it confirmed")
 	}
 	r.d["d"] = only("d")
 	r.d["d"].Peers["d"].Born = 2
-	r.d["d"].Settings["dias"] = Datum[string]{V: "90"}
-	r.d["z"].Settings["dias"] = Datum[string]{V: "90"}
+	r.d["d"].Settings["days"] = Datum[string]{V: "90"}
+	r.d["z"].Settings["days"] = Datum[string]{V: "90"}
 	r.linkTo("z", "d")
 	r.linkTo("a", "z")
 	r.speaks()
 	r.waits("d", "a b d z")
-	if a, b := r.d["a"].Confirmed("a", "dias"), r.d["b"].Confirmed("b", "dias"); a != "7" || b != "7" {
+	if a, b := r.d["a"].Confirmed("a", "days"), r.d["b"].Confirmed("b", "days"); a != "7" || b != "7" {
 		t.Errorf("a and b had already confirmed it: %q %q", a, b)
 	}
 	for _, k := range []string{"d", "z"} {
-		if v := r.d[k].Confirmed(k, "dias"); v != "" {
+		if v := r.d[k].Confirmed(k, "days"); v != "" {
 			t.Errorf("%s would delete without asking, with %s days", k, v)
 		}
 	}
@@ -413,22 +413,22 @@ func TestConfirmarSinConexion(t *testing.T) {
 			r.linkTo(one, two)
 			r.linkTo(one, "d")
 			r.speaks()
-			r.d["c"].Adjust("c", "dias", "90")
-			r.d[one].Adjust(one, "dias", "7")
+			r.d["c"].Adjust("c", "days", "90")
+			r.d[one].Adjust(one, "days", "7")
 			r.speaks("c")
 			// With two offline, c joins, and d leaves, changes its own and comes back.
 			r.d["d"].Remove("d", Output, false)
 			r.d[one].Merge(r.d["d"])
 			r.d["d"] = r.d["d"].Drain("d")
-			r.d["d"].Adjust("d", "dias", "90")
+			r.d["d"].Adjust("d", "days", "90")
 			r.linkTo(one, "c")
 			r.linkTo(one, "d")
 			for range attempts {
-				r.d[two].Confirm(two, map[string]string{"dias": "7"})
+				r.d[two].Confirm(two, map[string]string{"days": "7"})
 			}
 			r.speaks()
 			for _, k := range []string{"c", "d"} {
-				if v := r.d[k].Confirmed(k, "dias"); v != "" || r.d[k].Settings["dias"].V != "7" {
+				if v := r.d[k].Confirmed(k, "days"); v != "" || r.d[k].Settings["days"].V != "7" {
 					t.Errorf("%s confirms %d times: on %s, %q confirmed and %v", two, attempts, k, v, r.d[k].Settings)
 				}
 			}

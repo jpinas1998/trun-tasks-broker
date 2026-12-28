@@ -21,12 +21,12 @@ import (
 // PeerNode is a machine of the Tailscale account.
 type PeerNode struct {
 	ID          string   `json:"id"`
-	Name        string   `json:"nombre"`
-	System      string   `json:"sistema"` // macos, linux, windows…
+	Name        string   `json:"name"`
+	System      string   `json:"system"` // macos, linux, windows…
 	IPs         []string `json:"ips"`
-	OnlineState bool     `json:"en_linea"`
-	Direct      string   `json:"directo,omitempty"` // address over which Tailscale goes direct
-	Repeated    string   `json:"repetidor,omitempty"`
+	OnlineState bool     `json:"online"`
+	Direct      string   `json:"direct,omitempty"` // address over which Tailscale goes direct
+	Repeated    string   `json:"relay,omitempty"`
 	Port        int      `json:"-"` // only in tests: several machines in one
 }
 
@@ -193,7 +193,7 @@ func portOf(dir string) (host string, port int) {
 func InstallLine(ctx context.Context, port int) string {
 	for _, ip := range MyAccount(ctx).Yo.IPs {
 		if strings.Contains(ip, ".") {
-			u := fmt.Sprintf("http://%s:%d/instalar", ip, port)
+			u := fmt.Sprintf("http://%s:%d/install", ip, port)
 			return "(curl -fsSL " + u + " || wget -qO- " + u + ") | sh"
 		}
 	}
@@ -202,5 +202,5 @@ func InstallLine(ctx context.Context, port int) string {
 
 // WhyMissing sums up what is missing, so that the panel knows what to show.
 func WhyMissing(missing string) string {
-	return map[string]string{NeedsInstall: "instalar", NeedsLogin: "sesion", NeedsApproval: "aprobar", NeedsStart: "arrancar"}[missing]
+	return map[string]string{NeedsInstall: "install", NeedsLogin: "session", NeedsApproval: "approve", NeedsStart: "start"}[missing]
 }

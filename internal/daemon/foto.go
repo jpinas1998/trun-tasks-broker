@@ -27,18 +27,18 @@ var Panel func(ctx context.Context, d *Daemon) (open func() (string, error))
 
 // Snapshot is what is happening now on every connected machine.
 type Snapshot struct {
-	Yo       string            `json:"yo"`
+	Yo       string            `json:"self"`
 	Version  string            `json:"version"`
-	Paused   bool              `json:"pausada"`
-	Mode     string            `json:"modo"`
-	Peers    []MachineState    `json:"equipos"`
-	Jobs     []Launched        `json:"trabajos"`
-	Colours  map[string]int    `json:"colores"` // of each project; the one that is not there goes in grey
-	Notices  []PanelNotice     `json:"avisos"`
+	Paused   bool              `json:"paused"`
+	Mode     string            `json:"mode"`
+	Peers    []MachineState    `json:"peers"`
+	Jobs     []Launched        `json:"jobs"`
+	Colours  map[string]int    `json:"colours"` // of each project; the one that is not there goes in grey
+	Notices  []PanelNotice     `json:"notices"`
 	Config   string            `json:"config,omitempty"` // what is wrong in config.toml
-	Port     string            `json:"puerto,omitempty"` // why the machines' one cannot be opened
-	Settings map[string]string `json:"ajustes"`
-	Changes  int               `json:"cambios"` // another number: there is something new in the history
+	Port     string            `json:"port,omitempty"`   // why the machines' one cannot be opened
+	Settings map[string]string `json:"settings"`
+	Changes  int               `json:"changes"` // another number: there is something new in the history
 }
 
 // Snapshot carries nothing that changes without what is seen changing: two equal ones are the
@@ -47,7 +47,7 @@ func (d *Daemon) Snapshot() *Snapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	ms := d.machines()
-	f := &Snapshot{Yo: d.local.Key, Version: version.Full(), Paused: d.plan.Paused, Mode: "orden", Config: d.configError, Colours: map[string]int{},
+	f := &Snapshot{Yo: d.local.Key, Version: version.Full(), Paused: d.plan.Paused, Mode: "order", Config: d.configError, Colours: map[string]int{},
 		Settings: d.cfg.Shared(), Changes: d.finishedJobs, Notices: d.panelNotices(ms), Jobs: []Launched{}, Peers: ms}
 	if d.network != nil {
 		doc := d.network.Doc()
@@ -186,16 +186,16 @@ func Can(m MachineState, needs []string) string {
 // SurplusOnes are the outputs and copies each connected machine would delete by keeping fewer
 // days.
 type SurplusOnes struct {
-	Outputs int      `json:"salidas"`
-	Copies  int      `json:"copias"`
-	Peers   int      `json:"equipos"`        // the ones that would delete something
-	Without []string `json:"sin,omitempty"`  // offline: they will do it on coming back
-	Uses    [2]int   `json:"usa"`            // the most any of them keeps now
-	Days    [2]int   `json:"dias"`           // the ones that were counted with
-	Removal bool     `json:"baja,omitempty"` // some would keep less than now
+	Outputs int      `json:"outputs"`
+	Copies  int      `json:"copies"`
+	Peers   int      `json:"peers"`             // the ones that would delete something
+	Without []string `json:"without,omitempty"` // offline: they will do it on coming back
+	Uses    [2]int   `json:"uses"`              // the most any of them keeps now
+	Days    [2]int   `json:"days"`              // the ones that were counted with
+	Removal bool     `json:"removal,omitempty"` // some would keep less than now
 }
 
-// Sobrarian pregunta a todos (R-15).
+// WouldBeSurplus asks all of them (R-15).
 func (d *Daemon) WouldBeSurplus(ctx context.Context, days [2]int) SurplusOnes {
 	r := SurplusOnes{Days: days}
 	d.mu.Lock()
@@ -209,7 +209,7 @@ func (d *Daemon) WouldBeSurplus(ctx context.Context, days [2]int) SurplusOnes {
 	for i, m := range ms {
 		ch[i] = make(chan account, 1)
 		go func() {
-			b, _, err := d.query(ctx, m.Key, Query{What: "sobran", Days: days})
+			b, _, err := d.query(ctx, m.Key, Query{What: "surplus", Days: days})
 			var c account
 			if c.err = err; err == nil {
 				c.err = json.Unmarshal(b, &c.n)
@@ -266,7 +266,7 @@ func (d *Daemon) confirmCleanup(si bool, seenList [2]int) error {
 
 // Placed says how Claude Code's notice has ended up on a machine.
 type Placed struct {
-	Peer  string `json:"equipo"`
+	Peer  string `json:"peer"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -281,7 +281,7 @@ func (d *Daemon) putNotice(ctx context.Context, key string, si bool) []Placed {
 	r := []Placed{}
 	for _, m := range ms {
 		x := Placed{Peer: m.Name}
-		if _, _, err := d.query(ctx, m.Key, Query{What: "aviso", Si: si}); err != nil {
+		if _, _, err := d.query(ctx, m.Key, Query{What: "notice", Si: si}); err != nil {
 			x.Error = err.Error()
 		}
 		r = append(r, x)
@@ -292,7 +292,7 @@ func (d *Daemon) putNotice(ctx context.Context, key string, si bool) []Placed {
 // changeCores is done by the machine itself: it is a setting of its own, not of the group
 // (R-15).
 func (d *Daemon) changeCores(ctx context.Context, key string, n int) error {
-	_, _, err := d.query(ctx, key, Query{What: "nucleos", N: n})
+	_, _, err := d.query(ctx, key, Query{What: "cores", N: n})
 	return err
 }
 

@@ -40,7 +40,7 @@ func Load(ctx context.Context, trun string) ([]string, error) {
 	ctx, end := context.WithTimeout(ctx, deadline)
 	defer end()
 	mark := "trun-" + rand.Text()
-	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Join([]string{trun, "entorno", mark}))
+	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Join([]string{trun, "environ", mark}))
 	var stdout bytes.Buffer
 	c.Stdout = &stdout
 	c.Dir = "/"

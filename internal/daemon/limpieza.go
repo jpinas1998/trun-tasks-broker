@@ -37,7 +37,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) (n int) {
 	}
 
 	// The ones from here, on this machine and on the others.
-	for _, f := range mirror.Cards(config.Path("objetos")) {
+	for _, f := range mirror.Cards(config.Path("objects")) {
 		switch {
 		case f.Surplus():
 			if d.warnSurplus(f) {
@@ -103,7 +103,7 @@ func (d *Daemon) warnSurplus(f mirror.Card) bool {
 		if d.network.Doc().Member(d.network.Yo(), key) == nil {
 			continue // it no longer belongs to the group: there it expires
 		}
-		if d.network.Send(key, "sobra", name) != nil {
+		if d.network.Send(key, "surplus", name) != nil {
 			every = false
 		}
 	}

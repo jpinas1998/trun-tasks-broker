@@ -40,7 +40,7 @@ func (d *Daemon) startPeers(ctx context.Context) error {
 		Factory: group.Factory(config.Default().Shared()), State: func() any { return d.heartbeat() },
 		OnHeartbeat: d.heartbeatArrives, OnDrop: d.peerDrops, OnMessage: d.messageArrives, OnChange: d.groupChanges, Serve: d.servePeer, Taking: system.WhoListens}
 	if Installer != nil {
-		id, err := channel.Identify(config.Path("clave"))
+		id, err := channel.Identify(config.Path("key"))
 		if err != nil {
 			return err
 		}
@@ -218,47 +218,47 @@ func (d *Daemon) peerDrops(key string) {
 
 func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 	switch kind {
-	case "actualizate":
+	case "update":
 		go d.catchUp(key, true)
-	case "no_actualizado":
+	case "not_updated":
 		var why string
 		_ = json.Unmarshal(body, &why)
 		d.updateFailed(key, why)
-	case "cancela":
+	case "cancel":
 		var id int
 		if json.Unmarshal(body, &id) == nil {
 			d.mu.Lock()
 			_ = d.cancelJob(id, d.name(key))
 			d.mu.Unlock()
 		}
-	case "apunte":
+	case "learned":
 		var a Learned
 		if json.Unmarshal(body, &a) == nil && a.Project != "" {
 			d.learn(a)
 		}
-	case "probar":
+	case "retry":
 		var project string
 		_ = json.Unmarshal(body, &project)
 		d.tryAgain(project)
-	case "sobra":
+	case "surplus":
 		var name string
 		_ = json.Unmarshal(body, &name)
 		go d.surplus(key, name)
-	case "limpia":
+	case "clean":
 		go d.cleanCopies(context.Background())
-	case "terminados":
+	case "finished":
 		go d.askDigests(key)
-	case "dame":
+	case "give":
 		var turn int64
 		if json.Unmarshal(body, &turn) == nil {
 			go d.giveDigests(key, turn)
 		}
-	case "resumenes":
+	case "digests":
 		var r digests
 		if json.Unmarshal(body, &r) == nil && d.hist != nil {
 			go d.digestsArrive(key, r)
 		}
-	case "suelta":
+	case "release":
 		var aliveIDs []int
 		if json.Unmarshal(body, &aliveIDs) == nil {
 			d.releaseStuck(key, aliveIDs)
@@ -268,11 +268,11 @@ func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 
 func (d *Daemon) servePeer(e *channel.Conn, c link.Header) {
 	switch c.Kind {
-	case "programa":
+	case "program":
 		d.giveProgram(e, c)
-	case "trabajo":
+	case "job":
 		d.receiveJob(e, c)
-	case "consulta":
+	case "query":
 		d.receiveQuery(e, c)
 	default:
 		e.Close()
@@ -375,22 +375,22 @@ func (d *Daemon) reload() {
 // ErrPerson: an agent does not do what opens access between machines or deletes data.
 var ErrPerson = errors.New("only a person can do this: run it yourself in a terminal, or do it in the panel")
 
-var onlyPerson = []string{"vincular", "responder", "deshacer", "desvincular", "actualizar", "cerrar_aviso", "limpiar", "limpieza", "aviso", "panel"}
+var onlyPerson = []string{"link", "answer", "undo", "unlink", "update", "close_notice", "prune", "cleanup", "notice", "panel"}
 
 type petition struct {
-	Peer    string   `json:"equipo"`
-	Peers   []string `json:"equipos"`
+	Peer    string   `json:"peer"`
+	Peers   []string `json:"peers"`
 	ID      string   `json:"id"`
 	IDs     []string `json:"ids"`
-	Name    string   `json:"nombre"`
-	Project string   `json:"proyecto"`
-	Mode    string   `json:"modo"`
-	Si      bool     `json:"si"`
-	Delete  bool     `json:"borrar"`
+	Name    string   `json:"name"`
+	Project string   `json:"project"`
+	Mode    string   `json:"mode"`
+	Si      bool     `json:"yes"`
+	Delete  bool     `json:"delete"`
 
 	N        int               `json:"n"`
-	Days     [2]int            `json:"dias"`
-	Settings map[string]string `json:"ajustes"`
+	Days     [2]int            `json:"days"`
+	Settings map[string]string `json:"settings"`
 }
 
 // action does what the console or the panel ask for. Without d.mu.
@@ -415,48 +415,48 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 	}
 	who := func() (string, error) { return d.peer(p.Peer) }
 	switch name {
-	case "vecinos":
+	case "neighbours":
 		vs, missing := d.network.Neighbours(ctx)
 		d.mu.Lock()
 		d.seenList = vs
 		d.mu.Unlock()
 		return Neighbours{vs, missing}, nil
-	case "previo":
+	case "preview":
 		vs, err := d.chosenOnes(p.IDs)
 		if err != nil {
 			return nil, err
 		}
 		return d.network.Previous(vs), nil
-	case "responder":
+	case "answer":
 		if !d.network.Answer(p.ID, p.Si) {
 			return nil, errors.New("that request is no longer there: link again from the other machine")
 		}
 		return nil, nil
-	case "deshacer":
+	case "undo":
 		d.network.WasNotMe(p.ID)
 		return nil, nil
-	case "cerrar_aviso":
+	case "close_notice":
 		d.network.DismissNotice(p.ID)
 		return nil, nil
-	case "desvincular":
+	case "unlink":
 		k, err := who()
 		if err == nil {
 			d.network.Remove(k, p.Delete)
 		}
 		return nil, err
-	case "renombrar":
+	case "rename":
 		k, err := who()
 		if err == nil {
 			err = d.network.Rename(k, p.Name)
 		}
 		return nil, err
-	case "usar":
+	case "use":
 		k, err := who()
 		if err == nil {
 			d.network.Use(k, p.Si)
 		}
 		return nil, err
-	case "orden":
+	case "order":
 		if p.Mode != "" && p.Mode != group.InOrder && p.Mode != group.ToFreest {
 			return nil, fmt.Errorf("the mode is %q or %q", group.InOrder, group.ToFreest)
 		}
@@ -480,16 +480,16 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 		}
 		d.network.Sort(ks, p.Mode)
 		return nil, nil
-	case "pausa":
+	case "pause":
 		d.network.PauseAll(p.Si)
 		return nil, nil
-	case "actualizar":
+	case "update":
 		k, err := who()
 		if err != nil {
 			return nil, err
 		}
 		return nil, d.update(k)
-	case "probar": // "Try again" (R-20 and R-21)
+	case "retry": // "Try again" (R-20 and R-21)
 		k, err := who()
 		if err != nil {
 			return nil, err
@@ -498,34 +498,34 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			d.tryAgain(p.Project)
 			return nil, nil
 		}
-		return nil, withNetwork(d.network.Send(k, "probar", p.Project))
-	case "soltar":
+		return nil, withNetwork(d.network.Send(k, "retry", p.Project))
+	case "release":
 		k, err := who()
 		if err != nil {
 			return nil, err
 		}
 		return d.unstick(k), nil
-	case "limpiar":
+	case "prune":
 		n := d.cleanCopies(ctx)
 		var a []string
 		for _, m := range d.network.Doc().Members(d.network.Yo()) {
-			if m.Key != d.network.Yo() && d.network.Send(m.Key, "limpia", nil) == nil {
+			if m.Key != d.network.Yo() && d.network.Send(m.Key, "clean", nil) == nil {
 				d.mu.Lock()
 				a = append(a, d.name(m.Key))
 				d.mu.Unlock()
 			}
 		}
 		return Cleaned{n, a}, nil
-	case "sobran": // what would be deleted with the days asked for now
+	case "surplus": // what would be deleted with the days asked for now
 		d.mu.Lock()
 		days := d.asks()
 		d.mu.Unlock()
 		return d.WouldBeSurplus(ctx, days), nil
-	case "elegidos":
+	case "chosen":
 		return d.chosenOnes(p.IDs)
-	case "limpieza":
+	case "cleanup":
 		return nil, d.confirmCleanup(p.Si, p.Days)
-	case "aviso":
+	case "notice":
 		k := ""
 		if p.Peer != "" {
 			var err error
@@ -534,13 +534,13 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			}
 		}
 		return d.putNotice(ctx, k, p.Si), nil
-	case "nucleos":
+	case "cores":
 		k, err := who()
 		if err != nil {
 			return nil, err
 		}
 		return nil, d.changeCores(ctx, k, p.N)
-	case "ajustar":
+	case "settings":
 		if p.Days != [2]int{} && !person {
 			return nil, ErrPerson
 		}

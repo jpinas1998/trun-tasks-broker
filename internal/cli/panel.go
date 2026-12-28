@@ -53,7 +53,7 @@ func openPanel(a []string, _ bool) int {
 // goes on cleaning as before.
 func afterCleanup() int {
 	var s daemon.SurplusOnes
-	if err := client.Action("sobran", nil, &s); err != nil || !s.Removal {
+	if err := client.Action("surplus", nil, &s); err != nil || !s.Removal {
 		return 0
 	}
 	if !client.Person() {
@@ -80,7 +80,7 @@ func afterCleanup() int {
 		fmt.Println("It stays pending: it is confirmed in Settings, in the panel.")
 		return 0
 	}
-	if err := client.Action("limpieza", map[string]any{"si": r == "y", "dias": s.Days}, nil); err != nil {
+	if err := client.Action("cleanup", map[string]any{"yes": r == "y", "days": s.Days}, nil); err != nil {
 		return failure(err)
 	}
 	if r != "y" {

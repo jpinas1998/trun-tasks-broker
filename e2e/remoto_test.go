@@ -280,9 +280,9 @@ echo "5 passed, $n skipped in 0.01s"` + "\n"})
 	if r := a.trun("drain", "a"); r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
-	a.project("apagado", map[string]string{"pytest.sh": `echo "runs on $MACHINE"; [ $MACHINE = a ] || { echo "1 failed in 0.01s"; exit 1; }
+	a.project("off", map[string]string{"pytest.sh": `echo "runs on $MACHINE"; [ $MACHINE = a ] || { echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
-	a.agent("apagado", "pytest").es(t, "not used", 0, "runs on a", "!runs on b")
+	a.agent("off", "pytest").es(t, "not used", 0, "runs on a", "!runs on b")
 }
 
 // RF-08: an agent is told that `--local` keeps it here for no reason, and it runs here all the
@@ -563,7 +563,7 @@ func TestRemotoOrden(t *testing.T) {
 	// With the others off, here and without waiting.
 	b.shutDown()
 	z.shutDown()
-	a.until("they go down", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" && a.relaunched("c").State == "caida" })
+	a.until("they go down", 20*time.Second, func() bool { return a.relaunched("b").State == "down" && a.relaunched("c").State == "down" })
 	goOn("or")
 	s := a.launches("p2", "pytest", "or")
 	s.es(t, "the others off", 0, "runs on a")

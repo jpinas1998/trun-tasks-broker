@@ -179,31 +179,31 @@ func (l *cleans) begins(d *Doc, k string) {
 }
 
 func (l *cleans) confirms(d *Doc, yo string) {
-	v := seenOne{d.Settings["dias"], map[string]string{}}
+	v := seenOne{d.Settings["days"], map[string]string{}}
 	for _, x := range d.Members(yo) {
 		v.lives[x.Key] = x.Card.V.System
 	}
 	l.seenList = append(l.seenList, v)
-	d.Confirm(yo, map[string]string{"dias": v.datum.V})
+	d.Confirm(yo, map[string]string{"days": v.datum.V})
 }
 
 func (l *cleans) bad(d *Doc, k string) bool {
-	return d.Confirmed(k, "dias") != "" && !slices.ContainsFunc(l.seenList, func(v seenOne) bool {
-		return v.datum == d.Settings["dias"] && v.lives[k] == d.Peers[k].Card.V.System
+	return d.Confirmed(k, "days") != "" && !slices.ContainsFunc(l.seenList, func(v seenOne) bool {
+		return v.datum == d.Settings["days"] && v.lives[k] == d.Peers[k].Card.V.System
 	})
 }
 
-// loses: k's grupo.json gets damaged and it starts again, with other days.
+// loses: k's group.json gets damaged and it starts again, with other days.
 func (m *world) loses(k, days string) {
 	d := only(k)
 	m.cleans.begins(d, k)
 	d.Peers[k].Born = m.cleans.n
-	d.Settings["dias"] = Datum[string]{V: days}
+	d.Settings["days"] = Datum[string]{V: days}
 	m.e[k] = &eq{d: d, before: map[string]Before{}, farewell: map[string]bool{}, off: m.e[k].off}
 }
 
 // Random histories in which days are lowered and confirmed, and some leave, come back or lose
-// their grupo.json: nobody deletes without it having been confirmed for them, just as it was
+// their group.json: nobody deletes without it having been confirmed for them, just as it was
 // (0004, R-25).
 func TestAzarLimpieza(t *testing.T) {
 	n := int64(6000)
@@ -242,9 +242,9 @@ func TestAzarLimpieza(t *testing.T) {
 			case 4:
 				v := days[r.Intn(3)]
 				what = a + " pone " + v
-				ea.d.Adjust(a, "dias", v)
+				ea.d.Adjust(a, "days", v)
 			case 5, 6:
-				what = a + " confirms " + ea.d.Settings["dias"].V
+				what = a + " confirms " + ea.d.Settings["days"].V
 				m.cleans.confirms(ea.d, a)
 			case 7:
 				v := days[r.Intn(3)]
@@ -274,8 +274,8 @@ func TestAzarLimpieza(t *testing.T) {
 			m.log = append(m.log, what)
 			for _, k := range ks {
 				if d := m.e[k].d; m.cleans.bad(d, k) {
-					t.Fatalf("seed %d: %s would delete with %s days without it being confirmed for it\n%s", s, k, d.Settings["dias"].V, strings.Join(m.log, "\n"))
-				} else if d.Confirmed(k, "dias") != "" {
+					t.Fatalf("seed %d: %s would delete with %s days without it being confirmed for it\n%s", s, k, d.Settings["days"].V, strings.Join(m.log, "\n"))
+				} else if d.Confirmed(k, "days") != "" {
 					valids++
 				}
 			}
@@ -404,12 +404,12 @@ func runCmd(seed int64, differentOnes bool) (string, []string) {
 				if q := m.e[b].d.Clone(); true {
 					q.Settings = m.e[a].d.Settings
 					if q.Same(m.e[a].d) {
-						what = "ajustes"
+						what = "settings"
 					}
 					q = m.e[b].d.Clone()
 					q.Order = m.e[a].d.Order
 					if q.Same(m.e[a].d) {
-						what = "orden"
+						what = "order"
 					}
 				}
 				return fmt.Sprintf("noconv-%s: %s and %s\n%s\n%s\n%s", what, a, b, ja[de:min(len(ja), i+200)], jb[de:min(len(jb), i+200)], m.snapshot()), m.log

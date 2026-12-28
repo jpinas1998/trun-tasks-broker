@@ -22,47 +22,47 @@ func TestNavegadorSalida(t *testing.T) {
 	ka, kb := n.key("a"), n.key("b")
 	present := func(f string) string { return filepath.Join(q, f) }
 	script := func(f string) string {
-		return "echo $$ > " + present(f) + "; echo x >> " + present(f+".veces") + "; while [ ! -f " + present(f+".fin") + " ]; do echo linea; [ -f " + present(f+".ya") + " ] && { rm " + present(f+".ya") + "; seq 1 60000; }; sleep 0.1; done; echo ULTIMA"
+		return "echo $$ > " + present(f) + "; echo x >> " + present(f+".times") + "; while [ ! -f " + present(f+".end") + " ]; do echo line; [ -f " + present(f+".now") + " ] && { rm " + present(f+".now") + "; seq 1 60000; }; sleep 0.1; done; echo LAST"
 	}
-	peerNodes := "document.querySelector('pre.salida')?.childNodes.length"
+	peerNodes := "document.querySelector('pre.output')?.childNodes.length"
 	grows := func(p *tab, what string) {
 		t.Helper()
 		var k int
-		p.until("hay líneas "+what, peerNodes+" > 2")
+		p.until("there are lines "+what, peerNodes+" > 2")
 		p.js(peerNodes, &k)
-		p.until("y siguen llegando "+what, peerNodes+" > "+fmt.Sprint(k+8))
+		p.until("and they keep arriving "+what, peerNodes+" > "+fmt.Sprint(k+8))
 	}
 
-	x := a.en("cosas", "--local", "--cores", "1", "sh", "-c", script("uno"))
+	x := a.en("things", "--local", "--cores", "1", "sh", "-c", script("one"))
 	x.Start()
-	pidOfPath(a.bench, present("uno"))
-	p := ch.opens(n, "/trabajos/"+ka+"/1", 1280, false)
-	grows(p, "al abrir")
+	pidOfPath(a.bench, present("one"))
+	p := ch.opens(n, "/jobs/"+ka+"/1", 1280, false)
+	grows(p, "on opening")
 	p.cdpConn("Page.reload", mm{}, nil)
 	time.Sleep(300 * time.Millisecond)
-	grows(p, "al recargar")
-	a.write(present("uno.ya"), "")
-	p.until("la ráfaga cabe", peerNodes+" >= 5000 && "+peerNodes+" <= 5001 && document.querySelector('pre.salida').textContent.includes('\\n60000\\n')")
-	p.presses("Cancelar")
-	p.focused("Cancelar el trabajo")
-	a.write(present("uno.fin"), "")
+	grows(p, "on reloading")
+	a.write(present("one.now"), "")
+	p.until("the burst fits", peerNodes+" >= 5000 && "+peerNodes+" <= 5001 && document.querySelector('pre.output').textContent.includes('\\n60000\\n')")
+	p.presses("Cancel")
+	p.focused("Cancel the job")
+	a.write(present("one.end"), "")
 	x.Wait()
-	p.says("Terminó bien")
-	p.until("el final", "document.querySelector('pre.salida').textContent.endsWith('ULTIMA\\n')")
+	p.says("It ended well")
+	p.until("the end", "document.querySelector('pre.output').textContent.endsWith('LAST\\n')")
 	p.focused("H1#")
 	p.keyCode("Enter")
-	p.reviews("acabó mientras se preguntaba")
+	p.reviews("it ended while it was asking")
 	time.Sleep(time.Second)
-	if v := strings.Count(reads(present("uno.veces")), "x"); v != 1 {
-		t.Errorf("el script ha corrido %d veces", v)
+	if v := strings.Count(reads(present("one.times")), "x"); v != 1 {
+		t.Errorf("the script has run %d times", v)
 	}
 
-	y := b.en("cosas", "--local", "--cores", "1", "sh", "-c", script("dos"))
+	y := b.en("things", "--local", "--cores", "1", "sh", "-c", script("two"))
 	y.Start()
-	pidOfPath(b.bench, present("dos"))
-	a.until("se ve", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 })
-	p = ch.opens(n, "/trabajos/"+kb+"/1", 1280, false)
-	grows(p, "desde el otro equipo")
+	pidOfPath(b.bench, present("two"))
+	a.until("it is seen", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 })
+	p = ch.opens(n, "/jobs/"+kb+"/1", 1280, false)
+	grows(p, "from the other machine")
 	for _, e := range c.eq {
 		e.wifi.cut()
 	}
@@ -70,24 +70,24 @@ func TestNavegadorSalida(t *testing.T) {
 	for _, e := range c.eq {
 		e.wifi.open(t)
 	}
-	a.until("vuelve", 30*time.Second, func() bool { return a.relaunched("b").State != "caida" && len(n.snapshot().Jobs) == 1 })
+	a.until("it comes back", 30*time.Second, func() bool { return a.relaunched("b").State != "down" && len(n.snapshot().Jobs) == 1 })
 	time.Sleep(3 * time.Second)
-	grows(p, "tras el corte")
+	grows(p, "after the cut")
 	// And if trund restarts, watching it from the other machine or reloading at that moment.
-	q2 := ch.opens(b.panel(), "/trabajos/"+kb+"/1", 1280, false)
-	grows(q2, "en su equipo")
+	q2 := ch.opens(b.panel(), "/jobs/"+kb+"/1", 1280, false)
+	grows(q2, "on its machine")
 	b.shutDown()
-	a.until("caída", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" })
+	a.until("down", 20*time.Second, func() bool { return a.relaunched("b").State == "down" })
 	b.trun("status")
 	q2.cdpConn("Page.reload", mm{}, nil)
-	p.until("se sabe que sigue", "document.querySelector('h1').innerText.includes('Lleva')")
+	p.until("it is known that it goes on", "document.querySelector('h1').innerText.includes('Running')")
 	time.Sleep(3 * time.Second)
-	grows(p, "tras reiniciarse el otro")
-	grows(q2, "recargando al reiniciarse")
-	b.write(present("dos.fin"), "")
+	grows(p, "after the other one restarts")
+	grows(q2, "reloading while it restarts")
+	b.write(present("two.end"), "")
 	y.Wait()
 	for _, p := range []*tab{p, q2} {
-		p.until("el final, también", "document.querySelector('pre.salida').textContent.endsWith('ULTIMA\\n')")
+		p.until("the end, too", "document.querySelector('pre.output').textContent.endsWith('LAST\\n')")
 	}
 }
 
@@ -98,7 +98,7 @@ func TestNavegadorPuertoAjeno(t *testing.T) {
 	a := freshHome(t, "a").eq["a"]
 	n := a.panel()
 	p := ch.opens(n, "/", 1280, false)
-	p.says("Vincula tus equipos.")
+	p.says("Link your machines.")
 	a.shutDown()
 	l, err := net.Listen("tcp", strings.TrimPrefix(n.root, "http://"))
 	if err != nil {
@@ -107,16 +107,16 @@ func TestNavegadorPuertoAjeno(t *testing.T) {
 	var asking, tokens atomic.Int32
 	other := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asking.Add(1)
-		if r.Header.Get("X-Trun-Sesion") != "" {
+		if r.Header.Get("X-Trun-Session") != "" {
 			tokens.Add(1)
 		}
 	})}
 	go other.Serve(l)
-	a.until("la página lo intenta", 15*time.Second, func() bool { return asking.Load() > 2 })
+	a.until("the page tries", 15*time.Second, func() bool { return asking.Load() > 2 })
 	other.Close()
 	if tokens.Load() > 0 {
-		t.Error("le da la llave")
+		t.Error("it gives it the token")
 	}
 	a.trun("status")
-	p.until("vuelve sola", "document.body.innerText.includes('Vincula tus equipos.') && !document.body.innerText.includes('No hay conexión con trun')")
+	p.until("it comes back by itself", "document.body.innerText.includes('Link your machines.') && !document.body.innerText.includes('There is no connection with trun')")
 }

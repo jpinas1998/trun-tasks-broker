@@ -309,7 +309,7 @@ func TestAceptar(t *testing.T) {
 	c := newer(t, "a", "b", "c")
 	c.eq["b"].stop()
 	d := t.TempDir()
-	os.WriteFile(filepath.Join(d, "instalador"), []byte(c.eq["a"].Yo()+"\n"), 0o600)
+	os.WriteFile(filepath.Join(d, "installer"), []byte(c.eq["a"].Yo()+"\n"), 0o600)
 	c.eq["b"].n.Port = unusedPort(t)
 	c.start("b", d)
 

@@ -9,18 +9,18 @@ import (
 )
 
 type Failure struct {
-	File string `json:"fichero"`
-	Line int    `json:"linea,omitempty"`
+	File string `json:"file"`
+	Line int    `json:"line,omitempty"`
 	Test string `json:"test,omitempty"`
-	Msg  string `json:"mensaje,omitempty"`
+	Msg  string `json:"message,omitempty"`
 }
 
 type Digest struct {
 	Runner   string    `json:"runner"`
-	OK       int       `json:"aprobados"`
-	Failed   int       `json:"fallidos"`
-	Skipped  int       `json:"omitidos"`
-	Failures []Failure `json:"fallos,omitempty"`
+	OK       int       `json:"passed"`
+	Failed   int       `json:"failed"`
+	Skipped  int       `json:"skipped"`
+	Failures []Failure `json:"failures,omitempty"`
 }
 
 // Zero says that the runner did not get to run any test.

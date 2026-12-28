@@ -12,17 +12,9 @@ import (
 )
 
 const (
-	Wifi      = "wifi local"
+	Wifi      = "local Wi-Fi"
 	Tailscale = "Tailscale"
 )
-
-// Label is how a network is shown to a person; Wifi is the name that travels and is stored.
-func Label(n string) string {
-	if n == Wifi {
-		return "local Wi-Fi"
-	}
-	return n
-}
 
 var (
 	cgnat  = netip.MustParsePrefix("100.64.0.0/10")
@@ -31,7 +23,7 @@ var (
 	muOwn         sync.Mutex
 	ownIPs        []string // the ones Tailscale gave this machine
 	uninteresting = []string{"lo", "docker", "br-", "veth", "virbr", "utun", "tailscale", "tun", "bridge", "vmnet", "vboxnet", "awdl", "llw", "anpi", "ap", "nan"}
-	envTests      = "TRUN_RED_PRUEBA"
+	envTests      = "TRUN_TEST_NETWORK"
 	hostMask      = 32
 )
 
@@ -66,8 +58,8 @@ func Name(address string) string {
 
 // Local is the network this machine is on now.
 type Local struct {
-	Addresses []string `json:"direcciones,omitempty"` // with their port, without Tailscale's
-	Ranges    []string `json:"rangos,omitempty"`
+	Addresses []string `json:"addresses,omitempty"` // with their port, without Tailscale's
+	Ranges    []string `json:"ranges,omitempty"`
 	Router    string   `json:"router,omitempty"` // its physical address
 }
 

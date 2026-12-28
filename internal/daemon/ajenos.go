@@ -148,7 +148,7 @@ func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
 	}
 	v := e.Live()
 	defer v.Close()
-	c := exec.Command(exe, "ejecutor")
+	c := exec.Command(exe, "executor")
 	c.Dir, c.Env, c.Stderr = "/", append(a.Environ[:len(a.Environ):len(a.Environ)], "TRUN_HOME="+config.Dir()), d.reg
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	enters, err := c.StdinPipe()
@@ -318,7 +318,7 @@ func (d *Daemon) cancelGuest(peer string, id int) error {
 		defer d.mu.Unlock()
 		return d.cancelJob(id, d.local.Name)
 	}
-	if err := d.network.Send(k, "cancela", id); err != nil {
+	if err := d.network.Send(k, "cancel", id); err != nil {
 		return fmt.Errorf("there is no connection with %s", peer)
 	}
 	return nil
@@ -365,7 +365,7 @@ func (d *Daemon) note(a Learned) {
 	if d.network == nil || a.Peer == "" || a.Peer == d.network.Yo() || a.Mark == nil && !a.Good && !a.DidInstall {
 		return
 	}
-	if err := d.network.Send(a.Peer, "apunte", a); err != nil {
+	if err := d.network.Send(a.Peer, "learned", a); err != nil {
 		d.reg.Printf("what was checked could not be recorded on another machine: %v", err)
 	}
 }
@@ -393,7 +393,7 @@ func (d *Daemon) tryAgain(project string) {
 
 func (d *Daemon) saveKnown() {
 	if err := d.knowledge.save(time.Now()); err != nil {
-		d.reg.Printf("proyectos.json could not be saved: %v", err)
+		d.reg.Printf("projects.json could not be saved: %v", err)
 	}
 }
 
@@ -416,7 +416,7 @@ func (d *Daemon) unstick(key string) (n int) {
 	d.evaluate()
 	d.mu.Unlock()
 	if d.network != nil && key != d.network.Yo() {
-		_ = d.network.Send(key, "suelta", aliveIDs)
+		_ = d.network.Send(key, "release", aliveIDs)
 	}
 	return n
 }

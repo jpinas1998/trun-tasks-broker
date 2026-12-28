@@ -90,6 +90,37 @@ func TestPantallasSinNadaDeFuera(t *testing.T) {
 	}
 }
 
+// Every class of the style sheet is used by some screen: one that is not is a leftover, or a
+// screen that has lost its look because the name changed on one side only.
+func TestStylesInUse(t *testing.T) {
+	sheet, err := web.ReadFile("web/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var screens strings.Builder
+	files, _ := fs.Glob(web, "web/*")
+	for _, f := range files {
+		if e := filepath.Ext(f); e == ".js" || e == ".html" {
+			b, _ := web.ReadFile(f)
+			screens.Write(b)
+		}
+	}
+	words := map[string]bool{}
+	for _, w := range regexp.MustCompile(`[\w-]+`).FindAllString(screens.String(), -1) {
+		words[w] = true
+	}
+	selectors := regexp.MustCompile(`(?s)/\*.*?\*/|\{[^{}]*\}`).ReplaceAllString(string(sheet), "\n")
+	classes := regexp.MustCompile(`\.([a-z][\w-]*)`).FindAllStringSubmatch(selectors, -1)
+	if len(classes) < 50 {
+		t.Fatalf("only %d classes found", len(classes))
+	}
+	for _, c := range classes {
+		if !words[c[1]] {
+			t.Errorf(".%s is in the style sheet and in no screen", c[1])
+		}
+	}
+}
+
 // The token is made again if the file gets damaged.
 func TestTokenRoto(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())

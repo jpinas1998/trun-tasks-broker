@@ -26,49 +26,49 @@ func (p *panel) api() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		if q := p.l.de(r); q == nobody {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "open the panel with `trun panel`")
+			failWith(w, http.StatusUnauthorized, "no_session", "open the panel with `trun panel`")
 		} else {
-			reply(w, object{"persona": q == person})
+			reply(w, object{"person": q == person})
 		}
 	})
 	m.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
-			Code string `json:"codigo"`
+			Code string `json:"code"`
 		}
 		if !read(w, r, &c) {
 			return
 		}
 		token, expires, ok := p.l.enter(c.Code)
 		if !ok {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "that code is no longer valid: open the panel with `trun panel`")
+			failWith(w, http.StatusUnauthorized, "no_session", "that code is no longer valid: open the panel with `trun panel`")
 			return
 		}
-		reply(w, object{"llave": token, "vence": expires.UnixMilli()})
+		reply(w, object{"key": token, "expires_at": expires.UnixMilli()})
 	})
 	m.HandleFunc("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		if p.l.de(r) != person {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "there is no session to close")
+			failWith(w, http.StatusUnauthorized, "no_session", "there is no session to close")
 			return
 		}
-		answer(w, nil, p.l.leave(r.Header.Get(HeaderSession)))
+		answer(w, nil, p.l.leave(sessionOf(r)))
 	})
 
 	m.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) { reply(w, p.d.Snapshot()) })
 	m.HandleFunc("GET /api/machines", func(w http.ResponseWriter, r *http.Request) { reply(w, p.d.Snapshot().Peers) })
 	m.HandleFunc("GET /api/events", p.events)
-	m.HandleFunc("POST /api/events/{conexion}/follow", p.follow)
-	m.HandleFunc("POST /api/events/{conexion}/unfollow", p.giveUp)
+	m.HandleFunc("POST /api/events/{connection}/follow", p.follow)
+	m.HandleFunc("POST /api/events/{connection}/unfollow", p.giveUp)
 
 	m.HandleFunc("GET /api/jobs", p.jobs)
-	m.HandleFunc("GET /api/jobs/{equipo}/{id}", p.job)
-	m.HandleFunc("GET /api/jobs/{equipo}/{id}/log", p.registry)
-	m.HandleFunc("POST /api/jobs/{equipo}/{id}/download", p.askDownload)
-	for path, what := range map[string]string{"cancel": "cancelar", "bump": "subir", "rerun": "relanzar"} {
-		m.HandleFunc("POST /api/jobs/{equipo}/{id}/"+path, func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /api/jobs/{peer}/{id}", p.job)
+	m.HandleFunc("GET /api/jobs/{peer}/{id}/log", p.registry)
+	m.HandleFunc("POST /api/jobs/{peer}/{id}/download", p.askDownload)
+	for path, what := range map[string]string{"cancel": "cancel", "bump": "bump", "rerun": "relaunch"} {
+		m.HandleFunc("POST /api/jobs/{peer}/{id}/"+path, func(w http.ResponseWriter, r *http.Request) {
 			if k, id, ok := p.which(w, r); ok {
 				b, _, err := p.d.QueryPeer(r.Context(), k, daemon.Query{What: what, ID: id})
-				if what == "relanzar" && err == nil {
-					answer(w, object{"equipo": k, "id": b}, nil)
+				if what == "relaunch" && err == nil {
+					answer(w, object{"peer": k, "id": b}, nil)
 					return
 				}
 				answer(w, nil, err)
@@ -78,31 +78,31 @@ func (p *panel) api() http.Handler {
 	m.HandleFunc("GET /api/stats", p.accounts)
 	m.HandleFunc("GET /api/timeline", p.line)
 
-	for path, si := range map[string]bool{"pause": true, "resume": false} {
+	for path, yes := range map[string]bool{"pause": true, "resume": false} {
 		m.HandleFunc("POST /api/queue/"+path, func(w http.ResponseWriter, r *http.Request) {
-			p.do(w, r, "pausa", object{"si": si})
+			p.do(w, r, "pause", object{"yes": yes})
 		})
 	}
 	m.HandleFunc("PUT /api/order", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
-			Peers []string `json:"equipos"`
-			Mode  string   `json:"modo"`
+			Peers []string `json:"peers"`
+			Mode  string   `json:"mode"`
 		}
 		if read(w, r, &c) {
-			p.do(w, r, "orden", object{"equipos": c.Peers, "modo": c.Mode})
+			p.do(w, r, "order", object{"peers": c.Peers, "mode": c.Mode})
 		}
 	})
 	m.HandleFunc("PATCH /api/config", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
-			Settings map[string]string `json:"ajustes"`
-			Days     [2]int            `json:"dias"` // if the clean-up is lowered: the ones the person has seen
+			Settings map[string]string `json:"settings"`
+			Days     [2]int            `json:"days"` // if the clean-up is lowered: the ones the person has seen
 		}
 		if read(w, r, &c) {
-			p.do(w, r, "ajustar", object{"ajustes": c.Settings, "dias": c.Days})
+			p.do(w, r, "settings", object{"settings": c.Settings, "days": c.Days})
 		}
 	})
 	m.HandleFunc("GET /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
-		s, k := integer(r, "salidas", 0), integer(r, "copias", 0)
+		s, k := integer(r, "outputs", 0), integer(r, "copies", 0)
 		if s < 1 || k < 1 {
 			failWith(w, http.StatusBadRequest, "", "the days of outputs and copies are missing")
 			return
@@ -111,11 +111,11 @@ func (p *panel) api() http.Handler {
 	})
 	m.HandleFunc("POST /api/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
-			Si   bool   `json:"si"`
-			Days [2]int `json:"dias"` // the ones the person has seen: outputs and copies
+			Yes  bool   `json:"yes"`
+			Days [2]int `json:"days"` // the ones the person has seen: outputs and copies
 		}
 		if read(w, r, &c) {
-			p.do(w, r, "limpieza", object{"si": c.Si, "dias": c.Days})
+			p.do(w, r, "cleanup", object{"yes": c.Yes, "days": c.Days})
 		}
 	})
 	m.HandleFunc("POST /api/notices/{id}/close", func(w http.ResponseWriter, r *http.Request) {
@@ -127,16 +127,20 @@ func (p *panel) api() http.Handler {
 		p.inV.look()
 		reply(w, nil)
 	})
-	m.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, object{"texto": install.Instructions}) })
+	m.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, object{"text": install.Instructions}) })
 	m.HandleFunc("POST /api/hook", func(w http.ResponseWriter, r *http.Request) { // on all the connected ones
-		var c struct{ Si bool }
+		var c struct {
+			Yes bool `json:"yes"`
+		}
 		if read(w, r, &c) {
-			p.do(w, r, "aviso", object{"si": c.Si})
+			p.do(w, r, "notice", object{"yes": c.Yes})
 		}
 	})
 	p.apiPeers(m)
 	p.apiLink(m)
-	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { failWith(w, http.StatusNotFound, "", "no existe") })
+	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		failWith(w, http.StatusNotFound, "", "that does not exist")
+	})
 	return m
 }
 
@@ -177,21 +181,21 @@ func (p *panel) which(w http.ResponseWriter, r *http.Request) (key string, id in
 		failWith(w, http.StatusNotFound, daemon.NotThere, "that job does not exist")
 		return "", 0, false
 	}
-	k, err := p.d.Peer(r.PathValue("equipo"))
+	k, err := p.d.Peer(r.PathValue("peer"))
 	if err != nil {
 		// The digests of an unlinked machine are kept (R-23).
-		if t, _ := p.d.Guest(r.PathValue("equipo"), id); t == nil {
+		if t, _ := p.d.Guest(r.PathValue("peer"), id); t == nil {
 			fails(w, err)
 			return "", 0, false
 		}
-		k = r.PathValue("equipo")
+		k = r.PathValue("peer")
 	}
 	return k, id, true
 }
 
 type listedJob struct {
 	history.Job
-	Bad bool `json:"mal,omitempty"`
+	Bad bool `json:"bad,omitempty"`
 }
 
 // jobs are the finished ones, from newest to oldest, as far back as their output is kept (R-10).
@@ -205,7 +209,7 @@ func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 	state := q.Get("state")
 	if state == "active" {
 		ts := slices.DeleteFunc(p.d.Snapshot().Jobs, func(l daemon.Launched) bool { return !es(l.Project, l.Repo) })
-		reply(w, object{"trabajos": ts})
+		reply(w, object{"jobs": ts})
 		return
 	}
 	if state != "" && state != "finished" && state != "failed" {
@@ -238,7 +242,7 @@ func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 		row = append(row, listedJob{t.Digest(), t.Bad()})
 	}
 	more := len(row) > n
-	reply(w, object{"trabajos": row[:min(n, len(row))], "mas": more})
+	reply(w, object{"jobs": row[:min(n, len(row))], "more": more})
 }
 
 // job gives everything known about one. If its machine is not there, what is left here is a
@@ -248,7 +252,7 @@ func (p *panel) job(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, _, err := p.d.QueryPeer(r.Context(), k, daemon.Query{What: "detalle", ID: id})
+	b, _, err := p.d.QueryPeer(r.Context(), k, daemon.Query{What: "detail", ID: id})
 	var f *daemon.Failure
 	if errors.As(err, &f) && (f.Code == daemon.SinConexion || f.Code == daemon.NotThere) {
 		if t, _ := p.d.Guest(k, id); t != nil {
@@ -275,7 +279,7 @@ func (p *panel) job(w http.ResponseWriter, r *http.Request) {
 
 type detail struct {
 	*daemon.Detail
-	Bad bool `json:"mal,omitempty"`
+	Bad bool `json:"bad,omitempty"`
 }
 
 func upperFirst(s string) string {
@@ -293,12 +297,12 @@ func (p *panel) registry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c := daemon.Query{What: "salida", ID: id, N: integer(r, "n", 0)}
+	c := daemon.Query{What: "output", ID: id, N: integer(r, "n", 0)}
 	if q := r.URL.Query().Get("q"); q != "" {
-		c = daemon.Query{What: "buscar", ID: id, TextLine: q}
+		c = daemon.Query{What: "search", ID: id, TextLine: q}
 	}
 	if r.URL.Query().Get("follow") == "1" {
-		c = daemon.Query{What: "seguir", ID: id, Since: int64(integer(r, "from", 0))}
+		c = daemon.Query{What: "follow", ID: id, Since: int64(integer(r, "from", 0))}
 	}
 	b, f, err := p.d.QueryPeer(r.Context(), k, c)
 	switch {
@@ -349,12 +353,12 @@ func (p *panel) askDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	p.downloads[fingerprint(c)] = download{k, id, time.Now().Add(codeTTL)}
 	p.mu.Unlock()
-	reply(w, object{"ruta": "/descarga/" + c})
+	reply(w, object{"path": "/download/" + c})
 }
 
 func (p *panel) downloadFrom(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	h := fingerprint(r.PathValue("codigo"))
+	h := fingerprint(r.PathValue("code"))
 	p.mu.Lock()
 	b, ok := p.downloads[h]
 	delete(p.downloads, h)
@@ -363,7 +367,7 @@ func (p *panel) downloadFrom(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This download has expired: ask for it again from the panel.", http.StatusGone)
 		return
 	}
-	_, f, err := p.d.QueryPeer(r.Context(), b.key, daemon.Query{What: "bajar", ID: b.id})
+	_, f, err := p.d.QueryPeer(r.Context(), b.key, daemon.Query{What: "download", ID: b.id})
 	if err != nil {
 		http.Error(w, upperFirst(err.Error())+".", http.StatusNotFound)
 		return
@@ -396,8 +400,8 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type doneCh struct {
-		Key  string `json:"clave"`
-		Name string `json:"nombre"`
+		Key  string `json:"key"`
+		Name string `json:"name"`
 		N    int    `json:"n"`
 	}
 	names := map[string]string{}
@@ -424,23 +428,23 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 	if len(ts) > 0 {
 		waits /= float64(len(ts))
 	}
-	reply(w, object{"filas": rows, "hoy": object{"trabajos": len(ts), "fallos": bad, "espera_s": waits, "equipos": ks}})
+	reply(w, object{"rows": rows, "today": object{"jobs": len(ts), "failures": bad, "wait_s": waits, "peers": ks}})
 }
 
 // Slash is a job on a machine, in the timeline.
 type Slash struct {
-	De        string `json:"de"`
+	De        string `json:"from"`
 	ID        int    `json:"id"`
-	Project   string `json:"proyecto"`
-	Loose     bool   `json:"suelto,omitempty"`
+	Project   string `json:"project"`
+	Loose     bool   `json:"loose,omitempty"`
 	Repo      string `json:"repo"`
 	Worktree  string `json:"worktree,omitempty"`
 	Runner    string `json:"runner"`
-	StartedAt int64  `json:"inicio"`
-	End       int64  `json:"fin,omitempty"` // cero: sigue
-	State     string `json:"estado"`
-	Bad       bool   `json:"mal,omitempty"`
-	After     string `json:"despues,omitempty"` // the machine where it went on after being cut off here
+	StartedAt int64  `json:"started_at"`
+	End       int64  `json:"ended_at,omitempty"` // zero: it goes on
+	State     string `json:"state"`
+	Bad       bool   `json:"bad,omitempty"`
+	After     string `json:"after,omitempty"` // the machine where it went on after being cut off here
 }
 
 const maxBars = 3000
@@ -465,7 +469,7 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 		for _, c := range cuttings(t) {
 			if k := cmp.Or(c.key, keys[c.peer]); k != "" && c.end.After(since) {
 				x := b
-				x.StartedAt, x.End, x.State, x.After = c.began.UnixMilli(), c.end.UnixMilli(), "cortado", cmp.Or(names[t.Key], t.Machine)
+				x.StartedAt, x.End, x.State, x.After = c.began.UnixMilli(), c.end.UnixMilli(), "cut_off", cmp.Or(names[t.Key], t.Machine)
 				r1[k] = append(r1[k], x)
 			}
 		}
@@ -474,7 +478,7 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 		r1[k] = append(r1[k], b)
 	}
 	for _, l := range f.Jobs {
-		if l.Peer != "" && l.State != "en_cola" {
+		if l.Peer != "" && l.State != "queued" {
 			b := Slash{De: l.De, ID: l.ID, Project: l.Project, Loose: l.Loose, Repo: l.Repo, Worktree: l.Worktree, Runner: l.Runner, StartedAt: l.StartedAt.UnixMilli(), State: l.State}
 			if l.StartedAt.IsZero() {
 				b.StartedAt = until.UnixMilli()
@@ -482,7 +486,7 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 			r1[l.Peer] = append(r1[l.Peer], b)
 		}
 	}
-	reply(w, object{"desde": since.UnixMilli(), "hasta": until.UnixMilli(), "equipos": r1})
+	reply(w, object{"since": since.UnixMilli(), "until": until.UnixMilli(), "peers": r1})
 }
 
 type cutting struct {
@@ -499,10 +503,10 @@ func cuttings(t history.Job) (r []cutting) {
 	now := t.QueuedAt
 	for _, e := range t.Journey {
 		d := time.Duration(e.MS) * time.Millisecond
-		if e.Phase == "corte" { // its time is that of the whole round, with the copy
+		if e.Phase == "cut" { // its time is that of the whole round, with the copy
 			r = append(r, cutting{e.Key, e.Peer, now, now.Add(d)})
 		}
-		if e.Phase == "espera" || e.Phase == "corte" || e.Phase == "falta" {
+		if e.Phase == "wait" || e.Phase == "cut" || e.Phase == "missing" {
 			now = now.Add(d)
 		}
 	}

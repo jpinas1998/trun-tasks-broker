@@ -68,8 +68,8 @@ func (c *CPU) Measure() float64 {
 
 // Limit describes how a job is launched: the text the user sees and the prefix that applies it.
 type Limit struct {
-	TextLine string   `json:"texto"`
-	Prefix   []string `json:"prefijo,omitempty"`
+	TextLine string   `json:"text"`
+	Prefix   []string `json:"prefix,omitempty"`
 }
 
 func Limiting(so config.SO, cpuNow float64, cores, id int) Limit {
@@ -210,11 +210,11 @@ func WhoListens(port int) string {
 	if m == nil {
 		return ""
 	}
-	name, pid := m[datum.SubexpIndex("nombre")], m[datum.SubexpIndex("pid")]
+	name, pid := m[datum.SubexpIndex("name")], m[datum.SubexpIndex("pid")]
 	return fmt.Sprintf("%s (PID %s)", name, pid)
 }
 
 var (
-	reLsof = regexp.MustCompile(`(?m)^p(?P<pid>\d+)\nc(?P<nombre>.+)$`)
-	reSs   = regexp.MustCompile(`\(\("(?P<nombre>[^"]+)",pid=(?P<pid>\d+)`)
+	reLsof = regexp.MustCompile(`(?m)^p(?P<pid>\d+)\nc(?P<name>.+)$`)
+	reSs   = regexp.MustCompile(`\(\("(?P<name>[^"]+)",pid=(?P<pid>\d+)`)
 )

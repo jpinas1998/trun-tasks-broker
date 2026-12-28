@@ -37,7 +37,7 @@ var validKey = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 // account and comes over Tailscale.
 func ServeAll(yo string, port func() int) http.Handler {
 	m := http.NewServeMux()
-	m.HandleFunc("GET /instalar", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /install", func(w http.ResponseWriter, r *http.Request) {
 		// The address is the one it used to get here.
 		if !regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`).MatchString(r.Host) {
 			http.Error(w, "invalid request", http.StatusBadRequest)
@@ -136,7 +136,7 @@ func install(since, key string, remote bool) error {
 		return err
 	}
 	if remote {
-		if err := config.WriteAtomic(config.Path("instalador"), []byte(key+"\n"), 0o600); err != nil {
+		if err := config.WriteAtomic(config.Path("installer"), []byte(key+"\n"), 0o600); err != nil {
 			return err
 		}
 	} else {
@@ -199,7 +199,7 @@ func downloadFrom(base string) (map[string][]byte, error) {
 }
 
 func versionOf(exe string) string {
-	b, err := exec.Command(exe, "--version", "--completa").Output()
+	b, err := exec.Command(exe, "--version", "--completa").Output() // it may be an earlier version
 	if err != nil {
 		return ""
 	}
@@ -223,7 +223,7 @@ func warnPATH(dest string) {
 
 // followNoSession makes the Linux service stay alive without an open session (R-3).
 func followNoSession() (string, error) {
-	if os.Getenv(NoService) != "" {
+	if WithoutService() {
 		return "skipped", nil
 	}
 	if LingerCommand() == "" {
@@ -239,7 +239,7 @@ func followNoSession() (string, error) {
 // LingerCommand is the command still needed for trun to go on without a session; empty if it is
 // already done or if this system does not need it.
 func LingerCommand() string {
-	if runtime.GOOS != "linux" || os.Getenv(NoService) != "" || !system.HasSystemd() {
+	if runtime.GOOS != "linux" || WithoutService() || !system.HasSystemd() {
 		return ""
 	}
 	u := os.Getenv("USER")

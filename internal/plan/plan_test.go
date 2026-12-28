@@ -60,7 +60,7 @@ func va(t *testing.T, p *Plan, x *Job) string {
 		return x.End
 	}
 	if x.Machine == "" {
-		return "espera"
+		return "wait"
 	}
 	return x.Machine
 }
@@ -188,7 +188,7 @@ func TestInMyOrder(t *testing.T) {
 		}
 	}
 	p, _, _, _ = group(4, 4, 4)
-	for i, q := range []string{"nuc", "pc", "mac", "espera"} {
+	for i, q := range []string{"nuc", "pc", "mac", "wait"} {
 		if m := va(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
 			t.Errorf("%d goes to %s, not to %s", i+1, m, q)
 		}
@@ -319,7 +319,7 @@ func TestUse(t *testing.T) {
 	c.SwitchedOff = true
 	y := tr(3, "c", 1)
 	y.Requires = []string{"flutter"}
-	if q := va(t, p, y); q != "espera" || !strings.Contains(y.Reason, "pc (\"Use\" is switched off)") {
+	if q := va(t, p, y); q != "wait" || !strings.Contains(y.Reason, "pc (\"Use\" is switched off)") {
 		t.Errorf("%s %q", q, y.Reason)
 	}
 	p.Enqueue(tr(4, "d", 1)) // the others move on
@@ -346,7 +346,7 @@ func TestOffline(t *testing.T) {
 	}
 	x := tr(2, "b", 1)
 	x.Requires = []string{"linux"}
-	if q := va(t, p, x); q != "espera" || x.Reason != "waits for nuc (offline) or pc (it has another version of trun)" {
+	if q := va(t, p, x); q != "wait" || x.Reason != "waits for nuc (offline) or pc (it has another version of trun)" {
 		t.Errorf("%s %q", q, x.Reason)
 	}
 	n.NotTaking = "" // vuelve a tiempo
@@ -389,7 +389,7 @@ func TestForbidAndWarn(t *testing.T) {
 	n.NotTaking, c.NotTaking = "offline", "offline"
 	d := tr(3, "d", 1)
 	d.Forbid = true
-	if q := va(t, p, d); q != "espera" {
+	if q := va(t, p, d); q != "wait" {
 		t.Error(q)
 	}
 	e := tr(4, "e", 1)
@@ -606,7 +606,7 @@ func TestWhyNotTheFirst(t *testing.T) {
 	}{
 		"it goes to the first one": {func(*Plan, *Machine, *Job) {}, ""},
 		"offline":                  {func(_ *Plan, n *Machine, _ *Job) { n.NotTaking = "offline" }, "nuc: offline"},
-		"apagado":                  {func(_ *Plan, n *Machine, _ *Job) { n.SwitchedOff = true }, "nuc: it takes no jobs"},
+		"off":                      {func(_ *Plan, n *Machine, _ *Job) { n.SwitchedOff = true }, "nuc: it takes no jobs"},
 		"tool": {func(_ *Plan, n *Machine, x *Job) {
 			x.Tools, n.Capabilities = []string{"uv"}, map[string]string{"node": ""}
 		}, "nuc: it does not have uv"},
@@ -673,7 +673,7 @@ func TestOwnLimit(t *testing.T) {
 		n.NotTaking, c.NotTaking = "offline", "offline"
 		x := tr(1, "a", 2)
 		x.Requires, x.OwnWait = []string{"linux"}, own
-		if va(t, p, x) != "espera" {
+		if va(t, p, x) != "wait" {
 			t.Fatal(x.End)
 		}
 		p.Evaluate(t0.Add(11 * time.Minute))

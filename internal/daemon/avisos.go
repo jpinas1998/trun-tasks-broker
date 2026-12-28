@@ -17,12 +17,12 @@ import (
 // PanelNotice is what comes up at the top of the panel, one at a time (0004, R-18).
 type PanelNotice struct {
 	ID       string `json:"id"`
-	Kind     string `json:"tipo"`
-	TextLine string `json:"texto"`
-	Detail   string `json:"detalle,omitempty"`
-	Peer     string `json:"equipo,omitempty"`  // clave
-	Job      string `json:"trabajo,omitempty"` // machine/number
-	Order    string `json:"orden,omitempty"`   // to copy it
+	Kind     string `json:"kind"`
+	TextLine string `json:"text"`
+	Detail   string `json:"detail,omitempty"`
+	Peer     string `json:"peer,omitempty"`  // key
+	Job      string `json:"job,omitempty"`   // machine/number
+	Order    string `json:"order,omitempty"` // to copy it
 	Union    string `json:"union,omitempty"`
 }
 
@@ -34,7 +34,7 @@ type drop struct {
 	more  int
 }
 
-func dismissedPath() string { return config.Path("avisos.json") }
+func dismissedPath() string { return config.Path("notices.json") }
 
 func (d *Daemon) readDismissed() {
 	d.dismissed = map[string]bool{}
@@ -126,7 +126,7 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 			} else {
 				what, which = d.whatWas(c, ms), fmt.Sprintf("%s/%d", c.de, c.id)
 			}
-			putInto(PanelNotice{ID: fmt.Sprintf("caida:%s:%d", m.Key, c.since.UnixMilli()), Kind: "caida", Peer: m.Key, TextLine: m.Name + text,
+			putInto(PanelNotice{ID: fmt.Sprintf("down:%s:%d", m.Key, c.since.UnixMilli()), Kind: "down", Peer: m.Key, TextLine: m.Name + text,
 				Detail: what, Job: which})
 		}
 	}
@@ -143,7 +143,7 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 		dependingOn(m.State == OtherVersion, v)
 	}
 	if time.Since(d.startup) > 20*time.Second || respond > 0 { // on starting there has been no time to connect yet
-		dependingOn(others > 0 && respond == 0, PanelNotice{ID: "nadie", Kind: "nadie", TextLine: "No other machine answers", Detail: "Everything runs on this one until they come back."})
+		dependingOn(others > 0 && respond == 0, PanelNotice{ID: "nobody", Kind: "nobody", TextLine: "No other machine answers", Detail: "Everything runs on this one until they come back."})
 	}
 	for _, m := range ms {
 		if !m.Yo && m.State != Down && m.Network != "" {
@@ -157,7 +157,7 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 			if m.Yo {
 				who, where = "trun", "run here: "
 			}
-			dependingOn(m.NoSession != "", PanelNotice{ID: "sesion:" + m.Key, Kind: "sesion", Peer: m.Key, TextLine: who + " stops when the session closes",
+			dependingOn(m.NoSession != "", PanelNotice{ID: "session:" + m.Key, Kind: "session", Peer: m.Key, TextLine: who + " stops when the session closes",
 				Detail: "To keep it going, " + where + m.NoSession, Order: m.NoSession})
 		}
 	}
@@ -179,7 +179,7 @@ func (d *Daemon) whatWas(c drop, ms []MachineState) string {
 				continue
 			}
 			for _, o := range ms {
-				if o.Key == l.Peer && l.State != "en_cola" {
+				if o.Key == l.Peer && l.State != "queued" {
 					return "trun has launched it again on " + o.Name + "."
 				}
 			}

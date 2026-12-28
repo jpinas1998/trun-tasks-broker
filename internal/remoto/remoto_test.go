@@ -57,7 +57,7 @@ func newOne(t *testing.T, fs map[string]string) *bench {
 	old := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(old) })
 	return &bench{T: t, or: mirror.Origin{Root: root, Common: filepath.Join(root, ".git"), Store: filepath.Join(d, "objects.git")},
-		o: Order{ID: 7, Root: root, Copy: "web@principal-1a", Umask: 0o022, Cores: 2}, ent: []string{"PATH=" + os.Getenv("PATH"), "FROM_THERE=1"}, ready: make(chan struct{})}
+		o: Order{ID: 7, Root: root, Copy: "web@main-1a", Umask: 0o022, Cores: 2}, ent: []string{"PATH=" + os.Getenv("PATH"), "FROM_THERE=1"}, ready: make(chan struct{})}
 }
 
 func (b *bench) runs(argv ...string) (End, Collected, error) {

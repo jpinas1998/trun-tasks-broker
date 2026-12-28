@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -18,7 +19,7 @@ import (
 
 func identity(t *testing.T) *Identity {
 	t.Helper()
-	id, err := Identify(filepath.Join(t.TempDir(), "clave"))
+	id, err := Identify(filepath.Join(t.TempDir(), "key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func (b bench) ts() string   { return "127.0.0.1:" + b.dir }
 func (b bench) wifi() string { return "[::1]:" + b.dir }
 
 func TestIdentidad(t *testing.T) {
-	r := filepath.Join(t.TempDir(), "x", "clave")
+	r := filepath.Join(t.TempDir(), "x", "key")
 	a, err := Identify(r)
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,79 @@ func TestIdentidad(t *testing.T) {
 	if st, _ := os.Stat(r); st.Mode().Perm() != 0o600 {
 		t.Errorf("permissions %v", st.Mode())
 	}
+}
+
+// RNF-18: a machine that still has a version that spoke Spanish is understood, and understands.
+func TestOldMachine(t *testing.T) {
+	yo := identity(t)
+	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
+	type msg struct {
+		T     string `json:"t"`
+		State string `json:"state"`
+	}
+	raw := func(c *tls.Conn, want string) {
+		t.Helper()
+		if n := c.ConnectionState().NegotiatedProtocol; n != oldProtocol {
+			t.Fatalf("they speak %q", n)
+		}
+		if _, err := io.WriteString(c, `{"t":"latido","estado":"en_cola"}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		l, err := bufio.NewReader(c).ReadString('\n')
+		if err != nil || l != want+"\n" {
+			t.Errorf("%q %v", l, err)
+		}
+	}
+	talks := func(e *Conn) {
+		t.Helper()
+		var m msg
+		if err := e.Receive(&m, time.Second); err != nil || m != (msg{"heartbeat", "queued"}) {
+			t.Errorf("%+v %v", m, err)
+		}
+		if err := e.Send(msg{"echo", "running"}); err != nil {
+			t.Error(err)
+		}
+	}
+
+	// The old one dials: it only knows its own.
+	cfg := yo.config()
+	cfg.InsecureSkipVerify, cfg.NextProtos = true, []string{oldProtocol}
+	c, err := tls.Dial("tcp", b.wifi(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	go func() { talks(<-b.arrive) }()
+	raw(c, `{"t":"eco","estado":"ejecutando"}`)
+
+	// The old one is dialled: of what it is offered, it takes the one it knows.
+	other := identity(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		cfg := other.config()
+		cfg.ClientAuth, cfg.NextProtos = tls.RequireAnyClientCert, []string{oldProtocol}
+		s := tls.Server(c, cfg)
+		if s.Handshake() == nil {
+			raw(s, `{"t":"eco","estado":"ejecutando"}`)
+		}
+	}()
+	e, err := yo.MarkIt(context.Background(), []string{l.Addr().String()}, other.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	talks(e)
+	<-done
 }
 
 func TestVinculadosHablan(t *testing.T) {
@@ -187,7 +261,7 @@ func TestInstalador(t *testing.T) {
 	b := open(t, nil, nil)
 	read := func(d string) string {
 		c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-		r, err := c.Get("http://" + d + "/instalar")
+		r, err := c.Get("http://" + d + "/install")
 		if err != nil {
 			return ""
 		}

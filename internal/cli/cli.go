@@ -99,7 +99,7 @@ func Main(args []string) int {
 			fmt.Print(helpText)
 			return 0
 		case "--version":
-			if len(args) > i+1 && args[i+1] == "--completa" {
+			if len(args) > i+1 && (args[i+1] == "--full" || args[i+1] == "--completa") { // the second is how an earlier version asks
 				fmt.Println("trun " + version.Full())
 			} else {
 				fmt.Println("trun " + version.Cuts(version.Full()))
@@ -219,8 +219,8 @@ func init() {
 		"unlock":   unstick,
 		"prune":    clean,
 		"panel":    openPanel,
-		"ejecutor": executor,
-		"entorno":  readEnviron,
+		"executor": executor,
+		"environ":  readEnviron,
 		"setup":    install.Setup,
 		"doctor":   install.Doctor,
 		"install":  install.Install,

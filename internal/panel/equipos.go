@@ -19,12 +19,12 @@ import (
 // apiPeers are the actions on a machine (R-12, R-13 and R-16).
 func (p *panel) apiPeers(m *http.ServeMux) {
 	action := func(path, what string, con func(*asks) object) {
-		m.HandleFunc("POST /api/machines/{equipo}/"+path, func(w http.ResponseWriter, r *http.Request) {
+		m.HandleFunc("POST /api/machines/{peer}/"+path, func(w http.ResponseWriter, r *http.Request) {
 			var c asks
 			if !read(w, r, &c) {
 				return
 			}
-			k, err := p.d.Peer(r.PathValue("equipo"))
+			k, err := p.d.Peer(r.PathValue("peer"))
 			if err != nil {
 				fails(w, err)
 				return
@@ -33,47 +33,47 @@ func (p *panel) apiPeers(m *http.ServeMux) {
 			if con != nil {
 				x = con(&c)
 			}
-			x["equipo"] = k
+			x["peer"] = k
 			p.do(w, r, what, x)
 		})
 	}
-	action("drain", "usar", func(*asks) object { return object{"si": false} })
-	action("undrain", "usar", func(*asks) object { return object{"si": true} })
-	action("unlock", "soltar", nil)
-	action("rename", "renombrar", func(c *asks) object { return object{"nombre": c.Name} })
-	action("update", "actualizar", nil)
-	action("retry", "probar", func(c *asks) object { return object{"proyecto": c.Project} })
-	action("hook", "aviso", func(c *asks) object { return object{"si": c.Si} })
-	action("cores", "nucleos", func(c *asks) object { return object{"n": c.Cores} })
-	action("unlink", "desvincular", func(c *asks) object { return object{"borrar": c.Delete} })
-	m.HandleFunc("GET /api/machines/{equipo}/networks", func(w http.ResponseWriter, r *http.Request) {
-		if k, err := p.d.Peer(r.PathValue("equipo")); err != nil {
+	action("drain", "use", func(*asks) object { return object{"yes": false} })
+	action("undrain", "use", func(*asks) object { return object{"yes": true} })
+	action("unlock", "release", nil)
+	action("rename", "rename", func(c *asks) object { return object{"name": c.Name} })
+	action("update", "update", nil)
+	action("retry", "retry", func(c *asks) object { return object{"project": c.Project} })
+	action("hook", "notice", func(c *asks) object { return object{"yes": c.Yes} })
+	action("cores", "cores", func(c *asks) object { return object{"n": c.Cores} })
+	action("unlink", "unlink", func(c *asks) object { return object{"delete": c.Delete} })
+	m.HandleFunc("GET /api/machines/{peer}/networks", func(w http.ResponseWriter, r *http.Request) {
+		if k, err := p.d.Peer(r.PathValue("peer")); err != nil {
 			fails(w, err)
 		} else {
 			reply(w, p.d.Measure(r.Context(), k))
 		}
 	})
-	m.HandleFunc("GET /api/machines/{equipo}/projects", p.projects)
+	m.HandleFunc("GET /api/machines/{peer}/projects", p.projects)
 }
 
 type asks struct {
-	Name    string `json:"nombre"`
-	Project string `json:"proyecto"`
-	Si      bool
-	Delete  bool `json:"borrar"`
-	Cores   int  `json:"nucleos"`
+	Name    string `json:"name"`
+	Project string `json:"project"`
+	Yes     bool   `json:"yes"`
+	Delete  bool   `json:"delete"`
+	Cores   int    `json:"cores"`
 }
 
 // Project says whether a machine can do one, and if not, why (R-13).
 type Project struct {
-	Project string      `json:"proyecto"`
-	Name    string      `json:"nombre"`
-	Missing string      `json:"falta,omitempty"`
-	Marks   []plan.Mark `json:"marcas,omitempty"`
+	Project string      `json:"project"`
+	Name    string      `json:"name"`
+	Missing string      `json:"missing,omitempty"`
+	Marks   []plan.Mark `json:"marks,omitempty"`
 }
 
 func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
-	k, err := p.d.Peer(r.PathValue("equipo"))
+	k, err := p.d.Peer(r.PathValue("peer"))
 	if err != nil {
 		fails(w, err)
 		return
@@ -120,8 +120,8 @@ type linkMsg struct {
 
 // Linking is how it is going, for the screen.
 type Linking struct {
-	Va    bool        `json:"va"`
-	Steps []link.Step `json:"pasos"`
+	Va    bool        `json:"active"`
+	Steps []link.Step `json:"steps"`
 	Error string      `json:"error,omitempty"`
 }
 
@@ -135,21 +135,21 @@ func (p *panel) apiLink(m *http.ServeMux) {
 	m.HandleFunc("GET /api/link", func(w http.ResponseWriter, r *http.Request) {
 		ctx, end := deadline(r, 20*time.Second)
 		defer end()
-		v, err := p.d.Action(ctx, "vecinos", nil, false)
+		v, err := p.d.Action(ctx, "neighbours", nil, false)
 		if err != nil {
 			fails(w, err)
 			return
 		}
 		vs := v.(daemon.Neighbours)
-		reply(w, object{"equipos": vs.Peers, "falta": vs.Missing, "por": network.WhyMissing(vs.Missing), "progreso": p.v.snapshot()})
+		reply(w, object{"peers": vs.Peers, "missing": vs.Missing, "why": network.WhyMissing(vs.Missing), "progress": p.v.snapshot()})
 	})
 	m.HandleFunc("GET /api/install", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, object{"linea": network.InstallLine(r.Context(), p.d.PeersPort())})
+		reply(w, object{"line": network.InstallLine(r.Context(), p.d.PeersPort())})
 	})
 	m.HandleFunc("POST /api/link/preview", func(w http.ResponseWriter, r *http.Request) {
 		var c daemon.Choice
 		if read(w, r, &c) {
-			p.do(w, r, "previo", object{"ids": c.IDs})
+			p.do(w, r, "preview", object{"ids": c.IDs})
 		}
 	})
 	m.HandleFunc("POST /api/link/start", func(w http.ResponseWriter, r *http.Request) {
@@ -181,17 +181,17 @@ func (p *panel) apiLink(m *http.ServeMux) {
 	})
 	m.HandleFunc("POST /api/link/answer", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
-			ID string
-			Si bool
+			ID  string `json:"id"`
+			Yes bool   `json:"yes"`
 		}
 		if read(w, r, &c) {
-			p.do(w, r, "responder", object{"id": c.ID, "si": c.Si})
+			p.do(w, r, "answer", object{"id": c.ID, "yes": c.Yes})
 		}
 	})
 	m.HandleFunc("POST /api/link/undo", func(w http.ResponseWriter, r *http.Request) { // "It wasn't me"
 		var c struct{ ID string }
 		if read(w, r, &c) {
-			p.do(w, r, "deshacer", object{"id": c.ID})
+			p.do(w, r, "undo", object{"id": c.ID})
 		}
 	})
 }
@@ -205,7 +205,7 @@ func (p *panel) tellLink() {
 
 func (p *panel) begin(ids []string) error {
 	names := map[string]string{}
-	v, err := p.d.Action(p.ctx, "elegidos", object{"ids": ids}, true)
+	v, err := p.d.Action(p.ctx, "chosen", object{"ids": ids}, true)
 	if err != nil {
 		return err
 	}

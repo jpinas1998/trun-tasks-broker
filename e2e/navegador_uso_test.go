@@ -13,7 +13,7 @@ import (
 // focused says where the focus is: the tag, the id and what it reads.
 func (p *tab) focused(iWant string) {
 	p.t.Helper()
-	p.until("el foco en «"+iWant+"»", "(e => e.tagName + '#' + e.id + ' ' + (e.ariaLabel || e.innerText))(document.activeElement).includes("+quote(iWant)+")")
+	p.until("the focus on "+iWant, "(e => e.tagName + '#' + e.id + ' ' + (e.ariaLabel || e.innerText))(document.activeElement).includes("+quote(iWant)+")")
 }
 
 // R-5, R-19 and CA-14: the whole row opens the job; the focus is not lost either when changing
@@ -29,90 +29,90 @@ func TestNavegadorUso(t *testing.T) {
 	}
 	n := a.panel()
 	ka := n.key("a")
-	x := a.cmd("--local", "sh", "-c", "trap '' TERM; echo hola; i=0; while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done")
+	x := a.cmd("--local", "sh", "-c", "trap '' TERM; echo hello; i=0; while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("corre", 10*time.Second, func() bool { f := n.snapshot(); return len(f.Jobs) == 1 && f.Jobs[0].State == "ejecutando" })
+	a.until("it runs", 10*time.Second, func() bool { f := n.snapshot(); return len(f.Jobs) == 1 && f.Jobs[0].State == "running" })
 	id := n.snapshot().Jobs[0].ID
 	p := ch.opens(n, "/", 1280, false)
-	p.says("1 trabajo en marcha.")
-	for _, s := range []string{".donde", ".tiempo", ".que .seg"} {
+	p.says("1 job running.")
+	for _, s := range []string{".where", ".time", ".what .faint"} {
 		var r []float64
-		p.js("(e => { const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })(document.querySelector('.fila "+s+"'))", &r)
+		p.js("(e => { const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })(document.querySelector('.row "+s+"'))", &r)
 		for _, kind := range []string{"mousePressed", "mouseReleased"} {
 			p.cdpConn("Input.dispatchMouseEvent", mm{"type": kind, "x": r[0], "y": r[1], "button": "left", "clickCount": 1}, nil)
 		}
-		p.until("pulsar "+s+" abre el trabajo", fmt.Sprintf("location.pathname === '/trabajos/%s/%d'", ka, id))
-		p.focused("H1# Lleva")
+		p.until("pressing "+s+" opens the job", fmt.Sprintf("location.pathname === '/jobs/%s/%d'", ka, id))
+		p.focused("H1# Running")
 		p.js("(history.back(), 0)", nil)
-		p.until("vuelve", "location.pathname === '/' && document.querySelector('.fila')")
+		p.until("it comes back", "location.pathname === '/' && document.querySelector('.row')")
 	}
 	// Asking and changing one's mind leaves the focus where it was.
 	name := ""
-	p.js("document.querySelector('.fila .quitar button').ariaLabel", &name)
+	p.js("document.querySelector('.row .remove button').ariaLabel", &name)
 	p.presses(name)
-	p.focused("sí")
+	p.focused("yes")
 	p.keyCode("Tab")
 	p.focused("No")
 	p.keyCode("Enter")
 	p.focused(name)
-	p.ir(fmt.Sprintf("/trabajos/%s/%d", ka, id))
-	p.presses("Cancelar")
-	p.focused("Cancelar el trabajo")
+	p.ir(fmt.Sprintf("/jobs/%s/%d", ka, id))
+	p.presses("Cancel")
+	p.focused("Cancel the job")
 	p.presses("No")
-	p.focused("BUTTON#cancela Cancelar")
+	p.focused("BUTTON#cancel Cancel")
 	// One that takes long to stop: it is said, it cannot be asked for twice, and the focus is
 	// not lost.
-	p.presses("Cancelar")
-	p.presses("Cancelar el trabajo")
-	p.focused("BUTTON#cancela Cancelando…")
-	p.capture("trabajo-cancelando-1280")
-	p.reviews("cancelando")
-	p.presses("Ahora")
-	p.until("en Ahora", "location.pathname === '/'")
-	p.says("Cancelando…")
-	p.reviews("la fila que se cancela")
+	p.presses("Cancel")
+	p.presses("Cancel the job")
+	p.focused("BUTTON#cancel Cancelling…")
+	p.capture("job-cancelling-1280")
+	p.reviews("cancelling")
+	p.presses("Now")
+	p.until("in Now", "location.pathname === '/'")
+	p.says("Cancelling…")
+	p.reviews("the row being cancelled")
 	_ = x.Wait()
-	p.says("Todo libre.")
+	p.says("All free.")
 
 	// "Back" returns to what had been loaded and to the same height.
-	p.ir("/historial")
-	p.presses("Ver más")
-	p.until("hay más", "document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
+	p.ir("/history")
+	p.presses("See more")
+	p.until("there are more", "document.querySelectorAll('[aria-labelledby=finished] .row').length > 40")
 	p.js("(scrollTo(0, 1500), 0)", nil)
-	p.js("(document.querySelectorAll('[aria-labelledby=te] .fila a')[30].click(), 0)", nil)
-	p.says("Terminó bien")
-	p.until("arriba del todo", "scrollY === 0")
+	p.js("(document.querySelectorAll('[aria-labelledby=finished] .row a')[30].click(), 0)", nil)
+	p.says("It ended well")
+	p.until("at the very top", "scrollY === 0")
 	p.js("(history.back(), 0)", nil)
-	p.until("igual que estaba", "scrollY === 1500 && document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
+	p.until("just as it was", "scrollY === 1500 && document.querySelectorAll('[aria-labelledby=finished] .row').length > 40")
 	p.focused("H1#")
 
 	// Each setting says in its row that it has been saved.
-	p.ir("/ajustes")
-	p.js("(e => (e.value = 'discreto', e.dispatchEvent(new Event('change')), 0))(document.getElementById('pri'))", nil)
-	p.until("en su fila", "document.getElementById('pri').closest('.ajuste').innerText.includes('Guardado')")
-	p.capture("ajustes-guardado-1280")
+	p.ir("/settings")
+	p.js("(e => (e.value = 'discreet', e.dispatchEvent(new Event('change')), 0))(document.getElementById('cede'))", nil)
+	p.until("in its row", "document.getElementById('cede').closest('.setting').innerText.includes('Saved')")
+	p.capture("settings-saved-1280")
 	// Lowering the days says how much is deleted and, with "Delete", it is deleted.
 	oldOne := filepath.Join(a.home, "logs", "1.log")
 	fiveDaysAgo := time.Now().AddDate(0, 0, -5)
 	if err := os.Chtimes(oldOne, fiveDaysAgo, fiveDaysAgo); err != nil {
 		t.Fatal(err)
 	}
-	p.js("(e => (e.focus(), e.select(), 0))(document.getElementById('log'))", nil)
+	p.js("(e => (e.focus(), e.select(), 0))(document.getElementById('logs'))", nil)
 	p.keyCode("3")
 	p.keyCode("Enter")
-	p.says("Se borrará 1 salida.")
+	p.says("1 output will be deleted.")
 	p.focused("No")
-	p.presses("Borrar")
-	p.focused("INPUT#log")
-	p.until("en su fila", "document.getElementById('log').closest('.ajuste').innerText.includes('Guardado')")
-	a.until("se borra", 5*time.Second, func() bool { _, err := os.Stat(oldOne); return os.IsNotExist(err) })
+	p.presses("Delete")
+	p.focused("INPUT#logs")
+	p.until("in its row", "document.getElementById('logs').closest('.setting').innerText.includes('Saved')")
+	a.until("it is deleted", 5*time.Second, func() bool { _, err := os.Stat(oldOne); return os.IsNotExist(err) })
 
 	// Raising the days of one does not confirm the lowering of the other that an agent has asked
 	// for.
-	a.agent(".", "config", "set", "cleanup.log_ttl_days", "2").es(t, "agente", 0)
-	p.says("Se ha pedido guardar menos tiempo: las salidas 2 días.")
+	a.agent(".", "config", "set", "cleanup.log_ttl_days", "2").es(t, "agent", 0)
+	p.says("Somebody has asked to keep less time: outputs, 2 days.")
 	writes := func(id, v string) {
 		p.js("(e => (e.focus(), e.select(), 0))(document.getElementById('"+id+"'))", nil)
 		for _, l := range v {
@@ -120,76 +120,76 @@ func TestNavegadorUso(t *testing.T) {
 		}
 		p.keyCode("Enter")
 	}
-	writes("cop", "60")
-	p.until("se guarda sin preguntar", "document.getElementById('cop').closest('.ajuste').innerText.includes('Guardado') && document.querySelectorAll('[role=alertdialog]').length === 1")
+	writes("copies", "60")
+	p.until("it is saved without asking", "document.getElementById('copies').closest('.setting').innerText.includes('Saved') && document.querySelectorAll('[role=alertdialog]').length === 1")
 	if l := n.snapshot().Peers[0].Cleanup; l.Uses != [2]int{3, 60} || l.Asks == nil {
-		t.Errorf("confirma de paso: %+v", l)
+		t.Errorf("it confirms the other one too: %+v", l)
 	}
 	// And on lowering it, each question is about its own.
-	writes("cop", "20")
-	p.until("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
-	p.says("Pedido: 2 días, sin confirmar.")
-	p.capture("ajustes-dos-preguntas-1280")
-	p.reviews("dos preguntas")
-	p.js("(document.getElementById('cop').closest('.ajuste').querySelector('[role=alertdialog] button').click(), 0)", nil)
-	p.until("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
-	a.until("solo las copias", 5*time.Second, func() bool { l := n.snapshot().Peers[0].Cleanup; return l.Uses == [2]int{3, 20} && l.Asks != nil })
-	p.says("las salidas 2 días.")
-	p.reviews("la limpieza pendiente")
+	writes("copies", "20")
+	p.until("two questions", "document.querySelectorAll('[role=alertdialog]').length === 2")
+	p.says("Requested: 2 days, not confirmed.")
+	p.capture("settings-two-questions-1280")
+	p.reviews("two questions")
+	p.js("(document.getElementById('copies').closest('.setting').querySelector('[role=alertdialog] button').click(), 0)", nil)
+	p.until("the other one is left", "document.querySelectorAll('[role=alertdialog]').length === 1")
+	a.until("only the copies", 5*time.Second, func() bool { l := n.snapshot().Peers[0].Cleanup; return l.Uses == [2]int{3, 20} && l.Asks != nil })
+	p.says("outputs, 2 days.")
+	p.reviews("the pending clean-up")
 
 	var si bool
 	// A question that arrives does not take the focus from the one being answered.
 	p.presses("No")
-	p.until("ninguna", "!document.querySelector('[role=alertdialog]')")
-	writes("cop", "10")
+	p.until("none", "!document.querySelector('[role=alertdialog]')")
+	writes("copies", "10")
 	p.focused("No")
-	a.agent(".", "config", "set", "cleanup.log_ttl_days", "2").es(t, "agente", 0)
-	p.until("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
+	a.agent(".", "config", "set", "cleanup.log_ttl_days", "2").es(t, "agent", 0)
+	p.until("two questions", "document.querySelectorAll('[role=alertdialog]').length === 2")
 	time.Sleep(200 * time.Millisecond)
-	if p.js("!!document.activeElement.closest('.ajuste')?.querySelector('#cop')", &si); !si {
-		t.Error("el foco se va a la otra pregunta")
+	if p.js("!!document.activeElement.closest('.setting')?.querySelector('#copies')", &si); !si {
+		t.Error("the focus goes to the other question")
 	}
 	// Nor does a field keep some days that have not been saved, on moving to another without
 	// answering.
-	writes("log", "1")
-	p.until("la de las salidas", "document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog]')")
-	p.until("copias, como estaba", "document.getElementById('cop').value === '20'")
-	p.js("(document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog] button:last-child').click(), 0)", nil)
-	p.until("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
+	writes("logs", "1")
+	p.until("the one about the outputs", "document.getElementById('logs').closest('.setting').querySelector('[role=alertdialog]')")
+	p.until("copies, as it was", "document.getElementById('copies').value === '20'")
+	p.js("(document.getElementById('logs').closest('.setting').querySelector('[role=alertdialog] button:last-child').click(), 0)", nil)
+	p.until("the other one is left", "document.querySelectorAll('[role=alertdialog]').length === 1")
 
 	// What is opened with trun stopped is seen as soon as it comes back, without reloading.
 	a.project("web", map[string]string{"x": "1"})
-	a.launches("web", "--local", "true").es(t, "uno con proyecto", 0)
+	a.launches("web", "--local", "true").es(t, "one with a project", 0)
 	for _, x := range []struct{ path, before, later string }{
-		{"/trabajos/" + ka + "/2", "Ahora no se puede ver.", "Recorrido"},
-		{"/historial", "trun no responde", "Lo que más CPU gasta"},
-		{"/equipos/" + ka, "CPU, última hora", "Listo"},
-		{"/ajustes", "Otros agentes", "Copiar el texto"},
-		{"/vincular?instalar", "trun no responde", "curl"},
+		{"/jobs/" + ka + "/2", "It cannot be seen now.", "Journey"},
+		{"/history", "trun does not answer", "What uses the most CPU"},
+		{"/machines/" + ka, "CPU, last hour", "Ready"},
+		{"/settings", "Other agents", "Copy the text"},
+		{"/link?install", "trun does not answer", "curl"},
 	} {
 		p.ir("/")
-		p.says("Todo libre.")
+		p.says("All free.")
 		a.shutDown()
-		p.says("No hay conexión con trun")
+		p.says("There is no connection with trun")
 		p.js("(history.pushState(null, '', '"+x.path+"'), dispatchEvent(new PopStateEvent('popstate')), 0)", nil)
 		p.says(x.before)
-		p.capture("sin-trun" + strings.ReplaceAll(strings.Split(x.path, "?")[0], "/", "-") + "-1280")
-		p.reviews("sin trun en " + x.path)
+		p.capture("without-trun" + strings.ReplaceAll(strings.Split(x.path, "?")[0], "/", "-") + "-1280")
+		p.reviews("without trun at " + x.path)
 		var ya bool
 		if p.js("document.body.innerText.includes('"+x.later+"')", &ya); ya {
-			t.Errorf("%s: ya dice %s", x.path, x.later)
+			t.Errorf("%s: it already says %s", x.path, x.later)
 		}
 		a.trun("status")
 		p.says(x.later)
-		p.until("sin el aviso", "!document.body.innerText.includes('trun no responde')")
+		p.until("without the notice", "!document.body.innerText.includes('trun does not answer')")
 	}
 
 	// Changing the name and changing one's mind.
-	p.ir("/equipos/" + ka)
-	p.presses("Cambiar el nombre")
+	p.ir("/machines/" + ka)
+	p.presses("Rename")
 	p.focused("INPUT")
 	p.keyCode("Escape")
-	p.focused("BUTTON#nombrar")
+	p.focused("BUTTON#rename")
 }
 
 // CA-2 with the real browser: the code gets in, and stays neither in the address nor in the
@@ -201,22 +201,22 @@ func TestNavegadorEntrar(t *testing.T) {
 	p := ch.newer(root, 1280, false)
 	enters := func() {
 		p.cdpConn("Page.navigate", mm{"url": root + "/#c=" + code}, nil)
-		p.until("carga", "document.querySelector('main h1')?.textContent.trim()")
+		p.until("it loads", "document.querySelector('main h1')?.textContent.trim()")
 	}
 	enters()
-	p.says("Vincula tus equipos.")
+	p.says("Link your machines.")
 	var h struct{ Entries []struct{ URL string } }
 	p.cdpConn("Page.getNavigationHistory", mm{}, &h)
 	var d string
 	p.js("location.href", &d)
 	if strings.Contains(d+fmt.Sprint(h), code) {
-		t.Errorf("el código sigue en %s %v", d, h)
+		t.Errorf("the code is still in %s %v", d, h)
 	}
 	// The same link again, in a browser without a session.
 	p.js("(localStorage.clear(), 0)", nil)
 	p.cdpConn("Page.navigate", mm{"url": "about:blank"}, nil)
 	enters()
-	p.says("Ese enlace ya se usó o ha caducado.")
+	p.says("That link has already been used or has expired.")
 }
 
 // R-3 and R-9: a job that is already open finds out that its machine goes away, and that it
@@ -227,33 +227,33 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 	c, a := sharing(t, "a", "b")
 	b, n := c.eq["b"], a.panel()
 	kb := n.key("b")
-	b.launches("cosas", "--local", "sh", "-c", "echo hola").es(t, "uno", 0)
-	a.until("llega su resumen", 5*time.Second, func() bool { return len(n.finishedJobs("")) == 1 })
-	x := b.en("cosas", "--local", "sh", "-c", "echo hola; sleep 60")
+	b.launches("things", "--local", "sh", "-c", "echo hello").es(t, "one", 0)
+	a.until("its digest arrives", 5*time.Second, func() bool { return len(n.finishedJobs("")) == 1 })
+	x := b.en("things", "--local", "sh", "-c", "echo hello; sleep 60")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer x.Process.Kill()
-	a.until("corre", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 })
-	p, q := ch.opens(n, "/trabajos/"+kb+"/2", 1280, false), ch.opens(n, "/trabajos/"+kb+"/1", 1280, false)
-	p.says("en directo")
-	q.says("Terminó bien")
+	a.until("it runs", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 })
+	p, q := ch.opens(n, "/jobs/"+kb+"/2", 1280, false), ch.opens(n, "/jobs/"+kb+"/1", 1280, false)
+	p.says("live")
+	q.says("It ended well")
 	b.shutDown()
-	a.until("se ve sin conexión", 20*time.Second, func() bool {
-		return slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Key == kb && m.State == "caida" })
+	a.until("it is seen offline", 20*time.Second, func() bool {
+		return slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Key == kb && m.State == "down" })
 	})
-	p.says("No hay conexión con b.")
-	p.until("sin nada que pulsar", "!document.querySelector('.titular button') && !document.body.innerText.includes('en directo')")
+	p.says("There is no connection with b.")
+	p.until("with nothing to press", "!document.querySelector('.headline button') && !document.body.innerText.includes('Output live')")
 	p.mu.Lock() // what was asked of b while it is not there gives an error on purpose
 	p.complaints = nil
 	p.mu.Unlock()
-	p.capture("trabajo-sin-su-equipo-1280")
-	p.reviews("en marcha, sin su equipo")
-	q.says("No se puede relanzar. No hay conexión con b.")
-	q.reviews("terminado, sin su equipo")
+	p.capture("job-without-its-machine-1280")
+	p.reviews("running, without its machine")
+	q.says("It cannot be relaunched. There is no connection with b.")
+	q.reviews("finished, without its machine")
 	b.trun("status")
-	q.until("vuelve", "document.getElementById('relanza')?.getAttribute('aria-disabled') === null")
-	q.says("hola")
+	q.until("it comes back", "document.getElementById('rerun')?.getAttribute('aria-disabled') === null")
+	q.says("hello")
 }
 
 // States that have no mock-up: they are shown to the person before closing.
@@ -278,82 +278,82 @@ func TestNavegadorMasEstados(t *testing.T) {
 			for _, d := range says {
 				p.says(d)
 			}
-			what := fmt.Sprintf("%s-%d%s", name, x.width, map[bool]string{true: "-claro"}[x.light])
+			what := fmt.Sprintf("%s-%d%s", name, x.width, map[bool]string{true: "-light"}[x.light])
 			p.capture(what)
 			p.reviews(what)
 		}
 	}
-	looks("ahora-libre", "/", "Todo libre.")
-	a.launches("cosas", "--local", "--timeout", "1", "sh", "-c", "sleep 9")
-	looks("trabajo-agotado", "/trabajos/"+ka+"/1", "Se paró al segundo.", "Corría en a y se paró a las")
-	a.project("nada", map[string]string{"pytest.sh": "echo 'collected 0 items'; echo 'no tests ran in 0.01s'; exit 5\n"})
-	a.launches("nada", "--local", "pytest")
-	looks("trabajo-sin-tests", "/trabajos/"+ka+"/2", "No se ejecutó ningún test.")
+	looks("now-free", "/", "All free.")
+	a.launches("things", "--local", "--timeout", "1", "sh", "-c", "sleep 9")
+	looks("job-timeout", "/jobs/"+ka+"/1", "It was stopped after 1 second.", "It was running on a and was stopped at")
+	a.project("nothing", map[string]string{"pytest.sh": "echo 'collected 0 items'; echo 'no tests ran in 0.01s'; exit 5\n"})
+	a.launches("nothing", "--local", "pytest")
+	looks("job-no-tests", "/jobs/"+ka+"/2", "No test was run.")
 
 	// Paused, with one running and another that never gets to start.
-	x := a.en("lento", "--host", "b", "--cores", "1", "sh", "-c", "sleep 60")
+	x := a.en("slow", "--host", "b", "--cores", "1", "sh", "-c", "sleep 60")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("corre", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 && n.snapshot().Jobs[0].State == "ejecutando" })
+	a.until("it runs", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 1 && n.snapshot().Jobs[0].State == "running" })
 	n.fine("POST", "/queue/pause", nil, nil)
-	y := a.en("otro", "true")
+	y := a.en("another", "true")
 	if err := y.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("espera", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 2 })
-	looks("ahora-pausa", "/", "La cola está en pausa. Espera 1 trabajo.", "Reanudar")
+	a.until("wait", 10*time.Second, func() bool { return len(n.snapshot().Jobs) == 2 })
+	looks("now-paused", "/", "The queue is paused. 1 job waiting.", "Resume")
 	n.fine("POST", "/jobs/"+ka+"/4/cancel", nil, nil)
 	_ = y.Wait()
-	looks("trabajo-no-empezo", "/trabajos/"+ka+"/4", "No llegó a empezar.")
+	looks("job-never-started", "/jobs/"+ka+"/4", "It never started.")
 	n.fine("POST", "/queue/resume", nil, nil)
 
 	// While the dependencies are being installed, the row says so instead of the machine.
-	ready := filepath.Join(t.TempDir(), "listo")
+	ready := filepath.Join(t.TempDir(), "ready")
 	a.project("web", map[string]string{"x.lock": "1", "pytest.sh": "echo '3 passed in 0.10s'\n", ".trun.toml": "[dependencies]\ninstall = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
 		"i.sh": "while [ ! -f " + ready + " ]; do sleep 0.1; done\n"})
 	z := a.en("web", "--host", "b", "--cores", "1", "pytest")
 	if err := z.Start(); err != nil {
 		t.Fatal(err)
 	}
-	looks("ahora-instalando", "/", "Instalando dependencias en b")
-	looks("trabajo-instalando", "/trabajos/"+ka+"/5", "Instalando dependencias en b.")
+	looks("now-installing", "/", "Installing dependencies on b")
+	looks("job-installing", "/jobs/"+ka+"/5", "Installing dependencies on b.")
 	a.write(ready, "")
 	_ = z.Wait()
 
 	// Unlinking with a job running warns that it is cut off.
-	p.ir("/equipos/" + kb)
-	p.presses("Desvincular")
-	looks("equipo-desvincular", "", "¿Desvincular b?", "Tiene 1 trabajo en marcha y se cortará: sh de lento.")
+	p.ir("/machines/" + kb)
+	p.presses("Unlink")
+	looks("machine-unlink", "", "Unlink b?", "It has 1 job running that will be cut off: sh of slow.")
 	p.presses("No")
-	p.focused("BUTTON#quitar")
+	p.focused("BUTTON#unlink")
 	n.fine("POST", "/jobs/"+ka+"/3/cancel", nil, nil)
 	_ = x.Wait()
-	looks("trabajo-cancelado", "/trabajos/"+ka+"/3", "Cancelado desde a.", "Corría en b y se paró a las")
+	looks("job-cancelled", "/jobs/"+ka+"/3", "Cancelled from a.", "It was running on b and was stopped at")
 
 	// config.toml with a typo.
 	cfg := filepath.Join(a.home, "config.toml")
 	good := reads(cfg)
 	a.write(cfg, strings.Replace(good, "cpu_high = ", "cpu_high = = ", 1))
-	a.until("se avisa", 8*time.Second, func() bool { return n.snapshot().Config != "" })
-	looks("ajustes-config-rota", "/ajustes", "config.toml tiene un error", "línea")
-	looks("aviso-config-rota", "/", "config.toml tiene un error", "Ver Ajustes")
+	a.until("it warns", 8*time.Second, func() bool { return n.snapshot().Config != "" })
+	looks("settings-broken-config", "/settings", "config.toml has an error", "line")
+	looks("notice-broken-config", "/", "config.toml has an error", "See Settings")
 	a.write(cfg, good)
 
 	// b is missing what the project asks for: it can be looked at again.
 	a.program("flutter", "echo '00:01 +1: All tests passed!'")
 	a.trun("config", "set", "admission.admit_spacing_s", "0") // it also rereads the environment
 	a.project("app", map[string]string{".trun.toml": "[project]\nrequires = [\"flutter\"]\n", "pubspec.yaml": "name: app\n"})
-	a.until("a lo tiene", 15*time.Second, func() bool { return a.launches("app", "flutter", "test").code == 0 })
-	looks("equipo-falta", "/equipos/"+kb, "Le falta flutter", "Volver a probar")
+	a.until("a has it", 15*time.Second, func() bool { return a.launches("app", "flutter", "test").code == 0 })
+	looks("machine-lacks", "/machines/"+kb, "It lacks flutter", "Try again")
 
 	// trun parado.
 	p.ir("/")
 	a.shutDown()
-	p.says("No hay conexión con trun")
-	p.capture("sin-trun-1280")
+	p.says("There is no connection with trun")
+	p.capture("without-trun-1280")
 	p.sizeOf(390, 900)
-	p.capture("sin-trun-390")
+	p.capture("without-trun-390")
 }
 
 // CA-10: linking from the panel, with what is seen at each step.
@@ -365,31 +365,31 @@ func TestNavegadorVincular(t *testing.T) {
 	c.eq["b"].trun("status")
 	c.eq["c"].trun("status")
 	n := a.panel()
-	p := ch.opens(n, "/vincular", 1280, false)
-	p.says("Vincular 2 equipos")
+	p := ch.opens(n, "/link", 1280, false)
+	p.says("Link 2 machines")
 	for _, width := range []int{390, 1280} {
 		p.sizeOf(width, 900)
-		p.capture(fmt.Sprintf("vincular-elegir-%d", width))
-		p.reviews("elegir")
+		p.capture(fmt.Sprintf("link-choose-%d", width))
+		p.reviews("choosing")
 	}
-	p.presses("Vincular 2 equipos")
-	p.says("Vinculando 2 equipos.")
-	p.says("Acéptalo en ese equipo")
+	p.presses("Link 2 machines")
+	p.says("Linking 2 machines.")
+	p.says("Accept it on that machine")
 	for _, width := range []int{390, 1280} {
 		p.sizeOf(width, 900)
-		p.capture(fmt.Sprintf("vincular-espera-%d", width))
-		p.reviews("esperando a que se acepte")
+		p.capture(fmt.Sprintf("link-wait-%d", width))
+		p.reviews("waiting to be accepted")
 	}
 	m := ch.opens(c.eq["b"].panel(), "/", 1280, false)
-	m.says("quiere vincularse")
-	m.capture("aviso-solicitud-1280")
-	m.presses("Aceptar")
+	m.says("wants to link")
+	m.capture("notice-request-1280")
+	m.presses("Accept")
 	l := c.eq["c"].panel()
 	answers := func(si bool) {
-		a.until("la petición llega a c", 15*time.Second, func() bool {
+		a.until("the request reaches c", 15*time.Second, func() bool {
 			for _, y := range l.snapshot().Notices {
-				if y.Kind == "solicitud" {
-					l.fine("POST", "/link/answer", map[string]any{"id": y.ID, "si": si}, nil)
+				if y.Kind == "request" {
+					l.fine("POST", "/link/answer", map[string]any{"id": y.ID, "yes": si}, nil)
 					return true
 				}
 			}
@@ -397,28 +397,28 @@ func TestNavegadorVincular(t *testing.T) {
 		})
 	}
 	answers(false)
-	p.says("Uno vinculado y uno no.")
+	p.says("One linked and one not.")
 	p.focused("H1#")
 	for _, width := range []int{390, 1280} {
 		p.sizeOf(width, 900)
-		p.capture(fmt.Sprintf("vincular-fallo-%d", width))
-		p.reviews("uno no ha querido")
+		p.capture(fmt.Sprintf("link-failure-%d", width))
+		p.reviews("one did not want to")
 	}
-	p.presses("Volver a intentarlo")
-	p.says("Vinculando c.")
+	p.presses("Try again")
+	p.says("Linking c.")
 	answers(true)
-	p.says("Ya trabajan juntos.")
-	p.focused("H1# Ya trabajan juntos.")
+	p.says("They now work together.")
+	p.focused("H1# They now work together.")
 	for _, width := range []int{390, 1280} {
 		p.sizeOf(width, 900)
-		p.capture(fmt.Sprintf("vincular-listo-%d", width))
-		p.reviews("listo")
+		p.capture(fmt.Sprintf("link-done-%d", width))
+		p.reviews("ready")
 	}
 	if f := n.snapshot(); len(f.Peers) != 3 {
-		t.Errorf("quedan %+v", f.Peers)
+		t.Errorf("there are %+v", f.Peers)
 	}
-	p.ir("/vincular")
-	p.says("Ahora no hay ninguno que vincular.")
-	p.presses("Instalar trun en otro equipo")
-	p.says("Pega una línea en su terminal.")
+	p.ir("/link")
+	p.says("There is none to link now.")
+	p.presses("Install trun on another machine")
+	p.says("Paste a line in its terminal.")
 }

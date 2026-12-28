@@ -11,7 +11,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == "entorno" {
+	if len(os.Args) == 3 && os.Args[1] == "environ" {
 		if err := WriteFile(os.Args[2]); err != nil {
 			panic(err)
 		}

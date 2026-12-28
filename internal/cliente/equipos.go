@@ -39,7 +39,7 @@ func open() (*Connection, error) {
 
 // Action asks for something about the machines and leaves the answer in res, if it is not nil.
 func Action(name string, body, res any) error {
-	return askSteps(context.Background(), daemon.Msg{T: "accion", Action: name}, body, res, nil)
+	return askSteps(context.Background(), daemon.Msg{T: "action", Action: name}, body, res, nil)
 }
 
 // Link links the chosen machines. Cancelling ctx leaves the ones that were already done.
@@ -50,7 +50,7 @@ func Link(ctx context.Context, ids []string, progress func(link.Step)) (r []link
 func askSteps(ctx context.Context, m daemon.Msg, body, res any, progress func(link.Step)) error {
 	c, err := open()
 	if err != nil {
-		return fmt.Errorf("trund no responde: %w", err)
+		return fmt.Errorf("trund does not answer: %w", err)
 	}
 	defer c.Close()
 	defer context.AfterFunc(ctx, func() { c.Close() })()

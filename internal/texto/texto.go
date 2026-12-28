@@ -31,13 +31,7 @@ func Decimal(f float64) string { return fmt.Sprintf("%.1f", f) }
 
 // State says in words how a job is or how it ended. What is stored and what travels between
 // machines keeps its own names.
-func State(s string) string {
-	if n := map[string]string{"fallido": "failed", "cancelado": "cancelled", "cortado": "cut off", "abandonado": "abandoned",
-		"en_cola": "queued", "copiando": "copying", "instalando": "installing", "ejecutando": "running"}[s]; n != "" {
-		return n
-	}
-	return s
-}
+func State(s string) string { return strings.ReplaceAll(s, "_", " ") }
 
 func Plural(n int, one, many string) string {
 	if n == 1 {

@@ -107,8 +107,8 @@ func Doctor([]string, bool) int {
 	if state != nil {
 		peers(state, g.Network.Port, c.Missing == "", fine, notice)
 	}
-	if _, err := os.Stat(config.Path("grupo.roto.json")); err == nil {
-		notice("Machines", "the list of your machines got damaged and this one started on its own: link it again with `trun link` and delete %s", config.Path("grupo.roto.json"))
+	if _, err := os.Stat(config.Path("group.broken.json")); err == nil {
+		notice("Machines", "the list of your machines got damaged and this one started on its own: link it again with `trun link` and delete %s", config.Path("group.broken.json"))
 	}
 	if o := LingerCommand(); o != "" {
 		notice("No session", "trun stops when the session closes. To keep it going: %s", o)
@@ -150,7 +150,7 @@ func peers(e *daemon.State, port int, hasNetwork bool, fine, notice func(string,
 			notice(m.Name, "VERSION_MISMATCH: it has %s trun than this one; run `trun link` again to update the older one", map[bool]string{true: "an older", false: "a newer"}[version.Compare(m.Version, e.Version) < 0])
 			continue
 		}
-		detail := fmt.Sprintf("%s, %d ms", network.Label(m.Network), max(1, int(m.MS+0.5)))
+		detail := fmt.Sprintf("%s, %d ms", m.Network, max(1, int(m.MS+0.5)))
 		if m.Network == network.Tailscale {
 			if m.Direct {
 				detail += ", direct"

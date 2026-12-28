@@ -26,21 +26,21 @@ const (
 
 // Output is the end of what a job wrote.
 type Output struct {
-	TextLine string `json:"texto"`
-	First    int    `json:"primera"`          // number of its first line, from 1
-	Lines    int    `json:"lineas"`           // how many it has in total
-	Bytes    int64  `json:"bytes"`            // how far it has been read: from there it goes on live
-	Means    int64  `json:"medias,omitempty"` // the ones the last line takes, if it is unfinished
+	TextLine string `json:"text"`
+	First    int    `json:"first"`             // number of its first line, from 1
+	Lines    int    `json:"lines"`             // how many it has in total
+	Bytes    int64  `json:"bytes"`             // how far it has been read: from there it goes on live
+	Means    int64  `json:"partial,omitempty"` // the ones the last line takes, if it is unfinished
 }
 
 type Finding struct {
-	Line     int    `json:"linea"`
-	TextLine string `json:"texto"`
+	Line     int    `json:"line"`
+	TextLine string `json:"text"`
 }
 
 type Findings struct {
 	Total int       `json:"total"`
-	Lines []Finding `json:"lineas"`
+	Lines []Finding `json:"lines"`
 }
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[()][0-9A-B]|\x1b[=>78cDEHM]")

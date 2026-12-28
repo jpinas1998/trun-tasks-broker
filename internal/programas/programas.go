@@ -29,7 +29,7 @@ func Is() string { return runtime.GOOS + "-" + runtime.GOARCH }
 func File(platform string) string { return "trun-" + platform }
 
 func path(platform string) string { return config.Path("bin", File(platform)) }
-func versionsPath() string        { return config.Path("bin", "versiones.json") }
+func versionsPath() string        { return config.Path("bin", "versions.json") }
 
 func Sum(b []byte) string {
 	s := sha256.Sum256(b)

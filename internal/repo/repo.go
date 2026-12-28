@@ -23,7 +23,7 @@ func De(dir string) Repo {
 		g := filepath.Join(d, ".git")
 		if st, err := os.Stat(g); err == nil {
 			if st.IsDir() {
-				return Repo{Common: g, Root: d, Name: filepath.Base(d), Tree: "principal"}
+				return Repo{Common: g, Root: d, Name: filepath.Base(d), Tree: "main"}
 			}
 			if r, ok := linkedTo(d, g); ok {
 				return r
@@ -49,7 +49,7 @@ func linkedTo(d, g string) (Repo, bool) {
 	}
 	c, err := os.ReadFile(filepath.Join(gd, "commondir"))
 	if err != nil { // submodule
-		return Repo{Common: gd, Root: d, Name: filepath.Base(d), Tree: "principal"}, true
+		return Repo{Common: gd, Root: d, Name: filepath.Base(d), Tree: "main"}, true
 	}
 	common := strings.TrimSpace(string(c))
 	if !filepath.IsAbs(common) {

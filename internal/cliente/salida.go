@@ -51,7 +51,7 @@ func (s *Output) emit(phase string, c fields, hush bool, f string, a ...any) {
 		if c == nil {
 			c = fields{}
 		}
-		c["trun"], c["fase"] = 1, phase
+		c["trun"], c["phase"] = 1, phase
 		b, _ := json.Marshal(c)
 		s.w.Write(append(b, '\n'))
 		return
@@ -63,11 +63,11 @@ func (s *Output) emit(phase string, c fields, hush bool, f string, a ...any) {
 
 // Notice and Error are seen even if --quiet is asked for.
 func (s *Output) Notice(code, detail string) {
-	s.emit("aviso", fields{"codigo": code, "detalle": detail, "sugerencia": suggestions[code]}, false,
+	s.emit("notice", fields{"code": code, "detail": detail, "hint": suggestions[code]}, false,
 		"⚠ %s: %s (%s)", code, detail, suggestions[code])
 }
 
 func (s *Output) Error(code, detail string) {
-	s.emit("error", fields{"codigo": code, "detalle": detail, "sugerencia": suggestions[code]}, false,
+	s.emit("error", fields{"code": code, "detail": detail, "hint": suggestions[code]}, false,
 		"✖ %s: %s (%s)", code, detail, suggestions[code])
 }

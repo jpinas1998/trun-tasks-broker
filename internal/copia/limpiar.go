@@ -81,9 +81,9 @@ func (o Origin) includes(n string) bool {
 
 // Card records which folder a store belongs to and which machines have a copy (R-15).
 type Card struct {
-	Root   string            `json:"raiz"`
-	Used   time.Time         `json:"usada"`
-	Copies map[string]string `json:"copias"` // key of the machine → name of the copy there
+	Root   string            `json:"root"`
+	Used   time.Time         `json:"used"`
+	Copies map[string]string `json:"copies"` // key of the machine → name of the copy there
 	Store  string            `json:"-"`
 }
 

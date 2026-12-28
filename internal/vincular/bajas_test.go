@@ -43,7 +43,7 @@ func (c *homeDir) dir(n string) []string {
 func (c *homeDir) impersonates(n, con string) (*channel.Conn, *channel.Identity) {
 	c.t.Helper()
 	c.drops(n, con)
-	id, err := channel.Identify(filepath.Join(c.eq[n].Dir, "clave"))
+	id, err := channel.Identify(filepath.Join(c.eq[n].Dir, "key"))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func (c *homeDir) impersonates(n, con string) (*channel.Conn, *channel.Identity)
 		c.t.Fatal(err)
 	}
 	e.Send(Header{Kind: controlKind})
-	e.Send(Msj{T: "latido", N: 1, Version: "1"})
+	e.Send(Msj{T: "heartbeat", N: 1, Version: "1"})
 	c.until("it joins", 5*time.Second, func() bool { return c.eq[con].Situation(c.eq[n].Yo()).Connected })
 	return e, id
 }
@@ -64,7 +64,7 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 	a, kb := c.eq["a"], c.eq["b"].Yo()
 	e, _ := c.impersonates("b", "a")
 	a.Remove(kb, false)
-	for m := (Msj{}); m.T != "baja"; {
+	for m := (Msj{}); m.T != "removal"; {
 		if err := e.Receive(&m, 5*time.Second); err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 	d := a.Doc()
 	d.Peers[kb].Joined = d.Peers[kb].Removal + 1
 	d.Unions["x/0"] = &group.Union{ID: "x", De: a.Yo(), A: kb, JoinFrom: d.Peers[a.Yo()].Joined, JoinTo: d.Peers[kb].Joined}
-	e.Send(Msj{T: "grupo", Doc: d})
+	e.Send(Msj{T: "group", Doc: d})
 	time.Sleep(700 * time.Millisecond)
 	if ve := c.ve("a"); ve != "a" {
 		t.Errorf("a ve [%s]", ve)
@@ -96,7 +96,7 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 		return e
 	}
 	e, late := open(), open() // the second one says hello before the removal and asks afterwards
-	e.Send(Header{Kind: "trabajo"})
+	e.Send(Header{Kind: "job"})
 	e.Write([]byte("0"))
 	if _, err := io.ReadFull(e, one); err != nil {
 		t.Fatal(err)
@@ -107,9 +107,9 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 	if _, err := io.ReadFull(e, one); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("the open job is still there: %v", err)
 	}
-	late.Send(Header{Kind: "trabajo"})
+	late.Send(Header{Kind: "job"})
 	var m Msj // if a had not finished the hello, it answers that it no longer belongs
-	if err := late.Receive(&m, 2*time.Second); err == nil && m.T != "baja" || errors.Is(err, os.ErrDeadlineExceeded) {
+	if err := late.Receive(&m, 2*time.Second); err == nil && m.T != "removal" || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("the connection that had already said hello is still there: %+v %v", m, err)
 	}
 	if n := served.Load(); n != 1 {
@@ -263,19 +263,19 @@ func TestGrupoPerdido(t *testing.T) {
 	c := pair(t)
 	dir := c.eq["b"].Dir
 	c.drops("b", "a")
-	os.WriteFile(filepath.Join(dir, "grupo.json"), []byte("{broken"), 0o600)
+	os.WriteFile(filepath.Join(dir, "group.json"), []byte("{broken"), 0o600)
 	c.start("b", dir)
 	if r := c.linkTo("a", "b"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	c.waits("b", "a b")
-	if _, err := os.Stat(filepath.Join(dir, "grupo.roto.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "group.broken.json")); err != nil {
 		t.Error(err)
 	}
 	// A disk failure is not the same: it does not start from scratch.
 	c.drops("b", "a")
-	os.Remove(filepath.Join(dir, "grupo.json"))
-	os.Mkdir(filepath.Join(dir, "grupo.json"), 0o700)
+	os.Remove(filepath.Join(dir, "group.json"))
+	os.Mkdir(filepath.Join(dir, "group.json"), 0o700)
 	if err := (&Manager{Dir: dir, Name: "b", Log: func(string, ...any) {}}).Prepare(context.Background(), 1, nil, nil); err == nil {
 		t.Error("it starts on its own even if it cannot read its group")
 	}
@@ -292,7 +292,7 @@ func TestBajaAntigua(t *testing.T) {
 	c.linkTo("a", "b")
 	c.waits("b", "a b")
 	e, _ := c.impersonates("a", "b")
-	e.Send(Msj{T: "baja", Rejection: &oldOne})
+	e.Send(Msj{T: "removal", Rejection: &oldOne})
 	time.Sleep(500 * time.Millisecond)
 	if c.ve("b") != "a b" {
 		t.Errorf("b ve [%s]", c.ve("b"))
@@ -309,13 +309,13 @@ func TestSeCortaAMitad(t *testing.T) {
 	vs := c.choose("a", "b")
 	dir, doc, name := c.eq["b"].Dir, c.eq["b"].introduceItself(), c.eq["b"].Yo()
 	c.eq["b"].stop()
-	id, _ := channel.Identify(filepath.Join(dir, "clave"))
+	id, _ := channel.Identify(filepath.Join(dir, "key"))
 	s := &channel.Server{ID: id, Recognizes: func(string) channel.Treatment { return channel.Unknown }, Who: c.eq["b"].Who,
 		Serve: func(e *channel.Conn) {
 			var m Msj
-			for e.Receive(&m, time.Second) == nil && m.T != "hecho" {
-				if m.T == "vincular" {
-					e.Send(Msj{T: "acepto", Present: doc})
+			for e.Receive(&m, time.Second) == nil && m.T != "joined" {
+				if m.T == "join" {
+					e.Send(Msj{T: "accept", Present: doc})
 				}
 			}
 			e.Close()
@@ -361,12 +361,12 @@ func TestMarcaElOtro(t *testing.T) {
 	c.until("control over the Wi-Fi", 5*time.Second, func() bool { return a.Situation(b.Yo()).Network == network.Wifi })
 	seenOne := make(chan string, 1)
 	b.Serve = func(e *channel.Conn, h Header) { seenOne <- e.Network + " " + h.Kind; e.Close() }
-	e, err := a.Open(context.Background(), b.Yo(), Header{Kind: "copia"})
+	e, err := a.Open(context.Background(), b.Yo(), Header{Kind: "copy"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	if v := <-seenOne; e.Network != network.Wifi || v != network.Wifi+" copia" {
+	if v := <-seenOne; e.Network != network.Wifi || v != network.Wifi+" copy" {
 		t.Errorf("over %s; there, %s", e.Network, v)
 	}
 }

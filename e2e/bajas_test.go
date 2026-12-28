@@ -49,7 +49,7 @@ func (e *pc) registry() string {
 	return string(b)
 }
 
-func (e *pc) carries() string { return strings.TrimSpace(e.trun("--version", "--completa").out) }
+func (e *pc) carries() string { return strings.TrimSpace(e.trun("--version", "--full").out) }
 
 // What is sent by a machine that is no longer linked is not installed.
 func TestActualizaDesdeUnEchado(t *testing.T) {
@@ -89,7 +89,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	long := b.cmd("--cores", "1", "sh", "-c", "while [ ! -f go ]; do sleep 0.2; done")
 	long.Start()
 	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
-	z.until("c ve a b", 20*time.Second, func() bool { return z.relaunched("b").State == "otra_version" })
+	z.until("c ve a b", 20*time.Second, func() bool { return z.relaunched("b").State == "other_version" })
 	n, m := a.panel(), z.panel()
 	n.fine("POST", "/machines/"+n.key("b")+"/update", nil, nil)
 	b.until("it has the program and waits", 10*time.Second, func() bool { return strings.Contains(b.registry(), "update ready") })
@@ -103,7 +103,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	z.until("c gets an answer", 10*time.Second, func() bool { return strings.Contains(z.relaunched("b").Notice, "it is already updating") })
 	b.write(filepath.Join(b.dir, "go"), "")
 	long.Wait()
-	z.until("and when it ends, it is up to date", 30*time.Second, func() bool { return z.relaunched("b").State == "en_linea" && z.relaunched("b").Notice == "" })
+	z.until("and when it ends, it is up to date", 30*time.Second, func() bool { return z.relaunched("b").State == "online" && z.relaunched("b").Notice == "" })
 	if v := b.carries(); !strings.HasSuffix(v, "+200") {
 		t.Errorf("b has %s", v)
 	}
@@ -120,9 +120,9 @@ func TestErrataAlReiniciar(t *testing.T) {
 	b.until("it reaches b", 8*time.Second, func() bool { return value(b) == "1.5" })
 	b.write(filepath.Join(b.home, "config.toml"), "[admission\ntypo")
 	b.shutDown()
-	a.until("a sees that it is not there", 10*time.Second, func() bool { return a.relaunched("b").State == "caida" })
+	a.until("a sees that it is not there", 10*time.Second, func() bool { return a.relaunched("b").State == "down" })
 	b.trun("status")
-	a.until("it comes back", 20*time.Second, func() bool { return a.relaunched("b").State == "en_linea" })
+	a.until("it comes back", 20*time.Second, func() bool { return a.relaunched("b").State == "online" })
 	time.Sleep(time.Second)
 	if value(a) != "1.5" {
 		t.Errorf("b's typo has taken everyone back to the old settings: %s", value(a))
@@ -186,7 +186,7 @@ func TestAvisoTrasUnTrabajo(t *testing.T) {
 	if m == nil {
 		t.Fatalf("without a notice on %s", s)
 	}
-	for _, x := range []string{`"accion":"cerrar_aviso","cuerpo":{"id":"` + m[1] + `"}`, `"accion":"responder","cuerpo":{"id":"` + m[1] + `","si":true}`, `"accion":"limpiar"`} {
+	for _, x := range []string{`"action":"close_notice","body":{"id":"` + m[1] + `"}`, `"action":"answer","body":{"id":"` + m[1] + `","yes":true}`, `"action":"prune"`} {
 		k, err := net.Dial("unix", filepath.Join(b.home, "trun.sock"))
 		if err != nil {
 			t.Fatal(err)

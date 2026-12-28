@@ -140,7 +140,7 @@ func (p *panel) paths() http.Handler {
 		}
 		h.Set("Cache-Control", "no-store")
 		if q := p.l.de(r); q == nobody && r.URL.Path != "/api/session" {
-			failWith(w, http.StatusUnauthorized, "sin_sesion", "open the panel with `trun panel`")
+			failWith(w, http.StatusUnauthorized, "no_session", "open the panel with `trun panel`")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -178,10 +178,17 @@ func (p *panel) static(m *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(html)
 	}
-	for _, x := range []string{"/{$}", "/historial", "/equipos", "/equipos/{equipo}", "/trabajos/{equipo}/{id}", "/ajustes", "/vincular"} {
+	for _, x := range []string{"/{$}", "/history", "/machines", "/machines/{peer}", "/jobs/{peer}/{id}", "/settings", "/link"} {
 		m.HandleFunc("GET "+x, began)
 	}
-	m.HandleFunc("GET /descarga/{codigo}", p.downloadFrom)
+	m.HandleFunc("GET /download/{code}", p.downloadFrom)
+	for old, now := range map[string]string{"/historial": "/history", "/equipos": "/machines", "/trabajos": "/jobs", "/ajustes": "/settings", "/vincular": "/link"} {
+		moved := func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, now+strings.TrimPrefix(r.URL.EscapedPath(), old), http.StatusFound)
+		}
+		m.HandleFunc("GET "+old, moved)
+		m.HandleFunc("GET "+old+"/", moved)
+	}
 	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		n := strings.TrimPrefix(r.URL.Path, "/")
 		if st, err := fs.Stat(root, n); err != nil || st.IsDir() || n == "panel.html" {
@@ -204,7 +211,7 @@ func reply(w http.ResponseWriter, v any) {
 func failWith(w http.ResponseWriter, state int, code, text string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(state)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": text, "codigo": code})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": text, "code": code})
 }
 
 var states = map[string]int{daemon.NotThere: http.StatusNotFound, daemon.Deleted: http.StatusGone, daemon.SinConexion: http.StatusServiceUnavailable}
@@ -214,7 +221,7 @@ func fails(w http.ResponseWriter, err error) {
 	var f *daemon.Failure
 	switch {
 	case errors.Is(err, daemon.ErrPerson):
-		failWith(w, http.StatusForbidden, "persona", "only a person can do this, from the panel or a terminal")
+		failWith(w, http.StatusForbidden, "person", "only a person can do this, from the panel or a terminal")
 	case errors.As(err, &f) && states[f.Code] != 0:
 		failWith(w, states[f.Code], f.Code, f.TextLine)
 	default:

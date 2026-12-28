@@ -11,7 +11,7 @@ import (
 
 // CA-6: it does not matter where the output is split.
 func TestRutas(t *testing.T) {
-	const there, here = "/home/yo/.trun/work/mac-1a/api@principal-9f", "/Users/yo/Documents/mi api"
+	const there, here = "/home/yo/.trun/work/mac-1a/api@main-9f", "/Users/yo/Documents/mi api"
 	enters := "FAILED " + there + "/tests/a.py:3\n/home/me/another thing\nfile://" + there + "/x.ts:1:2 and " + there + "\n/home/yo/.trun/work/mac-1a/ap"
 	want := strings.ReplaceAll(enters, there, here)
 	for seed := range 300 {

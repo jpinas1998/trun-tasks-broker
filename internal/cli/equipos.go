@@ -52,7 +52,7 @@ func linkPeers(a []string, _ bool) int {
 	}
 	fmt.Print(color(dim, "Looking for your machines…"))
 	var vs daemon.Neighbours
-	err := client.Action("vecinos", nil, &vs)
+	err := client.Action("neighbours", nil, &vs)
 	fmt.Print("\r\x1b[K")
 	if err != nil {
 		return failure(err)
@@ -77,7 +77,7 @@ func linkPeers(a []string, _ bool) int {
 		return 1
 	}
 	var p daemon.Previous
-	if err := client.Action("previo", daemon.Choice{IDs: ids}, &p); err != nil {
+	if err := client.Action("preview", daemon.Choice{IDs: ids}, &p); err != nil {
 		return failure(err)
 	}
 	fmt.Printf("\nThese will be together: %s.\n", enumerate(p.Peers))
@@ -191,9 +191,9 @@ func renames(c map[string]string) string {
 func stepLine(p link.Step) string {
 	switch p.Phase {
 	case link.PhaseDone:
-		what := "vinculado"
+		what := "linked"
 		if p.Network != "" {
-			what = fmt.Sprintf("%s, %d ms", network.Label(p.Network), p.MS)
+			what = fmt.Sprintf("%s, %d ms", p.Network, p.MS)
 		}
 		return color(green, "✓ ") + fmt.Sprintf("%-20s ", p.Name) + color(dim, what)
 	case link.PhaseFailed:
@@ -338,7 +338,7 @@ func updateOld() int {
 		return -1
 	}
 	for _, k := range ks {
-		if err := client.Action("actualizar", map[string]any{"equipo": k}, nil); err != nil {
+		if err := client.Action("update", map[string]any{"peer": k}, nil); err != nil {
 			return failure(err)
 		}
 	}
@@ -418,7 +418,7 @@ func unlink(a []string, _ bool) int {
 		fmt.Println("Nothing has been changed.")
 		return 0
 	}
-	if err := client.Action("desvincular", map[string]any{"equipo": m.Key, "borrar": erase}, nil); err != nil {
+	if err := client.Action("unlink", map[string]any{"peer": m.Key, "delete": erase}, nil); err != nil {
 		return failure(err)
 	}
 	if m.Yo {

@@ -139,7 +139,7 @@ func TestRemotoMarcas(t *testing.T) {
 	a.write(filepath.Join(a.project("api", fs), "base"), "")
 	b.write(filepath.Join(b.project("api", fs), "base"), "")
 	a.order("a", "b", "c")
-	b.until("orden", 5*time.Second, func() bool { return b.ve() == "a b c" })
+	b.until("order", 5*time.Second, func() bool { return b.ve() == "a b c" })
 	b.agent("api", "pytest").es(t, "b launches", 0, "runs on b", "stops taking")
 	a.agent("api", "pytest").es(t, "a launches its own", 0, "runs on a", "!it is repeated")
 }
@@ -379,7 +379,7 @@ func TestRemotoVuelta(t *testing.T) {
 	a.launches("avi", "pytest").es(t, "notify, here by order", 0, "runs on a", "!Not equivalent")
 	a.launches("pro", "pytest").es(t, "forbid, even if it is the first one", 0, "runs on b")
 	c.eq["b"].shutDown()
-	a.until("it goes down", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" })
+	a.until("it goes down", 20*time.Second, func() bool { return a.relaunched("b").State == "down" })
 	a.launches("pro", "pytest").es(t, "forbid with nobody", 75, "FALLBACK_FORBIDDEN")
 	a.order("b", "a")
 	a.launches("avi", "pytest").es(t, "notify, nobody else", 0, "runs on a", "Not equivalent")

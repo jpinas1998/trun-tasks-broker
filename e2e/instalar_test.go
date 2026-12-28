@@ -22,8 +22,8 @@ func newHomeDir(t *testing.T, fakes map[string]string) (home string, runScript f
 		os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"+s+"\n"), 0o755)
 	}
 	return home, func(url string) output {
-		c := exec.Command("sh", "-c", "curl -fsSL "+url+"/instalar | sh")
-		c.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/bash", "TRUN_SIN_SERVICIO=1", "TRUN_TAILSCALE=/not/there"}
+		c := exec.Command("sh", "-c", "curl -fsSL "+url+"/install | sh")
+		c.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/bash", "TRUN_NO_SERVICE=1", "TRUN_TAILSCALE=/not/there"}
 		return runCmd(c)
 	}
 }
@@ -46,12 +46,12 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	a.trun("status")
 	url := fmt.Sprintf("http://127.0.0.1:%d", a.port)
 	a.until("it serves the line", 10*time.Second, func() bool {
-		r, err := http.Get(url + "/instalar")
+		r, err := http.Get(url + "/install")
 		if err != nil {
 			return false
 		}
 		r.Body.Close()
-		_, err = os.Stat(filepath.Join(a.home, "bin", "versiones.json"))
+		_, err = os.Stat(filepath.Join(a.home, "bin", "versions.json"))
 		return r.StatusCode == 200 && err == nil
 	})
 
@@ -64,11 +64,11 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	if v := runCmd(exec.Command(filepath.Join(home, ".local/bin/trun"), "--version")); !strings.HasPrefix(v.out, "trun ") {
 		t.Errorf("%+v", v)
 	}
-	key, _ := os.ReadFile(filepath.Join(home, ".trun", "instalador"))
+	key, _ := os.ReadFile(filepath.Join(home, ".trun", "installer"))
 	if len(strings.TrimSpace(string(key))) != 43 {
 		t.Errorf("key of the installer: %q", key)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".trun", "bin", "versiones.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, ".trun", "bin", "versions.json")); err != nil {
 		t.Error("it cannot install on others in turn")
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
@@ -101,7 +101,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	}
 
 	// Cut halfway: the script, and the program.
-	for _, cuts := range []string{"/instalar", "/trun-"} {
+	for _, cuts := range []string{"/install", "/trun-"} {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 			o, err := http.Get(url + q.URL.Path)
 			if err != nil {
@@ -109,7 +109,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 			}
 			defer o.Body.Close()
 			b, _ := io.ReadAll(o.Body)
-			if q.URL.Path == "/instalar" {
+			if q.URL.Path == "/install" {
 				b = []byte(strings.ReplaceAll(string(b), url, "http://"+q.Host))
 			}
 			w.WriteHeader(o.StatusCode)
@@ -119,7 +119,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 			w.Write(b)
 		}))
 		home, install := newHomeDir(t, nil)
-		if r := install(s.URL); r.code == 0 && cuts != "/instalar" || len(files(home)) != 0 {
+		if r := install(s.URL); r.code == 0 && cuts != "/install" || len(files(home)) != 0 {
 			t.Errorf("cut off at %s: %+v\n%v", cuts, r, files(home))
 		}
 		s.Close()
@@ -127,7 +127,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 
 	// From another account, it is not served.
 	a.write(filepath.Join(a.ts, "who"), `{"Node":{"StableID":"z","Name":"stranger.y.","User":2},"UserProfile":{"ID":2}}`)
-	if r, err := http.Get(url + "/instalar"); err == nil {
+	if r, err := http.Get(url + "/install"); err == nil {
 		t.Errorf("served to another account: %d", r.StatusCode)
 	}
 	// Nor over the Wi-Fi, even if the port is open on every network.
@@ -138,7 +138,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer x.Close()
-	fmt.Fprintf(x, "GET /instalar HTTP/1.0\r\n\r\n")
+	fmt.Fprintf(x, "GET /install HTTP/1.0\r\n\r\n")
 	x.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if b, _ := io.ReadAll(x); len(b) != 0 {
 		t.Errorf("served over the Wi-Fi: %q", b)

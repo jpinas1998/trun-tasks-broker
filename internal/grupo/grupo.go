@@ -15,7 +15,7 @@ import (
 // machine that changed it.
 type Mark struct {
 	N  int64  `json:"n"`
-	De string `json:"de,omitempty"`
+	De string `json:"from,omitempty"`
 }
 
 func (a Mark) wins(b Mark) bool { return a.N > b.N || a.N == b.N && a.De > b.De }
@@ -39,33 +39,33 @@ func (d *Datum[T]) putInto(v T, de string) { *d = Datum[T]{v, Mark{d.M.N + 1, de
 
 // Card is what each machine says of itself; only it changes it.
 type Card struct {
-	System    string   `json:"sistema"` // macos, linux or windows
-	Arq       string   `json:"arq"`
-	Cores     int      `json:"nucleos"`
-	PeerNode  string   `json:"nodo,omitempty"` // its identity in Tailscale: it survives reinstalling trun
-	Addresses []string `json:"direcciones,omitempty"`
+	System    string   `json:"system"` // macos, linux or windows
+	Arq       string   `json:"arch"`
+	Cores     int      `json:"cores"`
+	PeerNode  string   `json:"node,omitempty"` // its identity in Tailscale: it survives reinstalling trun
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 // Peer is in the group while Joined > Removal. The removal equals the joining, so it beats any
 // other change and only a new joining goes above it (R-17).
 type Peer struct {
-	Key     string        `json:"clave"`
-	Joined  int64         `json:"alta"`
-	Born    int64         `json:"nace,omitempty"` // its grupo.json: if it loses it, the joining starts again
-	Removal int64         `json:"baja,omitempty"`
-	Reason  string        `json:"motivo,omitempty"` // of the last removal
-	Delete  bool          `json:"borrar,omitempty"` // the removal asked to delete the copies of the code
-	TurnOf  int64         `json:"turno"`            // place in the order of whoever has not been ordered by hand
-	Name    Datum[string] `json:"nombre"`
-	Use     Datum[bool]   `json:"usar"`
-	Card    Datum[Card]   `json:"ficha"`
+	Key     string        `json:"key"`
+	Joined  int64         `json:"joined"`
+	Born    int64         `json:"born,omitempty"` // its group.json: if it loses it, the joining starts again
+	Removal int64         `json:"removal,omitempty"`
+	Reason  string        `json:"reason,omitempty"` // of the last removal
+	Delete  bool          `json:"delete,omitempty"` // the removal asked to delete the copies of the code
+	TurnOf  int64         `json:"place"`            // place in the order of whoever has not been ordered by hand
+	Name    Datum[string] `json:"name"`
+	Use     Datum[bool]   `json:"use"`
+	Card    Datum[Card]   `json:"card"`
 }
 
 const (
-	Unlinked    = "desvinculado"
-	Output      = "salida"
-	Undone      = "deshecha"
-	Reinstalled = "reinstalado"
+	Unlinked    = "unlinked"
+	Output      = "left"
+	Undone      = "undone"
+	Reinstalled = "reinstalled"
 )
 
 func (e *Peer) Is() bool { return e.Joined > e.Removal }
@@ -76,7 +76,7 @@ func (e *Peer) merge(o *Peer) {
 		e.Removal, e.Reason, e.Delete = o.Removal, o.Reason, o.Delete
 	case o.Removal == e.Removal:
 		if o.Reason < e.Reason && o.Reason != "" || e.Reason == "" {
-			e.Reason = o.Reason // "desvinculado" takes precedence over "salida"
+			e.Reason = o.Reason // "unlinked" takes precedence over "output"
 		}
 		e.Delete = e.Delete || o.Delete
 	}
@@ -95,40 +95,40 @@ func (e *Peer) merge(o *Peer) {
 // them: undoing one separates its two sides (R-10).
 type Union struct {
 	ID       string   `json:"id"`
-	Copy     int      `json:"copia,omitempty"` // the same union, made again for a new joining
-	De       string   `json:"de"`              // the one it was linked from
-	A        string   `json:"a"`
-	JoinFrom int64    `json:"alta_de"`
-	JoinTo   int64    `json:"alta_a"`
-	Joining  []string `json:"entran,omitempty"` // the ones that changed their order and their settings
-	Side     []string `json:"lado,omitempty"`   // the ones that did not start it: they are notified
-	When     int64    `json:"cuando"`
-	Undone   bool     `json:"deshecha,omitempty"`
+	Copy     int      `json:"copy,omitempty"` // the same union, made again for a new joining
+	De       string   `json:"from"`           // the one it was linked from
+	A        string   `json:"to"`
+	JoinFrom int64    `json:"joined_from"`
+	JoinTo   int64    `json:"joined_to"`
+	Joining  []string `json:"joining,omitempty"` // the ones that changed their order and their settings
+	Side     []string `json:"side,omitempty"`    // the ones that did not start it: they are notified
+	When     int64    `json:"when"`
+	Undone   bool     `json:"undone,omitempty"`
 }
 
 func (u *Union) key() string { return u.ID + "/" + strconv.Itoa(u.Copy) }
 
 const (
-	InOrder  = "orden"
-	ToFreest = "libre"
+	InOrder  = "order"
+	ToFreest = "freest"
 )
 
 // Color of a project in the panel, with its last use to know which one to give up.
 type Color struct {
 	C     int   `json:"c"`
-	Usage int64 `json:"uso"`
+	Usage int64 `json:"usage"`
 }
 
 type Doc struct {
-	Peers  map[string]*Peer  `json:"equipos"`
-	Unions map[string]*Union `json:"uniones,omitempty"`
-	Order  Datum[[]string]   `json:"orden"`
-	Mode   Datum[string]     `json:"modo"`
-	Pause  Datum[bool]       `json:"pausa"`
+	Peers  map[string]*Peer  `json:"peers"`
+	Unions map[string]*Union `json:"unions,omitempty"`
+	Order  Datum[[]string]   `json:"order"`
+	Mode   Datum[string]     `json:"mode"`
+	Pause  Datum[bool]       `json:"pause"`
 	// SeenAt are the clean-up settings a person confirmed when lowering them.
-	ConfirmedAt Datum[map[string]SeenAt] `json:"confirmado"`
-	Settings    map[string]Datum[string] `json:"ajustes,omitempty"`
-	Colours     map[string]Datum[Color]  `json:"colores,omitempty"`
+	ConfirmedAt Datum[map[string]SeenAt] `json:"confirmed"`
+	Settings    map[string]Datum[string] `json:"settings,omitempty"`
+	Colours     map[string]Datum[Color]  `json:"colours,omitempty"`
 }
 
 // New is the group of a machine on its own.
@@ -306,7 +306,7 @@ func (d *Doc) Names(yo string) map[string]string {
 
 func freePort(n string, used map[string]bool) string {
 	if n == "" {
-		n = "equipo"
+		n = "machine"
 	}
 	for i, x := 2, n; ; i++ {
 		if !used[strings.ToLower(x)] {
@@ -345,11 +345,11 @@ func (d *Doc) SetMode(yo, mode string)       { d.Mode.putInto(mode, yo) }
 func (d *Doc) PauseAll(yo string, si bool)   { d.Pause.putInto(si, yo) }
 
 // SeenAt is a setting a person confirmed. It holds for that change and no later one, and for the
-// machines there were then, each with its joining and its grupo.json: whoever joined later, or
+// machines there were then, each with its joining and its group.json: whoever joined later, or
 // left and came back, keeps things that person did not see (0004, R-25).
 type SeenAt struct {
-	Datum Datum[string]       `json:"dato"`
-	Were  map[string][2]int64 `json:"estaban"`
+	Datum Datum[string]       `json:"datum"`
+	Were  map[string][2]int64 `json:"were"`
 }
 
 func (e *Peer) stay() [2]int64 { return [2]int64{e.Joined, e.Born} }
@@ -445,10 +445,10 @@ func (d *Doc) Drain(yo string) *Doc {
 
 // Rejection is what a machine that no longer belongs is told (R-27).
 type Rejection struct {
-	Reason  string   `json:"motivo"`
-	Removal int64    `json:"baja,omitempty"`
-	Delete  bool     `json:"borrar,omitempty"`
-	Unions  []string `json:"uniones,omitempty"`
+	Reason  string   `json:"reason"`
+	Removal int64    `json:"removal,omitempty"`
+	Delete  bool     `json:"delete,omitempty"`
+	Unions  []string `json:"unions,omitempty"`
 }
 
 // Why says why a key is not in yo's group. ok is false if nothing is known about it: then it
@@ -483,10 +483,10 @@ func (d *Doc) Undo(id string) (had bool) {
 
 // Before is what a machine gets back if the link it came in through is undone.
 type Before struct {
-	Order    []string          `json:"orden"`
-	Mode     string            `json:"modo"`
-	Pause    bool              `json:"pausa"`
-	Settings map[string]string `json:"ajustes"`
+	Order    []string          `json:"order"`
+	Mode     string            `json:"mode"`
+	Pause    bool              `json:"pause"`
+	Settings map[string]string `json:"settings"`
 }
 
 func (d *Doc) Snapshot() Before {

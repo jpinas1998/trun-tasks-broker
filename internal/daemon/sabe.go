@@ -18,25 +18,25 @@ const (
 	markTTL    = 24 * time.Hour
 )
 
-// knowledge is what this machine remembers about each project, in ~/.trun/proyectos.json: which
+// knowledge is what this machine remembers about each project, in ~/.trun/projects.json: which
 // ones it is no good for, which commands have already passed on it and which builds do not leave
 // here.
 type knowledge struct {
-	Marks    []plan.Mark       `json:"marcas,omitempty"`
-	PastOnes map[string]past   `json:"pasados,omitempty"`
-	Stay     map[string]string `json:"quedan,omitempty"`
+	Marks    []plan.Mark       `json:"marks,omitempty"`
+	PastOnes map[string]past   `json:"past_runs,omitempty"`
+	Stay     map[string]string `json:"stay,omitempty"`
 }
 
 type past struct {
-	Project string    `json:"proyecto"`
+	Project string    `json:"project"`
 	Runner  string    `json:"runner"`
-	Skipped int       `json:"omitidos,omitempty"`
-	When    time.Time `json:"cuando"`
+	Skipped int       `json:"skipped,omitempty"`
+	When    time.Time `json:"when"`
 }
 
 func readKnown() *knowledge {
 	s := &knowledge{}
-	if b, err := os.ReadFile(config.Path("proyectos.json")); err == nil {
+	if b, err := os.ReadFile(config.Path("projects.json")); err == nil {
 		_ = json.Unmarshal(b, s) // if it is not valid, it is learnt again
 	}
 	if s.PastOnes == nil {
@@ -81,7 +81,7 @@ func (s *knowledge) save(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteAtomic(config.Path("proyectos.json"), b, 0o600)
+	return config.WriteAtomic(config.Path("projects.json"), b, 0o600)
 }
 
 func ofCommand(project, fingerprint string) string { return project + "\n" + fingerprint }

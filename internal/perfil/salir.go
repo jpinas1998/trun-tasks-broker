@@ -249,8 +249,8 @@ var lockfiles = []struct {
 type Dependency struct {
 	Dir       string   `json:"dir"` // inside the project
 	Lockfiles []string `json:"lockfiles"`
-	Install   []string `json:"instalar"`
-	ToolName  string   `json:"herramienta,omitempty"`
+	Install   []string `json:"install"`
+	ToolName  string   `json:"tool,omitempty"`
 }
 
 var languages = map[string]string{"pytest": "python", "python": "python", "django": "python", "flutter": "dart", "dart": "dart",

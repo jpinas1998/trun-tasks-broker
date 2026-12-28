@@ -175,7 +175,7 @@ func (e *execution) locate() {
 	if r, err := filepath.EvalSymlinks(e.cwd); err == nil {
 		e.cwd = r // the root already comes without links: the paths have to match
 	}
-	e.origin = mirror.Origin{Root: e.root, Store: config.Path("objetos", mirror.Fingerprint(e.root)+".git")}
+	e.origin = mirror.Origin{Root: e.root, Store: config.Path("objects", mirror.Fingerprint(e.root)+".git")}
 	if e.repo.HasGit() {
 		e.origin.Common = e.repo.Common
 	}
@@ -278,8 +278,8 @@ func (e *execution) petitionMsg(t string) daemon.Msg {
 // What the panel sets when relaunching: it does not belong to the job, so it does not go into
 // its environment.
 const (
-	envOrigin = "TRUN_ORIGEN"
-	envCard   = "TRUN_FICHA"
+	envOrigin = "TRUN_ORIGIN"
+	envCard   = "TRUN_CARD"
 )
 
 var card, launcher = unsetVar(envCard), unsetVar(envOrigin)
@@ -366,7 +366,7 @@ func (e *execution) environ(id, n int) []string {
 
 func (e *execution) dryRun() int {
 	if e.class.Name == profile.Interactive {
-		e.s.emit("simulacion", fields{"perfil": e.class.Name, "comando": e.argv, "motivo": "it does not go through the queue"}, false,
+		e.s.emit("dry_run", fields{"profile": e.class.Name, "command_line": e.argv, "reason": "it does not go through the queue"}, false,
 			"interactive: it would run now, locally and without queueing: %s", shell.Join(e.argv))
 		return 0
 	}
@@ -399,8 +399,8 @@ func (e *execution) dryRun() int {
 			extra += "\n       declare   " + e.staying.how
 		}
 	}
-	e.s.emit("simulacion", fields{"perfil": e.class.Name, "runner": e.class.Runner, "maquina": mach, "nucleos": r.Cores,
-		"limite_so": limit, "comando": cmd, "motivo": r.Reason, "admitido": r.Machine != "", "se_queda": e.staying.why, "declarar": e.staying.how}, false,
+	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores,
+		"os_limit": limit, "command_line": cmd, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
 		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d\n       limit     %s\n       command   %s\n       reason    %s%s",
 		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), r.Reason, extra)
 	return 0
@@ -444,7 +444,7 @@ func (e *execution) interactive() int {
 	if runtime.GOOS != "darwin" { // a cgroup of 1 core would choke the server
 		l = system.Limit{TextLine: fmt.Sprintf("nice %d", e.cfg.SO.Nice), Prefix: []string{"nice", "-n", strconv.Itoa(e.cfg.SO.Nice)}}
 	}
-	e.s.phase("ejecucion", fields{"perfil": e.class.Name, "limite_so": l.TextLine}, "▶ interactive · no queue · %s", l.TextLine)
+	e.s.phase("run", fields{"profile": e.class.Name, "os_limit": l.TextLine}, "▶ interactive · no queue · %s", l.TextLine)
 	signal.Reset()
 	if e.o.Timeout > 0 {
 		code, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
@@ -479,7 +479,7 @@ func listen(c *Connection) <-chan response {
 func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) *round {
 	argv := e.final(m.Cores)
 	p := &round{adm: m, began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
-	e.s.phase("admision", fields{"id": m.ID, "maquina": m.Machine, "nucleos": m.Cores, "motivo": m.Reason, "espera_ms": waits.Milliseconds()}, "")
+	e.s.phase("admission", fields{"id": m.ID, "machine": m.Machine, "cores": m.Cores, "reason": m.Reason, "wait_ms": waits.Milliseconds()}, "")
 	changedCh := ""
 	if p.cmd != e.censor.Redact(e.original) {
 		changedCh = " · " + p.cmd
@@ -487,7 +487,7 @@ func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, wai
 	if m.Before != "" {
 		changedCh += " · " + m.Before
 	}
-	e.s.phase("ejecucion", fields{"id": m.ID, "perfil": e.class.Name, "maquina": m.Machine, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
+	e.s.phase("run", fields{"id": m.ID, "profile": e.class.Name, "machine": m.Machine, "cores": m.Cores, "os_limit": m.Limit.TextLine, "command_line": p.cmd},
 		"▶ #%d %s · %s · %s · %s · waited %s%s", m.ID, e.class.Name, m.Machine, text.Plural(m.Cores, "core", "cores"), m.Limit.TextLine, text.Duration(waits), changedCh)
 
 	path := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
@@ -496,7 +496,7 @@ func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, wai
 	p.joined = e.reRegister(p, path, waits)
 	conn := &conn{c: c, sol: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
 	p.code, p.state = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), reg, cancelJob, func(pid int) {
-		_ = c.Send(daemon.Msg{T: "phase", Phase: "ejecutando", PID: pid, CmdFinal: p.cmd, Log: path})
+		_ = c.Send(daemon.Msg{T: "phase", Phase: "running", PID: pid, CmdFinal: p.cmd, Log: path})
 		conn.sol.PID = pid
 		go conn.watch(ch)
 	})
@@ -512,7 +512,7 @@ func (e *execution) reRegister(p *round, path string, waits time.Duration) *daem
 	sol, m := e.petitionMsg("run"), p.adm
 	t := sol.Job
 	t.ID, t.CoresGranted, t.Machine, t.Key, t.Network, t.OSLimit = m.ID, m.Cores, m.Machine, m.Key, m.Network, m.Limit.TextLine
-	t.CmdFinal, t.Log, t.State = p.cmd, path, "ejecutando"
+	t.CmdFinal, t.Log, t.State = p.cmd, path, "running"
 	t.QueuedAt, t.StartedAt = p.began.Add(-waits), p.began
 	return &sol
 }
@@ -581,7 +581,7 @@ func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan s
 		Output: io.MultiWriter(os.Stdout, mute{reg}), Error: io.MultiWriter(os.Stderr, mute{reg})})
 	if err != nil {
 		e.s.Error("COMMAND_NOT_FOUND", err.Error())
-		return ExitNotFound, "fallido"
+		return ExitNotFound, "failed"
 	}
 	if t := e.terminal; t.Output || t.Error {
 		if t.Input {
@@ -611,15 +611,15 @@ func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan s
 			case code == 0:
 				return code, "ok"
 			}
-			return code, "fallido"
+			return code, "failed"
 		case s := <-e.signalsOf:
-			state = "cancelado"
+			state = "cancelled"
 			p.Forward(s.(syscall.Signal))
 		case <-deadline:
 			state, deadline = "timeout", nil
 			terminate()
 		case <-cancelJob:
-			state, cancelJob = "cancelado", nil
+			state, cancelJob = "cancelled", nil
 			terminate()
 		}
 	}
@@ -658,20 +658,20 @@ func (e *execution) parse(id int) (r *outcome.Digest, fingerprint string) {
 
 func (e *execution) digest(p *round) {
 	id, code, state, r, d := p.adm.ID, p.code, p.state, p.res, p.lasts()
-	c := fields{"id": id, "estado": state, "exit_code": code, "duracion_ms": d.Milliseconds(), "maquina": p.adm.Machine}
-	for k, v := range map[string]string{"red": p.adm.Network, "relanzado_de": e.relaunchedFrom, "repetido": e.repeatedFrom} {
+	c := fields{"id": id, "state": state, "exit_code": code, "duration_ms": d.Milliseconds(), "machine": p.adm.Machine}
+	for k, v := range map[string]string{"red": p.adm.Network, "relaunched_from": e.relaunchedFrom, "repeated_from": e.repeatedFrom} {
 		if v != "" {
 			c[k] = v
 		}
 	}
 	if len(e.remarks) > 0 {
-		c["notas"] = e.remarks
+		c["notes"] = e.remarks
 	}
 	parts := []string{fmt.Sprintf("■ #%d exit %d", id, code), text.Duration(d), p.where()}
-	if state == "timeout" || state == "cancelado" || state == "cortado" {
+	if state == "timeout" || state == "cancelled" || state == "cut_off" {
 		parts = append(parts, text.State(state))
 	}
-	if e.relaunchedFrom != "" && state != "cortado" {
+	if e.relaunchedFrom != "" && state != "cut_off" {
 		parts = append(parts, "launched again after being cut off on "+e.relaunchedFrom)
 	}
 	if r != nil {
@@ -685,7 +685,7 @@ func (e *execution) digest(p *round) {
 			parts = append(parts, text.Plural(r.Skipped, "skipped", "skipped"))
 		}
 	}
-	e.s.phase("resultado", c, "%s", strings.Join(parts, " · "))
+	e.s.phase("result", c, "%s", strings.Join(parts, " · "))
 	defer func() {
 		for _, n := range e.remarks {
 			if !e.s.JSON && !e.s.Quiet {
@@ -696,7 +696,7 @@ func (e *execution) digest(p *round) {
 	if r == nil {
 		return
 	}
-	if r.Zero() && state != "timeout" && state != "cancelado" {
+	if r.Zero() && state != "timeout" && state != "cancelled" {
 		e.s.Notice("NO_TESTS_COLLECTED", "the runner did not run any test")
 	}
 	if e.s.JSON || e.s.Quiet {
@@ -736,9 +736,9 @@ func (e *execution) noDaemon() int {
 	argv := e.final(n)
 	l := system.Limiting(e.cfg.SO, 0, n, os.Getpid())
 	t := e.petitionMsg("run").Job
-	t.State, t.QueuedAt, t.StartedAt = "ejecutando", time.Now(), time.Now()
+	t.State, t.QueuedAt, t.StartedAt = "running", time.Now(), time.Now()
 	t.Machine, t.CoresGranted, t.OSLimit = system.Name(), n, l.TextLine
-	t.CmdFinal, t.LocalFallback = e.censor.Redact(shell.Join(argv)), "trund no responde"
+	t.CmdFinal, t.LocalFallback = e.censor.Redact(shell.Join(argv)), "trund does not answer"
 	h, err := history.Open()
 	if err == nil {
 		defer h.Shut()
@@ -748,7 +748,7 @@ func (e *execution) noDaemon() int {
 		t.ID = -os.Getpid()
 	}
 	t.Log = config.Path("logs", fmt.Sprintf("%d.log", t.ID))
-	e.s.phase("ejecucion", fields{"id": t.ID, "perfil": e.class.Name, "maquina": t.Machine, "nucleos": n, "limite_so": l.TextLine, "comando": t.CmdFinal},
+	e.s.phase("run", fields{"id": t.ID, "profile": e.class.Name, "machine": t.Machine, "cores": n, "os_limit": l.TextLine, "command_line": t.CmdFinal},
 		"▶ #%d %s · %s · %s · %s · no queue", t.ID, e.class.Name, t.Machine, text.Plural(n, "core", "cores"), l.TextLine)
 	reg, shut := e.registry(t.Log)
 	code, state := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), reg, nil, nil)

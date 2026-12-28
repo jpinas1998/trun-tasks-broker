@@ -1,268 +1,269 @@
-// Lo común a todas las pantallas: pintar, escribir textos y hablar con trun.
+// What every screen shares: painting, writing texts and talking to trun.
 
-// --- Pintar ------------------------------------------------------------------------------
-// Cada pantalla devuelve lo que se ve; `pintar` cambia solo lo distinto, así no se pierde ni
-// el foco ni lo que se está escribiendo. Todo texto entra como texto: nunca como HTML.
+// --- Painting ----------------------------------------------------------------------------
+// Each screen returns what is seen; `paint` changes only what is different, so neither the focus
+// nor what is being typed is lost. Every text goes in as text: never as HTML.
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-export function h(tag, props, ...hijos) {
+export function h(tag, props, ...children) {
   const kids = [];
-  const meter = k => {
-    if (Array.isArray(k)) k.forEach(meter);
-    else if (typeof k === 'string' || typeof k === 'number') k !== '' && kids.push({ texto: String(k) });
+  const add = k => {
+    if (Array.isArray(k)) k.forEach(add);
+    else if (typeof k === 'string' || typeof k === 'number') k !== '' && kids.push({ text: String(k) });
     else if (k) kids.push(k);
   };
-  hijos.forEach(meter);
+  children.forEach(add);
   return { tag, props: props || {}, kids, key: props?.key };
 }
 
-function crear(v, svg) {
-  if (v.texto !== undefined) return v.el = document.createTextNode(v.texto);
+function create(v, svg) {
+  if (v.text !== undefined) return v.el = document.createTextNode(v.text);
   svg ||= v.tag === 'svg';
   const el = v.el = svg ? document.createElementNS(SVG, v.tag) : document.createElement(v.tag);
-  for (const k in v.props) poner(el, k, v.props[k], undefined);
-  for (const k of v.kids) el.appendChild(crear(k, svg));
-  v.props.alCrear?.(el);
+  for (const k in v.props) put(el, k, v.props[k], undefined);
+  for (const k of v.kids) el.appendChild(create(k, svg));
+  v.props.onCreate?.(el);
   return el;
 }
 
-function poner(el, k, v, antes) {
-  if (k === 'key' || k === 'alCrear' || v === antes && k !== 'marcado' && k !== 'valor' && k !== 'estilo') return;
+function put(el, k, v, before) {
+  if (k === 'key' || k === 'onCreate' || v === before && k !== 'checked' && k !== 'value' && k !== 'style') return;
   if (k.startsWith('on')) el[k] = v || null;
-  else if (k === 'valor') {
-    if (v !== antes || el !== document.activeElement) if (el.value !== String(v)) el.value = v;
-  } else if (k === 'marcado') el.checked !== !!v && (el.checked = !!v);
-  else if (k === 'estilo') {
-    for (const p in antes || {}) if (!(p in (v || {}))) el.style.removeProperty(p);
-    for (const p in v || {}) if (v[p] !== antes?.[p]) el.style.setProperty(p, v[p]);
+  else if (k === 'value') {
+    if (v !== before || el !== document.activeElement) if (el.value !== String(v)) el.value = v;
+  } else if (k === 'checked') el.checked !== !!v && (el.checked = !!v);
+  else if (k === 'style') {
+    for (const p in before || {}) if (!(p in (v || {}))) el.style.removeProperty(p);
+    for (const p in v || {}) if (v[p] !== before?.[p]) el.style.setProperty(p, v[p]);
   } else if (k.startsWith('aria-') || k === 'tabindex') v == null ? el.removeAttribute(k) : el.setAttribute(k, v);
   else if (v == null || v === false) el.removeAttribute(k);
   else el.setAttribute(k, v === true ? '' : v);
 }
 
-const mismo = (a, b) => a.tag === b.tag && a.key === b.key;
+const same = (a, b) => a.tag === b.tag && a.key === b.key;
 
-function cambiar(a, b, svg) {
+function change(a, b, svg) {
   const el = b.el = a.el;
-  if (b.texto !== undefined) {
-    if (a.texto !== b.texto) el.data = b.texto;
+  if (b.text !== undefined) {
+    if (a.text !== b.text) el.data = b.text;
     return;
   }
   svg ||= b.tag === 'svg';
-  for (const k in a.props) if (!(k in b.props)) poner(el, k, undefined, a.props[k]);
-  hijos(el, a.kids, b.kids, svg);
-  for (const k in b.props) poner(el, k, b.props[k], a.props[k]); // detrás: un <select> necesita sus opciones
+  for (const k in a.props) if (!(k in b.props)) put(el, k, undefined, a.props[k]);
+  changeKids(el, a.kids, b.kids, svg);
+  for (const k in b.props) put(el, k, b.props[k], a.props[k]); // afterwards: a <select> needs its options
 }
 
-function hijos(el, antes, ahora, svg) {
-  const libres = new Set(antes);
-  const claves = new Map(antes.filter(v => v.key !== undefined).map(v => [v.key, v]));
-  let i = 0, sitio = el.firstChild;
-  for (const v of ahora) {
+function changeKids(el, before, now, svg) {
+  const free = new Set(before);
+  const keyed = new Map(before.filter(v => v.key !== undefined).map(v => [v.key, v]));
+  let i = 0, place = el.firstChild;
+  for (const v of now) {
     let a;
-    if (v.key !== undefined) a = claves.get(v.key);
+    if (v.key !== undefined) a = keyed.get(v.key);
     else {
-      while (i < antes.length && (!libres.has(antes[i]) || antes[i].key !== undefined)) i++;
-      a = antes[i];
+      while (i < before.length && (!free.has(before[i]) || before[i].key !== undefined)) i++;
+      a = before[i];
     }
-    if (a && libres.has(a) && mismo(a, v)) {
-      libres.delete(a);
-      cambiar(a, v, svg);
-    } else crear(v, svg);
-    if (v.el === sitio) sitio = sitio.nextSibling;
-    else el.insertBefore(v.el, sitio);
+    if (a && free.has(a) && same(a, v)) {
+      free.delete(a);
+      change(a, v, svg);
+    } else create(v, svg);
+    if (v.el === place) place = place.nextSibling;
+    else el.insertBefore(v.el, place);
   }
-  for (const v of libres) if (v.el.parentNode === el) el.removeChild(v.el);
+  for (const v of free) if (v.el.parentNode === el) el.removeChild(v.el);
 }
 
-const pintados = new WeakMap();
-export function pintar(el, ...vs) {
-  const v = h('x', null, ...vs), foco = document.activeElement;
-  hijos(el, pintados.get(el) || [], v.kids, false);
-  pintados.set(el, v.kids);
-  if (foco && foco !== document.activeElement && foco.isConnected) foco.focus({ preventScroll: true });
-  if (toca === null && (!foco || foco === document.body || foco.isConnected)) return;
-  const id = toca;
-  toca = null;
-  queueMicrotask(() => { // detrás de quien lo pide al crearse
+const painted = new WeakMap();
+export function paint(el, ...vs) {
+  const v = h('x', null, ...vs), focus = document.activeElement;
+  changeKids(el, painted.get(el) || [], v.kids, false);
+  painted.set(el, v.kids);
+  if (focus && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
+  if (wanted === null && (!focus || focus === document.body || focus.isConnected)) return;
+  const id = wanted;
+  wanted = null;
+  queueMicrotask(() => { // after whoever asks for it on being created
     if (id === null && document.activeElement !== document.body) return;
     const x = id && document.getElementById(id);
     (x || document.querySelector('h1'))?.focus({ preventScroll: !x });
   });
 }
 
-// enfoca dice dónde va el foco al pintar: a lo que tenga ese id o, si no está, al título. Al
-// título va también, sin pedirlo, si desaparece lo que lo tenía (R-19).
-let toca = null;
-export const enfoca = (id = '') => { toca = id; };
+// focusOn says where the focus goes on painting: to whatever has that id or, if it is not there,
+// to the title. It also goes to the title, unasked, if what had it disappears (R-19).
+let wanted = null;
+export const focusOn = (id = '') => { wanted = id; };
 
-// --- Piezas ------------------------------------------------------------------------------
+// --- Pieces ------------------------------------------------------------------------------
 
-export const TRAZOS = {
-  bien: 'M4 10.5l4 4 8-9', mal: 'M5 5l10 10M15 5L5 15', aviso: 'M10 4v7.5M10 15.5v.1', sube: 'M10 16V4M5 9l5-5 5 5', baja: 'M10 4v12M5 11l5 5 5-5',
+export const STROKES = {
+  good: 'M4 10.5l4 4 8-9', bad: 'M5 5l10 10M15 5L5 15', notice: 'M10 4v7.5M10 15.5v.1', up: 'M10 16V4M5 9l5-5 5 5', down: 'M10 4v12M5 11l5 5 5-5',
 };
-export const trazo = (n, t = 20, dice, clase) => h('svg', { width: t, height: t, viewBox: '0 0 20 20', class: clase, ...(dice ? { role: 'img', 'aria-label': dice } : { 'aria-hidden': 'true' }) },
-  h('path', { d: TRAZOS[n], fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+export const stroke = (n, t = 20, says, cls) => h('svg', { width: t, height: t, viewBox: '0 0 20 20', class: cls, ...(says ? { role: 'img', 'aria-label': says } : { 'aria-hidden': 'true' }) },
+  h('path', { d: STROKES[n], fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 
 export const T = 'M9 3H14.75V20.2A3.3 3.3 0 0 0 18.05 23.5H23V29H18A9 9 0 0 1 9 20V15H2V9.5H9Z';
 
-export function boton(texto, onclick, clase = '', props) {
-  return h('button', { type: 'button', class: `boton ${clase}`, onclick, ...props }, texto);
+export function button(text, onclick, cls = '', props) {
+  return h('button', { type: 'button', class: `button ${cls}`, onclick, ...props }, text);
 }
-export const enlace = (texto, href, clase = '', props) => h('a', { href, class: `boton ${clase}`, ...props }, texto);
+export const link = (text, href, cls = '', props) => h('a', { href, class: `button ${cls}`, ...props }, text);
 
-export function titular(a, b, ...dcha) {
-  dcha = dcha.flat().filter(Boolean);
-  return h('div', { class: 'titular' }, h('h1', { tabindex: '-1' }, a, b && h('span', null, ' ', b)), dcha.length > 0 && h('div', { class: 'acciones' }, dcha));
-}
-
-export function seccion(id, titulo, cuerpo, dcha, clase = '') {
-  return h('section', { 'aria-labelledby': id, class: `seccion ${clase}`, key: id }, h('div', { class: 'cabeza' }, h('h2', { id }, titulo), dcha), cuerpo);
+export function headline(a, b, ...right) {
+  right = right.flat().filter(Boolean);
+  return h('div', { class: 'headline' }, h('h1', { tabindex: '-1' }, a, b && h('span', null, ' ', b)), right.length > 0 && h('div', { class: 'actions' }, right));
 }
 
-export const cuadro = (color, clase = '') => h('span', { 'aria-hidden': 'true', class: `cuadro ${clase}`, estilo: { '--c': color } });
-
-export function selector(nombre, ops, ahora, elegir) {
-  return h('div', { role: 'group', 'aria-label': nombre, class: 'selector' },
-    ops.map(([k, t]) => h('button', { type: 'button', key: k, 'aria-pressed': String(k === ahora), onclick: () => elegir(k) }, t)));
+export function section(id, title, body, right, cls = '') {
+  return h('section', { 'aria-labelledby': id, class: `section ${cls}`, key: id }, h('div', { class: 'head' }, h('h2', { id }, title), right), body);
 }
 
-export function copiar(texto, boton = 'Copiar') {
-  return h('button', { type: 'button', class: 'boton', onclick: e => alPortapapeles(texto, e.currentTarget, boton) }, boton);
+export const square = (color, cls = '') => h('span', { 'aria-hidden': 'true', class: `square ${cls}`, style: { '--c': color } });
+
+export function selector(name, options, now, choose) {
+  return h('div', { role: 'group', 'aria-label': name, class: 'selector' },
+    options.map(([k, t]) => h('button', { type: 'button', key: k, 'aria-pressed': String(k === now), onclick: () => choose(k) }, t)));
 }
-async function alPortapapeles(texto, el, antes) {
+
+export function copy(text, label = 'Copy') {
+  return h('button', { type: 'button', class: 'button', onclick: e => toClipboard(text, e.currentTarget, label) }, label);
+}
+async function toClipboard(text, el, before) {
   try {
-    await navigator.clipboard.writeText(texto);
-    el.textContent = 'Copiado';
-    decir('Copiado');
+    await navigator.clipboard.writeText(text);
+    el.textContent = 'Copied';
+    announce('Copied');
   } catch {
-    el.textContent = 'No se pudo copiar';
+    el.textContent = 'Could not copy';
   }
-  setTimeout(() => el.isConnected && (el.textContent = antes), 1600);
+  setTimeout(() => el.isConnected && (el.textContent = before), 1600);
 }
 
-// decir cuenta algo a quien usa un lector de pantalla.
-export function decir(t) {
-  const d = document.getElementById('dice');
+// announce tells something to whoever uses a screen reader.
+export function announce(t) {
+  const d = document.getElementById('announcer');
   d.textContent = '';
   setTimeout(() => d.textContent = t, 30);
 }
 
-// --- Textos (8.1) ------------------------------------------------------------------------
+// --- Texts (8.1) -------------------------------------------------------------------------
 
-const num = (x, d = 1) => x.toFixed(d).replace('.', ',');
-export const decimal = num;
-const dos = n => String(n).padStart(2, '0');
-export const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-export function dura(ms) {
+export const decimal = (x, d = 1) => x.toFixed(d);
+export const thousands = n => n.toLocaleString('en');
+const two = n => String(n).padStart(2, '0');
+export const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export function lasts(ms) {
   ms = Math.max(0, ms);
   const s = ms / 1000;
-  if (s < 10) return `${num(Math.floor(s * 10) / 10).replace(',0', '')} s`;
+  if (s < 10) return `${decimal(Math.floor(s * 10) / 10).replace('.0', '')} s`;
   if (s < 60) return `${Math.floor(s)} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} m ${dos(Math.floor(s) % 60)} s`;
-  return `${Math.floor(s / 3600)} h ${dos(Math.floor(s / 60) % 60)} m`;
+  if (s < 3600) return `${Math.floor(s / 60)} m ${two(Math.floor(s) % 60)} s`;
+  return `${Math.floor(s / 3600)} h ${two(Math.floor(s / 60) % 60)} m`;
 }
-// lleva es lo mismo para algo que sigue: sin décimas que bailen.
-export const lleva = ms => ms < 60000 ? `${Math.floor(Math.max(0, ms) / 1000)} s` : dura(ms);
-export const hora = t => new Date(t).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false });
-export const fecha = t => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'long' });
-export const esHoy = t => new Date(t).toDateString() === new Date().toDateString();
-export const cuando = t => esHoy(t) ? hora(t) : new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'numeric' });
-export const desde = t => esHoy(t) ? `las ${hora(t)}` : `el ${fecha(t)} a las ${hora(t)}`;
-export const lista = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${/^h?i(?!e)/i.test(xs.at(-1)) ? 'e' : 'y'} ${xs.at(-1)}`;
-// conOrdenes pone como código lo que va entre acentos graves.
-export const conOrdenes = s => s.split('`').map((x, i) => i % 2 ? h('code', { class: 'mono' }, x) : x);
-export const mayus = s => s && !/^trun\b/.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
-export const punto = s => !s || /[.!?…]$/.test(s) ? s : s + '.';
+// elapsed is the same for something that goes on: without tenths that dance.
+export const elapsed = ms => ms < 60000 ? `${Math.floor(Math.max(0, ms) / 1000)} s` : lasts(ms);
+export const hour = t => new Date(t).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export const date = t => new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'long' });
+export const isToday = t => new Date(t).toDateString() === new Date().toDateString();
+export const when = t => isToday(t) ? hour(t) : new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short' });
+export const since = t => isToday(t) ? hour(t) : `${date(t)} at ${hour(t)}`;
+export const list = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+// withCommands shows as code what goes between backticks.
+export const withCommands = s => s.split('`').map((x, i) => i % 2 ? h('code', { class: 'mono' }, x) : x);
+export const upper = s => s && !/^trun\b/.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
+export const stop = s => !s || /[.!?…]$/.test(s) ? s : s + '.';
 
-export const quien = t => t.worktree && !t.suelto ? `${t.repo}@${t.worktree}` : t.repo;
-// queHace: el runner, o build y script cuando dicen más que el programa.
-export function queHace(t) {
-  if (t.suelto) return t.runner ? `${t.runner}, sin proyecto` : 'sin proyecto';
+export const who = t => t.worktree && !t.loose ? `${t.repo}@${t.worktree}` : t.repo;
+// whatItDoes: the runner, or build and script when they say more than the program.
+export function whatItDoes(t) {
+  if (t.loose) return t.runner ? `${t.runner}, no project` : 'no project';
   return t.runner;
 }
-export const ruta = t => `/trabajos/${encodeURIComponent(t.de)}/${t.id}`;
+export const pathOf = t => `/jobs/${encodeURIComponent(t.from)}/${t.id}`;
 
-// --- Hablar con trun -----------------------------------------------------------------------
+// --- Talking to trun -----------------------------------------------------------------------
 
-const GUARDADA = 'trun.llave';
-export const llave = {
-  get: () => { try { return localStorage.getItem(GUARDADA); } catch { return null; } },
-  set: v => { try { v ? localStorage.setItem(GUARDADA, v) : localStorage.removeItem(GUARDADA); } catch { /* sin almacén no hay sesión */ } },
+const STORED = 'trun.key', BEFORE = 'trun.llave'; // the second, of a version that spoke Spanish
+export const token = {
+  get: () => { try { return localStorage.getItem(STORED) || localStorage.getItem(BEFORE); } catch { return null; } },
+  set: v => { try { v ? localStorage.setItem(STORED, v) : localStorage.removeItem(STORED); localStorage.removeItem(BEFORE); } catch { /* without storage there is no session */ } },
 };
+export const isToken = k => k === STORED || k === BEFORE;
 
-export class Fallo extends Error {
-  constructor(estado, codigo, texto) { super(texto); this.estado = estado; this.codigo = codigo; }
+export class Failure extends Error {
+  constructor(state, code, text) { super(text); this.state = state; this.code = code; }
 }
-let alPerder = () => {};
-export const siPierde = f => alPerder = f;
-export const salir = () => alPerder();
+let onLost = () => {};
+export const ifLost = f => onLost = f;
+export const leave = () => onLost();
 
-const CALLADO = 'trun no responde. Puede estar arrancando.';
-export async function api(ruta, metodo = 'GET', cuerpo, opciones) {
-  const k = llave.get();
+const SILENT = 'trun does not answer. It may be starting.';
+export async function api(path, method = 'GET', body, options) {
+  const k = token.get();
   let r;
-  if (vivo.foto && !vivo.conecta) throw new Fallo(0, 'sin_trun', CALLADO); // la llave no va a cualquiera que coja su puerto
+  if (live.snapshot && !live.connected) throw new Failure(0, 'no_trun', SILENT); // the token does not go to whoever takes its port
   try {
-    r = await fetch('/api' + ruta, { method: metodo, headers: { ...(k && { 'X-Trun-Sesion': k }), ...(cuerpo !== undefined && { 'Content-Type': 'application/json' }) },
-      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), ...opciones });
+    r = await fetch('/api' + path, { method, headers: { ...(k && { 'X-Trun-Session': k }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body), ...options });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new Fallo(0, 'sin_trun', CALLADO);
+    throw new Failure(0, 'no_trun', SILENT);
   }
   if (r.status === 204) return null;
   const b = await r.json().catch(() => ({}));
   if (r.ok) return b;
-  if (r.status === 401 && llave.get() === k) alPerder();
-  throw new Fallo(r.status, b.codigo, b.error || `Error ${r.status}`);
+  if (r.status === 401 && token.get() === k) onLost();
+  throw new Failure(r.status, b.code, b.error || `Error ${r.status}`);
 }
-export const post = (ruta, cuerpo = {}) => api(ruta, 'POST', cuerpo);
+export const post = (path, body = {}) => api(path, 'POST', body);
 
-// --- Lo que se sabe ahora --------------------------------------------------------------------
+// --- What is known now -----------------------------------------------------------------------
 
-export const vivo = { foto: null, conecta: false, error: '', vinculo: null, trozos: new Map() };
-let repinta = () => {};
-export const alRepintar = f => repinta = f;
-export const repintar = () => repinta();
+export const live = { snapshot: null, connected: false, error: '', link: null, chunks: new Map() };
+let paintAgain = () => {};
+export const onRepaint = f => paintAgain = f;
+export const repaint = () => paintAgain();
 
-export const equipo = k => vivo.foto?.equipos.find(m => m.clave === k);
-export const nombreDe = (k, si = 'otro equipo') => equipo(k)?.nombre || si;
+export const machine = k => live.snapshot?.peers.find(m => m.key === k);
+export const nameOf = (k, otherwise = 'another machine') => machine(k)?.name || otherwise;
 export const color = t => {
-  const c = t.suelto ? undefined : vivo.foto?.colores[t.proyecto];
-  return c === undefined ? 'var(--gris)' : `var(--p${c % 8})`;
+  const c = t.loose ? undefined : live.snapshot?.colours[t.project];
+  return c === undefined ? 'var(--grey)' : `var(--p${c % 8})`;
 };
 
-// intentar hace algo y, si falla, lo dice en la pantalla.
-export async function intentar(f, sitio) {
-  sitio.error = '';
-  repintar();
+// attempt does something and, if it fails, says so on the screen.
+export async function attempt(f, place) {
+  place.error = '';
+  repaint();
   try {
     return await f();
   } catch (e) {
     if (e.name !== 'AbortError') {
-      sitio.error = punto(mayus(e.message));
-      decir(sitio.error);
+      place.error = stop(upper(e.message));
+      announce(place.error);
     }
   } finally {
-    repintar();
+    repaint();
   }
 }
-// cancelar un trabajo tarda lo que tarde él en parar: hasta entonces se dice que está en ello.
-const cancelados = new Map();
-export const cancelando = (de, id) => Date.now() - (cancelados.get(`${de}/${id}`) || 0) < 30000;
-export const cancelar = (de, id, sitio) => intentar(async () => {
-  cancelados.set(`${de}/${id}`, Date.now());
+// Cancelling a job takes as long as it takes to stop: until then, it is said to be under way.
+const cancelled = new Map();
+export const cancelling = (from, id) => Date.now() - (cancelled.get(`${from}/${id}`) || 0) < 30000;
+export const cancel = (from, id, place) => attempt(async () => {
+  cancelled.set(`${from}/${id}`, Date.now());
   try {
-    await post(`/jobs/${encodeURIComponent(de)}/${id}/cancel`);
-    decir('Cancelando');
+    await post(`/jobs/${encodeURIComponent(from)}/${id}/cancel`);
+    announce('Cancelling');
   } catch (e) {
-    cancelados.delete(`${de}/${id}`);
+    cancelled.delete(`${from}/${id}`);
     throw e;
   }
-}, sitio);
-export const dichoMal = sitio => sitio.error && h('p', { class: 'mal', role: 'alert' }, sitio.error);
+}, place);
+export const wentWrong = place => place.error && h('p', { class: 'bad', role: 'alert' }, place.error);
 
-export function ir(a, props) {
-  dispatchEvent(new CustomEvent('ir', { detail: { a, ...props } }));
+export function go(to, props) {
+  dispatchEvent(new CustomEvent('go', { detail: { to, ...props } }));
 }

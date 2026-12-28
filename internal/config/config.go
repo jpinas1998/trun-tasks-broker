@@ -143,8 +143,8 @@ func Default() Global {
 
 const (
 	file  = "config.toml"
-	valid = "config.valida.toml" // the last valid one, whole
-	seen  = "config.leida.json"  // the common settings the file had
+	valid = "config.valid.toml" // the last valid one, whole
+	seen  = "config.seen.json"  // the common settings the file had
 )
 
 // Load reads the global configuration. If the file has errors, is empty or has been deleted, it

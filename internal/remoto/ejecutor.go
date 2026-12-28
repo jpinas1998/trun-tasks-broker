@@ -329,10 +329,10 @@ func (e *executor) finds(prog, dir string) bool { return process.Find(prog, dir,
 
 // install puts the dependencies in place if any lockfile has changed (R-14).
 func (e *executor) install(ctx context.Context) error {
-	notesFile := filepath.Join(e.d.Store, "dependencias.json")
+	notesFile := filepath.Join(e.d.Store, "dependencies.json")
 	type doneTask struct {
-		Fingerprint string   `json:"huella"`
-		Leaves      []string `json:"deja,omitempty"` // dependency folders there were at the end
+		Fingerprint string   `json:"fingerprint"`
+		Leaves      []string `json:"leaves,omitempty"` // dependency folders there were at the end
 	}
 	doneOnes := map[string]doneTask{}
 	if b, err := os.ReadFile(notesFile); err == nil {

@@ -79,16 +79,16 @@ func (t *Job) key() Key { return Key{t.Origin, t.ID} }
 
 // Mark says that a machine is no good for a project (R-20 and R-21).
 type Mark struct {
-	Project     string    `json:"proyecto"`
-	Runner      string    `json:"runner,omitempty"` // empty: for the whole project
-	Fingerprint string    `json:"huella,omitempty"` // of the command that set it
-	Only        bool      `json:"solo,omitempty"`   // holds only for that command (RF-93)
-	Reason      string    `json:"motivo"`
-	Missing     string    `json:"falta,omitempty"` // the tool that was not there
+	Project     string    `json:"project"`
+	Runner      string    `json:"runner,omitempty"`      // empty: for the whole project
+	Fingerprint string    `json:"fingerprint,omitempty"` // of the command that set it
+	Only        bool      `json:"only,omitempty"`        // holds only for that command (RF-93)
+	Reason      string    `json:"reason"`
+	Missing     string    `json:"missing,omitempty"` // the tool that was not there
 	Lock        string    `json:"lock,omitempty"`
 	Toml        string    `json:"toml,omitempty"`
-	Expires     time.Time `json:"caduca,omitzero"`
-	When        time.Time `json:"cuando"`
+	Expires     time.Time `json:"expires,omitzero"`
+	When        time.Time `json:"when"`
 }
 
 // holds says whether the mark still holds for a job.

@@ -26,6 +26,7 @@ type Connection struct {
 }
 
 func (c *Connection) Send(m daemon.Msg) error {
+	m.V = daemon.Words
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -139,7 +140,7 @@ func Ask(m daemon.Msg) (daemon.Msg, error) {
 }
 
 // forTrund are the variables trund is started with.
-var forTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_RED_PRUEBA", "TRUN_SIN_SERVICIO"}
+var forTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_TEST_NETWORK", "TRUN_NO_SERVICE", "TRUN_SIN_SERVICIO"}
 
 const Service = "com.trun.trund"
 

@@ -17,7 +17,6 @@ import (
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/historial"
-	"trun/internal/red"
 	"trun/internal/remoto"
 	"trun/internal/resultado"
 	"trun/internal/shell"
@@ -60,7 +59,7 @@ func (p *round) where() string {
 	if p.adm.Network == "" {
 		return p.adm.Machine
 	}
-	return p.adm.Machine + " over " + network.Label(p.adm.Network)
+	return p.adm.Machine + " over " + p.adm.Network
 }
 
 func (p *round) lasts() time.Duration {
@@ -97,11 +96,11 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 
 	reg, shut := e.registry(path)
 	defer shut()
-	_ = c.Send(daemon.Msg{T: "phase", Phase: "copiando", CmdFinal: p.cmd, Log: path})
+	_ = c.Send(daemon.Msg{T: "phase", Phase: "copying", CmdFinal: p.cmd, Log: path})
 	var stdout, bad io.Writer = os.Stdout, os.Stderr
 	if e.isHeld(m.FirstRun) {
 		p.output = &heldRun{onFull: func() {
-			e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine}, "  the output goes over %d MB: it is shown now, without knowing whether it counts", maxHeld>>20)
+			e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine}, "  the output goes over %d MB: it is shown now, without knowing whether it counts", maxHeld>>20)
 		}}
 		stdout, bad = p.output.channel(os.Stdout), p.output.channel(os.Stderr)
 	}
@@ -122,10 +121,10 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 				return
 			}
 			if said = since; n < 0 {
-				e.s.phase("sincronizacion", fields{"id": m.ID, "maquina": m.Machine, "leyendo": true, "ms": since.Milliseconds()},
+				e.s.phase("sync", fields{"id": m.ID, "machine": m.Machine, "reading": true, "ms": since.Milliseconds()},
 					"⇡ #%d reading the project to copy it to %s · %s", m.ID, m.Machine, text.Duration(since))
 			} else {
-				e.s.phase("sincronizacion", fields{"id": m.ID, "maquina": m.Machine, "bytes": n, "ms": since.Milliseconds()},
+				e.s.phase("sync", fields{"id": m.ID, "machine": m.Machine, "bytes": n, "ms": since.Milliseconds()},
 					"⇡ #%d copying the project to %s · %s MB in %s", m.ID, m.Machine, text.Decimal(float64(n)/(1<<20)), text.Duration(since))
 			}
 		},
@@ -133,12 +132,12 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			_ = c.Send(daemon.Msg{T: "phase", Phase: f.Phase})
 			switch f.Phase {
 			case remote.PhaseInstalling:
-				e.s.phase("dependencias", fields{"id": m.ID, "maquina": m.Machine, "comando": f.TextLine, "sync_ms": f.SyncMS},
+				e.s.phase("dependencies", fields{"id": m.ID, "machine": m.Machine, "command_line": f.TextLine, "sync_ms": f.SyncMS},
 					"⚙ #%d installing the dependencies on %s · %s", m.ID, m.Machine, f.TextLine)
 			case remote.PhaseRunning:
 				p.startMark = true
-				e.s.phase("sincronizacion", fields{"id": m.ID, "maquina": m.Machine, "ms": f.SyncMS, "hecho": true}, "")
-				e.s.phase("dependencias", fields{"id": m.ID, "maquina": m.Machine, "ms": f.DepsMS, "hecho": true}, "")
+				e.s.phase("sync", fields{"id": m.ID, "machine": m.Machine, "ms": f.SyncMS, "done": true}, "")
+				e.s.phase("dependencies", fields{"id": m.ID, "machine": m.Machine, "ms": f.DepsMS, "done": true}, "")
 				e.begins(p, waits, f)
 				close(starts)
 			}
@@ -146,7 +145,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	doneCh := make(chan struct{})
 	go func() {
 		if err := e.origin.Note(ctx, m.Key, l.Order.Copy); err != nil { // to be able to delete it there when it is surplus
-			e.s.phase("aviso", fields{"id": m.ID, "detalle": err.Error()}, "")
+			e.s.phase("notice", fields{"id": m.ID, "detail": err.Error()}, "")
 		}
 		p.rem, p.collected, p.err = l.Run(ctx)
 		p.commit = l.Snapshot.Commit
@@ -187,22 +186,22 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 				restore = e.raw(func(b []byte) { _ = pipe.Send(remote.TKeys, b) })
 			}
 			e.terminal.OnChange(func(f, c uint16) {
-				_ = pipe.SendJSON(remote.TSize, map[string]uint16{"filas": f, "columnas": c})
+				_ = pipe.SendJSON(remote.TSize, map[string]uint16{"rows": f, "columns": c})
 			})
 		case r := <-ch:
 			if r.err != nil {
 				e.lost = true // the tunnel goes through the same trund: it is cut off on its own
 				t.Close()
 			} else if r.m.T == "cancel" && p.state == "" {
-				terminate("cancelado", exitCancelled)
+				terminate("cancelled", exitCancelled)
 			}
 		case s := <-e.signalsOf:
 			n := s.(syscall.Signal)
 			if !runs {
-				terminate("cancelado", 128+int(n))
+				terminate("cancelled", 128+int(n))
 				continue
 			}
-			p.state, forced = "cancelado", 128+int(n)
+			p.state, forced = "cancelled", 128+int(n)
 			_ = pipe.Send(remote.TSignal, []byte{byte(n)})
 			if closing == nil {
 				time.AfterFunc(signalGrace, func() { _ = pipe.Send(remote.TTerminate, []byte{byte(signalGrace / time.Second)}) })
@@ -233,7 +232,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 					p.code = forced
 				}
 			case p.err == nil:
-				if p.code, p.state = p.rem.Code, "fallido"; p.code == 0 {
+				if p.code, p.state = p.rem.Code, "failed"; p.code == 0 {
 					p.state = "ok"
 				}
 			}
@@ -252,11 +251,11 @@ func (e *execution) begins(p *round, waits time.Duration, f remote.Phase) {
 	if m.Before != "" {
 		changedCh += " · " + m.Before
 	}
-	e.s.phase("ejecucion", fields{"id": m.ID, "perfil": e.class.Name, "maquina": m.Machine, "red": m.Network, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
+	e.s.phase("run", fields{"id": m.ID, "profile": e.class.Name, "machine": m.Machine, "network": m.Network, "cores": m.Cores, "os_limit": m.Limit.TextLine, "command_line": p.cmd},
 		"▶ #%d %s · %s · %s · %s · waited %s · copy %s%s%s", m.ID, e.class.Name, p.where(), text.Plural(m.Cores, "core", "cores"), m.Limit.TextLine,
 		text.Duration(waits), text.Duration(time.Duration(f.SyncMS)*time.Millisecond), withDeps(f.DepsMS), changedCh)
 	if p.output != nil {
-		e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "estreno": true}, "  first time on %s: the output is shown at the end, once it is known which one counts", m.Machine)
+		e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "first_run": true}, "  first time on %s: the output is shown at the end, once it is known which one counts", m.Machine)
 	}
 }
 

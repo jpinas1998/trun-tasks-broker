@@ -17,8 +17,8 @@ const digestBatch = 200
 // A machine says "there are finished jobs" and the others ask it from the last one they have:
 // that way it does not matter how many get lost on the way.
 type digests struct {
-	Jobs []history.Job `json:"trabajos"`
-	More bool          `json:"mas,omitempty"`
+	Jobs []history.Job `json:"jobs"`
+	More bool          `json:"more,omitempty"`
 }
 
 // announce tells the others that there is one more job in the history. Without d.mu.
@@ -28,14 +28,14 @@ func (d *Daemon) announce() {
 	}
 	for _, m := range d.network.Doc().Members(d.network.Yo()) {
 		if m.Key != d.network.Yo() {
-			_ = d.network.Send(m.Key, "terminados", nil)
+			_ = d.network.Send(m.Key, "finished", nil)
 		}
 	}
 }
 
 func (d *Daemon) askDigests(key string) {
 	if d.hist != nil {
-		_ = d.network.Send(key, "dame", d.hist.TurnOf(key))
+		_ = d.network.Send(key, "give", d.hist.TurnOf(key))
 	}
 }
 
@@ -47,7 +47,7 @@ func (d *Daemon) giveDigests(key string, turn int64) {
 	if err != nil || len(ts) == 0 {
 		return
 	}
-	_ = d.network.Send(key, "resumenes", digests{ts, len(ts) == digestBatch})
+	_ = d.network.Send(key, "digests", digests{ts, len(ts) == digestBatch})
 }
 
 // keepsSince: what spends the most CPU is looked at over 7 days, even if the output is deleted
@@ -99,11 +99,11 @@ func (d *Daemon) leavesGroup() {
 // The last thing known about each machine, in case trund restarts with one of them offline.
 
 type seenOne struct {
-	State MachineState `json:"estado"`
-	Since int64        `json:"desde"`
+	State MachineState `json:"state"`
+	Since int64        `json:"since"`
 }
 
-func seenPath() string { return config.Path("equipos.json") }
+func seenPath() string { return config.Path("machines.json") }
 
 func (d *Daemon) readSeen() {
 	var vs map[string]seenOne
@@ -150,7 +150,7 @@ func (d *Daemon) launched() []Launched {
 	}
 	for i, p := range d.plan.Queue {
 		l := one(d.jobs[p.ID])
-		l.State, l.Peer, l.Cores, l.Position, l.Reason, l.StartedAt = "en_cola", "", 0, i+1, p.Reason, time.Time{}
+		l.State, l.Peer, l.Cores, l.Position, l.Reason, l.StartedAt = "queued", "", 0, i+1, p.Reason, time.Time{}
 		r = append(r, l)
 	}
 	return r

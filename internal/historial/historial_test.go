@@ -32,7 +32,7 @@ func TestHabitual(t *testing.T) {
 		}
 		x.State, x.StartedAt, x.SyncMS = state, time.UnixMilli(1_700_000_000_000), sync
 		x.End = x.StartedAt.Add(lasts + time.Duration(sync)*time.Millisecond)
-		x.Journey = []Stage{{Phase: "copia", Peer: "nuc", MS: sync}}
+		x.Journey = []Stage{{Phase: "copy", Peer: "nuc", MS: sync}}
 		if err := d.Save(x); err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestHabitual(t *testing.T) {
 	for _, s := range []time.Duration{100, 100, 100, 5, 6, 90, 4, 5} { // 5, 6, 90, 4 and 5 count
 		add(s*time.Second, 7000, "ok")
 	}
-	add(time.Hour, 0, "cancelado")
+	add(time.Hour, 0, "cancelled")
 	if h, ok := d.Usual("acme/api", "h"); !ok || h != 5*time.Second {
 		t.Errorf("%s %v", h, ok)
 	}
@@ -55,6 +55,77 @@ func TestHabitual(t *testing.T) {
 	}
 }
 
+// RNF-18: the history of a version that spoke Spanish keeps everything, with the new names, and a
+// copy of how it was is left.
+func TestOldHistory(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("TRUN_HOME", h)
+	v, err := sql.Open("sqlite", "file:"+filepath.Join(h, "trun.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(q string, args ...any) {
+		t.Helper()
+		if _, err := v.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(oldSchema)
+	for _, c := range []string{"proyecto TEXT", "huella TEXT", "maquina_clave TEXT", "red TEXT", "relanzado_de TEXT", "repetido TEXT", "recorrido TEXT",
+		"cierre INTEGER", "exige TEXT", "cancelado_desde TEXT", "repetible INTEGER", "relanzar TEXT", "suelto INTEGER"} {
+		do(`ALTER TABLE trabajos ADD COLUMN ` + c)
+	}
+	do(oldPeersSchema)
+	do(`INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, runner, cmd_original, cmd_final, maquina, nucleos_pedidos, nucleos_concedidos, estado, t_encolado, t_inicio, t_fin,
+		exit_code, tests_ok, tests_fallidos, tests_omitidos, fallos, vuelta_motivo, proyecto, huella, red, recorrido, cierre, exige, relanzar)
+		VALUES ('agente: Codex','api','principal','/x','test','pytest','pytest salida','pytest -n 2','nuc',2,2,'cortado',1000,2000,3000,1,4,1,0,?,'x','acme/api','h','wifi local',?,7,'["docker"]',?)`,
+		`[{"test":"t_a","fichero":"a.py","linea":3,"mensaje":"copia"}]`, `[{"fase":"espera","ms":5},{"fase":"copia","equipo":"nuc","clave":"k","ms":6,"texto":"salida"}]`,
+		`{"args":["pytest","salida"],"cwd":"/x","secreto":true}`)
+	do(`INSERT INTO resumenes VALUES ('k', 4, 5000, 9, 'copia', '{"id":4,"origen":"terminal","repo":"copia","perfil":"test","estado":"fallido","t_encolado":"2026-12-28T10:00:00Z","t_inicio":"2026-12-28T10:00:01Z","t_fin":"2026-12-28T10:00:02Z","de":"k","cierre":9}')`)
+	v.Close()
+	for range 2 {
+		d := open(t)
+		r, err := d.Recent(5)
+		if err != nil || len(r) != 1 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		x := r[0]
+		if x.Origin != "agent: Codex" || x.Worktree != "main" || x.State != "cut_off" || x.Network != "local Wi-Fi" || x.CmdOriginal != "pytest salida" || x.Machine != "nuc" || x.CoresGranted != 2 || x.Turn != 7 ||
+			x.Journey[0].Phase != "wait" || x.Journey[1] != (Stage{"copy", "nuc", "k", 6, "salida"}) || x.Tests.Failed != 1 || x.Tests.Failures[0].Msg != "copia" || x.Tests.Failures[0].Line != 3 ||
+			x.Relaunch.Args[1] != "salida" || !x.Relaunch.Secret || x.Needs[0] != "docker" || x.LocalFallback != "x" {
+			t.Errorf("%+v %+v %+v", x, x.Tests, x.Relaunch)
+		}
+		g, err := d.Guest("k", 4)
+		if err != nil || g.State != "failed" || g.Repo != "copia" || g.Turn != 9 || g.De != "k" || d.TurnOf("k") != 9 {
+			t.Errorf("%+v %v", g, err)
+		}
+		if err := d.Create(&Job{QueuedAt: time.Now(), State: "queued"}); err != nil {
+			t.Error(err)
+		}
+		d.Shut()
+	}
+	v, _ = sql.Open("sqlite", "file:"+filepath.Join(h, "before-english", "trun.db"))
+	defer v.Close()
+	var state string
+	if err := v.QueryRow(`SELECT estado FROM trabajos`).Scan(&state); err != nil || state != "cortado" {
+		t.Errorf("the copy: %q %v", state, err)
+	}
+}
+
+const oldSchema = `CREATE TABLE IF NOT EXISTS trabajos (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	origen TEXT, repo TEXT, worktree TEXT, cwd TEXT, perfil TEXT, runner TEXT,
+	cmd_original TEXT, cmd_final TEXT, maquina TEXT,
+	nucleos_pedidos INTEGER, nucleos_concedidos INTEGER, limite_so TEXT, estado TEXT,
+	t_encolado INTEGER, t_inicio INTEGER, t_fin INTEGER, t_sync_ms INTEGER, t_deps_ms INTEGER,
+	exit_code INTEGER, tests_ok INTEGER, tests_fallidos INTEGER, tests_omitidos INTEGER, fallos TEXT,
+	vuelta_a_local INTEGER, vuelta_motivo TEXT, instantanea TEXT, log TEXT);
+CREATE INDEX IF NOT EXISTS trabajos_fin ON trabajos(t_fin);`
+
+const oldPeersSchema = `CREATE TABLE IF NOT EXISTS resumenes (de TEXT, id INTEGER, t_fin INTEGER, cierre INTEGER, proyecto TEXT, trabajo TEXT, PRIMARY KEY (de, id));
+CREATE INDEX IF NOT EXISTS resumenes_fin ON resumenes(t_fin);
+CREATE INDEX IF NOT EXISTS trabajos_cierre ON trabajos(cierre);`
+
 // A history from the previous version is kept and gains the new columns.
 func TestHistorialAnterior(t *testing.T) {
 	h := t.TempDir()
@@ -63,8 +134,8 @@ func TestHistorialAnterior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.Exec(schema + `INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, cmd_original, nucleos_pedidos, estado, t_encolado, t_inicio, t_fin, exit_code)
-		VALUES ('terminal','api','principal','/x','test','pytest',2,'ok',1,2,3,0)`); err != nil {
+	if _, err := v.Exec(schema + `INSERT INTO jobs (origin, repo, worktree, cwd, profile, cmd_original, cores_requested, state, t_queued, t_start, t_end, exit_code)
+		VALUES ('terminal','api','main','/x','test','pytest',2,'ok',1,2,3,0)`); err != nil {
 		t.Fatal(err)
 	}
 	v.Close()
@@ -99,15 +170,15 @@ func TestVariosEquipos(t *testing.T) {
 		}
 		return x
 	}
-	a, b := add("ok", "yo", 3*time.Minute), add("fallido", "other", time.Minute)
-	without := &Job{QueuedAt: now, State: "cancelado"} // it never got to start
+	a, b := add("ok", "self", 3*time.Minute), add("failed", "other", time.Minute)
+	without := &Job{QueuedAt: now, State: "cancelled"} // it never got to start
 	_ = d.Create(without)
 	without.End = now
 	_ = d.Save(without)
 	if b.Turn <= a.Turn {
 		t.Errorf("turns %d and %d", a.Turn, b.Turn)
 	}
-	b.Network = "wifi local"
+	b.Network = "local Wi-Fi"
 	before := b.Turn
 	if _ = d.Save(b); b.Turn != before {
 		t.Error("saving again does not change the turn")

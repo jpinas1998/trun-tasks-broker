@@ -151,19 +151,19 @@ func (b *bench) trun(args ...string) output { return runCmd(b.cmd(args...)) }
 func (b *bench) state() (e struct {
 	Running []struct {
 		ID int
-	} `json:"en_curso"`
+	} `json:"running"`
 	Queue []struct {
 		ID     int
-		Reason string `json:"motivo"`
-	} `json:"cola"`
+		Reason string `json:"reason"`
+	} `json:"queue"`
 	Machines []struct {
-		InUse int `json:"nucleos_en_uso"`
-	} `json:"maquinas"`
+		InUse int `json:"cores_in_use"`
+	} `json:"machines"`
 	Recent []struct {
 		ID    int
-		State string `json:"estado"`
+		State string `json:"state"`
 		Exit  int    `json:"exit_code"`
-	} `json:"recientes"`
+	} `json:"recent"`
 }) {
 	b.t.Helper()
 	r := b.trun("status", "--json")
@@ -390,7 +390,7 @@ func TestReinicioDelDaemon(t *testing.T) {
 		t.Errorf("exit %d", c.ProcessState.ExitCode())
 	}
 	b.until("closing", 2*time.Second, func() bool { return len(b.state().Running) == 0 })
-	if e := b.state(); e.Recent[0].State != "fallido" || e.Recent[0].Exit != 7 {
+	if e := b.state(); e.Recent[0].State != "failed" || e.Recent[0].Exit != 7 {
 		t.Errorf("%+v", e.Recent)
 	}
 }
@@ -444,7 +444,7 @@ func TestCA10Setup(t *testing.T) {
 	os.Symlink(real, filepath.Join(cfg, "settings.json")) // like ~/.claude here: a link
 	runSetup := func() output {
 		c := b.cmd("setup", "--timeouts")
-		c.Env = append(c.Env, "CLAUDE_CONFIG_DIR="+cfg, "TRUN_SIN_SERVICIO=1")
+		c.Env = append(c.Env, "CLAUDE_CONFIG_DIR="+cfg, "TRUN_NO_SERVICE=1")
 		return runCmd(c)
 	}
 	if r := runSetup(); r.code != 0 {
@@ -508,9 +508,9 @@ func TestCA17y18Resultados(t *testing.T) {
 			t.Errorf("not JSON: %s", l)
 			continue
 		}
-		phases = append(phases, m["fase"].(string))
+		phases = append(phases, m["phase"].(string))
 	}
-	if !slices.Equal(phases, []string{"admision", "ejecucion", "resultado"}) {
+	if !slices.Equal(phases, []string{"admission", "run", "result"}) {
 		t.Errorf("phases %v", phases)
 	}
 	if r.out != outputOf("pytest_failures") {

@@ -33,7 +33,7 @@ func (t Job) Digest() Job {
 // ClosedSince are the ones that ended after a turn, in order. The ones earlier than since are
 // not told.
 func (d *DB) ClosedSince(turn int64, since time.Time, n int) ([]Job, error) {
-	ts, err := d.read(`WHERE t_fin IS NOT NULL AND t_inicio IS NOT NULL AND COALESCE(cierre,t_fin) > ? AND t_fin >= ? ORDER BY COALESCE(cierre,t_fin) LIMIT ?`, turn, since.UnixMilli(), n)
+	ts, err := d.read(`WHERE t_end IS NOT NULL AND t_start IS NOT NULL AND COALESCE(turn,t_end) > ? AND t_end >= ? ORDER BY COALESCE(turn,t_end) LIMIT ?`, turn, since.UnixMilli(), n)
 	for i := range ts {
 		ts[i] = ts[i].Digest()
 	}
@@ -42,7 +42,7 @@ func (d *DB) ClosedSince(turn int64, since time.Time, n int) ([]Job, error) {
 
 // TurnOf is the last one known from another machine.
 func (d *DB) TurnOf(de string) (n int64) {
-	_ = d.db.QueryRow(`SELECT COALESCE(MAX(cierre),0) FROM resumenes WHERE de=?`, de).Scan(&n)
+	_ = d.db.QueryRow(`SELECT COALESCE(MAX(turn),0) FROM digests WHERE owner=?`, de).Scan(&n)
 	return n
 }
 
@@ -60,7 +60,7 @@ func (d *DB) Receive(de string, ts []Job) error {
 		t = t.Digest()
 		t.De = de
 		b, _ := json.Marshal(t)
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO resumenes (de, id, t_fin, cierre, proyecto, trabajo) VALUES (?,?,?,?,?,?)`, de, t.ID, t.End.UnixMilli(), t.Turn, t.Project, string(b)); err != nil {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO digests (owner, id, t_end, turn, project, job) VALUES (?,?,?,?,?,?)`, de, t.ID, t.End.UnixMilli(), t.Turn, t.Project, string(b)); err != nil {
 			return err
 		}
 	}
@@ -69,19 +69,19 @@ func (d *DB) Receive(de string, ts []Job) error {
 
 // ForgetPeers deletes what the others told: this machine has left its group (R-23).
 func (d *DB) ForgetPeers() error {
-	_, err := d.db.Exec(`DELETE FROM resumenes`)
+	_, err := d.db.Exec(`DELETE FROM digests`)
 	return err
 }
 
 // Forget deletes what one machine told.
 func (d *DB) Forget(de string) error {
-	_, err := d.db.Exec(`DELETE FROM resumenes WHERE de=?`, de)
+	_, err := d.db.Exec(`DELETE FROM digests WHERE owner=?`, de)
 	return err
 }
 
 // Guest is the digest of a job from another machine.
 func (d *DB) Guest(de string, id int) (*Job, error) {
-	ts, err := d.readPeers(`WHERE de=? AND id=?`, de, id)
+	ts, err := d.readPeers(`WHERE owner=? AND id=?`, de, id)
 	if err != nil || len(ts) == 0 {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (d *DB) Guest(de string, id int) (*Job, error) {
 }
 
 func (d *DB) readPeers(where string, args ...any) ([]Job, error) {
-	f, err := d.db.Query(`SELECT trabajo FROM resumenes `+where, args...)
+	f, err := d.db.Query(`SELECT job FROM digests `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,20 +118,20 @@ type Filter struct {
 
 // Bad says whether a job counts as a failure: cancelled ones do not (R-10).
 func (t *Job) Bad() bool {
-	return t.State == "fallido" || t.State == "timeout" || t.State == "cortado"
+	return t.State == "failed" || t.State == "timeout" || t.State == "cut_off"
 }
 
 // Finished jobs of every machine, from newest to oldest. What never got to start is not there.
 func (d *DB) Finished(x Filter) ([]Job, error) {
-	where, args := `WHERE t_fin >= ?`, []any{max(0, x.Since.UnixMilli())}
+	where, args := `WHERE t_end >= ?`, []any{max(0, x.Since.UnixMilli())}
 	if !x.Before.IsZero() {
-		where, args = where+` AND t_fin <= ?`, append(args, x.Before.UnixMilli())
+		where, args = where+` AND t_end <= ?`, append(args, x.Before.UnixMilli())
 	}
-	end := ` ORDER BY t_fin DESC, id DESC`
+	end := ` ORDER BY t_end DESC, id DESC`
 	if x.N > 0 && !x.Failures {
 		end += ` LIMIT ` + strconv.Itoa(x.N)
 	}
-	myOnes, err := d.read(where+` AND t_inicio IS NOT NULL`+end, args...)
+	myOnes, err := d.read(where+` AND t_start IS NOT NULL`+end, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,15 +152,15 @@ func (d *DB) Finished(x Filter) ([]Job, error) {
 
 // Row is what a project spends with a runner (RF-74).
 type Row struct {
-	Project       string  `json:"proyecto,omitempty"`
+	Project       string  `json:"project,omitempty"`
 	Repo          string  `json:"repo"`
 	Runner        string  `json:"runner"`
-	Runs          int     `json:"ejecuciones"`
-	MeanS         float64 `json:"media_s"`
-	MaxS          float64 `json:"maximo_s"`
-	FailuresPct   float64 `json:"fallos_pct"`
-	ReservedHours float64 `json:"horas_cpu"`
-	WaitS         float64 `json:"espera_media_s"`
+	Runs          int     `json:"runs"`
+	MeanS         float64 `json:"mean_s"`
+	MaxS          float64 `json:"max_s"`
+	FailuresPct   float64 `json:"failures_pct"`
+	ReservedHours float64 `json:"cpu_hours"`
+	WaitS         float64 `json:"mean_wait_s"`
 }
 
 // Stats of the jobs of every machine, from most to least CPU. Each one counts once.

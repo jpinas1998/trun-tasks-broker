@@ -87,32 +87,32 @@ type Manager struct {
 	opening sync.Mutex // one at a time: opening the port
 }
 
-// memory is grupo.json: the group's document and what belongs only to this machine.
+// memory is group.json: the group's document and what belongs only to this machine.
 type memory struct {
 	Doc       *group.Doc          `json:"doc"`
-	Installer string              `json:"instalador,omitempty"` // the machine that installed it (R-26)
-	Tried     bool                `json:"estrenado,omitempty"`  // it has been linked at some point
-	Closed    bool                `json:"cerrado,omitempty"`    // "It wasn't me": it accepts none until linking from here
-	SeenOnes  []string            `json:"vistos,omitempty"`     // notices somebody closed
-	Farewells map[string][]string `json:"despedidas,omitempty"` // who still has to be told that this one left
-	Notices   []Notice            `json:"avisos,omitempty"`
-	Last      *group.Doc          `json:"ultimo,omitempty"` // the group it left, for the goodbye
+	Installer string              `json:"installer,omitempty"` // the machine that installed it (R-26)
+	Tried     bool                `json:"tried,omitempty"`     // it has been linked at some point
+	Closed    bool                `json:"closed,omitempty"`    // "It wasn't me": it accepts none until linking from here
+	SeenOnes  []string            `json:"seen,omitempty"`      // notices somebody closed
+	Farewells map[string][]string `json:"farewells,omitempty"` // who still has to be told that this one left
+	Notices   []Notice            `json:"notices,omitempty"`
+	Last      *group.Doc          `json:"last,omitempty"` // the group it left, for the goodbye
 }
 
 // Notice that stays until a person closes it.
 type Notice struct {
 	ID    string `json:"id"`
-	Kind  string `json:"tipo"` // vinculado, solicitud, desvinculado
-	Peer  string `json:"equipo,omitempty"`
-	Who   string `json:"quien,omitempty"`
+	Kind  string `json:"kind"` // linked, request, unlinked
+	Peer  string `json:"peer,omitempty"`
+	Who   string `json:"who,omitempty"`
 	Union string `json:"union,omitempty"`
-	When  int64  `json:"cuando"`
+	When  int64  `json:"when"`
 }
 
 const (
-	NoticeLinked   = "vinculado"
-	NoticeRequest  = "solicitud"
-	NoticeUnlinked = "desvinculado"
+	NoticeLinked   = "linked"
+	NoticeRequest  = "request"
+	NoticeUnlinked = "unlinked"
 )
 
 // LinkRequest is another machine of the account that asks to be linked with this one.
@@ -145,7 +145,7 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	if g.Deadline == 0 {
 		g.Deadline = waitAccept
 	}
-	id, err := channel.Identify(g.path("clave"))
+	id, err := channel.Identify(g.path("key"))
 	if err != nil {
 		return err
 	}
@@ -153,10 +153,10 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	g.controls, g.chases = map[string]*control{}, map[string]chan struct{}{}
 	g.areWaiting, g.askedOnes, g.one = map[string]chan *channel.Conn{}, map[string]*LinkRequest{}, make(chan struct{}, 1)
 	g.before, g.openedOnes, g.guests = map[string]group.Before{}, map[*channel.Conn]bool{}, map[string]bool{}
-	if b, err := os.ReadFile(g.path("grupo.antes.json")); err == nil {
+	if b, err := os.ReadFile(g.path("group.before.json")); err == nil {
 		_ = json.Unmarshal(b, &g.before)
 	}
-	b, err := os.ReadFile(g.path("grupo.json"))
+	b, err := os.ReadFile(g.path("group.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err // a disk failure must not leave this machine without its group
 	}
@@ -169,8 +169,8 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		// What cannot be understood is not simply overwritten: it is put aside so that it can be
 		// looked at.
-		g.Log("grupo.json cannot be read (%v): it is put aside and this machine starts on its own", err)
-		_ = os.Rename(g.path("grupo.json"), g.path("grupo.roto.json"))
+		g.Log("group.json cannot be read (%v): it is put aside and this machine starts on its own", err)
+		_ = os.Rename(g.path("group.json"), g.path("group.broken.json"))
 		g.m = memory{}
 	}
 	if g.m.Doc == nil || g.m.Doc.Peers[g.yo] == nil {
@@ -184,7 +184,7 @@ func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[st
 			g.m.Doc.Adjust(g.yo, k, v)
 		}
 	}
-	if b, err := os.ReadFile(g.path("instalador")); err == nil {
+	if b, err := os.ReadFile(g.path("installer")); err == nil {
 		g.m.Installer = strings.TrimSpace(string(b))
 	}
 	g.server = &channel.Server{ID: id, Recognizes: g.recognizes, Who: g.Who, Serve: g.arrives, Install: g.Install}
@@ -222,16 +222,16 @@ func (g *Manager) Doc() *group.Doc {
 	return g.m.Doc.Clone()
 }
 
-// save writes grupo.json. With g.mu held.
+// save writes group.json. With g.mu held.
 func (g *Manager) save() {
 	b, err := json.MarshalIndent(g.m, "", " ")
 	if err == nil {
-		err = config.WriteAtomic(g.path("grupo.json"), b, 0o600)
+		err = config.WriteAtomic(g.path("group.json"), b, 0o600)
 	}
 	if err == nil {
 		b, _ = json.Marshal(g.before)
-		if v, e := os.ReadFile(g.path("grupo.antes.json")); (e != nil && len(g.before) > 0) || e == nil && string(v) != string(b) {
-			err = config.WriteAtomic(g.path("grupo.antes.json"), b, 0o600)
+		if v, e := os.ReadFile(g.path("group.before.json")); (e != nil && len(g.before) > 0) || e == nil && string(v) != string(b) {
+			err = config.WriteAtomic(g.path("group.before.json"), b, 0o600)
 		}
 	}
 	if err != nil {
@@ -328,7 +328,7 @@ func (g *Manager) share(changedCh bool) {
 	for _, c := range away {
 		go func() {
 			if m := refusals[c.e.Key]; m != nil && c.e.Send(m) == nil {
-				select { // speak closes when the "enterado" arrives
+				select { // speak closes when the "understood" arrives
 				case <-c.end:
 				case <-time.After(5 * time.Second):
 				}
@@ -338,7 +338,7 @@ func (g *Manager) share(changedCh bool) {
 	}
 	if changedCh {
 		for _, c := range inside {
-			go c.e.Send(Msj{T: "grupo", Doc: doc})
+			go c.e.Send(Msj{T: "group", Doc: doc})
 		}
 	}
 	g.listen()

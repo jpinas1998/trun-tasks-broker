@@ -16,7 +16,6 @@ import (
 	"trun/internal/cliente"
 	"trun/internal/daemon"
 	"trun/internal/historial"
-	"trun/internal/red"
 	"trun/internal/texto"
 )
 
@@ -197,7 +196,7 @@ func viaNetwork(m daemon.MachineState) string {
 	if m.Network == "" {
 		return ""
 	}
-	return fmt.Sprintf("  ·  %s, %d ms", network.Label(m.Network), max(1, int(m.MS+0.5)))
+	return fmt.Sprintf("  ·  %s, %d ms", m.Network, max(1, int(m.MS+0.5)))
 }
 
 func who(t history.Job) string {

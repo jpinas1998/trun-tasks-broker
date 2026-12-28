@@ -22,6 +22,7 @@ import (
 	"trun/internal/canal"
 	"trun/internal/config"
 	"trun/internal/historial"
+	"trun/internal/legacy"
 	"trun/internal/plan"
 	"trun/internal/proc"
 	"trun/internal/programas"
@@ -53,7 +54,19 @@ type job struct {
 
 type connection struct {
 	net.Conn
-	mu sync.Mutex
+	mu  sync.Mutex
+	old bool // the client is from before RNF-18
+}
+
+func (c *connection) read(b []byte, m *Msg) error {
+	if err := json.Unmarshal(b, m); err == nil && m.V >= Words {
+		return nil
+	}
+	c.mu.Lock()
+	c.old = true
+	c.mu.Unlock()
+	*m = Msg{}
+	return json.Unmarshal(legacy.Modern(b), m)
 }
 
 func (c *connection) send(m Msg) {
@@ -63,6 +76,9 @@ func (c *connection) send(m Msg) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.old {
+		b = legacy.Old(b)
+	}
 	// A stopped client (Ctrl-Z) must not block the daemon.
 	_ = c.SetWriteDeadline(time.Now().Add(time.Second))
 	_, _ = c.Write(append(b, '\n'))
@@ -133,6 +149,7 @@ func ServeAll() error {
 		return nil // there is another trund running already
 	}
 
+	converted := legacy.Home(config.Dir()) // before anything is read
 	d := &Daemon{cards: map[string]chan int{}, downPeers: map[string]drop{}, jobs: map[int]*job{}, plan: &plan.Plan{}, end: make(chan struct{}), startup: time.Now(), remotePeers: map[string]*remotePeer{},
 		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
 		reg: &registry{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
@@ -158,7 +175,9 @@ func ServeAll() error {
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	if err := d.startPeers(ctx); err != nil {
+	if converted != nil { // without its key it would be another machine for the rest
+		d.reg.Printf("no connection with other machines: what the earlier version stored could not be converted: %v", converted)
+	} else if err := d.startPeers(ctx); err != nil {
 		d.reg.Printf("no connection with other machines: %v", err)
 	} else {
 		go d.counting(ctx)
@@ -393,7 +412,7 @@ func (d *Daemon) serve(c *connection) {
 	s.Buffer(make([]byte, 64<<10), 8<<20)
 	for s.Scan() {
 		var m Msg
-		if err := json.Unmarshal(s.Bytes(), &m); err != nil {
+		if err := c.read(s.Bytes(), &m); err != nil {
 			c.send(Msg{T: "error", Error: "invalid message"})
 			continue
 		}
@@ -445,7 +464,7 @@ func (d *Daemon) serve(c *connection) {
 	}
 	d.mu.Lock()
 	d.reg.Printf("#%d: the client disappeared", myOne.reg.ID)
-	d.shut(myOne, "cancelado")
+	d.shut(myOne, "cancelled")
 	d.mu.Unlock()
 }
 
@@ -469,7 +488,7 @@ func (m Msg) Record(r *history.Job) {
 // must not stop the queue.
 func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 	switch m.T {
-	case "accion":
+	case "action":
 		go func() {
 			v, err := d.action(ctx, m.Action, m.Body, m.Person)
 			c.reply(v, err)
@@ -556,7 +575,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		d.tellOthers()
 		return t
 	}
-	t.reg.State, t.reg.QueuedAt = "en_cola", time.Now()
+	t.reg.State, t.reg.QueuedAt = "queued", time.Now()
 	if d.hist == nil || d.hist.Create(&t.reg) != nil {
 		d.lastID--
 		t.reg.ID = d.lastID // negative: it does not clash with those of the history
@@ -590,7 +609,7 @@ func (d *Daemon) shut(t *job, state string) error {
 		t.reg.End = time.Now()
 	}
 	if t.reg.StartedAt.IsZero() && len(t.reg.Journey) == 0 && t.reason != "" {
-		t.reg.Journey = []history.Stage{{Phase: "espera", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
+		t.reg.Journey = []history.Stage{{Phase: "wait", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
 	}
 	t.release()
 	d.plan.Remove(plan.Key{ID: t.reg.ID})
