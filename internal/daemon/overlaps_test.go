@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"trun/internal/plan"
+	"trun/internal/repo"
 )
 
 func blank(t *testing.T) *knowledge {
@@ -123,7 +124,7 @@ func TestNoGap(t *testing.T) {
 // second time.
 func TestWhoOverlapped(t *testing.T) {
 	d := serving(t)
-	d.knowledge, d.overlaps = readKnown(), readOverlaps()
+	d.knowledge, d.overlaps, d.names = readKnown(), readOverlaps(), repo.ReadNames()
 	job := func(id int, project, kind string) *plan.Job {
 		return &plan.Job{ID: id, Project: project, Kind: kind, Requested: 1}
 	}
@@ -140,6 +141,16 @@ func TestWhoOverlapped(t *testing.T) {
 		if len(o.With) != 1 || o.With[0].ID != want || !o.Others || o.With[0].Proven {
 			t.Errorf("#%d: %+v", id, o)
 		}
+	}
+	was := d.overlaps["/2"].When
+	d.getsIn(&plan.Job{ID: 2, Project: "web", Kind: "vitest"}, true)
+	if o := d.overlaps["/2"]; was.IsZero() || !o.When.Equal(was) {
+		t.Errorf("one that is taken back is the same run: from %s to %s", was, o.When)
+	}
+	d.nameIt("web", "github.com/acme/web", time.Now())
+	d.nameIt("web", "web", time.Now()) // another one, without an origin
+	if ns := d.names.Of("web"); len(ns) != 2 {
+		t.Errorf("two projects are called web: %v", ns)
 	}
 	d.getsIn(&plan.Job{ID: 2, Project: "web", Kind: "vitest"}, false) // still next to #1
 	d.overlaps["/9"] = &Overlap{When: time.Now().Add(-2 * keepOverlaps)}

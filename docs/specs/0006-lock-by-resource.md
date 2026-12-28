@@ -366,7 +366,7 @@ None.
   - Por qué: in another folder they would wait all the same.
   - Otras opciones: B) the folder, which is what is seen first.
 
-- **D-23** (al programar) The group goes back to "One per repo" with a machine that does not understand the new setting. Who can say so? → Only one that is connected to it (R-16).
+- **D-23** (al programar) The group goes back to "One per repo" with a machine that does not understand the new setting. Who can say so? → Only one that is connected to it; and it does not move again until all of them are (R-16).
   - Por qué: with three machines, one said yes and another no from what each remembered of the third, and the setting changed 54 times in one test.
   - Otras opciones: B) the first machine of the list decides: with it off, the others would be left with a setting that one of them does not apply.
 - **D-24** (al programar) What of a file that changes between the two runs and that the job itself writes? → It is not a change: what the second run writes again does not count (R-9). A file that is deleted does.

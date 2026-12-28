@@ -203,7 +203,10 @@ func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 		}
 		o, d.overlaps[k] = n, n
 	}
-	o.Project, o.Toml, o.Kind, o.Command, o.When = t.Project, t.Toml, t.Kind, t.Fingerprint, now
+	o.Project, o.Toml, o.Kind, o.Command = t.Project, t.Toml, t.Kind, t.Fingerprint
+	if !takenBack || o.When.IsZero() { // the one taken back is still the same run, and what clashed in it, the same clash
+		o.When = now
+	}
 	for _, x := range d.local.Running() {
 		if x.ID == t.ID && x.Origin == t.Origin {
 			continue

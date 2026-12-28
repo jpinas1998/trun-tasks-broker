@@ -1561,6 +1561,33 @@ func TestAtOnceWithThree(t *testing.T) {
 	}
 }
 
+// Once it has gone back, it moves again only with all of them connected: what was known of one that is
+// off is not enough (0006, R-16).
+func TestAtOnceMovesAgain(t *testing.T) {
+	t.Parallel()
+	c := freshHome(t, "a", "b")
+	c.linkTo("a", "b")
+	a, b := c.eq["a"], c.eq["b"]
+	b.shutDown()
+	a.until("b is off", 10*time.Second, func() bool { return a.relaunched("b").State == "down" })
+	a.asBefore(`"repo"`)
+	for f, change := range map[string][2]string{"group.json": {`"at_once":{"m":{"n":0}`, `"at_once":{"m":{"n":1}`}, "machines.json": {`"by_resource":false`, `"by_resource":true`}} {
+		f = filepath.Join(a.home, f)
+		if s := strings.ReplaceAll(reads(f), change[0], change[1]); s != reads(f) {
+			a.write(f, s)
+		} else {
+			t.Fatalf("%s does not have %s:\n%s", f, change[0], s)
+		}
+	}
+	a.trun("status")
+	time.Sleep(3 * time.Second)
+	if s := a.atOnce(); s != "repo" {
+		t.Errorf("with b off: %s", s)
+	}
+	b.trun("status")
+	a.until("with b connected it moves", 20*time.Second, func() bool { return a.atOnce() == "resource" && b.atOnce() == "resource" })
+}
+
 // Two machines change settings at once: none is lost, and even less if "already applied" was
 // said.
 func TestPanelSettingsAtOnce(t *testing.T) {

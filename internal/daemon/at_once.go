@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"trun/internal/config"
+	"trun/internal/group"
 	"trun/internal/history"
 	"trun/internal/repo"
 )
@@ -39,8 +40,8 @@ func (d *Daemon) behind(certain bool) (names []string) {
 
 // moveAtOnce changes the setting without a person: to the new one when all the machines
 // understand it and nobody ever changed it; and back when one that does not is heard. What was last
-// known of a machine that is off is not enough to go back: another one may know better, and the two
-// would undo each other's change for ever. With d.mu held.
+// known of a machine that is off is not enough to go back, nor to move again once it has gone back:
+// another one may know better, and the two would undo each other's change for ever. With d.mu held.
 func (d *Daemon) moveAtOnce() {
 	if d.network == nil {
 		return
@@ -49,9 +50,18 @@ func (d *Daemon) moveAtOnce() {
 	switch {
 	case a.V == byResource && len(d.behind(true)) > 0:
 		go d.network.Move(config.SettingAtOnce, a, onePerRepo)
-	case a.V == onePerRepo && a.M.Automatic() && len(d.behind(false)) == 0:
+	case a.V == onePerRepo && a.M.Automatic() && len(d.behind(false)) == 0 && (a.M.N == 0 || d.allHere()):
 		go d.network.Move(config.SettingAtOnce, a, byResource)
 	}
+}
+
+// allHere says whether all the machines of the group are connected. With d.mu held.
+func (d *Daemon) allHere() bool {
+	self := d.network.Self()
+	return !slices.ContainsFunc(d.network.Doc().Members(self), func(m *group.Peer) bool {
+		l := d.remotePeers[m.Key]
+		return m.Key != self && (l == nil || !l.since.IsZero())
+	})
 }
 
 // moved says that it changed by itself, and nobody has touched it since. With d.mu held.
@@ -78,7 +88,7 @@ func (d *Daemon) notYet(changing map[string]string) {
 
 // nameIt notes down which project has a short name. With d.mu held.
 func (d *Daemon) nameIt(name, project string, when time.Time) {
-	if name == "" || project == "" || name == project || !d.names.Note(name, project, when) {
+	if name == "" || project == "" || !d.names.Note(name, project, when) {
 		return
 	}
 	if err := repo.SaveNames(d.names); err != nil {
