@@ -183,4 +183,6 @@ type End struct {
 	Ignored      []string `json:"ignored,omitempty"`
 	StillMissing []string `json:"still_missing,omitempty"` // outputs that were expected and are not there
 	NoFallback   string   `json:"no_fallback,omitempty"`   // the command ended, but what it leaves could not be sent
+
+	Used process.Used `json:"used,omitzero"` // by the command, without the installation
 }

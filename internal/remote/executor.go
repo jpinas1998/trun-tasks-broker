@@ -54,7 +54,8 @@ type executor struct {
 
 	mu      sync.Mutex
 	p       *process.Process
-	stopped bool // whatever is running has to be terminated
+	used    process.Used // by the last one that ended
+	stopped bool         // whatever is running has to be terminated
 	grace   time.Duration
 	data    chan []byte // chunks of the package; nil closes one
 	copies  chan Copy
@@ -166,7 +167,7 @@ func (e *executor) terminate(m time.Duration) {
 	defer e.mu.Unlock()
 	e.stopped, e.grace = true, m
 	if e.p != nil {
-		go proc.Terminate(e.p.Cmd.Process.Pid, m)
+		go e.p.Terminate(m)
 	}
 }
 
@@ -501,7 +502,7 @@ func (e *executor) launch(ctx context.Context, o process.Options) (int, error) {
 	if e.stopped {
 		m = e.grace
 	}
-	e.p = nil
+	e.p, e.used = nil, p.Used()
 	e.mu.Unlock()
 	proc.Terminate(p.Cmd.Process.Pid, m) // whatever goes on in the background uses the copy
 	return p.Code(), ctx.Err()
@@ -540,7 +541,7 @@ func (e *executor) runCmd(ctx context.Context) error {
 	}
 	stdout.Drain()
 	bad.Drain()
-	e.end.Code, e.end.MS = code, time.Since(t0).Milliseconds()
+	e.end.Code, e.end.MS, e.end.Used = code, time.Since(t0).Milliseconds(), e.used
 	if code == 127 && e.o.Repeats { // a script may have done things before: its code counts (R-25)
 		e.end.Stage, e.end.Missing, e.end.Detail = StageMissing, whoIsMissing(final.final()), "the command ended with 127"
 		return nil

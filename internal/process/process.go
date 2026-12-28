@@ -97,6 +97,49 @@ type Process struct {
 	ptmx   *os.File // terminal of the command, if it has one
 	samePG bool     // it shares a group with trun: the terminal already sends it Ctrl-C
 	state  syscall.WaitStatus
+	meter  proc.Meter
+}
+
+// lookEvery is how often what the command and its descendants use is looked at.
+const lookEvery = 5 * time.Second
+
+// Used is what an execution took. Zero is what could not be measured.
+type Used struct {
+	CPUMS int64 `json:"cpu_ms,omitempty"`
+	RAMMB int64 `json:"ram_mb,omitempty"` // the most the whole tree took at once
+}
+
+// Add joins two executions of the same job.
+func (u *Used) Add(o Used) { u.CPUMS, u.RAMMB = u.CPUMS+o.CPUMS, max(u.RAMMB, o.RAMMB) }
+
+func (p *Process) measure() {
+	t := time.NewTicker(lookEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-p.End:
+			return
+		case <-t.C:
+			p.meter.Look(p.Cmd.Process.Pid)
+		}
+	}
+}
+
+// Used is what it took, once it has ended. The system does not count the children of what is cut
+// short, and what is seen of the tree misses what lives between two looks: the larger one is
+// closer (0005, R-6).
+func (p *Process) Used() Used {
+	cpu, ram := p.meter.Total()
+	if s := p.Cmd.ProcessState; s != nil {
+		cpu = max(cpu, s.UserTime()+s.SystemTime())
+	}
+	return Used{CPUMS: int64((cpu + time.Millisecond - 1) / time.Millisecond), RAMMB: (ram + 1<<20 - 1) >> 20}
+}
+
+// Terminate ends the command and all its descendants, once what they have used is noted.
+func (p *Process) Terminate(grace time.Duration) {
+	p.meter.Look(p.Cmd.Process.Pid)
+	proc.Terminate(p.Cmd.Process.Pid, grace)
 }
 
 type mirror struct {
@@ -184,6 +227,7 @@ func Spawn(o Options) (*Process, error) {
 	if err := p.Cmd.Start(); err != nil {
 		return nil, err
 	}
+	go p.measure()
 	go func() {
 		_ = p.Cmd.Wait()
 		p.state, _ = p.Cmd.ProcessState.Sys().(syscall.WaitStatus)
@@ -288,6 +332,7 @@ func (p *Process) Code() int {
 
 // Forward passes the signal to the command and to all its descendants (RF-10).
 func (p *Process) Forward(s syscall.Signal) {
+	p.meter.Look(p.Cmd.Process.Pid)
 	myOne := syscall.Getpgrp()
 	for _, x := range proc.Tree(p.Cmd.Process.Pid) {
 		if s == syscall.SIGINT && p.samePG && x.PGID == myOne {
