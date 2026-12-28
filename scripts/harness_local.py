@@ -43,7 +43,8 @@ def register(harness):
     )
     harness.check(
         'go-e2e',
-        command=['go', 'test', './e2e', '-timeout', '120s'],
+        # In groups at once, as in `make test`; the limit is for each one.
+        command=['make', '-s', '-j4', 'e2e', 'LIMIT=180s'],
         triggers=GO,
         hint='An acceptance criterion fails with the real binary: `go test ./e2e -run <Name> -v`.',
         docs_ref=DOCS,

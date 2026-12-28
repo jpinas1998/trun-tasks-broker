@@ -30,17 +30,18 @@ test:
 # is no Chrome; TRUN_SCREENSHOTS=folder leaves there an image of each screen.
 e2e: e2e-load e2e-remote e2e-machines e2e-panel e2e-stats e2e-rest
 e2e-remote:
-	go test -count=1 -parallel 4 ./e2e -run '^TestRemote'
+	go test -count=1 -timeout $(LIMIT) -parallel 4 ./e2e -run '^TestRemote'
 e2e-machines:
-	go test -count=1 -parallel 4 ./e2e -run '$(MACHINES)'
+	go test -count=1 -timeout $(LIMIT) -parallel 4 ./e2e -run '$(MACHINES)'
 e2e-panel:
-	go test -count=1 -parallel 4 ./e2e -run '$(PANEL)'
+	go test -count=1 -timeout $(LIMIT) -parallel 4 ./e2e -run '$(PANEL)'
 e2e-stats:
-	go test -count=1 -parallel 3 ./e2e -run '^TestStats'
+	go test -count=1 -timeout $(LIMIT) -parallel 3 ./e2e -run '^TestStats'
 e2e-load:
-	go test -count=1 ./e2e -run '^TestLoad'
+	go test -count=1 -timeout $(LIMIT) ./e2e -run '^TestLoad'
 e2e-rest:
-	go test -count=1 -parallel 4 ./e2e -skip '^Test(Remote|Stats|Load)|$(MACHINES)|$(PANEL)'
+	go test -count=1 -timeout $(LIMIT) -parallel 4 ./e2e -skip '^Test(Remote|Stats|Load)|$(MACHINES)|$(PANEL)'
 
+LIMIT ?= 10m
 PANEL := ^Test(Panel|Browser)
 MACHINES := ^Test(Install|Link|Notice|OnlyA|Port|Settings|Typo|Unlink|Update|Without)

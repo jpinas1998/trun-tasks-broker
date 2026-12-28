@@ -305,6 +305,12 @@ func TestStatsRepeated(t *testing.T) {
 	if x, y := fmt.Sprintf("%+v", a.summary().Now), fmt.Sprintf("%+v", b.summary().Now); x != y {
 		t.Errorf("they do not say the same:\n%s\n%s", x, y)
 	}
+	// CA-11: what it ran was not valid, and its cores count there all the same.
+	for _, m := range b.summary().Machines {
+		if m.Name == "b" && m.UsedPct <= 0 {
+			t.Errorf("%+v", m)
+		}
+	}
 }
 
 // CA-6: what is the fault of a machine that does not answer, and what is the pause.
@@ -415,7 +421,8 @@ func TestStatsEarlier(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.out), &now); err != nil || len(now) != 1 {
 		t.Fatalf("%v %+v", err, r)
 	}
-	for was, is := range map[string]string{"horas_cpu": "cpu_hours", "espera_media_s": "mean_wait_s", "repo": "repo", "runner": "runner"} {
+	for was, is := range map[string]string{"proyecto": "project", "repo": "repo", "runner": "runner", "ejecuciones": "runs", "media_s": "mean_s",
+		"maximo_s": "max_s", "fallos_pct": "failures_pct", "horas_cpu": "cpu_hours", "espera_media_s": "mean_wait_s"} {
 		if x, y := before[0][was], now[0][is]; x == nil || x != y {
 			t.Errorf("%s was %v and %s is %v", was, x, is, y)
 		}
@@ -429,60 +436,79 @@ func TestStatsEarlier(t *testing.T) {
 	}
 }
 
-// CA-16: 50 jobs of 5 projects at once, with the pause that comes by default. Only the CPU of
-// whatever else this machine is doing does not count.
+// CA-16: 50 jobs of 5 projects at once, with the pause that comes by default. What this machine
+// has is fixed, so that it is the same on any of them: 4 cores and the CPU never held back. The
+// first ones last long enough for five to coincide if the budget did not count.
 func TestLoad(t *testing.T) {
 	b := newOne(t, "[admission]\nbudget = 4\ncpu_high = 100\ncpu_low = 100\n")
 	b.trun("true")
 	const n = 50
-	type doneCh struct {
-		started time.Time
-		c       *exec.Cmd
-	}
 	t0 := time.Now()
-	var ds []doneCh
+	launched := make([]time.Time, n)
+	cs := make([]*exec.Cmd, n)
 	for i := range n {
-		c := b.en(fmt.Sprintf("p%d", i%5), "--cores", "1", "sh", "-c", fmt.Sprintf("date +%%s > %s/began-%d; sleep 0.1", b.dir, i))
-		ds = append(ds, doneCh{time.Now(), c})
-		if err := c.Start(); err != nil {
+		lasts := "0.1"
+		if i < 20 {
+			lasts = "7.5"
+		}
+		cs[i] = b.en(fmt.Sprintf("p%d", i%5), "--cores", "1", "sh", "-c", fmt.Sprintf("echo $TRUN_JOB > %[1]s/began-%[2]d; sleep %[3]s; : > %[1]s/ended-%[2]d", b.dir, i, lasts))
+		launched[i] = time.Now()
+		if err := cs[i].Start(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	inUse, end := 0, make(chan struct{})
-	go func() {
-		defer close(end)
-		for _, d := range ds {
-			_ = d.c.Wait()
-		}
-	}()
-	for wait := true; wait; {
-		select {
-		case <-end:
-			wait = false
-		case <-time.After(500 * time.Millisecond):
-			inUse = max(inUse, b.state().Machines[0].InUse)
+	for i, c := range cs {
+		if err := c.Wait(); err != nil {
+			t.Errorf("job %d: %v", i, err)
 		}
 	}
 	if d := time.Since(t0); d > 120*time.Second {
 		t.Errorf("they take %s", d)
 	}
-	outside := 0.0
-	for i, d := range ds {
-		if c := d.c.ProcessState.ExitCode(); c != 0 {
-			t.Errorf("job %d exits %d", i, c)
-		}
-		s, _ := strconv.ParseInt(strings.TrimSpace(reads(filepath.Join(b.dir, fmt.Sprintf("began-%d", i)))), 10, 64)
-		outside += float64(s) + 0.5 - float64(d.started.UnixMilli())/1000
-	}
 	p := b.summary().Now
-	if p.Jobs != n+1 || p.Left != 0 || inUse > 4 {
-		t.Errorf("%d cores at once: %+v", inUse, p)
+	b.shutDown()
+	t.Setenv("TRUN_HOME", b.home)
+	h, err := history.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Shut()
+	at := func(name string, i int) time.Time {
+		f, err := os.Stat(filepath.Join(b.dir, fmt.Sprintf("%s-%d", name, i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.ModTime()
+	}
+	most, worst := 0, 0.0
+	for i := range n {
+		began := at("began", i)
+		together := 0
+		for o := range n {
+			if !at("began", o).After(began) && at("ended", o).After(began) {
+				together++
+			}
+		}
+		most = max(most, together)
+		id, _ := strconv.Atoi(strings.TrimSpace(reads(filepath.Join(b.dir, fmt.Sprintf("began-%d", i)))))
+		x, err := h.One(id)
+		if err != nil || x == nil || x.Measures == nil {
+			t.Fatalf("job %d: %v %+v", i, err, x)
+		}
+		waited, outside := x.Measures.Wait("").Seconds(), began.Sub(launched[i]).Seconds()
+		worst = max(worst, math.Abs(waited-outside))
+		near(t, fmt.Sprintf("the wait of job %d", i), waited, outside, 1)
+	}
+	if most != 4 {
+		t.Errorf("%d at once, with 4 cores", most)
 	}
 	sum := 0.0
 	for _, c := range p.Causes {
 		sum += c.S
 	}
 	near(t, "the causes add up to the wait", sum, p.WaitS, 0.1)
-	near(t, "the wait, from outside", p.WaitS, outside, n)
-	t.Logf("%s, %.0f s of wait: %+v", time.Since(t0).Round(time.Second), p.WaitS, p.Causes)
+	if p.Jobs != n+1 || p.Left != 0 {
+		t.Errorf("%+v", p)
+	}
+	t.Logf("%s, %d at once, %.0f s of wait and at most %.2f s of difference: %+v", time.Since(t0).Round(time.Second), most, p.WaitS, worst, p.Causes)
 }
