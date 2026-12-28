@@ -1,117 +1,121 @@
-# NNNN · Título corto de la funcionalidad
+# NNNN · Short title of the feature
 
 **Estado:** borrador
-**Pedido por:** quién lo pide y dónde (conversación, tarjeta de Trello, informe) · **Fecha:** AAAA-MM-DD · **Rama:** `tipo/ámbito-descripción`
+**Asked by:** who asks and where (conversation, Trello card, report) · **Date:** YYYY-MM-DD · **Branch:** `type/scope-description`
 
-<!-- Copia este archivo como `docs/specs/<número>-<nombre>.md` (el siguiente número libre, con cuatro cifras) y
-añádelo al índice `docs/specs/README.md`. Lo comprueba `harness specs check`: las doce secciones de abajo son
-obligatorias («Decisiones», desde la spec `[specs] reviewed_from` de `harness.toml`), y cada estado pide escritas las suyas. La guía de cada sección va en comentarios como este: no cuenta
-como texto escrito. El ciclo completo, en `docs/ciclo-de-desarrollo.md`.
+<!-- Copy this file as `docs/specs/<number>-<name>.md` (the next free number, with four digits) and add it to the index
+`docs/specs/README.md`. `harness specs check` checks it: the twelve sections below are compulsory ("Decisiones", from the
+spec `[specs] reviewed_from` of `harness.toml` on), and each state asks for its own to be written. The guide of each
+section is in comments like this one: it does not count as written text. The full cycle, in `docs/development-cycle.md`.
 
-Estados: borrador → aprobada → en desarrollo → en revisión → implementada (o descartada).
+It is written in English. What the check reads stays in Spanish, exactly as it is here: the section titles, `**Estado:**`
+and its states, the origin of each decision with `Por qué:` and `Otras opciones:`, the header of the record and its
+phases, and the `_Pendiente` of a section not written yet.
 
-Secciones opcionales del proyecto: si `harness.toml` declara `[specs] extra_sections`, cada una va como `## <nombre>`
-justo antes de «Preguntas abiertas», y el chequeo la exige escrita desde «aprobada». Las habituales:
-  ## Sin conexión            qué pasa sin red: qué se guarda en local, qué sale después por la bandeja de salida,
-                             idempotencia (el id que lleva lo que crea el cliente) y cómo se ve el estado pendiente.
-  ## Contrato de la API      endpoints que se añaden o cambian (método, ruta entera, cuerpo, respuesta, errores) y
-                             el fichero del contrato que se actualiza; cambios solo aditivos.
-  ## Despliegue por componentes  si backend y clientes se despliegan por separado: qué funciona con el backend
-                             anterior y con el nuevo, y si hace falta subir el nivel de la API.
-  ## Base local              tablas o columnas de la base del dispositivo, su migración (versión, volcado y test) y
-                             qué pasa con los datos que ya hay en los teléfonos.
-  ## Ayuda y textos          textos visibles en cada idioma, la ayuda o las novedades que cambian. -->
+States: borrador (draft) → aprobada (approved) → en desarrollo (being built) → en revisión (in review) → implementada
+(done), or descartada (discarded).
+
+Optional sections of the project: if `harness.toml` declares `[specs] extra_sections`, each one goes as `## <name>` just
+before "Preguntas abiertas", and the check demands it written from "aprobada" on. The usual ones:
+  ## Sin conexión            what happens with no network: what is stored locally, what goes out later through the outbox,
+                             idempotence (the id that what the client creates carries) and how the pending state looks.
+  ## Contrato de la API      endpoints added or changed (method, whole path, body, answer, errors) and the contract file
+                             that is updated; only additive changes.
+  ## Despliegue por componentes  if backend and clients are deployed separately: what works with the earlier backend and
+                             with the new one, and whether the level of the API has to go up.
+  ## Base local              tables or columns of the device's database, their migration (version, dump and test) and what
+                             happens to the data already on the phones.
+  ## Ayuda y textos          visible texts in each language, the help or the news that change. -->
 
 ## Análisis
 
-<!-- Obligatorio desde «aprobada». Qué se pide, con las palabras de quien lo pide. Cómo funciona hoy (con
-`archivo:línea` de lo que se toca y, si hace falta, los datos reales). Qué se ha entendido, qué se ha descartado y
-por qué. Lo que se decidió sin que la petición lo dijera va en «Decisiones». -->
+<!-- Compulsory from "aprobada" on. What is asked for, in the words of whoever asks. How it works today (with
+`file:line` of what is touched and, if needed, the real data). What has been understood, what has been discarded and why.
+What was decided without the request saying so goes in "Decisiones". -->
 
 ## Alcance
 
-<!-- Obligatorio desde «aprobada». **Entra:** lo que esta entrega hace. **No entra:** lo que queda fuera a propósito
-(y, si se hará después, dónde se apunta). -->
+<!-- Compulsory from "aprobada" on. **In:** what this delivery does. **Out:** what is left out on purpose (and, if it
+will be done later, where it is noted down). -->
 
 ## Reglas
 
-<!-- Desde «aprobada», cada regla con su texto (no el `…`). Una regla de negocio por línea, verificable: quién puede,
-qué se permite, qué se rechaza y con qué mensaje. -->
+<!-- From "aprobada" on, each rule with its text (not the `…`). One business rule per line, one that can be checked: who
+may, what is allowed, what is rejected and with which message. -->
 
 - **R-1** …
 
 ## Criterios de aceptación
 
-<!-- Dado … cuando … entonces …: algo que una prueba o una revisión puede decir si se cumple. Cada uno como
-`- **CA-n** …`; otro formato no se reconoce. -->
+<!-- Given … when … then …: something a test or a review can say whether it holds. Each as `- **CA-n** …`; another
+format is not recognised. -->
 
 - **CA-1** …
 
 ## Diseño
 
-<!-- Obligatorio desde «aprobada». Modelo y migraciones, servicios, API, interfaz (pantallas, componentes y patrones
-que se reutilizan) y textos: lo que cambia en cada capa, sin repetir lo que ya dicen `AGENTS.md` y la
-documentación del dominio. -->
+<!-- Compulsory from "aprobada" on. Model and migrations, services, API, interface (screens, components and patterns that
+are reused) and texts: what changes in each layer, without repeating what `AGENTS.md` and the documentation of the domain
+already say. -->
 
 ## Plan de pruebas
 
-<!-- Desde «en revisión», cada criterio con al menos un archivo de tests que exista (un id de test completo vale) o
-`manual: qué se comprueba a mano y cómo`. -->
+<!-- From "en revisión" on, each criterion with at least one test file that exists (a whole test id will do) or
+`manual: what is checked by hand and how`. -->
 
-| CA | Prueba |
+| CA | Test |
 |---|---|
-| CA-1 | `<carpeta>/test_<tema>.py` |
+| CA-1 | `<folder>/test_<subject>.py` |
 
 ## Impacto
 
-<!-- Obligatorio desde «aprobada». Documentación (`AGENTS.md`, `docs/`, contrato, ayuda, ADR en
-`docs/adr/`), datos de producción y migraciones, rendimiento, permisos, despliegue, presupuesto de contexto de los
-agentes. -->
+<!-- Compulsory from "aprobada" on. Documentation (`AGENTS.md`, `docs/`, contract, help, ADR in `docs/adr/`), production
+data and migrations, performance, permissions, deployment, the agents' context budget. -->
 
 ## Preguntas abiertas
 
-<!-- Lo que falta decidir. Se marca `- [x]` con la respuesta al cerrarse, o `- [x] … — pasada al usuario: …` si la
-decide él; una spec implementada no deja ninguna `- [ ]`. -->
+<!-- What is left to decide. It is ticked `- [x]` with the answer when closed, or `- [x] … — passed to the user: …` if
+they decide it; an implemented spec leaves no `- [ ]`. -->
 
 - [ ] …
 
 ## Decisiones
 
-<!-- Obligatoria desde «aprobada». Lo que se decidió sin que la petición lo dijera, para que la persona lo vea antes de
-programar (`harness specs report <número>`) y lo cambie si quiere. Entre paréntesis, de dónde sale: `al escribirla`,
-`ronda n` (la revisión sin contexto), `la persona`, `al programar` o `idea` (amplía lo pedido: queda fuera). Se añade
-`, delicada` si toca dinero, permisos o quién ve qué, datos que ya existen, mensajes a clientes o algo que no se puede
-deshacer. Lo que sigue a cada una lleva dos espacios de sangría: así sale en el informe. Si no hubo ninguna, se dice y
-por qué.
+<!-- Compulsory from "aprobada" on. What was decided without the request saying so, for the person to see it before
+programming (`harness specs report <number>`) and change it if they want. In brackets, where it comes from: `al
+escribirla` (while writing it), `ronda n` (the review without context), `la persona` (the person), `al programar` (while
+programming) or `idea` (it widens the request: left out). `, delicada` is added if it touches money, permissions or who
+sees what, data that already exists, messages to clients or something that cannot be undone. What follows each one is
+indented two spaces: that is how it comes out in the report. If there were none, say so and why.
 
-- **D-1** (ronda 1, delicada) ¿Quién abre el reporte? → Solo quien lo genera (R-4).
-  - Por qué: quién ve qué no se amplía sin pedirlo.
-  - Otras opciones: B) todo el grupo; C) quien ve todos los tableros.
+- **D-1** (ronda 1, delicada) Who opens the report? → Only whoever generates it (R-4).
+  - Por qué: who sees what is not widened without asking.
+  - Otras opciones: B) the whole group; C) whoever sees all the boards.
 -->
 
 - **D-1** (al escribirla) … → …
 
 ## Solución
 
-<!-- Obligatoria desde «en revisión». Lo que se construyó de verdad: los archivos y símbolos de cada capa
-(`archivo::símbolo`), las decisiones que se tomaron por el camino y por qué, y qué documentación se actualizó. -->
+<!-- Compulsory from "en revisión" on. What was really built: the files and symbols of each layer (`file::symbol`), the
+decisions made along the way and why, and which documentation was updated. -->
 
-_Pendiente: se escribe al desarrollar._
+_Pendiente: written while developing._
 
 ## Resultado
 
-<!-- Obligatorio en «implementada». Cómo quedó: las pruebas (cuántas y dónde, y las suites en verde), la puerta
-(`harness gate feature`), lo que dijo cada revisor y qué se arregló o se descartó, y lo que queda para después. -->
+<!-- Compulsory in "implementada". How it ended up: the tests (how many and where, and the suites in green), the gate
+(`harness gate feature`), what each reviewer said and what was fixed or discarded, and what is left for later. -->
 
-_Pendiente: se escribe al cerrar._
+_Pendiente: written on closing._
 
 ## Registro del ciclo
 
-<!-- Una fila por paso, con la fase en minúsculas: `análisis`, `especificación`, `ronda 1`, `ronda 2`… (la revisión de la
-spec sin contexto), `aprobación` (el OK de la persona, con sus palabras), `desarrollo`, `pruebas`, `puerta`
-(obligatoria después del último `desarrollo` y antes de «en revisión»), `revisión 1`, `revisión 2`… (al menos una
-antes de «implementada») y `cierre`. -->
+<!-- One row per step, with the phase in lower case: `análisis`, `especificación`, `ronda 1`, `ronda 2`… (the review of
+the spec without context), `aprobación` (the person's OK, in their words), `desarrollo`, `pruebas`, `puerta` (compulsory
+after the last `desarrollo` and before "en revisión"), `revisión 1`, `revisión 2`… (at least one before "implementada")
+and `cierre`. -->
 
 | Fecha | Fase | Resultado |
 |---|---|---|
-| AAAA-MM-DD | análisis | lo que se concluyó |
+| YYYY-MM-DD | análisis | what was concluded |

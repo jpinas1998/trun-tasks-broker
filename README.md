@@ -1,40 +1,42 @@
 # trun
 
-trun ejecuta los trabajos pesados de tus agentes de código (tests, builds, scripts) sin saturar el equipo en el que
-trabajas, y los reparte entre todos los tuyos.
+trun runs the heavy jobs of your coding agents (tests, builds, scripts) without swamping the machine you work on, and
+shares them out among all of yours.
 
 ```
 trun pytest -n auto
 ```
 
-Espera turno si no hay sitio, elige el equipo, y devuelve la misma salida y el mismo código de salida que el comando.
+It waits its turn if there is no room, chooses the machine, and returns the same output and the same exit code as the
+command.
 
-## Instalar
+## Install
 
-En el primer equipo (hace falta Go):
+On the first machine (Go is needed):
 
 ```
 make install
 ```
 
-Deja `trun` en `~/.local/bin`, su servicio en marcha y el aviso para Claude Code. `trun doctor` revisa que todo esté bien.
+It leaves `trun` in `~/.local/bin`, its service running and the notice for Claude Code. `trun doctor` checks that
+everything is fine.
 
-En los demás no hace falta nada más que [Tailscale](https://tailscale.com/download) con tu cuenta. `trun link` da la línea
-que se pega en su terminal y después los vincula:
+On the others nothing is needed but [Tailscale](https://tailscale.com/download) with your account. `trun link` gives the
+line to paste in their terminal and then links them:
 
 ```
-(curl -fsSL http://<tu equipo>:7879/instalar || wget -qO- http://<tu equipo>:7879/instalar) | sh
+(curl -fsSL http://<your machine>:7879/install || wget -qO- http://<your machine>:7879/install) | sh
 ```
 
-En la misma red van directos por ella; fuera, por Tailscale.
+On the same network they go straight over it; away from it, over Tailscale.
 
-## Usar
+## Use
 
-- `trun panel` abre el panel en el navegador: todos tus equipos, sus trabajos y los ajustes.
-- `trun` abre un menú; `trun top` enseña lo que pasa en vivo.
-- `trun --help` lista todo lo demás.
-- Los ajustes están en `~/.trun/config.toml` y las tareas de cada proyecto, en su `.trun.toml`.
+- `trun panel` opens the panel in the browser: all your machines, their jobs and the settings.
+- `trun` opens a menu; `trun top` shows what is going on, live.
+- `trun --help` lists everything else.
+- The settings are in `~/.trun/config.toml` and the tasks of each project, in its `.trun.toml`.
 
-## Desarrollar
+## Develop
 
-`AGENTS.md` dice cómo se trabaja y `docs/SPEC.md`, qué hace trun y por qué.
+`AGENTS.md` says how we work, and `docs/SPEC.md`, what trun does and why.

@@ -1,7 +1,7 @@
 # Map of cases: what goes to another machine and what travels
 
 To see at a glance what trun does with each kind of command, and to note down what it cannot solve yet. The rules are in
-`docs/specs/0003-trabajos-en-otros-equipos.md`; if something does not match, they win. Table 1 is checked by
+`docs/specs/0003-jobs-on-other-machines.md`; if something does not match, they win. Table 1 is checked by
 `go test -count=1 ./internal/profile -run TestMapOfCases`: if trun changes its answer, the test fails.
 
 ## 1. By kind of command
@@ -54,7 +54,7 @@ exit code always come back; the last column says which files come back too.
 | What git ignores | no | `include` in `[copy]` | R-13 |
 | A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves and the summary says so if it fails | `include` in `[copy]` | R-9, R-13 |
 | Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copy]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
-| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there with the lockfile or `requirements*.txt`, and the Python environment is called as in the command | `instalar` in `[dependencies]` | R-14 |
+| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there with the lockfile or `requirements*.txt`, and the Python environment is called as in the command | `install` in `[dependencies]` | R-14 |
 | Caches in `node_modules/.cache` | no | the command should not depend on them | R-12 |
 | Programs (node, flutter, docker…) | no: it goes to a machine that has them | install them there | R-3, R-21 |
 | Data on standard input | no: the job stays | `< /dev/null` if the command does not read it | R-8 |

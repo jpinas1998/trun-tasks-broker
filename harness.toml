@@ -1,5 +1,5 @@
-# Arnés común de Cosmas-Tech (Cosmas-Tech/.github › harness/README.md).
-# `[harness] version` va la primera: la lee el lanzador `.github/hooks/harness`.
+# Common harness of Cosmas-Tech (Cosmas-Tech/.github › harness/README.md).
+# `[harness] version` goes first: the launcher `.github/hooks/harness` reads it.
 
 [harness]
 version = "1.5.0"
@@ -7,9 +7,12 @@ project = "trun"
 base_branch = "main"
 docs_dir = "docs"
 
+[docs]
+cycle = "docs/development-cycle.md"
+
 [product]
 name = "trun"
-languages = ["es"]
+languages = ["en"]
 
 [specs]
 reviewed_from = 1
@@ -18,14 +21,14 @@ reviewed_from = 1
 agent_stop_seconds = 120
 
 [budgets]
-# La especificación del producto va entera en un fichero a propósito: es la referencia única (docs/SPEC.md, 1).
+# The product specification is a single file on purpose: it is the only reference (docs/SPEC.md, 1).
 docs_file_exceptions = { "docs/SPEC.md" = 71208 }
 
 [doc_paths.ignored]
-"package-lock.json" = "lockfile de los repos de los usuarios de trun, no de este"
-"pnpm-lock.yaml" = "lockfile de los repos de los usuarios de trun, no de este"
-"npm-shrinkwrap.json" = "lockfile de los repos de los usuarios de trun, no de este"
-"package.json" = "de los proyectos de los usuarios de trun, no de este"
-"pubspec.yaml" = "de los proyectos de los usuarios de trun, no de este"
-"next-env.d.ts" = "fichero que genera Next.js en los proyectos de los usuarios de trun, no en este"
-"config.toml" = "`~/.trun/config.toml`, la configuración de cada máquina"
+"package-lock.json" = "lockfile of the repos of trun's users, not of this one"
+"pnpm-lock.yaml" = "lockfile of the repos of trun's users, not of this one"
+"npm-shrinkwrap.json" = "lockfile of the repos of trun's users, not of this one"
+"package.json" = "of the projects of trun's users, not of this one"
+"pubspec.yaml" = "of the projects of trun's users, not of this one"
+"next-env.d.ts" = "file that Next.js generates in the projects of trun's users, not in this one"
+"config.toml" = "`~/.trun/config.toml`, the configuration of each machine"

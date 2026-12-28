@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Jobs that run on another machine (docs/specs/0003-trabajos-en-otros-equipos.md). Each machine
+// Jobs that run on another machine (docs/specs/0003-jobs-on-other-machines.md). Each machine
 // has its HOME, its PATH and its EQUIPO variable. The programs are fake: `pytest` runs the
 // project's pytest.sh, and that way each test decides what happens on each machine.
 

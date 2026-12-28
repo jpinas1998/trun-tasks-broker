@@ -1,20 +1,23 @@
-# Especificaciones de funcionalidades
+# Feature specifications
 
-Una por funcionalidad de trun, escrita y revisada antes de programarla (`harness specs report <número>` enseña
-sus decisiones para dar el OK) y mantenida mientras se hace: del análisis al
-resultado, con el registro de cada vuelta del ciclo (las secciones, en la plantilla; el ciclo, en
-`docs/ciclo-de-desarrollo.md`). Se empieza copiando [`_plantilla.md`](_plantilla.md) con el siguiente número libre.
-`harness specs check` (chequeo `specs` de la puerta) comprueba su formato y que este índice las tenga todas con su
-estado.
+One per feature of trun, written and reviewed before it is programmed (`harness specs report <number>` shows its decisions
+so that the person can give the OK) and kept up to date while it is built: from the analysis to the result, with a record
+of each step of the cycle (the sections, in the template; the cycle, in `docs/development-cycle.md`). To start one, copy
+[`_plantilla.md`](_plantilla.md) with the next free number. `harness specs check` (check `specs` of the gate) checks its
+format and that this index has them all with their state.
 
-Estados: `borrador` → `aprobada` → `en desarrollo` → `en revisión` → `implementada` (o `descartada`).
+They are written in English. The section titles and a few labels stay in Spanish because that check reads them; the
+template says which.
 
-| Spec | Funcionalidad | Estado |
+States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being built) → `en revisión` (in review) →
+`implementada` (done), or `descartada` (discarded).
+
+| Spec | Feature | Estado |
 |---|---|---|
-| [0001](0001-arnes.md) | Arranque del arnés común 1.5.0 | borrador |
-| [0002](0002-vincular-equipos.md) | Vincular tus equipos con tu cuenta y conectarlos por la wifi antes que por Tailscale | en desarrollo |
-| [0003](0003-trabajos-en-otros-equipos.md) | Ejecutar los trabajos en cualquiera de tus equipos, en el orden que elijas | en desarrollo |
-| [0004](0004-panel.md) | El panel: ver y manejar todos tus equipos desde el navegador | en desarrollo |
-| [0005](0005-medir-el-reparto.md) | Medir el reparto: cuánto se espera, por qué y si va a mejor | en desarrollo |
-| [0006](0006-candado-por-recurso.md) | Que varios trabajos del mismo proyecto corran a la vez si no se estorban | borrador |
-| [0007](0007-entornos-preparados.md) | Entornos preparados en los demás equipos | borrador |
+| [0001](0001-harness.md) | Starting with the common harness 1.5.0 | borrador |
+| [0002](0002-link-machines.md) | Link your machines with your account and connect them over the Wi-Fi rather than over Tailscale | en desarrollo |
+| [0003](0003-jobs-on-other-machines.md) | Run the jobs on any of your machines, in the order you choose | en desarrollo |
+| [0004](0004-panel.md) | The panel: see and manage all your machines from the browser | en desarrollo |
+| [0005](0005-measure-the-split.md) | Measure how jobs are shared out: how long they wait, why, and whether it gets better | en desarrollo |
+| [0006](0006-lock-by-resource.md) | Several jobs of one project running at once if they do not get in each other's way | borrador |
+| [0007](0007-ready-environments.md) | Ready environments on the other machines | borrador |

@@ -1,13 +1,12 @@
-# Finales de línea: LF en git y en el disco, también en un clon de Windows (un script de `sh` con CRLF no se ejecuta).
-# Lo comprueba `harness check line-endings`. Un archivo que tenga que llevar CRLF se declara aquí con `-text` y su
-# motivo en un comentario.
+# Line endings: LF in git and on disk, also in a Windows clone (an `sh` script with CRLF does not run). `harness check
+# line-endings` checks it. A file that has to have CRLF is declared here with `-text` and its reason in a comment.
 * text=auto eol=lf
 
-# Lo que Windows solo ejecuta bien con CRLF.
+# What Windows only runs well with CRLF.
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
-# Binarios: sin conversión y sin diff de texto.
+# Binaries: no conversion and no text diff.
 *.png binary
 *.jpg binary
 *.jpeg binary

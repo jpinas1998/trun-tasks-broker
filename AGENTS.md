@@ -1,39 +1,43 @@
 # AGENTS.md — trun
 
-Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una línea y punteros; el detalle vive en
-`docs/` (presupuesto: `harness check agent-context`).
+Guide for AI agents and for anyone new. It is an index: one-line rules and pointers; the detail lives in `docs/`
+(budget: `harness check agent-context`).
 
-## Cómo se trabaja
+## How we work
 
-- Ciclo de desarrollo (análisis → spec → desarrollo → pruebas → puerta → revisión → documentación → cierre):
-  `docs/ciclo-de-desarrollo.md`. Specs en `docs/specs/`; decisiones de fondo en `docs/adr/`.
-- Qué va a otro equipo, qué viaja y qué falta por resolver, por tipo de comando: `docs/cases.md`. Un caso nuevo se apunta
-  allí.
-- Puerta de calidad: `harness gate pre-commit` (hook de git), `harness gate feature` (el ciclo), `harness gate
-  static`. Un chequeo en rojo se arregla: nunca `--no-verify` ni subir una línea base.
-- Commits del usuario en inglés, Conventional Commits con ámbito, una línea, sin atribución a IA; sin push ni PR
-  sin que se pida.
+- Everything in the repository is in English: code, comments, tests, messages, screens and documents (RNF-18). Only the
+  labels the harness reads in the specs stay in Spanish.
+- Development cycle (analysis → spec → development → tests → gate → review → documentation → closing):
+  `docs/development-cycle.md`. Specs in `docs/specs/`; far-reaching decisions in `docs/adr/`.
+- What goes to another machine, what travels and what is not solved yet, by kind of command: `docs/cases.md`. A new case
+  is noted down there.
+- Quality gate: `harness gate pre-commit` (git hook), `harness gate feature` (the cycle), `harness gate static`. A red
+  check is fixed: never `--no-verify`, never raise a baseline.
+- Commits by the user, in English, Conventional Commits with a scope, one line, with no attribution to AI; no push and no
+  PR unless asked for.
 
-## Probar
+## Testing
 
-- `make test`: todo, con las e2e en cuatro grupos a la vez (un minuto). Con `go test`, siempre `-count=1`: las e2e
-  compilan el binario por su cuenta y Go daría por buena la última vez.
-- `go test -count=1 ./internal/...`: planificador, perfiles, hook, analizadores y configuración (segundos).
-- `go test -count=1 ./e2e -run 'TestRemote'`: criterios de aceptación con el binario real; cada prueba usa su propio
-  `TRUN_HOME`, y `e2e/remote_test.go` hace de varios equipos con distintos programas.
-- `TRUN_SCREENSHOTS=carpeta go test -count=1 ./e2e -run TestBrowser`: el panel en un Chrome de verdad (`TRUN_CHROME`, o se
-  salta), con una imagen de cada pantalla.
-- `python3 e2e/ca02.py …`: CPU con 4 suites a la vez (RNF-01); el criterio formal son 30 minutos.
-- `scripts/test-on.sh usuario@equipo [patrón] [paquete…]`: las mismas pruebas en un Linux de verdad, sin instalar nada.
-- Nunca pruebes contra `~/.trun` ni contra `~/.claude/settings.json`: usa `TRUN_HOME`, `CLAUDE_CONFIG_DIR` y
-  `TRUN_SIN_SERVICIO=1`.
+- `make test`: everything, with the e2e in four groups at once (a minute). With `go test`, always `-count=1`: the e2e
+  build the binary on their own and Go would take the last run as good.
+- `go test -count=1 ./internal/...`: planner, profiles, hook, parsers and configuration (seconds).
+- `go test -count=1 ./e2e -run 'TestRemote'`: acceptance criteria with the real binary; each test uses its own
+  `TRUN_HOME`, and `e2e/remote_test.go` plays several machines with different programs.
+- `TRUN_SCREENSHOTS=folder go test -count=1 ./e2e -run TestBrowser`: the panel in a real Chrome (`TRUN_CHROME`, or it is
+  skipped), with a picture of each screen.
+- `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run TestOldVersion`: updating from an earlier version, with its program.
+- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01); the formal criterion is 30 minutes.
+- `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux, installing nothing.
+- Never test against `~/.trun` or `~/.claude/settings.json`: use `TRUN_HOME`, `CLAUDE_CONFIG_DIR` and
+  `TRUN_NO_SERVICE=1`.
 
-## Reglas que no se rompen
+## Rules that are not broken
 
-- `docs/SPEC.md` es la fuente de verdad: un cambio de alcance se escribe allí (10.6) antes que en el código.
-- La salida y el exit code del comando no se alteran nunca; lo de trun va por stderr (`internal/client/output.go`).
-- Un fallo de trun no puede impedir trabajar: sin daemon se ejecuta en local, y el hook deja pasar si falla.
-- Vincular, desvincular y borrar son de una persona: ningún camino nuevo los deja a un agente (0002, R-6).
-- `internal/plan` y `internal/group` no tienen E/S ni reloj propio: lo que deciden se prueba allí.
-- Nada se guarda en disco sin pasar por `texto.Censor` (RNF-14).
-- Un proceso se termina con `proc.Terminate`, que alcanza a los nietos; nunca con un `kill` suelto.
+- `docs/SPEC.md` is the source of truth: a change of scope is written there (10.6) before it is in the code.
+- The output and the exit code of the command are never altered; what trun says goes to stderr (`internal/client/output.go`).
+- A failure of trun cannot stop anyone from working: with no daemon it runs locally, and the hook lets through if it fails.
+- Linking, unlinking and deleting belong to a person: no new path leaves them to an agent (0002, R-6).
+- `internal/plan` and `internal/group` have no I/O and no clock of their own: what they decide is tested there.
+- Nothing is stored on disk without going through `text.Censor` (RNF-14).
+- A process is ended with `proc.Terminate`, which reaches the grandchildren; never with a loose `kill`.
+- What an earlier version wrote or says is still understood: its names are in `internal/legacy`.

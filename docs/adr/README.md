@@ -1,10 +1,10 @@
-# Decisiones de arquitectura (ADR) de trun
+# Architecture decisions (ADR) of trun
 
-Una por decisión de fondo, numerada con cuatro cifras (`NNNN-titulo-corto.md`): contexto, decisión, alternativas
-descartadas y consecuencias. Una spec que cambia una decisión de fondo lleva además su ADR. Las decisiones comunes a
-la organización están en Cosmas-Tech/.github › `adr/`.
+One per far-reaching decision, numbered with four digits (`NNNN-short-title.md`): context, decision, alternatives
+discarded and consequences. A spec that changes a far-reaching decision also has its ADR. The decisions common to the
+organisation are in Cosmas-Tech/.github › `adr/`.
 
-| ADR | Decisión | Estado |
+| ADR | Decision | State |
 |---|---|---|
-| [0001](0001-canal-propio-entre-equipos.md) | Los equipos hablan por una conexión propia, no por SSH | aceptada |
-| [0002](0002-copia-con-un-almacen-git-propio.md) | El código se copia con un almacén git propio, fuera del repositorio | aceptada |
+| [0001](0001-own-channel-between-machines.md) | The machines talk over a connection of their own, not over SSH | accepted |
+| [0002](0002-copy-with-its-own-git-store.md) | The code is copied with a git store of its own, outside the repository | accepted |

@@ -1,6 +1,6 @@
 # Compiles trun for every system it works on and installs it on this one.
 # `make` leaves the programs in dist/; `make install` puts them in ~/.trun/bin, which is where
-# the other machines take them from (docs/specs/0002-vincular-equipos.md, R-2).
+# the other machines take them from (docs/specs/0002-link-machines.md, R-2).
 
 SYSTEMS := darwin-arm64 linux-amd64 linux-arm64
 # With uncommitted changes the time of now counts: each build is newer than the one before, and

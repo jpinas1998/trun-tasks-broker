@@ -1,17 +1,17 @@
-# Reglas propias de trun para la revisión IA
+# trun's own rules for the AI review
 
-La revisión común (skill `pr-review` de Cosmas-Tech/.github) lee este fichero de `develop`. Una regla por punto, con
-su severidad (🔴 bloqueante; sin marca, 🟠) y su puntero al documento que la explica.
+The common review (skill `pr-review` of Cosmas-Tech/.github) reads this file from `develop`. One rule per point, with
+its severity (🔴 blocking; with no mark, 🟠) and its pointer to the document that explains it.
 
-## Arquitectura
+## Architecture
 
-## Permisos y datos
+## Permissions and data
 
-## Documentación
+## Documentation
 
-- El cambio actualiza la documentación que deja vieja (`AGENTS.md`, `docs/`, la spec de `docs/specs/`).
+- The change updates the documentation it leaves out of date (`AGENTS.md`, `docs/`, the spec in `docs/specs/`).
 
-## Validación local
+## Local validation
 
 ```sh revision-ia
 harness gate static
