@@ -84,7 +84,20 @@ func environOf(prog string) string {
 }
 
 func ofLine(line, dir string, prof int) (ps []part) {
+	var plain []string // set without exporting them: X=1; export X
 	for _, s := range shell.Segments(line) {
+		if vars, rest := Assignments(s.Words); len(rest) == 0 {
+			plain = append(plain, vars...)
+			continue
+		} else if rest[0] == "export" {
+			for i, w := range s.Words {
+				for _, v := range plain {
+					if strings.HasPrefix(v, w+"=") {
+						s.Words[i] = v
+					}
+				}
+			}
+		}
 		if len(s.Words) == 2 && s.Words[0] == "cd" {
 			if d := s.Words[1]; filepath.IsAbs(d) {
 				dir = d

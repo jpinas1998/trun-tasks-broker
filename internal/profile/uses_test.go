@@ -60,6 +60,7 @@ func TestUses(t *testing.T) {
 		{cmd: "env TEST_USE_POSTGRES=1 pytest", want: "common|pytest|repeatable"},
 		{cmd: "sh -c 'export TEST_USE_POSTGRES=1; pytest'", want: "common|pytest|repeatable"},
 		{cmd: "sh -c 'TEST_USE_POSTGRES=on pytest'", want: "common|pytest|repeatable"},
+		{cmd: "sh -c 'DATABASE_URL=postgres://x; export DATABASE_URL; pytest'", want: "common|pytest|repeatable"},
 		{cmd: "npm run pg", want: "common|vitest|repeatable"},
 		{cmd: "npm run pg:env", want: "common|jest|repeatable"},
 		{cmd: "tsc --noEmit", env: "DATABASE_URL=postgres://x", want: "|tsc|repeatable types"},
