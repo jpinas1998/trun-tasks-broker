@@ -59,9 +59,22 @@ func shared(a, b []string) string {
 	return ""
 }
 
-// clash says why two jobs cannot be on a machine at once; an empty cause if they can. The caps
-// of R-15 are apart.
+// clash says why two jobs cannot be on a machine at once; an empty cause if they can. What they use
+// goes before their folder: in another one they would wait all the same. The caps of R-15 are apart.
 func (m *Machine) clash(t, o *Job) (c Cause, why string) {
+	if t.Project == o.Project {
+		if t.Alone || o.Alone {
+			return CauseResource, "one of the two runs alone"
+		}
+		if r := shared(t.usesOn(m), o.usesOn(m)); r == Common {
+			return CauseResource, "both use what is common in " + short(t.Project)
+		} else if r != "" {
+			return CauseResource, "both use " + r
+		}
+		if !t.Says && !o.Says && slices.Contains(m.Apart, PairOf(t.Project, t.Kind, t.Toml, o.Kind, o.Toml)) {
+			return CauseResource, "they clashed when they ran at once"
+		}
+	}
 	if t.Folder == o.Folder {
 		switch {
 		case !m.Self || t.Origin != "" || o.Origin != "":
@@ -71,20 +84,6 @@ func (m *Machine) clash(t, o *Job) (c Cause, why string) {
 		case t.Project == o.Project && (t.Mode == "worktree" || o.Mode == "worktree"):
 			return CauseFolder, "one per worktree"
 		}
-	}
-	if t.Project != o.Project {
-		return "", ""
-	}
-	if t.Alone || o.Alone {
-		return CauseResource, "one of the two runs alone"
-	}
-	if r := shared(t.usesOn(m), o.usesOn(m)); r == Common {
-		return CauseResource, "both use what is common in " + short(t.Project)
-	} else if r != "" {
-		return CauseResource, "both use " + r
-	}
-	if !t.Says && !o.Says && slices.Contains(m.Apart, PairOf(t.Project, t.Kind, t.Toml, o.Kind, o.Toml)) {
-		return CauseResource, "they clashed when they ran at once"
 	}
 	return "", ""
 }
