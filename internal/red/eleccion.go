@@ -1,4 +1,4 @@
-package red
+package network
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 
 // Plazos de R-20.
 const (
-	margenWifi  = 500 * time.Millisecond // que abra, desde que abrió Tailscale
-	margenClave = 2 * time.Second        // que compruebe la clave, desde que abrió
-	plazoTotal  = 6 * time.Second
-	pendiente   = time.Duration(-1)
+	wifiGrace     = 500 * time.Millisecond // que abra, desde que abrió Tailscale
+	keyGrace      = 2 * time.Second        // que compruebe la clave, desde que abrió
+	totalDeadline = 6 * time.Second
+	pending       = time.Duration(-1)
 )
 
 // Intento es una conexión que se está probando. Los tiempos cuentan desde el
@@ -31,46 +31,46 @@ const (
 
 // Elegir decide con cuál quedarse. Si hay que esperar, dice hasta cuándo como mucho
 // (0: hasta que pase algo). No tiene E/S ni reloj.
-func Choose(is []Attempt, now time.Duration) (cual int, until time.Duration) {
-	ts, tsAbre := None, pendiente
+func Choose(is []Attempt, now time.Duration) (which int, until time.Duration) {
+	ts, tsOpens := None, pending
 	for i, x := range is {
 		if x.Fails {
 			continue
 		}
-		if x.Network == Wifi && x.Valid != pendiente {
+		if x.Network == Wifi && x.Valid != pending {
 			return i, 0
 		}
 		if x.Network != Wifi {
-			if x.Opens != pendiente && (tsAbre == pendiente || x.Opens < tsAbre) {
-				tsAbre = x.Opens
+			if x.Opens != pending && (tsOpens == pending || x.Opens < tsOpens) {
+				tsOpens = x.Opens
 			}
-			if x.Valid != pendiente && (ts < 0 || x.Valid < is[ts].Valid) {
+			if x.Valid != pending && (ts < 0 || x.Valid < is[ts].Valid) {
 				ts = i
 			}
 		}
 	}
-	vivos := false
+	aliveIDs := false
 	for _, x := range is {
 		if x.Fails {
 			continue
 		}
 		if x.Network != Wifi {
-			vivos = true
+			aliveIDs = true
 			continue
 		}
-		plazo := time.Duration(0) // sin Tailscale abierto, a la wifi se la espera
+		deadline := time.Duration(0) // sin Tailscale abierto, a la wifi se la espera
 		switch {
-		case x.Opens != pendiente && (tsAbre == pendiente || x.Opens <= tsAbre+margenWifi):
-			plazo = x.Opens + margenClave
-		case tsAbre != pendiente:
-			plazo = tsAbre + margenWifi
+		case x.Opens != pending && (tsOpens == pending || x.Opens <= tsOpens+wifiGrace):
+			deadline = x.Opens + keyGrace
+		case tsOpens != pending:
+			deadline = tsOpens + wifiGrace
 		}
-		if plazo == 0 || now < plazo {
-			vivos = true
-			if until == 0 || plazo != 0 && plazo > until {
-				until = plazo
+		if deadline == 0 || now < deadline {
+			aliveIDs = true
+			if until == 0 || deadline != 0 && deadline > until {
+				until = deadline
 			}
-			if ts >= 0 || plazo == 0 {
+			if ts >= 0 || deadline == 0 {
 				ts = WaitUntil
 			}
 		}
@@ -78,7 +78,7 @@ func Choose(is []Attempt, now time.Duration) (cual int, until time.Duration) {
 	switch {
 	case ts >= 0:
 		return ts, 0
-	case ts == WaitUntil || vivos:
+	case ts == WaitUntil || aliveIDs:
 		return WaitUntil, until
 	}
 	return None, 0
@@ -87,7 +87,7 @@ func Choose(is []Attempt, now time.Duration) (cual int, until time.Duration) {
 // ErrSinRespuesta: el equipo no contesta por ninguna red.
 var ErrNoReply = errors.New("no contesta")
 
-type suceso struct {
+type sseEvent struct {
 	i    int
 	what int // 0 abre, 1 valida, 2 falla
 	c    net.Conn
@@ -96,56 +96,56 @@ type suceso struct {
 
 // Marcar prueba todas las direcciones a la vez y devuelve la mejor que supere
 // validar, que comprueba la clave. Las demás se cierran.
-func MarkIt(ctx context.Context, dirs []string, validar func(context.Context, net.Conn) (net.Conn, error)) (net.Conn, string, error) {
+func MarkIt(ctx context.Context, dirs []string, validate func(context.Context, net.Conn) (net.Conn, error)) (net.Conn, string, error) {
 	if len(dirs) == 0 {
 		return nil, "", ErrNoReply
 	}
-	ctx, end := context.WithTimeout(ctx, plazoTotal)
+	ctx, end := context.WithTimeout(ctx, totalDeadline)
 	t0 := time.Now()
-	ch := make(chan suceso, len(dirs)*2)
+	ch := make(chan sseEvent, len(dirs)*2)
 	is := make([]Attempt, len(dirs))
 	for i, d := range dirs {
-		is[i] = Attempt{Network: Name(d), Opens: pendiente, Valid: pendiente}
+		is[i] = Attempt{Network: Name(d), Opens: pending, Valid: pending}
 		go func() {
 			c, err := (&net.Dialer{}).DialContext(ctx, "tcp", d)
 			if err != nil {
-				ch <- suceso{i, 2, nil, err}
+				ch <- sseEvent{i, 2, nil, err}
 				return
 			}
-			ch <- suceso{i: i}
-			v, err := validar(ctx, c)
+			ch <- sseEvent{i: i}
+			v, err := validate(ctx, c)
 			if err != nil {
 				c.Close()
-				ch <- suceso{i, 2, nil, err}
+				ch <- sseEvent{i, 2, nil, err}
 				return
 			}
-			ch <- suceso{i, 1, v, nil}
+			ch <- sseEvent{i, 1, v, nil}
 		}()
 	}
-	abiertas, faltan := make([]net.Conn, len(dirs)), len(dirs)
-	recoger := func(s suceso) {
+	openOnes, stillMissing := make([]net.Conn, len(dirs)), len(dirs)
+	collect := func(s sseEvent) {
 		switch s.what {
 		case 0:
 			is[s.i].Opens = time.Since(t0)
 		case 1:
-			is[s.i].Valid, abiertas[s.i] = time.Since(t0), s.c
-			faltan--
+			is[s.i].Valid, openOnes[s.i] = time.Since(t0), s.c
+			stillMissing--
 		case 2:
 			is[s.i].Fails = true
-			faltan--
+			stillMissing--
 		}
 	}
 	// Al salir se cierran las que no se usan, también las que terminen después.
-	usar := None
+	use := None
 	defer func() {
 		end()
-		for i, c := range abiertas {
-			if c != nil && i != usar {
+		for i, c := range openOnes {
+			if c != nil && i != use {
 				c.Close()
 			}
 		}
-		if faltan > 0 {
-			n := faltan
+		if stillMissing > 0 {
+			n := stillMissing
 			go func() {
 				for n > 0 {
 					if s := <-ch; s.what != 0 {
@@ -160,27 +160,27 @@ func MarkIt(ctx context.Context, dirs []string, validar func(context.Context, ne
 	}()
 	var reason error
 	for {
-		cual, until := Choose(is, time.Since(t0))
-		if cual >= 0 {
-			usar = cual
-			return abiertas[cual], is[cual].Network, nil
+		which, until := Choose(is, time.Since(t0))
+		if which >= 0 {
+			use = which
+			return openOnes[which], is[which].Network, nil
 		}
-		if cual == None {
+		if which == None {
 			if reason == nil {
 				reason = ErrNoReply
 			}
 			return nil, "", reason
 		}
-		waits := plazoTotal
+		waits := totalDeadline
 		if until > 0 {
 			waits = max(0, until-time.Since(t0))
 		}
 		select {
 		case s := <-ch:
-			recoger(s)
+			collect(s)
 			if s.err != nil {
-				var red net.Error
-				if !errors.As(s.err, &red) { // un rechazo de la clave dice más que un «no contesta»
+				var network net.Error
+				if !errors.As(s.err, &network) { // un rechazo de la clave dice más que un «no contesta»
 					reason = s.err
 				}
 			}

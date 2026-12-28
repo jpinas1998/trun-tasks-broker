@@ -1,4 +1,4 @@
-package instalar
+package install
 
 import (
 	_ "embed"
@@ -25,17 +25,17 @@ import (
 )
 
 //go:embed guion.sh
-var guion string
+var script string
 
 func init() { daemon.Installer = ServeAll }
 
-const cabeceraVersion = "X-Trun-Version"
+const versionHeader = "X-Trun-Version"
 
-var claveValida = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+var validKey = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // Servir atiende la línea de instalación (0002, R-1). Quien llega aquí ya es de la
 // misma cuenta y viene por Tailscale.
-func ServeAll(yo string, puerto func() int) http.Handler {
+func ServeAll(yo string, port func() int) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /instalar", func(w http.ResponseWriter, r *http.Request) {
 		// La dirección es la que ha usado para llegar hasta aquí.
@@ -44,28 +44,28 @@ func ServeAll(yo string, puerto func() int) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		nombre := regexp.MustCompile(`[^\p{L}\p{N} ._-]`).ReplaceAllString(sistema.Name(), "")
-		_, _ = strings.NewReplacer("@BASE@", "http://"+r.Host, "@CLAVE@", yo, "@EQUIPO@", nombre).WriteString(w, guion)
+		name := regexp.MustCompile(`[^\p{L}\p{N} ._-]`).ReplaceAllString(system.Name(), "")
+		_, _ = strings.NewReplacer("@BASE@", "http://"+r.Host, "@CLAVE@", yo, "@EQUIPO@", name).WriteString(w, script)
 	})
-	for _, p := range programas.Platforms {
-		m.HandleFunc("GET /"+programas.File(p), func(w http.ResponseWriter, _ *http.Request) {
-			b, err := programas.Read1(p)
+	for _, p := range programs.Platforms {
+		m.HandleFunc("GET /"+programs.File(p), func(w http.ResponseWriter, _ *http.Request) {
+			b, err := programs.Load(p)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Length", fmt.Sprint(len(b)))
-			w.Header().Set(cabeceraVersion, version.Full())
+			w.Header().Set(versionHeader, version.Full())
 			_, _ = w.Write(b)
 		})
-		m.HandleFunc("GET /"+programas.File(p)+".sha256", func(w http.ResponseWriter, _ *http.Request) {
-			b, err := programas.Read1(p)
+		m.HandleFunc("GET /"+programs.File(p)+".sha256", func(w http.ResponseWriter, _ *http.Request) {
+			b, err := programs.Load(p)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
-			fmt.Fprintln(w, programas.Sum(b))
+			fmt.Fprintln(w, programs.Sum(b))
 		})
 	}
 	return m
@@ -80,62 +80,62 @@ func Target() string {
 // Instalar pone este mismo programa en ~/.local/bin con su servicio. Lo llama el guion
 // de otro equipo (--desde http://…) o `make instalar` (--desde carpeta).
 func Install(args []string, _ bool) int {
-	desde, key := "", ""
+	since, key := "", ""
 	for i := 0; i+1 < len(args); i += 2 {
 		switch args[i] {
 		case "--desde":
-			desde = args[i+1]
+			since = args[i+1]
 		case "--clave":
 			key = args[i+1]
 		}
 	}
-	remoto := strings.HasPrefix(desde, "http://")
-	if desde == "" || len(args)%2 != 0 || remoto != claveValida.MatchString(key) {
+	remote := strings.HasPrefix(since, "http://")
+	if since == "" || len(args)%2 != 0 || remote != validKey.MatchString(key) {
 		fmt.Fprintln(os.Stderr, "trun: para instalar en otro equipo usa la línea que da `trun link`; en este, `make instalar`")
-		return cliente.ExitUsage
+		return client.ExitUsage
 	}
 	if os.Geteuid() == 0 {
 		fmt.Fprintln(os.Stderr, "trun: no se instala como root: repite con tu usuario, sin sudo")
 		return 1
 	}
-	if err := instalar(desde, key, remoto); err != nil {
+	if err := install(since, key, remote); err != nil {
 		fmt.Fprintln(os.Stderr, "trun:", err)
 		return 1
 	}
 	return 0
 }
 
-func instalar(desde, key string, remoto bool) error {
+func install(since, key string, remote bool) error {
 	// Primero todo lo que puede fallar por la red; después, los cambios.
 	var ps map[string][]byte
 	var err error
-	if remoto {
-		ps, err = descargar(desde)
+	if remote {
+		ps, err = downloadFrom(since)
 	} else {
-		ps, err = programas.OfFolder(desde)
+		ps, err = programs.OfFolder(since)
 	}
 	if err != nil {
 		return err
 	}
 	dest := Target()
-	if v := versionDe(dest); version.Compare(v, version.Full()) > 0 {
+	if v := versionOf(dest); version.Compare(v, version.Full()) > 0 {
 		fmt.Printf("✔ Este equipo ya tiene un trun más nuevo (%s): no se toca.\n", version.Cuts(v))
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	if err := config.WriteAtomic(dest, ps[programas.Is()], 0o755); err != nil {
+	if err := config.WriteAtomic(dest, ps[programs.Is()], 0o755); err != nil {
 		return err
 	}
 	fmt.Printf("✔ Programa: %s\n", dest)
 	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
 		return err
 	}
-	if err := programas.Save(ps, version.Full()); err != nil {
+	if err := programs.Save(ps, version.Full()); err != nil {
 		return err
 	}
-	if remoto {
+	if remote {
 		if err := config.WriteAtomic(config.Path("instalador"), []byte(key+"\n"), 0o600); err != nil {
 			return err
 		}
@@ -146,51 +146,51 @@ func instalar(desde, key string, remoto bool) error {
 		if err := c.Run(); err != nil {
 			return errors.New("`trun setup` no terminó bien")
 		}
-		avisarPATH(dest)
+		warnPATH(dest)
 		return nil
 	}
-	pasos := []struct {
+	steps := []struct {
 		what string
 		f    func() (string, error)
-	}{{"Configuración", crearConfig}, {"Servicio", func() (string, error) { return servicio(dest) }}}
+	}{{"Configuración", createConfig}, {"Servicio", func() (string, error) { return service(dest) }}}
 	if runtime.GOOS == "linux" {
-		pasos = append(pasos, struct {
+		steps = append(steps, struct {
 			what string
 			f    func() (string, error)
-		}{"Sin sesión abierta", seguirSinSesion})
+		}{"Sin sesión abierta", followNoSession})
 	}
-	for _, p := range pasos {
+	for _, p := range steps {
 		d, err := p.f()
 		if err != nil {
 			return fmt.Errorf("%s: %w", strings.ToLower(p.what), err)
 		}
-		bien := "✔"
+		fine := "✔"
 		if p.what == "Sin sesión abierta" && LingerCommand() != "" {
-			bien = "!"
+			fine = "!"
 		}
-		fmt.Printf("%s %s: %s\n", bien, p.what, d)
+		fmt.Printf("%s %s: %s\n", fine, p.what, d)
 	}
-	avisarPATH(dest)
+	warnPATH(dest)
 	fmt.Println("\nListo. Vuelve al otro equipo y vincúlalo con `trun link` o desde su panel.")
 	return nil
 }
 
-func descargar(base string) (map[string][]byte, error) {
+func downloadFrom(base string) (map[string][]byte, error) {
 	h := &http.Client{Timeout: 10 * time.Minute}
 	r := map[string][]byte{}
-	for _, p := range programas.Platforms {
-		x, err := h.Get(base + "/" + programas.File(p))
+	for _, p := range programs.Platforms {
+		x, err := h.Get(base + "/" + programs.File(p))
 		if err != nil {
 			return nil, errors.New("la descarga se cortó: repite la línea")
 		}
-		b, err := io.ReadAll(io.LimitReader(x.Body, programas.Maximum))
+		b, err := io.ReadAll(io.LimitReader(x.Body, programs.Maximum))
 		x.Body.Close()
 		switch {
-		case x.StatusCode == http.StatusNotFound && p != programas.Is():
+		case x.StatusCode == http.StatusNotFound && p != programs.Is():
 			continue // el otro no lo tiene: este no podrá instalar ese sistema
 		case err != nil || x.StatusCode != http.StatusOK || x.ContentLength >= 0 && int64(len(b)) != x.ContentLength:
 			return nil, errors.New("la descarga se cortó: repite la línea")
-		case x.Header.Get(cabeceraVersion) != version.Full():
+		case x.Header.Get(versionHeader) != version.Full():
 			return nil, errors.New("el otro equipo se está actualizando: repite la línea en un minuto")
 		}
 		r[p] = b
@@ -198,7 +198,7 @@ func descargar(base string) (map[string][]byte, error) {
 	return r, nil
 }
 
-func versionDe(exe string) string {
+func versionOf(exe string) string {
 	b, err := exec.Command(exe, "--version", "--completa").Output()
 	if err != nil {
 		return ""
@@ -206,23 +206,23 @@ func versionDe(exe string) string {
 	return strings.TrimPrefix(strings.TrimSpace(string(b)), "trun ")
 }
 
-func avisarPATH(dest string) {
+func warnPATH(dest string) {
 	dir := filepath.Dir(dest)
 	if slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
 		return
 	}
-	fichero := "~/.profile"
+	file := "~/.profile"
 	switch filepath.Base(os.Getenv("SHELL")) {
 	case "zsh":
-		fichero = "~/.zshrc"
+		file = "~/.zshrc"
 	case "bash":
-		fichero = "~/.bashrc"
+		file = "~/.bashrc"
 	}
-	fmt.Printf("\nTu terminal todavía no encuentra `trun`. Pega esta línea y abre otro terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", fichero)
+	fmt.Printf("\nTu terminal todavía no encuentra `trun`. Pega esta línea y abre otro terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)
 }
 
 // seguirSinSesion hace que el servicio de Linux siga vivo sin sesión abierta (R-3).
-func seguirSinSesion() (string, error) {
+func followNoSession() (string, error) {
 	if os.Getenv(NoService) != "" {
 		return "omitido", nil
 	}
@@ -239,7 +239,7 @@ func seguirSinSesion() (string, error) {
 // OrdenLinger es la orden que falta para que trun siga sin sesión; vacía si ya está o si
 // este sistema no la necesita.
 func LingerCommand() string {
-	if runtime.GOOS != "linux" || os.Getenv(NoService) != "" || !sistema.HasSystemd() {
+	if runtime.GOOS != "linux" || os.Getenv(NoService) != "" || !system.HasSystemd() {
 		return ""
 	}
 	u := os.Getenv("USER")

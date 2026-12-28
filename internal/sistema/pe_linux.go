@@ -1,4 +1,4 @@
-package sistema
+package system
 
 import (
 	"fmt"
@@ -10,16 +10,16 @@ import (
 func CoresPE() (p, e int) { return 0, 0 }
 
 // Memoria total y en uso, en bytes; 0 si no se sabe.
-func Memory() (total, usada int64) {
+func Memory() (total, usedOne int64) {
 	b, _ := os.ReadFile("/proc/meminfo")
-	var libre int64
+	var freePort int64
 	for l := range strings.Lines(string(b)) {
 		var n int64
 		if _, err := fmt.Sscanf(l, "MemTotal: %d kB", &n); err == nil {
 			total = n << 10
 		} else if _, err := fmt.Sscanf(l, "MemAvailable: %d kB", &n); err == nil {
-			libre = n << 10
+			freePort = n << 10
 		}
 	}
-	return total, total - libre
+	return total, total - freePort
 }

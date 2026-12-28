@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"context"
@@ -16,21 +16,21 @@ import (
 
 // Persona dice si hay alguien delante: un terminal de verdad y ningún agente (0002, R-6).
 func Person() bool {
-	return origen() == "terminal" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	return origin() == "terminal" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 // abrir conecta con trund y lo arranca si hace falta.
-func abrir() (*Connection, error) {
-	c, err := marcar()
+func open() (*Connection, error) {
+	c, err := dial()
 	if err == nil {
 		return c, nil
 	}
-	if err := arrancar(); err != nil {
+	if err := start(); err != nil {
 		return nil, err
 	}
-	for limite := time.Now().Add(paciencia); time.Now().Before(limite); {
+	for limit := time.Now().Add(patience); time.Now().Before(limit); {
 		time.Sleep(20 * time.Millisecond)
-		if c, err = marcar(); err == nil {
+		if c, err = dial(); err == nil {
 			return c, nil
 		}
 	}
@@ -38,29 +38,29 @@ func abrir() (*Connection, error) {
 }
 
 // Accion pide algo sobre los equipos y deja la respuesta en res, si no es nil.
-func Action(nombre string, cuerpo, res any) error {
-	return pedirPasos(context.Background(), daemon.Msg{T: "accion", Action: nombre}, cuerpo, res, nil)
+func Action(name string, body, res any) error {
+	return askSteps(context.Background(), daemon.Msg{T: "accion", Action: name}, body, res, nil)
 }
 
 // Vincular une los equipos elegidos. Cancelar ctx deja los que ya estuvieran.
-func Link(ctx context.Context, ids []string, progreso func(vincular.Step)) (r []vincular.Step, err error) {
-	return r, pedirPasos(ctx, daemon.Msg{T: "link"}, daemon.Choice{IDs: ids}, &r, progreso)
+func Link(ctx context.Context, ids []string, progress func(link.Step)) (r []link.Step, err error) {
+	return r, askSteps(ctx, daemon.Msg{T: "link"}, daemon.Choice{IDs: ids}, &r, progress)
 }
 
-func pedirPasos(ctx context.Context, m daemon.Msg, cuerpo, res any, progreso func(vincular.Step)) error {
-	c, err := abrir()
+func askSteps(ctx context.Context, m daemon.Msg, body, res any, progress func(link.Step)) error {
+	c, err := open()
 	if err != nil {
 		return fmt.Errorf("trund no responde: %w", err)
 	}
 	defer c.Close()
 	defer context.AfterFunc(ctx, func() { c.Close() })()
-	if cuerpo != nil {
-		if m.Body, err = json.Marshal(cuerpo); err != nil {
+	if body != nil {
+		if m.Body, err = json.Marshal(body); err != nil {
 			return err
 		}
 	}
 	m.Person = Person()
-	if progreso == nil {
+	if progress == nil {
 		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
 	}
 	if err := c.Send(m); err != nil {
@@ -76,8 +76,8 @@ func pedirPasos(ctx context.Context, m daemon.Msg, cuerpo, res any, progreso fun
 		}
 		switch r.T {
 		case "step":
-			if progreso != nil && r.Step != nil {
-				progreso(*r.Step)
+			if progress != nil && r.Step != nil {
+				progress(*r.Step)
 			}
 		case "ok":
 			if res == nil || len(r.Body) == 0 {
@@ -91,27 +91,27 @@ func pedirPasos(ctx context.Context, m daemon.Msg, cuerpo, res any, progreso fun
 }
 
 // Avisar cuenta, tras un trabajo, lo que espera a una persona. Se contesta con `trun`.
-func Warn(avisos []vincular.Notice) {
-	for _, a := range avisos {
+func Warn(notices []link.Notice) {
+	for _, a := range notices {
 		fmt.Fprintf(os.Stderr, "[trun] ⚠ %s %s\n", NoticeText(a), WhatToDo(a))
 	}
 }
 
 // QueHacer dice cómo se contesta a un aviso desde el terminal.
-func WhatToDo(a vincular.Notice) string {
-	return map[string]string{vincular.NoticeRequest: "Escribe `trun` para contestar.",
-		vincular.NoticeLinked:   "Escribe `trun` para dejar de verlo o deshacerlo.",
-		vincular.NoticeUnlinked: "Escribe `trun` para dejar de verlo."}[a.Kind]
+func WhatToDo(a link.Notice) string {
+	return map[string]string{link.NoticeRequest: "Escribe `trun` para contestar.",
+		link.NoticeLinked:   "Escribe `trun` para dejar de verlo o deshacerlo.",
+		link.NoticeUnlinked: "Escribe `trun` para dejar de verlo."}[a.Kind]
 }
 
 // TextoAviso dice con palabras qué ha pasado.
-func NoticeText(a vincular.Notice) string {
+func NoticeText(a link.Notice) string {
 	switch a.Kind {
-	case vincular.NoticeRequest:
+	case link.NoticeRequest:
 		return fmt.Sprintf("«%s», de tu cuenta, quiere vincularse con este equipo.", a.Who)
-	case vincular.NoticeLinked:
+	case link.NoticeLinked:
 		return fmt.Sprintf("«%s» vinculó este equipo con los suyos el %s.", a.Who, time.UnixMilli(a.When).Format("2/1 a las 15:04"))
-	case vincular.NoticeUnlinked:
+	case link.NoticeUnlinked:
 		return "Desvincularon este equipo desde otro de los tuyos: se queda solo, con sus ajustes."
 	}
 	return ""

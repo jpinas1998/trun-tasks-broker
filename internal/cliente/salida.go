@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"encoding/json"
@@ -8,7 +8,7 @@ import (
 )
 
 // Códigos de error estables (7.5) con su sugerencia.
-var sugerencias = map[string]string{
+var suggestions = map[string]string{
 	"DAEMON_UNAVAILABLE": "revisa ~/.trun/daemon.log; se ejecuta en local con prioridad baja",
 	"QUEUE_TIMEOUT":      "vuelve a intentarlo más tarde o sube --max-wait",
 	"NO_CAPABLE_MACHINE": "ejecuta `trun doctor` o revisa `requiere`",
@@ -36,38 +36,38 @@ type Output struct {
 	w     io.Writer
 }
 
-func NewOutput(js, callada bool) *Output {
-	return &Output{JSON: js, Quiet: callada, w: os.Stderr}
+func NewOutput(js, quiet bool) *Output {
+	return &Output{JSON: js, Quiet: quiet, w: os.Stderr}
 }
 
-type campos map[string]any
+type fields map[string]any
 
-func (s *Output) fase(fase string, c campos, f string, a ...any) {
-	s.emitir(fase, c, s.Quiet, f, a...)
+func (s *Output) phase(phase string, c fields, f string, a ...any) {
+	s.emit(phase, c, s.Quiet, f, a...)
 }
 
-func (s *Output) emitir(fase string, c campos, callar bool, f string, a ...any) {
+func (s *Output) emit(phase string, c fields, hush bool, f string, a ...any) {
 	if s.JSON {
 		if c == nil {
-			c = campos{}
+			c = fields{}
 		}
-		c["trun"], c["fase"] = 1, fase
+		c["trun"], c["fase"] = 1, phase
 		b, _ := json.Marshal(c)
 		s.w.Write(append(b, '\n'))
 		return
 	}
-	if !callar && f != "" {
+	if !hush && f != "" {
 		fmt.Fprintf(s.w, "[trun] "+f+"\n", a...)
 	}
 }
 
 // Aviso y Error se ven aunque se pida --quiet.
-func (s *Output) Notice(codigo, detalle string) {
-	s.emitir("aviso", campos{"codigo": codigo, "detalle": detalle, "sugerencia": sugerencias[codigo]}, false,
-		"⚠ %s: %s (%s)", codigo, detalle, sugerencias[codigo])
+func (s *Output) Notice(code, detail string) {
+	s.emit("aviso", fields{"codigo": code, "detalle": detail, "sugerencia": suggestions[code]}, false,
+		"⚠ %s: %s (%s)", code, detail, suggestions[code])
 }
 
-func (s *Output) Error(codigo, detalle string) {
-	s.emitir("error", campos{"codigo": codigo, "detalle": detalle, "sugerencia": sugerencias[codigo]}, false,
-		"✖ %s: %s (%s)", codigo, detalle, sugerencias[codigo])
+func (s *Output) Error(code, detail string) {
+	s.emit("error", fields{"codigo": code, "detalle": detail, "sugerencia": suggestions[code]}, false,
+		"✖ %s: %s (%s)", code, detail, suggestions[code])
 }

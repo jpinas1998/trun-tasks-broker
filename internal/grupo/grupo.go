@@ -18,24 +18,24 @@ type Mark struct {
 	De string `json:"de,omitempty"`
 }
 
-func (a Mark) gana(b Mark) bool { return a.N > b.N || a.N == b.N && a.De > b.De }
+func (a Mark) wins(b Mark) bool { return a.N > b.N || a.N == b.N && a.De > b.De }
 
 // texto compara dos valores con la misma marca: pasa con lo que cada equipo traía
 // puesto antes de vincularse. Sin desempate, dos equipos se los cambiarían sin fin.
-func texto(v any) string { b, _ := json.Marshal(v); return string(b) }
+func text(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 type Datum[T any] struct {
 	V T    `json:"v"`
 	M Mark `json:"m"`
 }
 
-func (d *Datum[T]) juntar(o Datum[T]) {
-	if o.M.gana(d.M) || o.M == d.M && texto(o.V) > texto(d.V) {
+func (d *Datum[T]) merge(o Datum[T]) {
+	if o.M.wins(d.M) || o.M == d.M && text(o.V) > text(d.V) {
 		*d = o
 	}
 }
 
-func (d *Datum[T]) poner(v T, de string) { *d = Datum[T]{v, Mark{d.M.N + 1, de}} }
+func (d *Datum[T]) putInto(v T, de string) { *d = Datum[T]{v, Mark{d.M.N + 1, de}} }
 
 // Ficha es lo que cada equipo dice de sí mismo; solo él la cambia.
 type Card struct {
@@ -70,7 +70,7 @@ const (
 
 func (e *Peer) Is() bool { return e.Joined > e.Removal }
 
-func (e *Peer) juntar(o *Peer) {
+func (e *Peer) merge(o *Peer) {
 	switch {
 	case o.Removal > e.Removal:
 		e.Removal, e.Reason, e.Delete = o.Removal, o.Reason, o.Delete
@@ -86,9 +86,9 @@ func (e *Peer) juntar(o *Peer) {
 		e.TurnOf = max(e.TurnOf, o.TurnOf)
 	}
 	e.Born = max(e.Born, o.Born)
-	e.Name.juntar(o.Name)
-	e.Use.juntar(o.Use)
-	e.Card.juntar(o.Card)
+	e.Name.merge(o.Name)
+	e.Use.merge(o.Use)
+	e.Card.merge(o.Card)
 }
 
 // Union recuerda una vinculación como el enlace entre dos equipos. El grupo es lo
@@ -132,8 +132,8 @@ type Doc struct {
 }
 
 // Nuevo es el grupo de un equipo solo.
-func New(key, nombre string, f Card) *Doc {
-	return &Doc{Peers: map[string]*Peer{key: {Key: key, Joined: 1, TurnOf: 1, Name: Datum[string]{nombre, Mark{0, key}},
+func New(key, name string, f Card) *Doc {
+	return &Doc{Peers: map[string]*Peer{key: {Key: key, Joined: 1, TurnOf: 1, Name: Datum[string]{name, Mark{0, key}},
 		Use: Datum[bool]{true, Mark{0, key}}, Card: Datum[Card]{f, Mark{1, key}}}},
 		Unions: map[string]*Union{}, Mode: Datum[string]{V: InOrder}, Settings: map[string]Datum[string]{}, Colours: map[string]Datum[Color]{}}
 }
@@ -142,11 +142,11 @@ func (d *Doc) Clone() *Doc {
 	b, _ := json.Marshal(d)
 	c := &Doc{}
 	_ = json.Unmarshal(b, c)
-	return c.completo()
+	return c.complete()
 }
 
 // completo evita mapas y equipos nulos en lo que llega de fuera.
-func (d *Doc) completo() *Doc {
+func (d *Doc) complete() *Doc {
 	if d.Peers == nil {
 		d.Peers = map[string]*Peer{}
 	}
@@ -179,85 +179,85 @@ func (d *Doc) Same(o *Doc) bool {
 func (d *Doc) Merge(o *Doc) {
 	o = o.Clone()
 	for k, e := range o.Peers {
-		if mio := d.Peers[k]; mio != nil {
-			mio.juntar(e)
+		if myOne := d.Peers[k]; myOne != nil {
+			myOne.merge(e)
 		} else {
 			d.Peers[k] = e
 		}
 	}
 	for k, u := range o.Unions {
-		if mia := d.Unions[k]; mia != nil {
-			mia.Undone = mia.Undone || u.Undone
-			mia.JoinFrom, mia.JoinTo = max(mia.JoinFrom, u.JoinFrom), max(mia.JoinTo, u.JoinTo)
+		if mine := d.Unions[k]; mine != nil {
+			mine.Undone = mine.Undone || u.Undone
+			mine.JoinFrom, mine.JoinTo = max(mine.JoinFrom, u.JoinFrom), max(mine.JoinTo, u.JoinTo)
 		} else {
 			d.Unions[k] = u
 		}
 	}
-	d.Order.juntar(o.Order)
-	d.Mode.juntar(o.Mode)
-	d.Pause.juntar(o.Pause)
-	d.ConfirmedAt.juntar(o.ConfirmedAt)
-	juntarMapa(d.Settings, o.Settings)
-	juntarMapa(d.Colours, o.Colours)
+	d.Order.merge(o.Order)
+	d.Mode.merge(o.Mode)
+	d.Pause.merge(o.Pause)
+	d.ConfirmedAt.merge(o.ConfirmedAt)
+	mergeMap(d.Settings, o.Settings)
+	mergeMap(d.Colours, o.Colours)
 }
 
-func juntarMapa[T any](a, b map[string]Datum[T]) {
+func mergeMap[T any](a, b map[string]Datum[T]) {
 	for k, v := range b {
 		x, ok := a[k]
 		if !ok {
 			a[k] = v
 			continue
 		}
-		x.juntar(v)
+		x.merge(v)
 		a[k] = x
 	}
 }
 
-type nodo struct {
-	key  string
-	alta int64
+type peerNode struct {
+	key    string
+	joined int64
 }
 
 // alcanza recorre las uniones vivas desde un equipo. Pasa por los dados de baja:
 // los que él unía siguen unidos entre sí.
-func (d *Doc) alcanza(yo string, sin func(*Union) bool) map[nodo]bool {
+func (d *Doc) reaches(yo string, without func(*Union) bool) map[peerNode]bool {
 	e := d.Peers[yo]
 	if e == nil {
 		return nil
 	}
-	vecinos := map[nodo][]nodo{}
+	neighbours := map[peerNode][]peerNode{}
 	for _, u := range d.Unions {
-		if u.Undone || sin != nil && sin(u) {
+		if u.Undone || without != nil && without(u) {
 			continue
 		}
-		a, b := nodo{u.De, u.JoinFrom}, nodo{u.A, u.JoinTo}
-		vecinos[a] = append(vecinos[a], b)
-		vecinos[b] = append(vecinos[b], a)
+		a, b := peerNode{u.De, u.JoinFrom}, peerNode{u.A, u.JoinTo}
+		neighbours[a] = append(neighbours[a], b)
+		neighbours[b] = append(neighbours[b], a)
 	}
-	inicio := nodo{yo, e.Joined}
-	vistos, cola := map[nodo]bool{inicio: true}, []nodo{inicio}
-	for len(cola) > 0 {
-		n := cola[0]
-		cola = cola[1:]
-		for _, v := range vecinos[n] {
-			if !vistos[v] {
-				vistos[v] = true
-				cola = append(cola, v)
+	began := peerNode{yo, e.Joined}
+	seenList, queue := map[peerNode]bool{began: true}, []peerNode{began}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		for _, v := range neighbours[n] {
+			if !seenList[v] {
+				seenList[v] = true
+				queue = append(queue, v)
 			}
 		}
 	}
-	return vistos
+	return seenList
 }
 
 // Miembros son los equipos del grupo de yo, él incluido, en su orden.
 func (d *Doc) Members(yo string) []*Peer {
-	return d.ordenar(yo, d.alcanza(yo, nil))
+	return d.sortBy(yo, d.reaches(yo, nil))
 }
 
-func (d *Doc) ordenar(yo string, vistos map[nodo]bool) []*Peer {
+func (d *Doc) sortBy(yo string, seenList map[peerNode]bool) []*Peer {
 	var r []*Peer
-	for n := range vistos {
-		if e := d.Peers[n.key]; e != nil && (n.key == yo || e.Is() && e.Joined == n.alta) && !slices.Contains(r, e) {
+	for n := range seenList {
+		if e := d.Peers[n.key]; e != nil && (n.key == yo || e.Is() && e.Joined == n.joined) && !slices.Contains(r, e) {
 			r = append(r, e)
 		}
 	}
@@ -298,13 +298,13 @@ func (d *Doc) Names(yo string) map[string]string {
 	slices.SortFunc(ms, func(a, b *Peer) int { return strings.Compare(a.Key, b.Key) })
 	r, used := map[string]string{}, map[string]bool{}
 	for _, e := range ms {
-		r[e.Key] = libre(e.Name.V, used)
+		r[e.Key] = freePort(e.Name.V, used)
 		used[strings.ToLower(r[e.Key])] = true
 	}
 	return r
 }
 
-func libre(n string, used map[string]bool) string {
+func freePort(n string, used map[string]bool) string {
 	if n == "" {
 		n = "equipo"
 	}
@@ -317,9 +317,9 @@ func libre(n string, used map[string]bool) string {
 }
 
 // PorNombre busca un equipo del grupo sin distinguir mayúsculas.
-func (d *Doc) ByName(yo, nombre string) *Peer {
+func (d *Doc) ByName(yo, name string) *Peer {
 	for k, n := range d.Names(yo) {
-		if strings.EqualFold(n, strings.TrimSpace(nombre)) {
+		if strings.EqualFold(n, strings.TrimSpace(name)) {
 			return d.Peers[k]
 		}
 	}
@@ -327,22 +327,22 @@ func (d *Doc) ByName(yo, nombre string) *Peer {
 }
 
 // Renombrar cambia el nombre de un equipo; falso si ya lo usa otro del grupo.
-func (d *Doc) Rename(yo, key, nombre string) bool {
-	nombre = strings.TrimSpace(nombre)
+func (d *Doc) Rename(yo, key, name string) bool {
+	name = strings.TrimSpace(name)
 	e := d.Member(yo, key)
-	if e == nil || nombre == "" {
+	if e == nil || name == "" {
 		return false
 	}
-	if o := d.ByName(yo, nombre); o != nil && o.Key != key {
+	if o := d.ByName(yo, name); o != nil && o.Key != key {
 		return false
 	}
-	e.Name.poner(nombre, yo)
+	e.Name.putInto(name, yo)
 	return true
 }
 
-func (d *Doc) Sort(yo string, claves []string) { d.Order.poner(slices.Clone(claves), yo) }
-func (d *Doc) SetMode(yo, modo string)         { d.Mode.poner(modo, yo) }
-func (d *Doc) PauseAll(yo string, si bool)     { d.Pause.poner(si, yo) }
+func (d *Doc) Sort(yo string, keys []string) { d.Order.putInto(slices.Clone(keys), yo) }
+func (d *Doc) SetMode(yo, mode string)       { d.Mode.putInto(mode, yo) }
+func (d *Doc) PauseAll(yo string, si bool)   { d.Pause.putInto(si, yo) }
 
 // Visto es un ajuste que confirmó una persona. Vale para ese cambio y ninguno posterior, y
 // para los equipos que había entonces, cada uno con su alta y su grupo.json: quien entró
@@ -352,43 +352,43 @@ type SeenAt struct {
 	Were  map[string][2]int64 `json:"estaban"`
 }
 
-func (e *Peer) estancia() [2]int64 { return [2]int64{e.Joined, e.Born} }
+func (e *Peer) stay() [2]int64 { return [2]int64{e.Joined, e.Born} }
 
 // Confirmar apunta que una persona ha visto lo que se borra con esos valores. Si alguno ya
 // no es el que hay, ese no se confirma. Lo confirmado antes sigue valiendo.
-func (d *Doc) Confirm(yo string, vistos map[string]string) {
-	c, estan := map[string]SeenAt{}, map[string][2]int64{}
+func (d *Doc) Confirm(yo string, seenList map[string]string) {
+	c, are := map[string]SeenAt{}, map[string][2]int64{}
 	for k, x := range d.ConfirmedAt.V {
 		if x.Datum == d.Settings[k] {
 			c[k] = x
 		}
 	}
 	for _, e := range d.Members(yo) {
-		estan[e.Key] = e.estancia()
+		are[e.Key] = e.stay()
 	}
-	for k, v := range vistos {
+	for k, v := range seenList {
 		if a := d.Settings[k]; a.V == v {
-			c[k] = SeenAt{a, estan}
+			c[k] = SeenAt{a, are}
 		}
 	}
-	d.ConfirmedAt.poner(c, yo)
+	d.ConfirmedAt.putInto(c, yo)
 }
 
 // sinConfirmar quita de lo confirmado a los que llegan, aunque el grupo aún contara con ellos.
-func (d *Doc) sinConfirmar(llegan []string, de string) {
-	c, cambia := map[string]SeenAt{}, false
+func (d *Doc) unconfirmed(arrive []string, de string) {
+	c, changes := map[string]SeenAt{}, false
 	for k, x := range d.ConfirmedAt.V {
 		c[k] = SeenAt{x.Datum, map[string][2]int64{}}
-		for e, est := range x.Were {
-			if slices.Contains(llegan, e) {
-				cambia = true
+		for e, firstRun := range x.Were {
+			if slices.Contains(arrive, e) {
+				changes = true
 			} else {
-				c[k].Were[e] = est
+				c[k].Were[e] = firstRun
 			}
 		}
 	}
-	if cambia {
-		d.ConfirmedAt.poner(c, de)
+	if changes {
+		d.ConfirmedAt.putInto(c, de)
 	}
 }
 
@@ -396,7 +396,7 @@ func (d *Doc) sinConfirmar(llegan []string, de string) {
 // equipo; si no, vacío.
 func (d *Doc) Confirmed(key, k string) string {
 	x, e := d.ConfirmedAt.V[k], d.Peers[key]
-	if est, estaba := x.Were[key]; !estaba || x.Datum != d.Settings[k] || e == nil || e.estancia() != est {
+	if firstRun, wasThere := x.Were[key]; !wasThere || x.Datum != d.Settings[k] || e == nil || e.stay() != firstRun {
 		return ""
 	}
 	return x.Datum.V
@@ -404,13 +404,13 @@ func (d *Doc) Confirmed(key, k string) string {
 
 func (d *Doc) Use(yo, key string, si bool) {
 	if e := d.Member(yo, key); e != nil {
-		e.Use.poner(si, yo)
+		e.Use.putInto(si, yo)
 	}
 }
 
-func (d *Doc) Adjust(yo, key, valor string) {
+func (d *Doc) Adjust(yo, key, value string) {
 	a := d.Settings[key]
-	a.poner(valor, yo)
+	a.putInto(value, yo)
 	d.Settings[key] = a
 }
 
@@ -422,14 +422,14 @@ func (d *Doc) Announce(yo string, f Card) bool {
 	if string(a) == string(b) {
 		return false
 	}
-	e.Card.poner(f, yo)
+	e.Card.putInto(f, yo)
 	return true
 }
 
 // Quitar da de baja a un equipo del grupo.
-func (d *Doc) Remove(key, reason string, borrar bool) {
+func (d *Doc) Remove(key, reason string, erase bool) {
 	if e := d.Peers[key]; e != nil && e.Is() {
-		e.Removal, e.Reason, e.Delete = e.Joined, reason, borrar
+		e.Removal, e.Reason, e.Delete = e.Joined, reason, erase
 	}
 }
 
@@ -437,8 +437,8 @@ func (d *Doc) Remove(key, reason string, borrar bool) {
 // para que una vinculación nueva supere a la baja.
 func (d *Doc) Drain(yo string) *Doc {
 	c := d.Clone()
-	mio := c.Peers[yo]
-	c.Peers, c.Unions, c.Order = map[string]*Peer{yo: mio}, map[string]*Union{}, Datum[[]string]{V: nil, M: c.Order.M}
+	myOne := c.Peers[yo]
+	c.Peers, c.Unions, c.Order = map[string]*Peer{yo: myOne}, map[string]*Union{}, Datum[[]string]{V: nil, M: c.Order.M}
 	return c
 }
 
@@ -471,13 +471,13 @@ func (d *Doc) Why(yo, key string) (r Rejection, ok bool) {
 }
 
 // Deshacer quita una vinculación entera.
-func (d *Doc) Undo(id string) (habia bool) {
+func (d *Doc) Undo(id string) (had bool) {
 	for _, u := range d.Unions {
 		if u.ID == id && !u.Undone {
-			u.Undone, habia = true, true
+			u.Undone, had = true, true
 		}
 	}
-	return habia
+	return had
 }
 
 // Antes es lo que un equipo recupera si se deshace la vinculación por la que entró.

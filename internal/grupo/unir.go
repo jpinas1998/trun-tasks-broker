@@ -15,12 +15,12 @@ type Previous struct {
 	Joining    []string          `json:"entran"`          // los que cambian de ajustes
 	Away       []string          `json:"fuera,omitempty"` // los que un lado desvinculó y el otro aún tenía: no entran
 	SettingsOf string            `json:"ajustes_de"`      // de quién son los que quedan
-	claves     []string          // los de Equipos
+	keys       []string          // los de Equipos
 	Changes    map[string]string `json:"cambios,omitempty"` // nombre repetido → el que tendrá
 }
 
 // cambiado: alguien tocó el orden, el modo o un ajuste.
-func (d *Doc) cambiado(f Factory) bool {
+func (d *Doc) changed(f Factory) bool {
 	if d.Order.M.N > 0 && len(d.Order.V) > 0 || d.Mode.V != InOrder {
 		return true
 	}
@@ -48,7 +48,7 @@ func Leads(cs []Candidate, f Factory) string {
 		}
 	}
 	for _, c := range cs {
-		if c.Doc.cambiado(f) {
+		if c.Doc.changed(f) {
 			return c.Key
 		}
 	}
@@ -56,103 +56,103 @@ func Leads(cs []Candidate, f Factory) string {
 }
 
 // Previsto da el orden en el que se enseñaron los equipos antes del «sí».
-func (p Previous) Expected() []string { return p.claves }
+func (p Previous) Expected() []string { return p.keys }
 
 // Colocar pone en este orden a los equipos que nadie ha ordenado a mano: según quién
 // acepte antes, entran en otro. El turno solo sube, así que al juntar copias no se pierde.
-func (d *Doc) Place(yo string, orden []string) {
-	now := slices.DeleteFunc(claves(d.Members(yo)), func(k string) bool { return !slices.Contains(orden, k) })
-	quiero := slices.DeleteFunc(slices.Clone(orden), func(k string) bool { return !slices.Contains(now, k) })
-	if slices.Equal(now, quiero) {
+func (d *Doc) Place(yo string, order []string) {
+	now := slices.DeleteFunc(keys(d.Members(yo)), func(k string) bool { return !slices.Contains(order, k) })
+	iWant := slices.DeleteFunc(slices.Clone(order), func(k string) bool { return !slices.Contains(now, k) })
+	if slices.Equal(now, iWant) {
 		return
 	}
-	turno := int64(0)
-	for _, k := range quiero {
-		turno = max(turno, d.Peers[k].TurnOf) + 1
-		d.Peers[k].TurnOf = turno
+	turn := int64(0)
+	for _, k := range iWant {
+		turn = max(turn, d.Peers[k].TurnOf) + 1
+		d.Peers[k].TurnOf = turn
 	}
 }
 
 // Unir junta el grupo desde el que se vincula (ini) y el que recibe (rec) en uno
 // solo. quien es el que da Manda; si no es de rec, valen los ajustes de ini. Es una
 // función pura: la ejecuta un lado y el otro guarda el resultado.
-func Join(ini, rec *Doc, claveIni, claveRec, id string, cuando int64, quien string) (*Doc, Previous) {
-	ini, rec = ini.Clone(), rec.Clone()
+func Join(ini, collected *Doc, startKey, receiveKey, id string, when int64, who string) (*Doc, Previous) {
+	ini, collected = ini.Clone(), collected.Clone()
 	// Si uno salió y el otro aún no lo sabe, vuelve a entrar como nuevo.
-	rec.Remove(quienSiga(rec, claveRec, claveIni), Output, false)
-	ini.Remove(quienSiga(ini, claveIni, claveRec), Output, false)
-	mIni, mRec := ini.Members(claveIni), rec.Members(claveRec)
-	return unir(ini, rec, mIni, mRec, claveIni, claveRec, id, cuando, rec.Member(claveRec, quien) != nil && ini.Member(claveIni, quien) == nil)
+	collected.Remove(whoStays(collected, receiveKey, startKey), Output, false)
+	ini.Remove(whoStays(ini, startKey, receiveKey), Output, false)
+	mStart, mRec := ini.Members(startKey), collected.Members(receiveKey)
+	return join(ini, collected, mStart, mRec, startKey, receiveKey, id, when, collected.Member(receiveKey, who) != nil && ini.Member(startKey, who) == nil)
 }
 
-func unir(ini, rec *Doc, mIni, mRec []*Peer, claveIni, claveRec, id string, cuando int64, mandaRec bool) (*Doc, Previous) {
-	manda, entra, mManda, mEntra, kManda := ini, rec, mIni, mRec, claveIni
-	if mandaRec {
-		manda, entra, mManda, mEntra, kManda = rec, ini, mRec, mIni, claveRec
+func join(ini, collected *Doc, mStart, mRec []*Peer, startKey, receiveKey, id string, when int64, sendReceive bool) (*Doc, Previous) {
+	leads, enters, mLeads, mJoins, kLeads := ini, collected, mStart, mRec, startKey
+	if sendReceive {
+		leads, enters, mLeads, mJoins, kLeads = collected, ini, mRec, mStart, receiveKey
 	}
-	ordenManda, ordenEntra := claves(mManda), claves(mEntra)
-	lado := claves(mRec)
-	nombresManda, nombresEntra := manda.Names(ordenManda[0]), entra.Names(ordenEntra[0])
+	orderLeading, orderJoining := keys(mLeads), keys(mJoins)
+	side := keys(mRec)
+	namesLeading, namesJoining := leads.Names(orderLeading[0]), enters.Names(orderJoining[0])
 
 	// Un equipo reinstalado tiene otra clave, pero es el mismo en Tailscale: sustituye
 	// al anterior con su nombre y su sitio (R-15). El que habla ahora es el bueno.
-	sustituye := map[string]string{} // vieja → nueva
-	viejas := func(vivo string, d *Doc, propios []string, others *Doc) {
-		n := d.Peers[vivo].Card.V.PeerNode
-		for _, k := range propios {
-			if e := others.Peers[k]; n != "" && k != vivo && k != claveIni && k != claveRec && e.Card.V.PeerNode == n {
-				sustituye[k] = vivo
+	replaces := map[string]string{} // vieja → nueva
+	oldOnes := func(alive string, d *Doc, ownFiles []string, others *Doc) {
+		n := d.Peers[alive].Card.V.PeerNode
+		for _, k := range ownFiles {
+			if e := others.Peers[k]; n != "" && k != alive && k != startKey && k != receiveKey && e.Card.V.PeerNode == n {
+				replaces[k] = alive
 			}
 		}
 	}
-	viejas(claveIni, ini, claves(mRec), rec)
-	viejas(claveRec, rec, claves(mIni), ini)
-	viejas(claveIni, ini, claves(mIni), ini)
-	viejas(claveRec, rec, claves(mRec), rec)
+	oldOnes(startKey, ini, keys(mRec), collected)
+	oldOnes(receiveKey, collected, keys(mStart), ini)
+	oldOnes(startKey, ini, keys(mStart), ini)
+	oldOnes(receiveKey, collected, keys(mRec), collected)
 
-	d := manda.Clone()
-	d.Merge(entra)
+	d := leads.Clone()
+	d.Merge(enters)
 
 	// Lo que se confirma cuenta como cambio nuevo donde lo del otro lado habría ganado.
-	quedar(&d.Order, manda.Order, entra.Order, kManda)
-	quedar(&d.Mode, manda.Mode, entra.Mode, kManda)
-	quedar(&d.Pause, manda.Pause, entra.Pause, kManda)
-	quedar(&d.ConfirmedAt, manda.ConfirmedAt, entra.ConfirmedAt, kManda)
-	d.sinConfirmar(ordenEntra, kManda)
-	for k, v := range manda.Settings {
+	remainAs(&d.Order, leads.Order, enters.Order, kLeads)
+	remainAs(&d.Mode, leads.Mode, enters.Mode, kLeads)
+	remainAs(&d.Pause, leads.Pause, enters.Pause, kLeads)
+	remainAs(&d.ConfirmedAt, leads.ConfirmedAt, enters.ConfirmedAt, kLeads)
+	d.unconfirmed(orderJoining, kLeads)
+	for k, v := range leads.Settings {
 		x := d.Settings[k]
-		quedar(&x, v, entra.Settings[k], kManda)
+		remainAs(&x, v, enters.Settings[k], kLeads)
 		d.Settings[k] = x
 	}
-	unirColores(d, manda, entra, kManda)
+	joinColours(d, leads, enters, kLeads)
 	// Uno que estuvo antes pudo dejar su sitio en el orden: si vuelve, va detrás.
 	if o := slices.DeleteFunc(slices.Clone(d.Order.V), func(k string) bool {
-		return slices.Contains(ordenEntra, k) && !slices.Contains(ordenManda, k)
+		return slices.Contains(orderJoining, k) && !slices.Contains(orderLeading, k)
 	}); len(o) != len(d.Order.V) {
-		d.Order.poner(o, kManda)
+		d.Order.putInto(o, kLeads)
 	}
 
 	// Los dos que se vinculan están, aunque antes los echaran. Los demás, no: si uno de
 	// los lados desvinculó a alguien del otro, la baja gana (R-17).
-	revive := map[string]bool{}
-	for _, k := range []string{claveIni, claveRec} {
+	revives := map[string]bool{}
+	for _, k := range []string{startKey, receiveKey} {
 		if e := d.Peers[k]; !e.Is() {
 			e.Joined, e.Reason, e.Delete = e.Removal+1, "", false
-			revive[k] = true
+			revives[k] = true
 		}
 	}
 	for _, u := range slices.Collect(maps.Values(d.Unions)) {
-		if u.Undone || !revive[u.De] && !revive[u.A] {
+		if u.Undone || !revives[u.De] && !revives[u.A] {
 			continue
 		}
 		// Solo las uniones del lado en el que el equipo seguía vivo: las de donde lo
 		// echaron se quedan atrás.
-		propia := func(l *Doc, ks []string) bool {
+		ownOne := func(l *Doc, ks []string) bool {
 			v := l.Unions[u.key()]
 			return v != nil && !v.Undone && slices.Contains(ks, u.De) && slices.Contains(ks, u.A) &&
 				l.Peers[u.De].Joined == u.JoinFrom && l.Peers[u.A].Joined == u.JoinTo
 		}
-		if !propia(manda, ordenManda) && !propia(entra, ordenEntra) {
+		if !ownOne(leads, orderLeading) && !ownOne(enters, orderJoining) {
 			continue
 		}
 		c := *u
@@ -162,69 +162,69 @@ func unir(ini, rec *Doc, mIni, mRec []*Peer, claveIni, claveRec, id string, cuan
 		d.Unions[c.key()] = &c
 	}
 
-	turno := int64(0)
-	for _, k := range ordenManda {
-		turno = max(turno, d.Peers[k].TurnOf)
+	turn := int64(0)
+	for _, k := range orderLeading {
+		turn = max(turn, d.Peers[k].TurnOf)
 	}
-	for _, k := range ordenEntra {
-		if !slices.Contains(ordenManda, k) {
-			turno = max(turno, d.Peers[k].TurnOf) + 1 // sube siempre: al juntar copias gana el mayor
-			d.Peers[k].TurnOf = turno
+	for _, k := range orderJoining {
+		if !slices.Contains(orderLeading, k) {
+			turn = max(turn, d.Peers[k].TurnOf) + 1 // sube siempre: al juntar copias gana el mayor
+			d.Peers[k].TurnOf = turn
 		}
 	}
 
-	u := &Union{ID: id, De: claveIni, A: claveRec, JoinFrom: d.Peers[claveIni].Joined, JoinTo: d.Peers[claveRec].Joined,
-		Joining: ordenEntra, Side: lado, When: cuando}
+	u := &Union{ID: id, De: startKey, A: receiveKey, JoinFrom: d.Peers[startKey].Joined, JoinTo: d.Peers[receiveKey].Joined,
+		Joining: orderJoining, Side: side, When: when}
 	d.Unions[u.key()] = u
 
 	// El que entra con un nombre ya usado lleva un número.
-	p := Previous{SettingsOf: nombresManda[kManda], Changes: map[string]string{}}
+	p := Previous{SettingsOf: namesLeading[kLeads], Changes: map[string]string{}}
 	used := map[string]bool{}
-	for _, k := range ordenManda {
-		if sustituye[k] == "" {
-			used[strings.ToLower(nombresManda[k])] = true
+	for _, k := range orderLeading {
+		if replaces[k] == "" {
+			used[strings.ToLower(namesLeading[k])] = true
 		}
 	}
-	for vieja, nueva := range sustituye {
-		v := d.Peers[vieja]
-		nombre := nombresManda[vieja]
-		if nombre == "" {
-			nombre = nombresEntra[vieja]
+	for oldOne, newer := range replaces {
+		v := d.Peers[oldOne]
+		name := namesLeading[oldOne]
+		if name == "" {
+			name = namesJoining[oldOne]
 		}
-		d.Peers[nueva].Name.poner(nombre, kManda)
-		d.Peers[nueva].TurnOf = v.TurnOf
-		used[strings.ToLower(nombre)] = true
-		if i := slices.Index(d.Order.V, vieja); i >= 0 {
-			o := slices.DeleteFunc(slices.Clone(d.Order.V), func(k string) bool { return k == nueva })
-			o[slices.Index(o, vieja)] = nueva
-			d.Order.poner(o, kManda)
+		d.Peers[newer].Name.putInto(name, kLeads)
+		d.Peers[newer].TurnOf = v.TurnOf
+		used[strings.ToLower(name)] = true
+		if i := slices.Index(d.Order.V, oldOne); i >= 0 {
+			o := slices.DeleteFunc(slices.Clone(d.Order.V), func(k string) bool { return k == newer })
+			o[slices.Index(o, oldOne)] = newer
+			d.Order.putInto(o, kLeads)
 		}
-		d.Remove(vieja, Reinstalled, false)
+		d.Remove(oldOne, Reinstalled, false)
 	}
-	for _, k := range ordenEntra {
-		if slices.Contains(ordenManda, k) || sustituye[k] != "" || esValor(sustituye, k) {
+	for _, k := range orderJoining {
+		if slices.Contains(orderLeading, k) || replaces[k] != "" || isValue(replaces, k) {
 			continue
 		}
-		n := libre(nombresEntra[k], used)
+		n := freePort(namesJoining[k], used)
 		if n != d.Peers[k].Name.V {
-			if n != nombresEntra[k] {
-				p.Changes[nombresEntra[k]] = n
+			if n != namesJoining[k] {
+				p.Changes[namesJoining[k]] = n
 			}
-			d.Peers[k].Name.poner(n, kManda)
+			d.Peers[k].Name.putInto(n, kLeads)
 		}
 		used[strings.ToLower(n)] = true
 	}
 
-	nombres := d.Names(claveIni)
-	for _, e := range d.Members(claveIni) {
-		p.Peers, p.claves = append(p.Peers, nombres[e.Key]), append(p.claves, e.Key)
-		if slices.Contains(ordenEntra, e.Key) {
-			p.Joining = append(p.Joining, nombres[e.Key])
+	names := d.Names(startKey)
+	for _, e := range d.Members(startKey) {
+		p.Peers, p.keys = append(p.Peers, names[e.Key]), append(p.keys, e.Key)
+		if slices.Contains(orderJoining, e.Key) {
+			p.Joining = append(p.Joining, names[e.Key])
 		}
 	}
-	for i, ks := range [][]string{ordenManda, ordenEntra} {
+	for i, ks := range [][]string{orderLeading, orderJoining} {
 		for _, k := range ks {
-			if n := []map[string]string{nombresManda, nombresEntra}[i][k]; nombres[k] == "" && sustituye[k] == "" && !slices.Contains(p.Away, n) {
+			if n := []map[string]string{namesLeading, namesJoining}[i][k]; names[k] == "" && replaces[k] == "" && !slices.Contains(p.Away, n) {
 				p.Away = append(p.Away, n)
 			}
 		}
@@ -232,14 +232,14 @@ func unir(ini, rec *Doc, mIni, mRec []*Peer, claveIni, claveRec, id string, cuan
 	return d, p
 }
 
-func quienSiga(d *Doc, yo, key string) string {
+func whoStays(d *Doc, yo, key string) string {
 	if d.Member(yo, key) != nil {
 		return key
 	}
 	return ""
 }
 
-func esValor(m map[string]string, v string) bool {
+func isValue(m map[string]string, v string) bool {
 	for _, x := range m {
 		if x == v {
 			return true
@@ -248,7 +248,7 @@ func esValor(m map[string]string, v string) bool {
 	return false
 }
 
-func claves(es []*Peer) []string {
+func keys(es []*Peer) []string {
 	r := make([]string, len(es))
 	for i, e := range es {
 		r[i] = e.Key
@@ -258,9 +258,9 @@ func claves(es []*Peer) []string {
 
 // quedar deja el valor del que manda. Solo sube su contador si el del otro lado le
 // habría ganado: así no pisa un cambio hecho a la vez en su propio grupo.
-func quedar[T any](d *Datum[T], manda, entra Datum[T], de string) {
-	*d = manda
-	if entra.M.gana(manda.M) || entra.M == manda.M && texto(entra.V) != texto(manda.V) {
-		d.M = Mark{entra.M.N + 1, de}
+func remainAs[T any](d *Datum[T], leads, enters Datum[T], de string) {
+	*d = leads
+	if enters.M.wins(leads.M) || enters.M == leads.M && text(enters.V) != text(leads.V) {
+		d.M = Mark{enters.M.N + 1, de}
 	}
 }

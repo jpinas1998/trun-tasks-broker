@@ -1,4 +1,4 @@
-package red
+package network
 
 import (
 	"context"
@@ -13,12 +13,12 @@ import (
 const ms = time.Millisecond
 
 func TestElegir(t *testing.T) {
-	p := pendiente
-	casos := []struct {
+	p := pending
+	cases := []struct {
 		what  string
 		is    []Attempt
 		now   time.Duration
-		cual  int
+		which int
 		until time.Duration
 	}{
 		{"la wifi validada gana aunque Tailscale llegara antes", []Attempt{{Tailscale, 5 * ms, 9 * ms, false}, {Wifi, 80 * ms, 90 * ms, false}}, 90 * ms, 1, 0},
@@ -31,14 +31,14 @@ func TestElegir(t *testing.T) {
 		{"la wifi falla y Tailscale va lenta", []Attempt{{Tailscale, p, p, false}, {Wifi, p, p, true}}, time.Second, WaitUntil, 0},
 		{"nada", []Attempt{{Tailscale, p, p, true}, {Wifi, p, p, true}}, time.Second, None, 0},
 	}
-	for _, c := range casos {
-		if cual, until := Choose(c.is, c.now); cual != c.cual || until != c.until {
-			t.Errorf("%s: %d hasta %s, esperado %d hasta %s", c.what, cual, until, c.cual, c.until)
+	for _, c := range cases {
+		if which, until := Choose(c.is, c.now); which != c.which || until != c.until {
+			t.Errorf("%s: %d hasta %s, esperado %d hasta %s", c.what, which, until, c.which, c.until)
 		}
 	}
 }
 
-func escucha(t *testing.T, dir string) string {
+func listener(t *testing.T, dir string) string {
 	t.Helper()
 	l, err := net.Listen("tcp", dir)
 	if err != nil {
@@ -59,28 +59,28 @@ func escucha(t *testing.T, dir string) string {
 
 // CA-3: se va por la wifi; si deja de responder, por Tailscale; y vuelve.
 func TestMarcar(t *testing.T) {
-	propias([]string{"127.0.0.1"})
-	defer propias(nil)
-	ts, wifi := escucha(t, "127.0.0.1:0"), escucha(t, "[::1]:0")
-	bien := func(_ context.Context, c net.Conn) (net.Conn, error) { return c, nil }
-	c, r, err := MarkIt(context.Background(), []string{ts, wifi}, bien)
+	ownOnes([]string{"127.0.0.1"})
+	defer ownOnes(nil)
+	ts, wifi := listener(t, "127.0.0.1:0"), listener(t, "[::1]:0")
+	fine := func(_ context.Context, c net.Conn) (net.Conn, error) { return c, nil }
+	c, r, err := MarkIt(context.Background(), []string{ts, wifi}, fine)
 	if err != nil || r != Wifi {
 		t.Fatalf("%s %v", r, err)
 	}
 	c.Close()
-	c, r, err = MarkIt(context.Background(), []string{ts, "[::1]:1"}, bien)
+	c, r, err = MarkIt(context.Background(), []string{ts, "[::1]:1"}, fine)
 	if err != nil || r != Tailscale {
 		t.Fatalf("%s %v", r, err)
 	}
 	c.Close()
 	// Una wifi que se despierta tarde gana igual a un Tailscale que ya contesta.
-	tarda := func(_ context.Context, c net.Conn) (net.Conn, error) {
+	takes := func(_ context.Context, c net.Conn) (net.Conn, error) {
 		if c.RemoteAddr().String() == wifi {
 			time.Sleep(200 * time.Millisecond)
 		}
 		return c, nil
 	}
-	if c, r, err = MarkIt(context.Background(), []string{ts, wifi}, tarda); err != nil || r != Wifi {
+	if c, r, err = MarkIt(context.Background(), []string{ts, wifi}, takes); err != nil || r != Wifi {
 		t.Fatalf("%s %v", r, err)
 	}
 	c.Close()
@@ -101,7 +101,7 @@ func TestMarcar(t *testing.T) {
 
 // CA-12: el mismo rango con otro router no es la misma wifi, y si no se sabe no se dice.
 func TestMismaRed(t *testing.T) {
-	a := Local{Ranges: []string{"192.168.1.0/24"}, Router: normalizarMAC("0:1a:2:3:4:5")}
+	a := Local{Ranges: []string{"192.168.1.0/24"}, Router: normalizeMAC("0:1a:2:3:4:5")}
 	for _, c := range []struct {
 		b  Local
 		si bool
@@ -121,26 +121,26 @@ func TestMismaRed(t *testing.T) {
 }
 
 func TestInterfaces(t *testing.T) {
-	for n, fuera := range map[string]bool{"docker0": true, "br-12ab": true, "veth9f1": true, "utun4": true, "tailscale0": true, "en0": false,
+	for n, away := range map[string]bool{"docker0": true, "br-12ab": true, "veth9f1": true, "utun4": true, "tailscale0": true, "en0": false,
 		"wlp2s0": false, "enp3s0": false, "bridge100": true, "apple": false, "lo0": true} {
-		if deOtroUso(n) != fuera {
-			t.Errorf("%s: %v", n, !fuera)
+		if ofOtherUse(n) != away {
+			t.Errorf("%s: %v", n, !away)
 		}
 	}
 }
 
-func falso(t *testing.T, estado, quien string) {
+func fake(t *testing.T, state, who string) {
 	d := t.TempDir()
-	os.WriteFile(filepath.Join(d, "s"), []byte(estado), 0o600)
-	os.WriteFile(filepath.Join(d, "w"), []byte(quien), 0o600)
+	os.WriteFile(filepath.Join(d, "s"), []byte(state), 0o600)
+	os.WriteFile(filepath.Join(d, "w"), []byte(who), 0o600)
 	p := filepath.Join(d, "tailscale")
 	os.WriteFile(p, []byte("#!/bin/sh\ncase $1 in status) cat "+d+"/s;; whois) cat "+d+"/w;; esac\n"), 0o755)
 	t.Setenv(envTailscale, p)
-	t.Cleanup(func() { propias(nil) })
+	t.Cleanup(func() { ownOnes(nil) })
 }
 
 func TestMiCuenta(t *testing.T) {
-	falso(t, `{"BackendState":"Running","Self":{"ID":"yo","DNSName":"mac.x.ts.net.","OS":"macOS","UserID":1,"TailscaleIPs":["100.1.1.1"]},"Peer":{
+	fake(t, `{"BackendState":"Running","Self":{"ID":"yo","DNSName":"mac.x.ts.net.","OS":"macOS","UserID":1,"TailscaleIPs":["100.1.1.1"]},"Peer":{
 		"a":{"ID":"a","DNSName":"mesa.x.ts.net.","OS":"linux","UserID":1,"TailscaleIPs":["100.1.1.2"],"Online":true},
 		"b":{"ID":"b","DNSName":"otro.x.ts.net.","OS":"linux","UserID":2,"TailscaleIPs":["100.1.1.3"]},
 		"c":{"ID":"c","DNSName":"servidor.x.ts.net.","OS":"linux","UserID":1,"Tags":["tag:srv"],"TailscaleIPs":["100.1.1.4"]},
@@ -153,10 +153,10 @@ func TestMiCuenta(t *testing.T) {
 	if n, err := Who(context.Background(), "100.1.1.2:9"); err != nil || n.ID != "a" || n.Name != "mesa" {
 		t.Errorf("%+v %v", n, err)
 	}
-	for estado, missing := range map[string]string{"NeedsLogin": NeedsLogin, "NeedsMachineAuth": NeedsApproval, "Stopped": NeedsStart} {
-		falso(t, `{"BackendState":"`+estado+`"}`, ``)
+	for state, missing := range map[string]string{"NeedsLogin": NeedsLogin, "NeedsMachineAuth": NeedsApproval, "Stopped": NeedsStart} {
+		fake(t, `{"BackendState":"`+state+`"}`, ``)
 		if c := MyAccount(context.Background()); c.Missing != missing {
-			t.Errorf("%s: %+v", estado, c)
+			t.Errorf("%s: %+v", state, c)
 		}
 	}
 	t.Setenv(envTailscale, "/no/existe")
@@ -171,7 +171,7 @@ func TestQuienRechaza(t *testing.T) {
 		`{"Node":{"StableID":"a","User":2},"UserProfile":{"ID":2}}`,
 		`{"Node":{"StableID":"a","Tags":["tag:x"]},"UserProfile":{"ID":1}}`,
 		`{"Node":{"StableID":"a"},"UserProfile":{}}`, `no es json`} {
-		falso(t, yo, w)
+		fake(t, yo, w)
 		if n, err := Who(context.Background(), "100.1.1.2:9"); err == nil {
 			t.Errorf("%s → %+v", w, n)
 		}

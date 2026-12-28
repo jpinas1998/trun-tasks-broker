@@ -20,106 +20,106 @@ import (
 
 // Colores del diseño, en los 256 del terminal. Sin color si se pide (NO_COLOR).
 const (
-	tenue    = "38;5;245"
-	apagadoC = "38;5;240"
-	negrita  = "1"
-	rojo     = "38;5;203"
-	verde    = "38;5;78"
-	ambar    = "38;5;214"
+	dim   = "38;5;245"
+	offC  = "38;5;240"
+	bold  = "1"
+	red   = "38;5;203"
+	green = "38;5;78"
+	amber = "38;5;214"
 )
 
 func color(c, s string) string {
-	if os.Getenv("NO_COLOR") != "" || !proceso.IsTTY(os.Stdout) {
+	if os.Getenv("NO_COLOR") != "" || !process.IsTTY(os.Stdout) {
 		return s
 	}
 	return "\x1b[" + c + "m" + s + "\x1b[0m"
 }
 
 // tecla que entiende la consola.
-type tecla int
+type keyCode int
 
 const (
-	otra tecla = iota
-	arriba
-	abajo
-	izquierda
-	derecha
-	espacio
+	relaunched keyCode = iota
+	upKey
+	downKey
+	leftKey
+	rightKey
+	space
 	intro
-	salir
+	leave
 )
 
 // teclado lee teclas sueltas. Se cierra al devolver el terminal a como estaba.
-type teclado struct {
+type keyboard struct {
 	fd     int
 	before *term.State
 	ch     chan byte
 }
 
-func abrirTeclado() (*teclado, error) {
-	t := &teclado{fd: int(os.Stdin.Fd()), ch: lector()}
+func openKeyboard() (*keyboard, error) {
+	t := &keyboard{fd: int(os.Stdin.Fd()), ch: reader()}
 	var err error
 	t.before, err = term.MakeRaw(t.fd)
 	fmt.Print("\x1b[?25l")
 	return t, err
 }
 
-func (t *teclado) cerrar() {
+func (t *keyboard) shut() {
 	fmt.Print("\x1b[?25h")
 	_ = term.Restore(t.fd, t.before)
 }
 
-var entrada chan byte
+var input chan byte
 
 // lector: uno solo para todo el proceso, o el que quedara a medias se comería la
 // siguiente tecla.
-func lector() chan byte {
-	if entrada == nil {
-		entrada = make(chan byte, 64)
+func reader() chan byte {
+	if input == nil {
+		input = make(chan byte, 64)
 		go func() {
 			b := make([]byte, 64)
 			for {
 				n, err := os.Stdin.Read(b)
 				for _, c := range b[:n] {
-					entrada <- c
+					input <- c
 				}
 				if err != nil {
-					close(entrada)
+					close(input)
 					return
 				}
 			}
 		}()
 	}
-	return entrada
+	return input
 }
 
 // leer espera una tecla, como mucho max (0 = sin límite; entonces devuelve otra).
-func (t *teclado) leer(max time.Duration) (k tecla, letra byte) {
-	var plazo <-chan time.Time
+func (t *keyboard) read(max time.Duration) (k keyCode, letter byte) {
+	var deadline <-chan time.Time
 	if max > 0 {
-		plazo = time.After(max)
+		deadline = time.After(max)
 	}
 	var c byte
 	var ok bool
 	select {
 	case c, ok = <-t.ch:
-	case <-plazo:
-		return otra, 0
+	case <-deadline:
+		return relaunched, 0
 	}
 	if !ok {
-		return salir, 0
+		return leave, 0
 	}
 	switch c {
 	case 3, 4, 'q':
-		return salir, c
+		return leave, c
 	case '\r', '\n':
 		return intro, 0
 	case ' ':
-		return espacio, 0
+		return space, 0
 	case 'k':
-		return arriba, c
+		return upKey, c
 	case 'j':
-		return abajo, c
+		return downKey, c
 	case 27:
 		var s []byte
 		for len(s) < 2 {
@@ -127,42 +127,42 @@ func (t *teclado) leer(max time.Duration) (k tecla, letra byte) {
 			case x := <-t.ch:
 				s = append(s, x)
 			case <-time.After(50 * time.Millisecond):
-				return salir, 0 // Esc suelto
+				return leave, 0 // Esc suelto
 			}
 		}
 		switch s[1] {
 		case 'A':
-			return arriba, 0
+			return upKey, 0
 		case 'B':
-			return abajo, 0
+			return downKey, 0
 		case 'C':
-			return derecha, 0
+			return rightKey, 0
 		case 'D':
-			return izquierda, 0
+			return leftKey, 0
 		}
-		return otra, 0
+		return relaunched, 0
 	}
-	return otra, c
+	return relaunched, c
 }
 
 // lienzo repinta un bloque de líneas en el mismo sitio.
-type lienzo struct{ n int }
+type canvas struct{ n int }
 
-func (l *lienzo) pintar(s string) {
+func (l *canvas) paint(s string) {
 	s = strings.TrimSuffix(s, "\n")
 	if l.n > 0 {
 		fmt.Printf("\x1b[%dA", l.n)
 	}
-	w := ancho()
+	w := width()
 	ls := strings.Split(s, "\n")
 	for _, x := range ls {
-		fmt.Print("\r\x1b[K" + cortarVisible(x, w-1) + "\r\n")
+		fmt.Print("\r\x1b[K" + cutVisible(x, w-1) + "\r\n")
 	}
 	fmt.Print("\x1b[J")
 	l.n = len(ls)
 }
 
-func (l *lienzo) borrar() {
+func (l *canvas) erase() {
 	if l.n > 0 {
 		fmt.Printf("\x1b[%dA\r\x1b[J", l.n)
 	}
@@ -171,15 +171,15 @@ func (l *lienzo) borrar() {
 
 // cortarVisible recorta sin contar los colores: una línea que da la vuelta estropearía
 // el repintado.
-func cortarVisible(s string, max int) string {
+func cutVisible(s string, max int) string {
 	var b strings.Builder
-	n, dentro := 0, false
+	n, inside := 0, false
 	for _, r := range s {
 		switch {
-		case dentro:
-			dentro = r != 'm'
+		case inside:
+			inside = r != 'm'
 		case r == 27:
-			dentro = true
+			inside = true
 		case n >= max:
 			continue
 		default:
@@ -191,96 +191,96 @@ func cortarVisible(s string, max int) string {
 }
 
 // menuCorto es `trun` a secas (0002, R-25).
-func menuCorto() int {
-	if !cliente.Person() {
-		fmt.Print(ayuda)
-		return cliente.ExitUsage
+func shortMenu() int {
+	if !client.Person() {
+		fmt.Print(helpText)
+		return client.ExitUsage
 	}
-	contestarAvisos()
+	answerNotices()
 	sel := 0
 	for {
-		opciones := []string{"Ver en vivo", "Vincular equipos", "Cambiar el orden", "Pausar", "Abrir el panel", "Salir"}
-		t, err := abrirTeclado()
+		options := []string{"Ver en vivo", "Vincular equipos", "Cambiar el orden", "Pausar", "Abrir el panel", "Salir"}
+		t, err := openKeyboard()
 		if err != nil {
-			return fallo(err)
+			return failure(err)
 		}
-		var l lienzo
+		var l canvas
 		chosen := -1
 		for chosen < 0 {
-			e, err := foto()
+			e, err := snapshot()
 			if err != nil {
-				l.borrar()
-				t.cerrar()
-				return fallo(err)
+				l.erase()
+				t.shut()
+				return failure(err)
 			}
-			if opciones[3] = "Pausar"; e.Paused {
-				opciones[3] = "Reanudar"
+			if options[3] = "Pausar"; e.Paused {
+				options[3] = "Reanudar"
 			}
 			var b strings.Builder
-			b.WriteString("\n" + resumenEquipos(e) + "\n")
-			for i, o := range opciones {
+			b.WriteString("\n" + peersDigest(e) + "\n")
+			for i, o := range options {
 				if i == sel {
-					b.WriteString(color(negrita, "› "+o) + "\n")
+					b.WriteString(color(bold, "› "+o) + "\n")
 				} else {
-					b.WriteString(color(tenue, "  "+o) + "\n")
+					b.WriteString(color(dim, "  "+o) + "\n")
 				}
 			}
-			l.pintar(b.String())
-			switch k, _ := t.leer(time.Second); k {
-			case arriba:
-				sel = (sel + len(opciones) - 1) % len(opciones)
-			case abajo:
-				sel = (sel + 1) % len(opciones)
-			case intro, derecha:
+			l.paint(b.String())
+			switch k, _ := t.read(time.Second); k {
+			case upKey:
+				sel = (sel + len(options) - 1) % len(options)
+			case downKey:
+				sel = (sel + 1) % len(options)
+			case intro, rightKey:
 				chosen = sel
-			case salir:
+			case leave:
 				chosen = 5
 			}
 		}
 		if chosen != 3 {
-			l.borrar()
+			l.erase()
 		}
-		t.cerrar()
+		t.shut()
 		switch chosen {
 		case 0:
 			top(nil, false)
 		case 1:
-			if n := vincularEquipos(nil, false); n == cliente.ExitUsage {
+			if n := linkPeers(nil, false); n == client.ExitUsage {
 				return n
 			}
-			pausaTecla()
+			keyPause()
 		case 2:
-			ordenar()
+			sortBy()
 		case 3:
-			e, err := foto()
+			e, err := snapshot()
 			if err == nil {
 				t := "pause"
 				if e.Paused {
 					t = "resume"
 				}
-				_, err = cliente.Ask(daemon.Msg{T: t})
+				_, err = client.Ask(daemon.Msg{T: t})
 			}
 			if err != nil {
-				return fallo(err)
+				return failure(err)
 			}
-			l.borrar()
+			l.erase()
 		case 4:
-			return abrirPanel(nil, false)
+			return openPanel(nil, false)
 		default:
 			return 0
 		}
 	}
 }
 
-func pausaTecla() {
-	fmt.Print(color(tenue, "\nPulsa Intro para volver"))
-	t, err := abrirTeclado()
+func keyPause() {
+	fmt.Print(color(dim, "\nPulsa Intro para volver"))
+	t, err := openKeyboard()
 	if err != nil {
 		return
 	}
-	defer t.cerrar()
+	defer t.shut()
 	for {
-		if k, _ := t.leer(0); k == intro || k == salir || k == espacio {
+		if k, _ := t.read(0); k == intro || k == leave || k == space {
 			fmt.Print("\r\n")
 			return
 		}
@@ -288,42 +288,42 @@ func pausaTecla() {
 }
 
 // resumenEquipos pinta un cuadrado por núcleo, como el panel.
-func resumenEquipos(e *daemon.State) string {
+func peersDigest(e *daemon.State) string {
 	var b strings.Builder
-	n, free, ancho := len(e.Running), 0, 0
+	n, free, width := len(e.Running), 0, 0
 	for _, m := range e.Machines {
 		if m.State == daemon.OnlineState {
 			free += m.Budget - m.InUse
 		}
-		ancho = max(ancho, len([]rune(m.Name)))
+		width = max(width, len([]rune(m.Name)))
 	}
 	what := "Nada en marcha. "
 	if n > 0 {
-		what = texto.Plural(n, "trabajo", "trabajos") + " en marcha. "
+		what = text.Plural(n, "trabajo", "trabajos") + " en marcha. "
 	}
 	remain := "Quedan "
 	if free == 1 {
 		remain = "Queda "
 	}
-	b.WriteString(color(negrita, what) + color(tenue, remain+texto.Plural(free, "núcleo libre", "núcleos libres")+".") + "\n")
+	b.WriteString(color(bold, what) + color(dim, remain+text.Plural(free, "núcleo libre", "núcleos libres")+".") + "\n")
 	if e.Paused {
-		b.WriteString(color(ambar, "La cola está en pausa: no arranca nada nuevo.") + "\n")
+		b.WriteString(color(amber, "La cola está en pausa: no arranca nada nuevo.") + "\n")
 	}
 	if e.Config != "" {
-		b.WriteString(color(ambar, "config.toml tiene un error y siguen los ajustes de antes: "+e.Config) + "\n")
+		b.WriteString(color(amber, "config.toml tiene un error y siguen los ajustes de antes: "+e.Config) + "\n")
 	}
 	b.WriteString("\n")
 	for i, m := range e.Machines {
-		nombre := fmt.Sprintf("%-*s  ", ancho, m.Name)
+		name := fmt.Sprintf("%-*s  ", width, m.Name)
 		if m.State == daemon.Down || m.State == daemon.OtherVersion {
-			b.WriteString(color(apagadoC, fmt.Sprintf("%-3d%s%s", i+1, nombre, textoEstado(m))) + "\n")
+			b.WriteString(color(offC, fmt.Sprintf("%-3d%s%s", i+1, name, stateText(m))) + "\n")
 			continue
 		}
 		used := min(m.InUse, m.Budget)
-		b.WriteString(color(tenue, fmt.Sprintf("%-3d", i+1)) + nombre + strings.Repeat("■ ", used) +
-			color(apagadoC, strings.Repeat("□ ", max(0, m.Budget-used))))
-		if t := textoEstado(m); t != "" {
-			b.WriteString(color(tenue, t))
+		b.WriteString(color(dim, fmt.Sprintf("%-3d", i+1)) + name + strings.Repeat("■ ", used) +
+			color(offC, strings.Repeat("□ ", max(0, m.Budget-used))))
+		if t := stateText(m); t != "" {
+			b.WriteString(color(dim, t))
 		}
 		b.WriteString("\n")
 	}
@@ -331,7 +331,7 @@ func resumenEquipos(e *daemon.State) string {
 }
 
 // textoEstado es lo que hay que saber de un equipo, si hay algo.
-func textoEstado(m daemon.MachineState) string {
+func stateText(m daemon.MachineState) string {
 	switch m.State {
 	case daemon.Down:
 		if m.Since == 0 {
@@ -353,10 +353,10 @@ func textoEstado(m daemon.MachineState) string {
 }
 
 // ordenar cambia de sitio los equipos con las flechas.
-func ordenar() {
-	e, err := foto()
+func sortBy() {
+	e, err := snapshot()
 	if err != nil {
-		fallo(err)
+		failure(err)
 		return
 	}
 	ms := e.Machines
@@ -364,64 +364,64 @@ func ordenar() {
 		fmt.Println("Solo está este equipo. Vincula otro y aquí eliges el orden.")
 		return
 	}
-	t, err := abrirTeclado()
+	t, err := openKeyboard()
 	if err != nil {
 		return
 	}
-	defer t.cerrar()
-	modos := []string{group.InOrder, group.ToFreest}
-	modo := 0
+	defer t.shut()
+	modes := []string{group.InOrder, group.ToFreest}
+	mode := 0
 	if e.Mode == group.ToFreest {
-		modo = 1
+		mode = 1
 	}
-	var l lienzo
-	sel, cogido := 0, false
+	var l canvas
+	sel, caught := 0, false
 	for {
 		var b strings.Builder
-		b.WriteString("\n" + color(negrita, "¿Qué equipo se usa primero?") + "\n")
+		b.WriteString("\n" + color(bold, "¿Qué equipo se usa primero?") + "\n")
 		for i, m := range ms {
 			mark := "  "
 			switch {
-			case i == sel && cogido:
+			case i == sel && caught:
 				mark = "↕ "
 			case i == sel:
 				mark = "› "
 			}
 			x := fmt.Sprintf("%s%d  %s", mark, i+1, m.Name)
 			if i == sel {
-				x = color(negrita, x)
+				x = color(bold, x)
 			}
 			b.WriteString(x + "\n")
 		}
-		b.WriteString("\n" + map[int]string{0: "En este orden: el primero que tenga sitio.", 1: "Al que esté más libre; el orden solo desempata."}[modo] + "\n")
-		b.WriteString(color(tenue, "Espacio coge o suelta un equipo, m cambia el reparto, Intro guarda, Esc lo deja como estaba") + "\n")
-		l.pintar(b.String())
-		k, letra := t.leer(0)
+		b.WriteString("\n" + map[int]string{0: "En este orden: el primero que tenga sitio.", 1: "Al que esté más libre; el orden solo desempata."}[mode] + "\n")
+		b.WriteString(color(dim, "Espacio coge o suelta un equipo, m cambia el reparto, Intro guarda, Esc lo deja como estaba") + "\n")
+		l.paint(b.String())
+		k, letter := t.read(0)
 		switch {
-		case letra == 'm':
-			modo = 1 - modo
-		case k == espacio:
-			cogido = !cogido
-		case k == arriba && sel > 0, k == abajo && sel < len(ms)-1:
+		case letter == 'm':
+			mode = 1 - mode
+		case k == space:
+			caught = !caught
+		case k == upKey && sel > 0, k == downKey && sel < len(ms)-1:
 			d := 1
-			if k == arriba {
+			if k == upKey {
 				d = -1
 			}
-			if cogido {
+			if caught {
 				ms[sel], ms[sel+d] = ms[sel+d], ms[sel]
 			}
 			sel += d
-		case k == salir:
-			l.borrar()
+		case k == leave:
+			l.erase()
 			return
 		case k == intro:
 			var ks []string
 			for _, m := range ms {
 				ks = append(ks, m.Key)
 			}
-			l.borrar()
-			if err := cliente.Action("orden", map[string]any{"equipos": ks, "modo": modos[modo]}, nil); err != nil {
-				fallo(err)
+			l.erase()
+			if err := client.Action("orden", map[string]any{"equipos": ks, "modo": modes[mode]}, nil); err != nil {
+				failure(err)
 			}
 			return
 		}
@@ -429,62 +429,62 @@ func ordenar() {
 }
 
 // contestarAvisos enseña lo que espera a una persona y deja contestarlo (R-10, R-26).
-func contestarAvisos() {
-	e, err := foto()
+func answerNotices() {
+	e, err := snapshot()
 	if err != nil {
 		return
 	}
 	for _, a := range e.Notices {
-		fmt.Println(cliente.NoticeText(a))
-		cerrar := func() error { return cliente.Action("cerrar_aviso", map[string]any{"id": a.ID}, nil) }
+		fmt.Println(client.NoticeText(a))
+		shut := func() error { return client.Action("cerrar_aviso", map[string]any{"id": a.ID}, nil) }
 		var err error
 		switch a.Kind {
-		case vincular.NoticeRequest:
-			fmt.Println(color(tenue, permisos))
-			si, ok := preguntar("¿Lo aceptas?", "s", "n")
+		case link.NoticeRequest:
+			fmt.Println(color(dim, permissions))
+			si, ok := query("¿Lo aceptas?", "s", "n")
 			if !ok {
 				return
 			}
-			err = cliente.Action("responder", map[string]any{"id": a.ID, "si": si == "s"}, nil)
+			err = client.Action("responder", map[string]any{"id": a.ID, "si": si == "s"}, nil)
 			if err == nil && si == "s" {
-				fmt.Println(color(verde, "✓ ") + "Aceptado. Se vincula en un momento.")
+				fmt.Println(color(green, "✓ ") + "Aceptado. Se vincula en un momento.")
 			}
-		case vincular.NoticeLinked:
-			r, ok := preguntar("Intro si has sido tú. Si no, escribe «no» y se deshace.", "", "no")
+		case link.NoticeLinked:
+			r, ok := query("Intro si has sido tú. Si no, escribe «no» y se deshace.", "", "no")
 			if !ok {
 				return
 			}
 			if r == "no" {
-				if err = cliente.Action("deshacer", map[string]any{"id": a.Union}, nil); err == nil {
+				if err = client.Action("deshacer", map[string]any{"id": a.Union}, nil); err == nil {
 					fmt.Println("Deshecho. Nadie podrá vincularse con este equipo hasta que lo hagas tú desde él.")
 				}
 			} else {
-				err = cerrar()
+				err = shut()
 			}
 		default:
-			if _, ok := preguntar("Intro para continuar.", ""); !ok {
+			if _, ok := query("Intro para continuar.", ""); !ok {
 				return
 			}
-			err = cerrar()
+			err = shut()
 		}
 		if err != nil {
-			fallo(err)
+			failure(err)
 		}
 		fmt.Println()
 	}
 }
 
-const permisos = "Los equipos vinculados pueden ejecutar trabajos y copiarse el código unos de otros."
+const permissions = "Los equipos vinculados pueden ejecutar trabajos y copiarse el código unos de otros."
 
 // preguntar repite hasta tener una de las respuestas. ok es falso si se cancela.
-func preguntar(what string, validas ...string) (string, bool) {
+func query(what string, validOnes ...string) (string, bool) {
 	for {
 		fmt.Print(what)
-		if len(validas) > 1 && validas[0] != "" {
-			fmt.Print(" [" + strings.Join(validas, "/") + "]")
+		if len(validOnes) > 1 && validOnes[0] != "" {
+			fmt.Print(" [" + strings.Join(validOnes, "/") + "]")
 		}
 		fmt.Print(" ")
-		r, err := linea()
+		r, err := line()
 		if err != nil {
 			fmt.Println()
 			return "", false
@@ -493,7 +493,7 @@ func preguntar(what string, validas ...string) (string, bool) {
 		if r == "sí" || r == "si" {
 			r = "s"
 		}
-		for _, v := range validas {
+		for _, v := range validOnes {
 			if r == v {
 				return r, true
 			}
@@ -502,9 +502,9 @@ func preguntar(what string, validas ...string) (string, bool) {
 }
 
 // linea lee una línea del mismo lector que las teclas.
-func linea() (string, error) {
+func line() (string, error) {
 	var b []byte
-	for c := range lector() {
+	for c := range reader() {
 		if c == '\n' {
 			return string(b), nil
 		}

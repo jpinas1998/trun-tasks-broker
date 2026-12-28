@@ -1,6 +1,6 @@
 // Package cliente es el comando `trun`: pide turno a trund, ejecuta el trabajo
 // y devuelve su salida y su exit code sin alterarlos (4.1).
-package cliente
+package client
 
 import (
 	"fmt"
@@ -37,15 +37,15 @@ import (
 )
 
 const (
-	ExitTimeout     = 124
-	ExitRetry       = 75
-	ExitCut         = 76
-	ExitNotFound    = 127
-	ExitUsage       = 2
-	salidaCancelado = 128 + int(syscall.SIGTERM)
+	ExitTimeout   = 124
+	ExitRetry     = 75
+	ExitCut       = 76
+	ExitNotFound  = 127
+	ExitUsage     = 2
+	exitCancelled = 128 + int(syscall.SIGTERM)
 
-	envTrabajo = "TRUN_JOB"
-	envNucleos = "TRUN_CORES"
+	envJob   = "TRUN_JOB"
+	envCores = "TRUN_CORES"
 )
 
 type Options struct {
@@ -62,134 +62,134 @@ type Options struct {
 	CommandLine bool // `trun -- x`: no buscar una tarea con ese nombre
 }
 
-type ejecucion struct {
-	o        Options
-	s        *Output
-	cfg      config.Global
-	proy     *config.Project
-	cwd      string
-	vars     []string // VAR=valor delante del comando
-	argv     []string
-	original string
-	otra     historial.Relaunch // para lanzarlo otra vez desde el panel
-	clase    perfil.Class
-	requiere []string
-	censor   *texto.Censor
-	senales  chan os.Signal
-	terminal proceso.Terminal
-	agente   bool
-	teclas   teclado
+type execution struct {
+	o          Options
+	s          *Output
+	cfg        config.Global
+	projConfig *config.Project
+	cwd        string
+	vars       []string // VAR=valor delante del comando
+	argv       []string
+	original   string
+	relaunched history.Relaunch // para lanzarlo otra vez desde el panel
+	class      profile.Class
+	requires   []string
+	censor     *text.Censor
+	signalsOf  chan os.Signal
+	terminal   process.Terminal
+	agent      bool
+	keystrokes keyboard
 
 	// Para poder correr en otro equipo (salir.go)
-	repo        repo.Repo
-	raiz        string
-	origen      copia.Origin
-	nombreTarea string
-	repite      bool // se puede lanzar dos veces: un test, un build, o un script que lo dice (R-25)
-	others      int  // cuántos equipos más hay
-	ped         daemon.Request
-	quieto      quieto
-	callada     bool // la entrada es una tubería que aún no ha dicho nada
-	deps        []perfil.Dependency
-	salidas     []string // relativas a la raíz
-	conocidas   bool     // las salidas las sabe trun; no las declara el proyecto
-	informes    []string
-	aCiegas     bool              // sale sin saber qué ficheros deja: se cuentan todos
-	alias       map[string]string // otras formas de nombrar el proyecto en el comando
+	repo     repo.Repo
+	root     string
+	origin   mirror.Origin
+	taskName string
+	repeats  bool // se puede lanzar dos veces: un test, un build, o un script que lo dice (R-25)
+	others   int  // cuántos equipos más hay
+	ped      daemon.Request
+	staying  staying
+	quiet    bool // la entrada es una tubería que aún no ha dicho nada
+	deps     []profile.Dependency
+	outputs  []string // relativas a la raíz
+	known    bool     // las salidas las sabe trun; no las declara el proyecto
+	reports  []string
+	blindly  bool              // sale sin saber qué ficheros deja: se cuentan todos
+	alias    map[string]string // otras formas de nombrar el proyecto en el comando
 
 	// Lo que va pasando (vueltas.go)
-	id        int
-	sinTrund  error
-	perdido   bool // se perdió trund
-	esperado  time.Duration
-	cortes    int
-	noAqui    bool    // aquí no se podría repetir: falta algo
-	previa    *pasada // la de otro equipo que se está comprobando aquí
-	pendiente *pasada // la última que no pudo correr, por si no hay otra
-	relanzado string
-	repetido  string
-	vuelta    string // por qué corrió aquí si debía salir
-	notas     []string
-	recorrido []historial.Stage
+	id             int
+	noTrund        error
+	lost           bool // se perdió trund
+	waited         time.Duration
+	cuttings       int
+	notHere        bool   // aquí no se podría repetir: falta algo
+	earlier        *round // la de otro equipo que se está comprobando aquí
+	pending        *round // la última que no pudo correr, por si no hay otra
+	relaunchedFrom string
+	repeatedFrom   string
+	fallback       string // por qué corrió aquí si debía salir
+	remarks        []string
+	journey        []history.Stage
 }
 
 // Ejecutar lanza un comando o una tarea y devuelve el exit code.
 func Execute(o Options, args []string) int {
-	e := &ejecucion{o: o, s: NewOutput(o.JSON, o.Quiet), agente: strings.HasPrefix(origen(), "agente"), terminal: proceso.MyTerminal()}
+	e := &execution{o: o, s: NewOutput(o.JSON, o.Quiet), agent: strings.HasPrefix(origin(), "agente"), terminal: process.MyTerminal()}
 	e.cwd, _ = os.Getwd()
 	var err error
 	if e.cfg, err = config.Load(); err != nil {
 		e.s.Notice("CONFIG_INVALID", err.Error())
 	}
-	if e.proy, err = config.LoadProject(e.cwd); err != nil {
+	if e.projConfig, err = config.LoadProject(e.cwd); err != nil {
 		e.s.Notice("CONFIG_INVALID", err.Error())
 	}
 	e.original = shell.Join(args)
-	e.otra = historial.Relaunch{Args: append(o.args(), args...), Cwd: e.cwd}
-	e.vars, e.argv = perfil.Assignments(args)
+	e.relaunched = history.Relaunch{Args: append(o.args(), args...), Cwd: e.cwd}
+	e.vars, e.argv = profile.Assignments(args)
 	if len(e.argv) == 0 {
 		fmt.Fprintln(os.Stderr, "trun: falta el comando")
 		return ExitUsage
 	}
-	reglas := perfil.Rules(e.cfg, e.proy)
-	if e.proy != nil {
-		e.requiere = e.proy.Project.Requires
-		if t, ok := e.proy.Tasks[e.argv[0]]; ok && !o.CommandLine {
-			if cod := e.tarea(t, reglas); cod != 0 {
-				return cod
+	rules := profile.Rules(e.cfg, e.projConfig)
+	if e.projConfig != nil {
+		e.requires = e.projConfig.Project.Requires
+		if t, ok := e.projConfig.Tasks[e.argv[0]]; ok && !o.CommandLine {
+			if code := e.task(t, rules); code != 0 {
+				return code
 			}
 		}
 	}
-	if e.clase.Name == "" {
-		e.clase = perfil.Classify(reglas, e.argv, e.cwd)
+	if e.class.Name == "" {
+		e.class = profile.Classify(rules, e.argv, e.cwd)
 	}
-	e.requiere = append(slices.Clone(e.requiere), e.clase.Requires...)
-	e.censor = texto.NewCensor(append(os.Environ(), e.vars...))
+	e.requires = append(slices.Clone(e.requires), e.class.Requires...)
+	e.censor = text.NewCensor(append(os.Environ(), e.vars...))
 	if e.censor.Redact(e.original) != e.original {
-		e.otra.Args, e.otra.Secret = nil, true
+		e.relaunched.Args, e.relaunched.Secret = nil, true
 	}
-	e.situar()
+	e.locate()
 
-	e.senales = make(chan os.Signal, 8)
-	signal.Notify(e.senales, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	e.signalsOf = make(chan os.Signal, 8)
+	signal.Notify(e.signalsOf, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) // que un `| head` no nos mate a medias
 	switch {
 	case o.DryRun:
 		signal.Reset()
-		return e.simular()
-	case os.Getenv(envTrabajo) != "":
-		return e.anidado()
-	case e.clase.Name == perfil.Interactive:
-		return e.interactivo()
+		return e.dryRun()
+	case os.Getenv(envJob) != "":
+		return e.nested()
+	case e.class.Name == profile.Interactive:
+		return e.interactive()
 	}
-	return e.encolar()
+	return e.enqueue()
 }
 
 // situar dice de qué proyecto es el comando y qué carpeta habría que copiar.
-func (e *ejecucion) situar() {
+func (e *execution) locate() {
 	e.repo = repo.De(e.cwd)
-	if !e.repo.HasGit() && e.proy != nil {
-		e.repo = repo.De(e.proy.Root)
+	if !e.repo.HasGit() && e.projConfig != nil {
+		e.repo = repo.De(e.projConfig.Root)
 	}
-	e.raiz = e.repo.Root
+	e.root = e.repo.Root
 	if r, err := filepath.EvalSymlinks(e.cwd); err == nil {
 		e.cwd = r // la raíz ya viene sin enlaces: las rutas tienen que casar
 	}
-	e.origen = copia.Origin{Root: e.raiz, Store: config.Path("objetos", copia.Fingerprint(e.raiz)+".git")}
+	e.origin = mirror.Origin{Root: e.root, Store: config.Path("objetos", mirror.Fingerprint(e.root)+".git")}
 	if e.repo.HasGit() {
-		e.origen.Common = e.repo.Common
+		e.origin.Common = e.repo.Common
 	}
-	if e.proy != nil {
-		for _, i := range e.proy.Copy.Include { // en .trun.toml son relativos a su carpeta
-			if rel, err := filepath.Rel(e.raiz, filepath.Join(resuelta(e.proy.Root), i)); err == nil && filepath.IsLocal(rel) {
-				e.origen.Include = append(e.origen.Include, filepath.ToSlash(rel))
+	if e.projConfig != nil {
+		for _, i := range e.projConfig.Copy.Include { // en .trun.toml son relativos a su carpeta
+			if rel, err := filepath.Rel(e.root, filepath.Join(resolvedDir(e.projConfig.Root), i)); err == nil && filepath.IsLocal(rel) {
+				e.origin.Include = append(e.origin.Include, filepath.ToSlash(rel))
 			}
 		}
 	}
-	e.repite = e.clase.Name == perfil.Test || e.clase.Name == perfil.Build || e.clase.Repeat
+	e.repeats = e.class.Name == profile.Test || e.class.Name == profile.Build || e.class.Repeat
 }
 
-func resuelta(d string) string {
+func resolvedDir(d string) string {
 	if r, err := filepath.EvalSymlinks(d); err == nil {
 		return r
 	}
@@ -197,52 +197,52 @@ func resuelta(d string) string {
 }
 
 // tarea sustituye el nombre por su comando de .trun.toml (RF-33).
-func (e *ejecucion) tarea(t config.Task, reglas []perfil.Rule) int {
-	nombre, args := e.argv[0], e.argv[1:]
+func (e *execution) task(t config.Task, rules []profile.Rule) int {
+	name, args := e.argv[0], e.argv[1:]
 	if i := slices.Index(args, "--"); i >= 0 {
 		args = append(slices.Clone(args[:i]), args[i+1:]...)
 	}
-	linea := t.Run
-	if extra := shell.Join(args); strings.Contains(linea, "{args}") {
-		linea = strings.TrimSpace(strings.ReplaceAll(linea, "{args}", extra))
+	line := t.Run
+	if extra := shell.Join(args); strings.Contains(line, "{args}") {
+		line = strings.TrimSpace(strings.ReplaceAll(line, "{args}", extra))
 	} else if extra != "" {
-		linea += " " + extra
+		line += " " + extra
 	}
-	argv, simple := shell.Split(linea)
+	argv, simple := shell.Split(line)
 	if !simple {
-		argv = []string{"/bin/sh", "-c", linea}
+		argv = []string{"/bin/sh", "-c", line}
 	}
-	vars, argv := perfil.Assignments(argv)
+	vars, argv := profile.Assignments(argv)
 	if len(argv) == 0 {
-		fmt.Fprintf(os.Stderr, "trun: la tarea %q no tiene comando\n", nombre)
+		fmt.Fprintf(os.Stderr, "trun: la tarea %q no tiene comando\n", name)
 		return ExitUsage
 	}
 	e.vars, e.argv = append(e.vars, vars...), argv
-	if err := os.Chdir(e.proy.Root); err == nil {
-		e.cwd = e.proy.Root
+	if err := os.Chdir(e.projConfig.Root); err == nil {
+		e.cwd = e.projConfig.Root
 	}
-	e.nombreTarea = nombre
-	e.clase = perfil.Classify(reglas, e.argv, e.cwd)
-	if r, ok := perfil.Find(reglas, t.Profile); ok {
-		e.clase.Rule = r
+	e.taskName = name
+	e.class = profile.Classify(rules, e.argv, e.cwd)
+	if r, ok := profile.Find(rules, t.Profile); ok {
+		e.class.Rule = r
 	}
 	if t.Outputs != nil {
-		e.clase.Outputs = t.Outputs
+		e.class.Outputs = t.Outputs
 	}
 	if t.Repeat != nil {
-		e.clase.Repeat = *t.Repeat
+		e.class.Repeat = *t.Repeat
 	}
 	if t.Cores != nil {
-		e.clase.Cores = *t.Cores
+		e.class.Cores = *t.Cores
 	}
 	if t.LocalFallback != "" {
-		e.clase.LocalFallback = t.LocalFallback
+		e.class.LocalFallback = t.LocalFallback
 	}
-	e.requiere = append(slices.Clone(e.requiere), t.Requires...)
+	e.requires = append(slices.Clone(e.requires), t.Requires...)
 	return 0
 }
 
-func existe(cmd string, vars []string) bool {
+func exists(cmd string, vars []string) bool {
 	for _, v := range vars {
 		if p, ok := strings.CutPrefix(v, "PATH="); ok && !strings.Contains(cmd, "/") {
 			for _, d := range filepath.SplitList(p) {
@@ -257,46 +257,46 @@ func existe(cmd string, vars []string) bool {
 	return err == nil
 }
 
-func (e *ejecucion) pedidos() int {
-	n := e.clase.Cores
+func (e *execution) requested() int {
+	n := e.class.Cores
 	if e.o.Cores > 0 {
 		n = e.o.Cores
 	}
 	return max(1, n) // cada equipo lo recorta a lo que tiene
 }
 
-func (e *ejecucion) solicitud(t string) daemon.Msg {
-	nombre := e.repo.Name
-	if e.proy != nil && e.proy.Project.Name != "" {
-		nombre = e.proy.Project.Name
+func (e *execution) petitionMsg(t string) daemon.Msg {
+	name := e.repo.Name
+	if e.projConfig != nil && e.projConfig.Project.Name != "" {
+		name = e.projConfig.Project.Name
 	}
-	return daemon.Msg{T: t, Request: &e.ped, Card: ficha, Relaunch: &e.otra, Job: &historial.Job{Origin: origen(), Repo: nombre, Worktree: e.repo.Tree, Cwd: e.cwd,
-		Profile: e.clase.Name, Runner: e.clase.Runner, CmdOriginal: e.censor.Redact(e.original), CoresRequested: e.ped.Cores,
-		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Repeatable: e.repite, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
+	return daemon.Msg{T: t, Request: &e.ped, Card: card, Relaunch: &e.relaunched, Job: &history.Job{Origin: origin(), Repo: name, Worktree: e.repo.Tree, Cwd: e.cwd,
+		Profile: e.class.Name, Runner: e.class.Runner, CmdOriginal: e.censor.Redact(e.original), CoresRequested: e.ped.Cores,
+		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
 }
 
 // Lo que pone el panel al relanzar: no es del trabajo, así que no pasa a su entorno.
 const (
-	envOrigen = "TRUN_ORIGEN"
-	envFicha  = "TRUN_FICHA"
+	envOrigin = "TRUN_ORIGEN"
+	envCard   = "TRUN_FICHA"
 )
 
-var ficha, lanzador = quitarVar(envFicha), quitarVar(envOrigen)
+var card, launcher = unsetVar(envCard), unsetVar(envOrigin)
 
 // callar: a uno relanzado desde el panel nadie lo lee por stderr en cuanto está en la cola, y
 // quien se lo dio es trund: si se reinicia, escribir ahí lo mataría (0004, R-9).
-func callar() {
-	if ficha == "" {
+func hush() {
+	if card == "" {
 		return
 	}
-	ficha = ""
+	card = ""
 	if f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0); err == nil {
 		_ = unix.Dup2(int(f.Fd()), int(os.Stderr.Fd()))
 		f.Close()
 	}
 }
 
-func quitarVar(n string) string {
+func unsetVar(n string) string {
 	v := os.Getenv(n)
 	_ = os.Unsetenv(n)
 	return v
@@ -330,10 +330,10 @@ func (o Options) args() (r []string) {
 	return r
 }
 
-func origen() string {
+func origin() string {
 	switch {
-	case lanzador != "":
-		return lanzador
+	case launcher != "":
+		return launcher
 	case os.Getenv("CLAUDECODE") != "":
 		return "agente: Claude Code"
 	case os.Getenv("CODEX_SANDBOX") != "" || os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CODEX_CI") != "":
@@ -342,17 +342,17 @@ func origen() string {
 	return "terminal"
 }
 
-func (e *ejecucion) final(n int) []string {
+func (e *execution) final(n int) []string {
 	if e.o.NoRewrite {
 		return e.argv
 	}
-	return e.clase.Adjust(e.argv, n)
+	return e.class.Adjust(e.argv, n)
 }
 
 // entorno prepara las variables del trabajo (RF-27). Lo que el usuario escribió
 // delante del comando manda sobre lo de trun.
-func (e *ejecucion) entorno(id, n int) []string {
-	v := []string{envTrabajo + "=" + strconv.Itoa(id), envNucleos + "=" + strconv.Itoa(n), "PYTEST_XDIST_AUTO_NUM_WORKERS=" + strconv.Itoa(n),
+func (e *execution) environ(id, n int) []string {
+	v := []string{envJob + "=" + strconv.Itoa(id), envCores + "=" + strconv.Itoa(n), "PYTEST_XDIST_AUTO_NUM_WORKERS=" + strconv.Itoa(n),
 		"DJANGO_TEST_PROCESSES=" + strconv.Itoa(n)}
 	if e.cfg.SO.OneBlasThread {
 		for _, k := range []string{"OMP", "MKL", "OPENBLAS", "NUMEXPR"} {
@@ -363,30 +363,30 @@ func (e *ejecucion) entorno(id, n int) []string {
 	return slices.Concat(os.Environ(), v, e.vars)
 }
 
-func (e *ejecucion) simular() int {
-	if e.clase.Name == perfil.Interactive {
-		e.s.emitir("simulacion", campos{"perfil": e.clase.Name, "comando": e.argv, "motivo": "no pasa por la cola"}, false,
+func (e *execution) dryRun() int {
+	if e.class.Name == profile.Interactive {
+		e.s.emit("simulacion", fields{"perfil": e.class.Name, "comando": e.argv, "motivo": "no pasa por la cola"}, false,
 			"interactivo: se ejecutaría ya en local, sin cola: %s", shell.Join(e.argv))
 		return 0
 	}
-	if cod := e.saludar(); cod != 0 {
-		return cod
+	if code := e.greet(); code != 0 {
+		return code
 	}
-	r, err := Ask(e.solicitud("dry"))
+	r, err := Ask(e.petitionMsg("dry"))
 	if err != nil {
 		e.s.Error("DAEMON_UNAVAILABLE", err.Error())
 		return 1
 	}
-	maq, cuando := r.Machine, "arrancaría ya"
-	if maq == "" {
-		maq, cuando = "el primero que pueda", "esperaría en cola"
+	mach, when := r.Machine, "arrancaría ya"
+	if mach == "" {
+		mach, when = "el primero que pueda", "esperaría en cola"
 		if e.others == 0 {
-			maq = sistema.Name()
+			mach = system.Name()
 		}
 	}
-	limite := "los de ese equipo"
+	limit := "los de ese equipo"
 	if r.Limit != nil {
-		limite = r.Limit.TextLine
+		limit = r.Limit.TextLine
 	}
 	cmd := shell.Join(append(slices.Clone(e.vars), e.final(r.Cores)...))
 	extra := ""
@@ -394,78 +394,78 @@ func (e *ejecucion) simular() int {
 		if e.ped.Here != r.Reason {
 			extra = "\n       se queda  " + e.ped.Here
 		}
-		if e.quieto.como != "" {
-			extra += "\n       declara   " + e.quieto.como
+		if e.staying.how != "" {
+			extra += "\n       declara   " + e.staying.how
 		}
 	}
-	e.s.emitir("simulacion", campos{"perfil": e.clase.Name, "runner": e.clase.Runner, "maquina": maq, "nucleos": r.Cores,
-		"limite_so": limite, "comando": cmd, "motivo": r.Reason, "admitido": r.Machine != "", "se_queda": e.quieto.why, "declarar": e.quieto.como}, false,
+	e.s.emit("simulacion", fields{"perfil": e.class.Name, "runner": e.class.Runner, "maquina": mach, "nucleos": r.Cores,
+		"limite_so": limit, "comando": cmd, "motivo": r.Reason, "admitido": r.Machine != "", "se_queda": e.staying.why, "declarar": e.staying.how}, false,
 		"simulación: %s\n       perfil    %s · %s\n       máquina   %s\n       núcleos   %d\n       límite    %s\n       comando   %s\n       motivo    %s%s",
-		cuando, e.clase.Name, e.clase.Runner, maq, r.Cores, limite, e.censor.Redact(cmd), r.Reason, extra)
+		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), r.Reason, extra)
 	return 0
 }
 
 // anidado: ya estamos dentro de un trabajo admitido (RF-12).
-func (e *ejecucion) anidado() int {
-	n, err := strconv.Atoi(os.Getenv(envNucleos))
+func (e *execution) nested() int {
+	n, err := strconv.Atoi(os.Getenv(envCores))
 	if err != nil || n < 1 {
-		n = e.pedidos()
+		n = e.requested()
 	}
-	id, _ := strconv.Atoi(os.Getenv(envTrabajo))
+	id, _ := strconv.Atoi(os.Getenv(envJob))
 	argv := e.final(n)
-	if cod := e.faltaAqui(); cod != 0 {
-		return cod
+	if code := e.missingHere(); code != 0 {
+		return code
 	}
 	if e.o.Timeout == 0 {
 		signal.Reset()
-		if err := proceso.ReplaceSelf(argv, e.entorno(id, n)); err != nil {
+		if err := process.ReplaceSelf(argv, e.environ(id, n)); err != nil {
 			e.s.Error("COMMAND_NOT_FOUND", err.Error())
 			return ExitNotFound
 		}
 	}
-	cod, _ := e.correr(argv, e.entorno(id, n), io.Discard, nil, nil)
-	return cod
+	code, _ := e.runCmd(argv, e.environ(id, n), io.Discard, nil, nil)
+	return code
 }
 
 // interactivo: servidores de desarrollo y modos watch no ocupan turno, porque
 // no terminan nunca. Solo se les baja la prioridad.
-func (e *ejecucion) interactivo() int {
-	if e.o.Host != "" && !strings.EqualFold(e.o.Host, sistema.Name()) {
+func (e *execution) interactive() int {
+	if e.o.Host != "" && !strings.EqualFold(e.o.Host, system.Name()) {
 		if r, err := Ask(daemon.Msg{T: "hello", Host: e.o.Host}); err != nil || r.Away {
 			fmt.Fprintln(os.Stderr, "trun: un servidor de desarrollo o un modo watch no va a otro equipo")
 			return ExitUsage
 		}
 	}
-	if cod := e.faltaAqui(); cod != 0 {
-		return cod
+	if code := e.missingHere(); code != 0 {
+		return code
 	}
-	l := sistema.Limiting(e.cfg.SO, 0, 1, os.Getpid())
+	l := system.Limiting(e.cfg.SO, 0, 1, os.Getpid())
 	if runtime.GOOS != "darwin" { // un cgroup de 1 núcleo ahogaría al servidor
-		l = sistema.Limit{TextLine: fmt.Sprintf("nice %d", e.cfg.SO.Nice), Prefix: []string{"nice", "-n", strconv.Itoa(e.cfg.SO.Nice)}}
+		l = system.Limit{TextLine: fmt.Sprintf("nice %d", e.cfg.SO.Nice), Prefix: []string{"nice", "-n", strconv.Itoa(e.cfg.SO.Nice)}}
 	}
-	e.s.fase("ejecucion", campos{"perfil": e.clase.Name, "limite_so": l.TextLine}, "▶ interactivo · sin cola · %s", l.TextLine)
+	e.s.phase("ejecucion", fields{"perfil": e.class.Name, "limite_so": l.TextLine}, "▶ interactivo · sin cola · %s", l.TextLine)
 	signal.Reset()
 	if e.o.Timeout > 0 {
-		cod, _ := e.correr(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
-		return cod
+		code, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), io.Discard, nil, nil)
+		return code
 	}
-	if err := proceso.ReplaceSelf(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars)); err != nil {
+	if err := process.ReplaceSelf(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars)); err != nil {
 		e.s.Error("COMMAND_NOT_FOUND", err.Error())
 	}
 	return ExitNotFound
 }
 
-type respuesta struct {
+type response struct {
 	m   daemon.Msg
 	err error
 }
 
-func escuchar(c *Connection) <-chan respuesta {
-	ch := make(chan respuesta, 4)
+func listen(c *Connection) <-chan response {
+	ch := make(chan response, 4)
 	go func() {
 		for {
 			m, err := c.Receive()
-			ch <- respuesta{m, err}
+			ch <- response{m, err}
 			if err != nil {
 				return
 			}
@@ -475,69 +475,69 @@ func escuchar(c *Connection) <-chan respuesta {
 }
 
 // correrAqui ejecuta en este equipo un trabajo que ya tiene sitio.
-func (e *ejecucion) correrAqui(c *Connection, ch <-chan respuesta, m daemon.Msg, waits time.Duration) *pasada {
+func (e *execution) runHere(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) *round {
 	argv := e.final(m.Cores)
-	p := &pasada{adm: m, inicio: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
-	e.s.fase("admision", campos{"id": m.ID, "maquina": m.Machine, "nucleos": m.Cores, "motivo": m.Reason, "espera_ms": waits.Milliseconds()}, "")
-	cambio := ""
+	p := &round{adm: m, began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
+	e.s.phase("admision", fields{"id": m.ID, "maquina": m.Machine, "nucleos": m.Cores, "motivo": m.Reason, "espera_ms": waits.Milliseconds()}, "")
+	changedCh := ""
 	if p.cmd != e.censor.Redact(e.original) {
-		cambio = " · " + p.cmd
+		changedCh = " · " + p.cmd
 	}
 	if m.Before != "" {
-		cambio += " · " + m.Before
+		changedCh += " · " + m.Before
 	}
-	e.s.fase("ejecucion", campos{"id": m.ID, "perfil": e.clase.Name, "maquina": m.Machine, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
-		"▶ #%d %s · %s · %s · %s · espera %s%s", m.ID, e.clase.Name, m.Machine, texto.Plural(m.Cores, "núcleo", "núcleos"), m.Limit.TextLine, texto.Duration(waits), cambio)
+	e.s.phase("ejecucion", fields{"id": m.ID, "perfil": e.class.Name, "maquina": m.Machine, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
+		"▶ #%d %s · %s · %s · %s · espera %s%s", m.ID, e.class.Name, m.Machine, text.Plural(m.Cores, "núcleo", "núcleos"), m.Limit.TextLine, text.Duration(waits), changedCh)
 
-	ruta := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
-	reg, cerrar := e.registro(ruta)
-	cancelar := make(chan struct{})
-	p.alta = e.deAlta(p, ruta, waits)
-	enlace := &enlace{c: c, sol: p.alta, cancelar: cancelar, end: make(chan struct{}), soltado: make(chan struct{})}
-	p.cod, p.estado = e.correr(append(slices.Clone(m.Limit.Prefix), argv...), e.entorno(m.ID, m.Cores), reg, cancelar, func(pid int) {
-		_ = c.Send(daemon.Msg{T: "phase", Phase: "ejecutando", PID: pid, CmdFinal: p.cmd, Log: ruta})
-		enlace.sol.PID = pid
-		go enlace.vigilar(ch)
+	path := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
+	reg, shut := e.registry(path)
+	cancelJob := make(chan struct{})
+	p.joined = e.reRegister(p, path, waits)
+	conn := &conn{c: c, sol: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
+	p.code, p.state = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), reg, cancelJob, func(pid int) {
+		_ = c.Send(daemon.Msg{T: "phase", Phase: "ejecutando", PID: pid, CmdFinal: p.cmd, Log: path})
+		conn.sol.PID = pid
+		go conn.watch(ch)
 	})
 	p.end = time.Now()
-	cerrar()
-	p.res, p.huella = e.analizar(m.ID)
-	enlace.cerrar()
+	shut()
+	p.res, p.fingerprint = e.parse(m.ID)
+	conn.shut()
 	return p
 }
 
 // deAlta es con lo que se vuelve a contar a trund un trabajo que ya tenía sitio, si se reinicia.
-func (e *ejecucion) deAlta(p *pasada, ruta string, waits time.Duration) *daemon.Msg {
-	sol, m := e.solicitud("run"), p.adm
+func (e *execution) reRegister(p *round, path string, waits time.Duration) *daemon.Msg {
+	sol, m := e.petitionMsg("run"), p.adm
 	t := sol.Job
 	t.ID, t.CoresGranted, t.Machine, t.Key, t.Network, t.OSLimit = m.ID, m.Cores, m.Machine, m.Key, m.Network, m.Limit.TextLine
-	t.CmdFinal, t.Log, t.State = p.cmd, ruta, "ejecutando"
-	t.QueuedAt, t.StartedAt = p.inicio.Add(-waits), p.inicio
+	t.CmdFinal, t.Log, t.State = p.cmd, path, "ejecutando"
+	t.QueuedAt, t.StartedAt = p.began.Add(-waits), p.began
 	return &sol
 }
 
 // enlace mantiene informado a trund mientras corre el comando. Si trund se
 // reinicia, el trabajo sigue y se vuelve a dar de alta.
-type enlace struct {
-	c        *Connection
-	sol      *daemon.Msg
-	cancelar chan struct{}
-	end      chan struct{} // el comando terminó
-	soltado  chan struct{} // vigilar ya no usa c
+type conn struct {
+	c         *Connection
+	sol       *daemon.Msg
+	cancelJob chan struct{}
+	end       chan struct{} // el comando terminó
+	released  chan struct{} // vigilar ya no usa c
 }
 
-func (l *enlace) vigilar(ch <-chan respuesta) {
-	defer close(l.soltado)
-	avisado := false
+func (l *conn) watch(ch <-chan response) {
+	defer close(l.released)
+	warnedAt := false
 	for {
 		select {
 		case <-l.end:
 			return
 		case r := <-ch:
 			if r.err == nil {
-				if r.m.T == "cancel" && !avisado {
-					avisado = true
-					close(l.cancelar)
+				if r.m.T == "cancel" && !warnedAt {
+					warnedAt = true
+					close(l.cancelJob)
 				}
 				continue
 			}
@@ -549,13 +549,13 @@ func (l *enlace) vigilar(ch <-chan respuesta) {
 				return
 			case <-time.After(time.Second):
 			}
-			c, err := marcar()
+			c, err := dial()
 			if err != nil {
 				continue
 			}
 			l.sol.Adopt = true
 			if c.Send(*l.sol) == nil {
-				*l.c, ch = *c, escuchar(c) // quien lo lanzó sigue con la misma conexión
+				*l.c, ch = *c, listen(c) // quien lo lanzó sigue con la misma conexión
 				break
 			}
 			c.Close()
@@ -564,129 +564,129 @@ func (l *enlace) vigilar(ch <-chan respuesta) {
 }
 
 // cerrar deja la conexión para quien lanzó el trabajo.
-func (l *enlace) cerrar() {
+func (l *conn) shut() {
 	close(l.end)
 	if l.sol.PID > 0 {
-		<-l.soltado
+		<-l.released
 	}
 }
 
 // correr lanza el comando y espera a que acabe, atendiendo señales, timeout y
 // cancelación.
-func (e *ejecucion) correr(argv, env []string, reg io.Writer, cancelar <-chan struct{}, alArrancar func(int)) (cod int, estado string) {
-	restaurar := func() {}
-	defer func() { restaurar() }()
-	p, err := proceso.Spawn(proceso.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: os.Stdin,
-		Output: io.MultiWriter(os.Stdout, mudo{reg}), Error: io.MultiWriter(os.Stderr, mudo{reg})})
+func (e *execution) runCmd(argv, env []string, reg io.Writer, cancelJob <-chan struct{}, onStart func(int)) (code int, state string) {
+	restore := func() {}
+	defer func() { restore() }()
+	p, err := process.Spawn(process.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: os.Stdin,
+		Output: io.MultiWriter(os.Stdout, mute{reg}), Error: io.MultiWriter(os.Stderr, mute{reg})})
 	if err != nil {
 		e.s.Error("COMMAND_NOT_FOUND", err.Error())
 		return ExitNotFound, "fallido"
 	}
 	if t := e.terminal; t.Output || t.Error {
 		if t.Input {
-			restaurar = e.crudo(p.Keys)
+			restore = e.raw(p.Keys)
 		}
 		t.OnChange(p.Size)
 	}
-	if alArrancar != nil {
-		alArrancar(p.Cmd.Process.Pid)
+	if onStart != nil {
+		onStart(p.Cmd.Process.Pid)
 	}
-	var plazo <-chan time.Time
+	var deadline <-chan time.Time
 	if e.o.Timeout > 0 {
-		plazo = time.After(e.o.Timeout)
+		deadline = time.After(e.o.Timeout)
 	}
-	terminar := func() { go proc.Terminate(p.Cmd.Process.Pid, 10*time.Second) }
+	terminate := func() { go proc.Terminate(p.Cmd.Process.Pid, 10*time.Second) }
 	for {
 		select {
 		case <-p.End:
-			cod = p.Code()
+			code = p.Code()
 			switch {
-			case estado == "timeout":
+			case state == "timeout":
 				proc.Terminate(p.Cmd.Process.Pid, 0) // nietos que sobrevivieran a su padre
-				return ExitTimeout, estado
-			case estado != "":
+				return ExitTimeout, state
+			case state != "":
 				proc.Terminate(p.Cmd.Process.Pid, 0)
-				return cod, estado
-			case cod == 0:
-				return cod, "ok"
+				return code, state
+			case code == 0:
+				return code, "ok"
 			}
-			return cod, "fallido"
-		case s := <-e.senales:
-			estado = "cancelado"
+			return code, "fallido"
+		case s := <-e.signalsOf:
+			state = "cancelado"
 			p.Forward(s.(syscall.Signal))
-		case <-plazo:
-			estado, plazo = "timeout", nil
-			terminar()
-		case <-cancelar:
-			estado, cancelar = "cancelado", nil
-			terminar()
+		case <-deadline:
+			state, deadline = "timeout", nil
+			terminate()
+		case <-cancelJob:
+			state, cancelJob = "cancelado", nil
+			terminate()
 		}
 	}
 }
 
-func (e *ejecucion) registro(ruta string) (io.Writer, func()) {
-	_ = os.MkdirAll(filepath.Dir(ruta), 0o700)
-	f, err := os.OpenFile(ruta, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+func (e *execution) registry(path string) (io.Writer, func()) {
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return io.Discard, func() {}
 	}
-	r := proceso.NewLog(f, e.censor)
+	r := process.NewLog(f, e.censor)
 	return r, r.Shut
 }
 
-var numeros = regexp.MustCompile(`[0-9]+`)
+var numbers = regexp.MustCompile(`[0-9]+`)
 
 // analizar lee el final del registro: los resúmenes siempre van al final. La huella es la
 // de la salida sin colores ni números, que cambian de una vez a otra.
-func (e *ejecucion) analizar(id int) (r *resultado.Digest, huella string) {
+func (e *execution) parse(id int) (r *outcome.Digest, fingerprint string) {
 	f, err := os.Open(config.Path("logs", fmt.Sprintf("%d.log", id)))
 	if err != nil {
 		return nil, ""
 	}
 	defer f.Close()
-	const cola = 4 << 20
-	if st, err := f.Stat(); err == nil && st.Size() > cola {
-		_, _ = f.Seek(-cola, io.SeekEnd)
+	const queue = 4 << 20
+	if st, err := f.Stat(); err == nil && st.Size() > queue {
+		_, _ = f.Seek(-queue, io.SeekEnd)
 	}
 	b, _ := io.ReadAll(f)
-	if e.clase.Name == perfil.Test {
-		r = resultado.Parse(e.clase.Runner, string(b))
+	if e.class.Name == profile.Test {
+		r = outcome.Parse(e.class.Runner, string(b))
 	}
-	return r, copia.Fingerprint(numeros.ReplaceAllString(daemon.Clean(string(b)), "0"))
+	return r, mirror.Fingerprint(numbers.ReplaceAllString(daemon.Clean(string(b)), "0"))
 }
 
-func (e *ejecucion) resumen(p *pasada) {
-	id, cod, estado, r, d := p.adm.ID, p.cod, p.estado, p.res, p.dura()
-	c := campos{"id": id, "estado": estado, "exit_code": cod, "duracion_ms": d.Milliseconds(), "maquina": p.adm.Machine}
-	for k, v := range map[string]string{"red": p.adm.Network, "relanzado_de": e.relanzado, "repetido": e.repetido} {
+func (e *execution) digest(p *round) {
+	id, code, state, r, d := p.adm.ID, p.code, p.state, p.res, p.lasts()
+	c := fields{"id": id, "estado": state, "exit_code": code, "duracion_ms": d.Milliseconds(), "maquina": p.adm.Machine}
+	for k, v := range map[string]string{"red": p.adm.Network, "relanzado_de": e.relaunchedFrom, "repetido": e.repeatedFrom} {
 		if v != "" {
 			c[k] = v
 		}
 	}
-	if len(e.notas) > 0 {
-		c["notas"] = e.notas
+	if len(e.remarks) > 0 {
+		c["notas"] = e.remarks
 	}
-	partes := []string{fmt.Sprintf("■ #%d exit %d", id, cod), texto.Duration(d), p.donde()}
-	if estado == "timeout" || estado == "cancelado" || estado == "cortado" {
-		partes = append(partes, estado)
+	parts := []string{fmt.Sprintf("■ #%d exit %d", id, code), text.Duration(d), p.where()}
+	if state == "timeout" || state == "cancelado" || state == "cortado" {
+		parts = append(parts, state)
 	}
-	if e.relanzado != "" && estado != "cortado" {
-		partes = append(partes, "relanzado tras cortarse "+e.relanzado)
+	if e.relaunchedFrom != "" && state != "cortado" {
+		parts = append(parts, "relanzado tras cortarse "+e.relaunchedFrom)
 	}
 	if r != nil {
 		c["tests"] = r
 		if r.Zero() {
-			partes = append(partes, "0 tests ejecutados")
+			parts = append(parts, "0 tests ejecutados")
 		} else {
-			partes = append(partes, texto.Plural(r.OK, "aprobado", "aprobados"), texto.Plural(r.Failed, "fallido", "fallidos"))
+			parts = append(parts, text.Plural(r.OK, "aprobado", "aprobados"), text.Plural(r.Failed, "fallido", "fallidos"))
 		}
 		if r.Skipped > 0 || !r.Zero() {
-			partes = append(partes, texto.Plural(r.Skipped, "omitido", "omitidos"))
+			parts = append(parts, text.Plural(r.Skipped, "omitido", "omitidos"))
 		}
 	}
-	e.s.fase("resultado", c, "%s", strings.Join(partes, " · "))
+	e.s.phase("resultado", c, "%s", strings.Join(parts, " · "))
 	defer func() {
-		for _, n := range e.notas {
+		for _, n := range e.remarks {
 			if !e.s.JSON && !e.s.Quiet {
 				fmt.Fprintln(os.Stderr, "[trun]   "+n)
 			}
@@ -695,7 +695,7 @@ func (e *ejecucion) resumen(p *pasada) {
 	if r == nil {
 		return
 	}
-	if r.Zero() && estado != "timeout" && estado != "cancelado" {
+	if r.Zero() && state != "timeout" && state != "cancelado" {
 		e.s.Notice("NO_TESTS_COLLECTED", "el runner no ejecutó ningún test")
 	}
 	if e.s.JSON || e.s.Quiet {
@@ -706,17 +706,17 @@ func (e *ejecucion) resumen(p *pasada) {
 			fmt.Fprintf(os.Stderr, "[trun]   … y %d más: trun logs %d\n", len(r.Failures)-10, id)
 			break
 		}
-		lugar := f.File
+		place := f.File
 		if f.Line > 0 {
-			lugar += ":" + strconv.Itoa(f.Line)
+			place += ":" + strconv.Itoa(f.Line)
 		}
-		fmt.Fprintf(os.Stderr, "[trun]   ✖ %s · %s · %s\n", lugar, f.Test, f.Msg)
+		fmt.Fprintf(os.Stderr, "[trun]   ✖ %s · %s · %s\n", place, f.Test, f.Msg)
 	}
 }
 
 // sinDaemon ejecuta en local con prioridad baja cuando trund no responde: trun
 // nunca debe dejar bloqueado a un agente (RF-11, RNF-06).
-func (e *ejecucion) sinDaemon() int {
+func (e *execution) noDaemon() int {
 	switch {
 	case e.o.Host != "" && e.ped.Here == "":
 		e.s.Error("DAEMON_UNAVAILABLE", "sin trund no se puede mandar a "+e.o.Host)
@@ -725,20 +725,20 @@ func (e *ejecucion) sinDaemon() int {
 		e.s.Error(plan.NoFallback, "sin trund no se puede mandar a otro equipo, y `vuelta_a_local = \"prohibir\"` no lo deja correr aquí")
 		return ExitRetry
 	}
-	if cod := e.faltaAqui(); cod != 0 {
-		return cod
+	if code := e.missingHere(); code != 0 {
+		return code
 	}
-	if e.previa != nil {
-		e.previa.rec.Discard()
+	if e.earlier != nil {
+		e.earlier.collected.Discard()
 	}
-	n := max(1, min(e.pedidos(), e.cfg.CoresBudget(config.Logical())))
+	n := max(1, min(e.requested(), e.cfg.CoresBudget(config.Logical())))
 	argv := e.final(n)
-	l := sistema.Limiting(e.cfg.SO, 0, n, os.Getpid())
-	t := e.solicitud("run").Job
+	l := system.Limiting(e.cfg.SO, 0, n, os.Getpid())
+	t := e.petitionMsg("run").Job
 	t.State, t.QueuedAt, t.StartedAt = "ejecutando", time.Now(), time.Now()
-	t.Machine, t.CoresGranted, t.OSLimit = sistema.Name(), n, l.TextLine
+	t.Machine, t.CoresGranted, t.OSLimit = system.Name(), n, l.TextLine
 	t.CmdFinal, t.LocalFallback = e.censor.Redact(shell.Join(argv)), "trund no responde"
-	h, err := historial.Open()
+	h, err := history.Open()
 	if err == nil {
 		defer h.Shut()
 		err = h.Create(t)
@@ -747,37 +747,37 @@ func (e *ejecucion) sinDaemon() int {
 		t.ID = -os.Getpid()
 	}
 	t.Log = config.Path("logs", fmt.Sprintf("%d.log", t.ID))
-	e.s.fase("ejecucion", campos{"id": t.ID, "perfil": e.clase.Name, "maquina": t.Machine, "nucleos": n, "limite_so": l.TextLine, "comando": t.CmdFinal},
-		"▶ #%d %s · %s · %s · %s · sin cola", t.ID, e.clase.Name, t.Machine, texto.Plural(n, "núcleo", "núcleos"), l.TextLine)
-	reg, cerrar := e.registro(t.Log)
-	cod, estado := e.correr(append(slices.Clone(l.Prefix), argv...), e.entorno(t.ID, n), reg, nil, nil)
-	cerrar()
-	res, _ := e.analizar(t.ID)
-	t.State, t.ExitCode, t.Tests, t.End = estado, &cod, res, time.Now()
+	e.s.phase("ejecucion", fields{"id": t.ID, "perfil": e.class.Name, "maquina": t.Machine, "nucleos": n, "limite_so": l.TextLine, "comando": t.CmdFinal},
+		"▶ #%d %s · %s · %s · %s · sin cola", t.ID, e.class.Name, t.Machine, text.Plural(n, "núcleo", "núcleos"), l.TextLine)
+	reg, shut := e.registry(t.Log)
+	code, state := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), reg, nil, nil)
+	shut()
+	res, _ := e.parse(t.ID)
+	t.State, t.ExitCode, t.Tests, t.End = state, &code, res, time.Now()
 	if err == nil {
 		_ = h.Save(t)
 	}
-	e.resumen(&pasada{adm: daemon.Msg{ID: t.ID, Machine: t.Machine}, cod: cod, estado: estado, res: res, inicio: t.StartedAt, end: t.End})
-	return cod
+	e.digest(&round{adm: daemon.Msg{ID: t.ID, Machine: t.Machine}, code: code, state: state, res: res, began: t.StartedAt, end: t.End})
+	return code
 }
 
 // teclado reparte lo que se escribe en el terminal: un solo lector para toda la vida del
 // proceso, porque una lectura a medias se quedaría con la primera tecla de la siguiente.
-type teclado struct {
-	una sync.Once
-	a   atomic.Pointer[func([]byte)]
+type keyboard struct {
+	once sync.Once
+	a    atomic.Pointer[func([]byte)]
 }
 
 // crudo pasa cada tecla al comando, Ctrl-C incluido, hasta que se restaura.
-func (e *ejecucion) crudo(a func([]byte)) (restaurar func()) {
-	vuelve := proceso.RawMode()
-	e.teclas.a.Store(&a)
-	e.teclas.una.Do(func() {
+func (e *execution) raw(a func([]byte)) (restore func()) {
+	comesBack := process.RawMode()
+	e.keystrokes.a.Store(&a)
+	e.keystrokes.once.Do(func() {
 		go func() {
 			b := make([]byte, 4<<10)
 			for {
 				n, err := os.Stdin.Read(b)
-				if f := e.teclas.a.Load(); f != nil && n > 0 {
+				if f := e.keystrokes.a.Load(); f != nil && n > 0 {
 					(*f)(b[:n])
 				}
 				if err != nil {
@@ -786,6 +786,6 @@ func (e *ejecucion) crudo(a func([]byte)) (restaurar func()) {
 			}
 		}()
 	})
-	var una sync.Once
-	return func() { una.Do(func() { e.teclas.a.Store(nil); vuelve() }) }
+	var once sync.Once
+	return func() { once.Do(func() { e.keystrokes.a.Store(nil); comesBack() }) }
 }

@@ -1,4 +1,4 @@
-package vincular
+package link
 
 import (
 	"context"
@@ -26,36 +26,36 @@ func TestMain(m *testing.M) {
 	ts := filepath.Join(d, "tailscale")
 	os.WriteFile(ts, []byte("#!/bin/sh\necho '{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"yo\",\"UserID\":1,\"TailscaleIPs\":[\"127.0.0.1\"]}}'"), 0o755)
 	os.Setenv("TRUN_TAILSCALE", ts)
-	red.MyAccount(context.Background())
+	network.MyAccount(context.Background())
 	c := m.Run()
 	os.RemoveAll(d)
 	os.Exit(c)
 }
 
-type casa struct {
+type homeDir struct {
 	t       *testing.T
-	eq      map[string]*equipo
-	nombre  []string
-	ajena   atomic.Bool // las conexiones que llegan son de otra cuenta
+	eq      map[string]*peer
+	name    []string
+	foreign atomic.Bool // las conexiones que llegan son de otra cuenta
 	missing string
-	raro    string // el equipo que venía con otros ajustes
+	odd     string // el equipo que venía con otros ajustes
 }
 
-type equipo struct {
+type peer struct {
 	*Manager
-	n       red.PeerNode
-	parar   context.CancelFunc
-	fuera   atomic.Bool // no sale como en línea
-	borrado atomic.Bool
+	n       network.PeerNode
+	stop    context.CancelFunc
+	away    atomic.Bool // no sale como en línea
+	deleted atomic.Bool
 }
 
-var ultimoPuerto atomic.Int32
+var lastPort atomic.Int32
 
-func puertoLibre(t *testing.T) int {
+func unusedPort(t *testing.T) int {
 	// Fuera del rango que el sistema reparte: una conexión de otra prueba podría quedárselo
 	// entre que se elige y que se abre.
 	for range 2000 {
-		p := 8000 + (os.Getpid()%24*500+int(ultimoPuerto.Add(1)))%12000
+		p := 8000 + (os.Getpid()%24*500+int(lastPort.Add(1)))%12000
 		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
 		if err == nil {
 			l.Close()
@@ -66,22 +66,22 @@ func puertoLibre(t *testing.T) int {
 	return 0
 }
 
-func nueva(t *testing.T, nombres ...string) *casa { return nuevaRara(t, "", nombres...) }
+func newer(t *testing.T, names ...string) *homeDir { return oddNew(t, "", names...) }
 
 // nuevaRara: el equipo raro venía con los ajustes cambiados.
-func nuevaRara(t *testing.T, raro string, nombres ...string) *casa {
-	c := &casa{t: t, eq: map[string]*equipo{}, nombre: nombres, raro: raro}
-	for _, n := range nombres {
-		c.eq[n] = &equipo{n: red.PeerNode{ID: "id-" + n, Name: n, System: "linux", IPs: []string{"127.0.0.1"}, OnlineState: true, Port: puertoLibre(t)}}
+func oddNew(t *testing.T, odd string, names ...string) *homeDir {
+	c := &homeDir{t: t, eq: map[string]*peer{}, name: names, odd: odd}
+	for _, n := range names {
+		c.eq[n] = &peer{n: network.PeerNode{ID: "id-" + n, Name: n, System: "linux", IPs: []string{"127.0.0.1"}, OnlineState: true, Port: unusedPort(t)}}
 	}
-	for _, n := range nombres {
-		c.arrancar(n, carpeta(t))
+	for _, n := range names {
+		c.start(n, folder(t))
 	}
 	return c
 }
 
 // carpeta se borra al acabar, aunque a un equipo ya parado le quede algo por guardar.
-func carpeta(t *testing.T) string {
+func folder(t *testing.T) string {
 	d, err := os.MkdirTemp("", "trun-vincular")
 	if err != nil {
 		t.Fatal(err)
@@ -94,42 +94,42 @@ func carpeta(t *testing.T) string {
 	return d
 }
 
-func (c *casa) arrancar(n, dir string) *equipo {
+func (c *homeDir) start(n, dir string) *peer {
 	c.t.Helper()
 	e := c.eq[n]
 	ctx, end := context.WithCancel(context.Background())
-	e.parar = end
-	fab := group.Factory(config.Default().Shared())
-	e.Manager = &Manager{Dir: dir, Version: "1", Name: n, Factory: fab, Log: func(f string, a ...any) {}, Delete: func() { e.borrado.Store(true) },
-		Account: func(context.Context) red.Account {
+	e.stop = end
+	factory := group.Factory(config.Default().Shared())
+	e.Manager = &Manager{Dir: dir, Version: "1", Name: n, Factory: factory, Log: func(f string, a ...any) {}, Delete: func() { e.deleted.Store(true) },
+		Account: func(context.Context) network.Account {
 			if c.missing != "" {
-				return red.Account{Missing: c.missing}
+				return network.Account{Missing: c.missing}
 			}
-			q := red.Account{Yo: e.n, Account1: 1}
-			for _, o := range c.nombre {
+			q := network.Account{Yo: e.n, OwnerID: 1}
+			for _, o := range c.name {
 				if o != n {
 					x := c.eq[o].n
-					x.OnlineState = !c.eq[o].fuera.Load()
+					x.OnlineState = !c.eq[o].away.Load()
 					q.Peers = append(q.Peers, x)
 				}
 			}
 			return q
 		},
-		Who: func(context.Context, string) (red.PeerNode, error) {
-			if c.ajena.Load() {
-				return red.PeerNode{}, errors.New("es de otra cuenta")
+		Who: func(context.Context, string) (network.PeerNode, error) {
+			if c.foreign.Load() {
+				return network.PeerNode{}, errors.New("es de otra cuenta")
 			}
-			return red.PeerNode{}, nil
+			return network.PeerNode{}, nil
 		},
-		Local: func(p int) red.Local {
-			return red.Local{Addresses: []string{"[::1]:" + strconv.Itoa(p)}, Ranges: []string{"::1/128"}, Router: "aa"}
+		Local: func(p int) network.Local {
+			return network.Local{Addresses: []string{"[::1]:" + strconv.Itoa(p)}, Ranges: []string{"::1/128"}, Router: "aa"}
 		}}
-	mios := map[string]string{}
-	maps.Copy(mios, fab)
-	if n == c.raro {
-		mios["cpu"] = "[60,50]" // lo que ponía su config.toml la primera vez que arrancó
+	myOnes := map[string]string{}
+	maps.Copy(myOnes, factory)
+	if n == c.odd {
+		myOnes["cpu"] = "[60,50]" // lo que ponía su config.toml la primera vez que arrancó
 	}
-	if err := e.Prepare(ctx, e.n.Port, mios, nil); err != nil {
+	if err := e.Prepare(ctx, e.n.Port, myOnes, nil); err != nil {
 		c.t.Fatal(err)
 	}
 	e.Start()
@@ -137,7 +137,7 @@ func (c *casa) arrancar(n, dir string) *equipo {
 	return e
 }
 
-func (c *casa) until(what string, max time.Duration, f func() bool) {
+func (c *homeDir) until(what string, max time.Duration, f func() bool) {
 	c.t.Helper()
 	for t0 := time.Now(); !f(); time.Sleep(20 * time.Millisecond) {
 		if time.Since(t0) > max {
@@ -147,7 +147,7 @@ func (c *casa) until(what string, max time.Duration, f func() bool) {
 }
 
 // vincula desde a los equipos que se digan y acepta en ellos.
-func (c *casa) vincula(a string, others ...string) []Step {
+func (c *homeDir) linkTo(a string, others ...string) []Step {
 	c.t.Helper()
 	end := make(chan struct{})
 	defer close(end)
@@ -170,10 +170,10 @@ func (c *casa) vincula(a string, others ...string) []Step {
 			}
 		}()
 	}
-	return c.eq[a].Link(context.Background(), c.elegir(a, others...), func(Step) {})
+	return c.eq[a].Link(context.Background(), c.choose(a, others...), func(Step) {})
 }
 
-func (c *casa) elegir(a string, others ...string) []Neighbour {
+func (c *homeDir) choose(a string, others ...string) []Neighbour {
 	c.t.Helper()
 	vs, missing := c.eq[a].Neighbours(context.Background())
 	if missing != "" {
@@ -182,7 +182,7 @@ func (c *casa) elegir(a string, others ...string) []Neighbour {
 	return slices.DeleteFunc(vs, func(v Neighbour) bool { return !slices.Contains(others, strings.TrimPrefix(v.ID, "id-")) })
 }
 
-func (c *casa) ve(a string) string {
+func (c *homeDir) ve(a string) string {
 	d := c.eq[a].Doc()
 	var r []string
 	for _, e := range d.Members(c.eq[a].Yo()) {
@@ -191,12 +191,12 @@ func (c *casa) ve(a string) string {
 	return strings.Join(r, " ")
 }
 
-func (c *casa) waits(quien, esperado string) {
+func (c *homeDir) waits(who, waited string) {
 	c.t.Helper()
 	t0 := time.Now()
-	for c.ve(quien) != esperado {
+	for c.ve(who) != waited {
 		if time.Since(t0) > 15*time.Second {
-			c.t.Fatalf("%s ve [%s], esperado [%s]", quien, c.ve(quien), esperado)
+			c.t.Fatalf("%s ve [%s], esperado [%s]", who, c.ve(who), waited)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -204,19 +204,19 @@ func (c *casa) waits(quien, esperado string) {
 
 func TestVincularYConocerse(t *testing.T) {
 	t.Parallel()
-	c := nueva(t, "a", "b", "c")
-	r := c.vincula("a", "b")
-	if r[0].Phase != PhaseDone || r[0].Network != red.Wifi || r[0].MS < 1 {
+	c := newer(t, "a", "b", "c")
+	r := c.linkTo("a", "b")
+	if r[0].Phase != PhaseDone || r[0].Network != network.Wifi || r[0].MS < 1 {
 		t.Fatalf("%+v", r)
 	}
-	if r = c.vincula("a", "c"); r[0].Phase != PhaseDone {
+	if r = c.linkTo("a", "c"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	for _, n := range []string{"a", "b", "c"} {
 		c.waits(n, "a b c")
 	}
 	c.until("b y c hablan", 10*time.Second, func() bool { return c.eq["b"].Situation(c.eq["c"].Yo()).Connected })
-	if s := c.eq["b"].Situation(c.eq["c"].Yo()); s.Network != red.Wifi || !s.SameWifi {
+	if s := c.eq["b"].Situation(c.eq["c"].Yo()); s.Network != network.Wifi || !s.SameWifi {
 		t.Errorf("%+v", s)
 	}
 	vs, _ := c.eq["a"].Neighbours(context.Background())
@@ -242,9 +242,9 @@ func TestVincularYConocerse(t *testing.T) {
 // CA-5: de otra cuenta, o por la wifi, no entra ni deja rastro.
 func TestDeOtraCuenta(t *testing.T) {
 	t.Parallel()
-	c := nueva(t, "a", "b")
-	vs := c.elegir("a", "b")
-	c.ajena.Store(true)
+	c := newer(t, "a", "b")
+	vs := c.choose("a", "b")
+	c.foreign.Store(true)
 	r := c.eq["a"].Link(context.Background(), vs, func(Step) {})
 	if r[0].Phase != PhaseFailed || c.ve("a") != "a" || c.ve("b") != "b" || len(c.eq["b"].Notices()) != 0 {
 		t.Errorf("%+v a=%s b=%s", r, c.ve("a"), c.ve("b"))
@@ -257,9 +257,9 @@ func TestDeOtraCuenta(t *testing.T) {
 // CA-9: el que falla no arrastra a los demás y dice qué hacer.
 func TestUnoNoContesta(t *testing.T) {
 	t.Parallel()
-	c := nueva(t, "a", "b", "c", "d")
-	vs := c.elegir("a", "b", "c", "d")
-	c.eq["d"].parar()
+	c := newer(t, "a", "b", "c", "d")
+	vs := c.choose("a", "b", "c", "d")
+	c.eq["d"].stop()
 	c.until("d deja de escuchar", 5*time.Second, func() bool {
 		x, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(c.eq["d"].n.Port))
 		if err == nil {
@@ -295,9 +295,9 @@ func TestUnoNoContesta(t *testing.T) {
 // CA-11
 func TestSinTailscale(t *testing.T) {
 	t.Parallel()
-	c := nueva(t, "a", "b")
-	c.missing = red.NeedsLogin
-	if vs, missing := c.eq["a"].Neighbours(context.Background()); missing != red.NeedsLogin || vs != nil {
+	c := newer(t, "a", "b")
+	c.missing = network.NeedsLogin
+	if vs, missing := c.eq["a"].Neighbours(context.Background()); missing != network.NeedsLogin || vs != nil {
 		t.Errorf("%v %q", vs, missing)
 	}
 }
@@ -305,30 +305,30 @@ func TestSinTailscale(t *testing.T) {
 // CA-20: al equipo que lo instaló se le acepta sin preguntar; a otro, no.
 func TestAceptar(t *testing.T) {
 	t.Parallel()
-	c := nueva(t, "a", "b", "c")
-	c.eq["b"].parar()
+	c := newer(t, "a", "b", "c")
+	c.eq["b"].stop()
 	d := t.TempDir()
 	os.WriteFile(filepath.Join(d, "instalador"), []byte(c.eq["a"].Yo()+"\n"), 0o600)
-	c.eq["b"].n.Port = puertoLibre(t)
-	c.arrancar("b", d)
+	c.eq["b"].n.Port = unusedPort(t)
+	c.start("b", d)
 
-	var fases []string
-	ctx, cancelar := context.WithCancel(context.Background())
-	r := c.eq["c"].Link(ctx, c.elegir("c", "b"), func(p Step) {
-		fases = append(fases, p.Phase)
+	var phases []string
+	ctx, cancelJob := context.WithCancel(context.Background())
+	r := c.eq["c"].Link(ctx, c.choose("c", "b"), func(p Step) {
+		phases = append(phases, p.Phase)
 		if p.Phase == PhaseWaiting {
 			if a := c.eq["b"].Notices(); len(a) != 1 || a[0].Kind != NoticeRequest {
 				t.Errorf("%+v", a)
 			}
-			cancelar()
+			cancelJob()
 		}
 	})
-	if r[0].Phase != PhaseFailed || !slices.Contains(fases, PhaseWaiting) || c.ve("b") != "b" || c.ve("c") != "c" {
-		t.Errorf("%v %+v", fases, r)
+	if r[0].Phase != PhaseFailed || !slices.Contains(phases, PhaseWaiting) || c.ve("b") != "b" || c.ve("c") != "c" {
+		t.Errorf("%v %+v", phases, r)
 	}
 	c.until("se retira la pregunta", 5*time.Second, func() bool { return len(c.eq["b"].Notices()) == 0 })
 
-	r = c.eq["a"].Link(context.Background(), c.elegir("a", "b"), func(p Step) {
+	r = c.eq["a"].Link(context.Background(), c.choose("a", "b"), func(p Step) {
 		if p.Phase == PhaseWaiting {
 			t.Error("preguntó por el equipo que lo instaló")
 		}
@@ -339,7 +339,7 @@ func TestAceptar(t *testing.T) {
 	// Ya estrenado: aunque vuelva a quedar solo, tiene que aceptarlo una persona.
 	c.eq["a"].Remove(c.eq["b"].Yo(), false)
 	c.waits("b", "b")
-	r = c.vincula("a", "b")
+	r = c.linkTo("a", "b")
 	if r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
@@ -351,14 +351,14 @@ func TestAceptar(t *testing.T) {
 		}
 		c.eq["a"].Answer(c.eq["a"].Notices()[0].ID, false)
 	}()
-	if r = c.eq["c"].Link(context.Background(), c.elegir("c", "a"), func(Step) {}); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "no se ha aceptado") {
+	if r = c.eq["c"].Link(context.Background(), c.choose("c", "a"), func(Step) {}); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "no se ha aceptado") {
 		t.Errorf("%+v", r)
 	}
 }
 
-func trio(t *testing.T) *casa {
-	c := nueva(t, "a", "b", "c")
-	c.vincula("a", "b", "c")
+func threeOf(t *testing.T) *homeDir {
+	c := newer(t, "a", "b", "c")
+	c.linkTo("a", "b", "c")
 	for _, n := range []string{"a", "b", "c"} {
 		c.until("los tres juntos", 15*time.Second, func() bool { return len(strings.Fields(c.ve(n))) == 3 && c.ve(n) == c.ve("a") })
 	}
@@ -368,19 +368,19 @@ func trio(t *testing.T) *casa {
 // CA-14: b, apagado, se entera al volver, y borra las copias porque se pidió.
 func TestDesvincularApagado(t *testing.T) {
 	t.Parallel()
-	c := trio(t)
+	c := threeOf(t)
 	dir, kb := c.eq["b"].Dir, c.eq["b"].Yo()
-	c.eq["b"].parar()
+	c.eq["b"].stop()
 	c.until("a ve caer a b", 5*time.Second, func() bool { return !c.eq["a"].Situation(kb).Connected })
 	c.eq["a"].Remove(kb, true)
 	c.waits("c", "a c")
-	c.arrancar("b", dir)
+	c.start("b", dir)
 	c.waits("b", "b")
-	c.until("borra", 2*time.Second, c.eq["b"].borrado.Load)
+	c.until("borra", 2*time.Second, c.eq["b"].deleted.Load)
 	if a := c.eq["b"].Notices(); !slices.ContainsFunc(a, func(x Notice) bool { return x.Kind == NoticeUnlinked }) {
 		t.Errorf("%+v", a)
 	}
-	if r := c.vincula("a", "b"); r[0].Phase != PhaseDone {
+	if r := c.linkTo("a", "b"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	c.waits("c", "a c b")
@@ -389,22 +389,22 @@ func TestDesvincularApagado(t *testing.T) {
 // CA-8: desaparece de todos y no acepta más hasta que se vincule desde él.
 func TestNoHeSidoYo(t *testing.T) {
 	t.Parallel()
-	c := nueva(t, "a", "b", "c")
-	c.vincula("a", "c")
-	c.vincula("a", "b")
+	c := newer(t, "a", "b", "c")
+	c.linkTo("a", "c")
+	c.linkTo("a", "b")
 	c.waits("c", "a c b")
 	c.waits("b", "a c b")
 	c.eq["b"].WasNotMe(c.eq["b"].Notices()[0].Union)
 	c.waits("b", "b")
 	c.waits("a", "a c")
 	c.waits("c", "a c")
-	if vs := c.elegir("a", "b"); vs[0].State != Closed {
+	if vs := c.choose("a", "b"); vs[0].State != Closed {
 		t.Errorf("%+v", vs)
 	}
-	if r := c.vincula("a", "b"); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "No he sido yo") {
+	if r := c.linkTo("a", "b"); r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "No he sido yo") {
 		t.Errorf("%+v", r)
 	}
-	if r := c.vincula("b", "a"); r[0].Phase != PhaseDone {
+	if r := c.linkTo("b", "a"); r[0].Phase != PhaseDone {
 		t.Errorf("vincular desde él lo vuelve a abrir: %+v", r)
 	}
 	c.waits("c", c.ve("a"))
@@ -413,17 +413,17 @@ func TestNoHeSidoYo(t *testing.T) {
 // CA-26: a sale con los demás apagados; al volver lo quitan y siguen juntos.
 func TestSalirDelGrupo(t *testing.T) {
 	t.Parallel()
-	c := trio(t)
+	c := threeOf(t)
 	dirs := map[string]string{"b": c.eq["b"].Dir, "c": c.eq["c"].Dir}
-	c.eq["b"].parar()
-	c.eq["c"].parar()
+	c.eq["b"].stop()
+	c.eq["c"].stop()
 	c.until("a los ve caer", 5*time.Second, func() bool {
 		return !c.eq["a"].Situation(c.eq["b"].Yo()).Connected && !c.eq["a"].Situation(c.eq["c"].Yo()).Connected
 	})
 	c.eq["a"].Remove(c.eq["a"].Yo(), false)
 	c.waits("a", "a")
-	c.arrancar("b", dirs["b"])
-	c.arrancar("c", dirs["c"])
+	c.start("b", dirs["b"])
+	c.start("c", dirs["c"])
 	c.until("b y c siguen juntos sin a", 25*time.Second, func() bool {
 		return len(strings.Fields(c.ve("b"))) == 2 && len(strings.Fields(c.ve("c"))) == 2 && !strings.Contains(c.ve("b")+c.ve("c"), "a")
 	})
@@ -437,15 +437,15 @@ func TestSalirDelGrupo(t *testing.T) {
 // 0004, R-18: recién conectado, y al pasar de una red a otra, no parece de otra versión.
 func TestVersionAlConectar(t *testing.T) {
 	t.Parallel()
-	c := trio(t)
+	c := threeOf(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()
-	end, mal := make(chan struct{}), make(chan int)
+	end, bad := make(chan struct{}), make(chan int)
 	go func() {
 		n := 0
 		for {
 			select {
 			case <-end:
-				mal <- n
+				bad <- n
 				return
 			default:
 				if s := a.Situation(kb); s.Connected && s.Version != a.Version {
@@ -456,7 +456,7 @@ func TestVersionAlConectar(t *testing.T) {
 	}()
 	for range 5 {
 		a.mu.Lock()
-		x := a.controles[kb]
+		x := a.controls[kb]
 		a.mu.Unlock()
 		if x != nil {
 			x.e.Close()
@@ -465,7 +465,7 @@ func TestVersionAlConectar(t *testing.T) {
 		c.until("vuelve", 10*time.Second, func() bool { return a.Situation(kb).Connected })
 	}
 	close(end)
-	if n := <-mal; n > 0 {
+	if n := <-bad; n > 0 {
 		t.Errorf("parece de otra versión %d veces", n)
 	}
 }

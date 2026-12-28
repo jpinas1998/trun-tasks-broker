@@ -20,143 +20,143 @@ type Cleanup struct {
 	Copies  int     `json:"copias,omitempty"`
 }
 
-var deLimpieza = [2]string{config.SettingOutputs, config.SettingCopies}
+var ofCleanup = [2]string{config.SettingOutputs, config.SettingCopies}
 
 // comoAjustes son esos días con el nombre de su ajuste común.
-func comoAjustes(dias [2]int) map[string]string {
-	return map[string]string{deLimpieza[0]: itoa(dias[0]), deLimpieza[1]: itoa(dias[1])}
+func asSettings(days [2]int) map[string]string {
+	return map[string]string{ofCleanup[0]: itoa(days[0]), ofCleanup[1]: itoa(days[1])}
 }
 
-func rutaDias() string { return config.Path("limpieza.json") }
+func daysPath() string { return config.Path("limpieza.json") }
 
 // leerDias son los días con los que se estaba limpiando. Un equipo que aún no ha guardado
 // nada empieza con los que tenga puestos.
-func (d *Daemon) leerDias() {
-	pide := d.pide()
-	if b, err := os.ReadFile(rutaDias()); err == nil && json.Unmarshal(b, &d.dias) == nil && d.dias[0] > 0 && d.dias[1] > 0 {
+func (d *Daemon) readDays() {
+	asks := d.asks()
+	if b, err := os.ReadFile(daysPath()); err == nil && json.Unmarshal(b, &d.days) == nil && d.days[0] > 0 && d.days[1] > 0 {
 		return
 	}
-	salidas, _ := filepath.Glob(config.Path("logs", "*.log"))
-	if d.dias = pide; len(salidas)+len(copiasAqui()) > 0 { // viene de una versión anterior: tampoco ahí se borra sin preguntar
+	outputs, _ := filepath.Glob(config.Path("logs", "*.log"))
+	if d.days = asks; len(outputs)+len(copiesHere()) > 0 { // viene de una versión anterior: tampoco ahí se borra sin preguntar
 		f := config.Default().Cleanup
-		d.dias = [2]int{max(pide[0], f.LogTTLDays), max(pide[1], f.WorkTTLDays)}
+		d.days = [2]int{max(asks[0], f.LogTTLDays), max(asks[1], f.WorkTTLDays)}
 	}
-	d.guardarDias()
+	d.saveDays()
 }
 
-func (d *Daemon) pide() [2]int { return [2]int{d.cfg.Cleanup.LogTTLDays, d.cfg.Cleanup.WorkTTLDays} }
+func (d *Daemon) asks() [2]int { return [2]int{d.cfg.Cleanup.LogTTLDays, d.cfg.Cleanup.WorkTTLDays} }
 
-func (d *Daemon) guardarDias() {
-	b, _ := json.Marshal(d.dias)
-	if err := config.WriteAtomic(rutaDias(), b, 0o600); err != nil {
+func (d *Daemon) saveDays() {
+	b, _ := json.Marshal(d.days)
+	if err := config.WriteAtomic(daysPath(), b, 0o600); err != nil {
 		d.reg.Printf("no se pudieron guardar los días de limpieza: %v", err)
 	}
 }
 
 // ajustarDias pone en uso los días que se piden: si son más, ya; si son menos, solo cuando
 // una persona lo ha confirmado. Sin d.mu.
-func (d *Daemon) ajustarDias() {
+func (d *Daemon) adjustDays() {
 	var si [2]string
-	if d.red != nil {
-		for i, k := range deLimpieza {
-			si[i] = d.red.Confirmed(k)
+	if d.network != nil {
+		for i, k := range ofCleanup {
+			si[i] = d.network.Confirmed(k)
 		}
 	}
 	d.mu.Lock()
-	before, pide := d.dias, d.pide()
-	for i := range pide {
-		if pide[i] >= d.dias[i] || si[i] == itoa(pide[i]) {
-			d.dias[i] = pide[i]
+	before, asks := d.days, d.asks()
+	for i := range asks {
+		if asks[i] >= d.days[i] || si[i] == itoa(asks[i]) {
+			d.days[i] = asks[i]
 		}
 	}
-	baja := d.dias[0] < before[0] || d.dias[1] < before[1]
-	if d.dias != before {
-		d.guardarDias()
-		d.reg.Printf("limpieza: se guardan %d días de salidas y %d de copias", d.dias[0], d.dias[1])
+	removal := d.days[0] < before[0] || d.days[1] < before[1]
+	if d.days != before {
+		d.saveDays()
+		d.reg.Printf("limpieza: se guardan %d días de salidas y %d de copias", d.days[0], d.days[1])
 	}
 	d.mu.Unlock()
-	d.contarLimpieza()
-	if baja {
+	d.countCleanup()
+	if removal {
 		go func() {
-			d.limpiarLogs()
-			d.limpiarCopias(context.Background())
+			d.cleanLogs()
+			d.cleanCopies(context.Background())
 		}()
 	}
 }
 
 // limpiezaDe es lo que guarda un equipo sin conexión y si espera a una persona. Él no puede
 // contar que ya se ha decidido, así que se mira en el grupo. Con d.mu tomado.
-func (d *Daemon) limpiezaDe(doc *group.Doc, key string, l *Cleanup) *Cleanup {
+func (d *Daemon) cleanupOf(doc *group.Doc, key string, l *Cleanup) *Cleanup {
 	if l == nil {
 		return nil
 	}
-	r, pide := &Cleanup{Uses: l.Uses}, d.pide()
-	for i, k := range deLimpieza {
-		if pide[i] >= r.Uses[i] || doc.Confirmed(key, k) != "" {
-			r.Uses[i] = pide[i] // lo hará al volver, sin preguntar
+	r, asks := &Cleanup{Uses: l.Uses}, d.asks()
+	for i, k := range ofCleanup {
+		if asks[i] >= r.Uses[i] || doc.Confirmed(key, k) != "" {
+			r.Uses[i] = asks[i] // lo hará al volver, sin preguntar
 		} else {
-			r.Asks = &pide
+			r.Asks = &asks
 		}
 	}
 	return r
 }
 
 // contarLimpieza mira cuánto se borraría con lo que se pide.
-func (d *Daemon) contarLimpieza() {
+func (d *Daemon) countCleanup() {
 	d.mu.Lock()
-	l := &Cleanup{Uses: d.dias}
-	pide := d.pide()
+	l := &Cleanup{Uses: d.days}
+	asks := d.asks()
 	d.mu.Unlock()
-	if pide[0] < l.Uses[0] || pide[1] < l.Uses[1] {
-		l.Asks = &pide
-		l.Outputs, l.Copies = sobran(l.Uses, pide)
+	if asks[0] < l.Uses[0] || asks[1] < l.Uses[1] {
+		l.Asks = &asks
+		l.Outputs, l.Copies = surplusOnes(l.Uses, asks)
 	}
 	d.mu.Lock()
-	d.limpieza = l
+	d.cleanup = l
 	d.mu.Unlock()
-	d.contar()
+	d.tellOthers()
 }
 
 // sobran cuenta lo que se borraría al guardar menos días.
-func sobran(usa, pide [2]int) (salidas, copias int) {
-	if pide[0] < usa[0] {
+func surplusOnes(uses, asks [2]int) (outputs, copies int) {
+	if asks[0] < uses[0] {
 		fs, _ := filepath.Glob(config.Path("logs", "*.log"))
-		salidas = viejas(fs, pide[0])
+		outputs = oldOnes(fs, asks[0])
 	}
-	if pide[1] < usa[1] {
-		copias = viejas(copiasAqui(), pide[1])
+	if asks[1] < uses[1] {
+		copies = oldOnes(copiesHere(), asks[1])
 	}
-	return salidas, copias
+	return outputs, copies
 }
 
-func copiasAqui() []string {
+func copiesHere() []string {
 	cs, _ := filepath.Glob(filepath.Join(config.Path("work"), "*", "*"))
 	return cs
 }
 
-func viejas(fs []string, dias int) (n int) {
+func oldOnes(fs []string, days int) (n int) {
 	for _, f := range fs {
-		if vieja(f, dias) {
+		if oldOne(f, days) {
 			n++
 		}
 	}
 	return n
 }
 
-func vieja(f string, dias int) bool {
+func oldOne(f string, days int) bool {
 	st, err := os.Stat(f)
-	return err == nil && time.Since(st.ModTime()) > time.Duration(dias)*24*time.Hour
+	return err == nil && time.Since(st.ModTime()) > time.Duration(days)*24*time.Hour
 }
 
 // limpiarLogs borra los registros caducados de ~/.trun/logs (RF-73).
-func (d *Daemon) limpiarLogs() {
+func (d *Daemon) cleanLogs() {
 	d.mu.Lock()
-	dias := d.dias[0]
+	days := d.days[0]
 	d.mu.Unlock()
 	fs, _ := filepath.Glob(config.Path("logs", "*.log"))
 	n := 0
 	for _, f := range fs {
-		if vieja(f, dias) && os.Remove(f) == nil {
+		if oldOne(f, days) && os.Remove(f) == nil {
 			n++
 		}
 	}

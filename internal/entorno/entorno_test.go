@@ -1,4 +1,4 @@
-package entorno
+package environ
 
 import (
 	"context"
@@ -26,11 +26,11 @@ func TestLeer(t *testing.T) { // R-17
 	t.Setenv("HOME", h)
 	t.Setenv("SHELL", "/bin/bash")
 	t.Setenv("GIT_DIR", "/no")
-	perfil := "echo hola, qué tal\nexport DE_MI_PERFIL='con \"comillas\" y\nsalto'\nexport PATH=/mis/programas:$PATH\n"
-	if err := os.WriteFile(filepath.Join(h, ".bash_profile"), []byte(perfil), 0o600); err != nil {
+	profile := "echo hola, qué tal\nexport DE_MI_PERFIL='con \"comillas\" y\nsalto'\nexport PATH=/mis/programas:$PATH\n"
+	if err := os.WriteFile(filepath.Join(h, ".bash_profile"), []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env, err := Read1(context.Background(), yo)
+	env, err := Load(context.Background(), yo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestLeer(t *testing.T) { // R-17
 		t.Fatal(err)
 	}
 	t0 := time.Now()
-	if _, err := Read1(context.Background(), yo); err == nil || time.Since(t0) > plazo+2*time.Second {
+	if _, err := Load(context.Background(), yo); err == nil || time.Since(t0) > deadline+2*time.Second {
 		t.Errorf("%v tras %s", err, time.Since(t0))
 	}
 }

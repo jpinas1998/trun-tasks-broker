@@ -19,7 +19,7 @@ import (
 // depuración a través de dos tuberías. Sin ninguno instalado, se saltan. TRUN_CHROME dice
 // cuál usar, y TRUN_CAPTURAS, una carpeta donde dejar una imagen de cada pantalla.
 
-func buscarChrome() string {
+func findChrome() string {
 	if c := os.Getenv("TRUN_CHROME"); c != "" {
 		return c
 	}
@@ -38,16 +38,16 @@ func buscarChrome() string {
 	return ""
 }
 
-type chrome struct {
+type chromePath struct {
 	t  *testing.T
 	w  *os.File
 	mu sync.Mutex
 	n  int
-	r  map[int]chan mensajeCDP
-	ps map[string]*pestaña
+	r  map[int]chan cdpMessage
+	ps map[string]*tab
 }
 
-type mensajeCDP struct {
+type cdpMessage struct {
 	ID        int             `json:"id"`
 	Method    string          `json:"method"`
 	SessionID string          `json:"sessionId"`
@@ -56,27 +56,27 @@ type mensajeCDP struct {
 	Error     *struct{ Message string }
 }
 
-func abrirChrome(t *testing.T) *chrome {
+func openChrome(t *testing.T) *chromePath {
 	t.Helper()
-	bin := buscarChrome()
+	bin := findChrome()
 	if bin == "" {
 		t.Skip("no hay ningún Chrome: se puede decir cuál con TRUN_CHROME")
 	}
-	perfil, err := os.MkdirTemp("", "trun-chrome")
+	profile, err := os.MkdirTemp("", "trun-chrome")
 	if err != nil {
 		t.Fatal(err)
 	}
-	lee3, w, _ := os.Pipe()
-	r, escribe4, _ := os.Pipe()
-	x := exec.Command(bin, "--headless", "--remote-debugging-pipe", "--user-data-dir="+perfil, "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+	readEnd, w, _ := os.Pipe()
+	r, writeEnd, _ := os.Pipe()
+	x := exec.Command(bin, "--headless", "--remote-debugging-pipe", "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
 		"--disable-component-update", "--disable-sync", "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", "--no-sandbox", "about:blank")
-	x.ExtraFiles = []*os.File{lee3, escribe4}
+	x.ExtraFiles = []*os.File{readEnd, writeEnd}
 	if err := x.Start(); err != nil {
 		t.Skipf("Chrome no arranca: %v", err)
 	}
-	lee3.Close()
-	escribe4.Close()
-	c := &chrome{t: t, w: w, r: map[int]chan mensajeCDP{}, ps: map[string]*pestaña{}}
+	readEnd.Close()
+	writeEnd.Close()
+	c := &chromePath{t: t, w: w, r: map[int]chan cdpMessage{}, ps: map[string]*tab{}}
 	end := make(chan struct{})
 	go func() {
 		defer close(end)
@@ -86,7 +86,7 @@ func abrirChrome(t *testing.T) *chrome {
 			if err != nil {
 				return
 			}
-			var m mensajeCDP
+			var m cdpMessage
 			if json.Unmarshal(s[:len(s)-1], &m) != nil {
 				continue
 			}
@@ -97,7 +97,7 @@ func abrirChrome(t *testing.T) *chrome {
 			if m.ID > 0 && ch != nil {
 				ch <- m
 			} else if p != nil {
-				p.pasa(m)
+				p.passes(m)
 			}
 		}
 	}()
@@ -107,7 +107,7 @@ func abrirChrome(t *testing.T) *chrome {
 		x.Wait()
 		<-end
 		for range 20 { // sus procesos aún pueden estar escribiendo
-			if os.RemoveAll(perfil) == nil {
+			if os.RemoveAll(profile) == nil {
 				break
 			}
 			time.Sleep(100 * time.Millisecond)
@@ -116,14 +116,14 @@ func abrirChrome(t *testing.T) *chrome {
 	return c
 }
 
-func (c *chrome) pide(sesion, metodo string, params any, v any) error {
-	ch := make(chan mensajeCDP, 1)
+func (c *chromePath) asks(session, method string, params any, v any) error {
+	ch := make(chan cdpMessage, 1)
 	c.mu.Lock()
 	c.n++
 	c.r[c.n] = ch
-	b, _ := json.Marshal(map[string]any{"id": c.n, "method": metodo, "params": params, "sessionId": sesion})
-	if sesion == "" {
-		b, _ = json.Marshal(map[string]any{"id": c.n, "method": metodo, "params": params})
+	b, _ := json.Marshal(map[string]any{"id": c.n, "method": method, "params": params, "sessionId": session})
+	if session == "" {
+		b, _ = json.Marshal(map[string]any{"id": c.n, "method": method, "params": params})
 	}
 	_, err := c.w.Write(append(b, 0))
 	c.mu.Unlock()
@@ -133,28 +133,28 @@ func (c *chrome) pide(sesion, metodo string, params any, v any) error {
 	select {
 	case m := <-ch:
 		if m.Error != nil {
-			return fmt.Errorf("%s: %s", metodo, m.Error.Message)
+			return fmt.Errorf("%s: %s", method, m.Error.Message)
 		}
 		if v != nil {
 			return json.Unmarshal(m.Result, v)
 		}
 		return nil
 	case <-time.After(20 * time.Second):
-		return fmt.Errorf("%s no contesta", metodo)
+		return fmt.Errorf("%s no contesta", method)
 	}
 }
 
-type pestaña struct {
-	t      *testing.T
-	c      *chrome
-	s, id  string
-	raiz   string
-	mu     sync.Mutex
-	quejas []string // errores de la consola
-	pide   []string // direcciones que ha pedido
+type tab struct {
+	t          *testing.T
+	c          *chromePath
+	s, id      string
+	root       string
+	mu         sync.Mutex
+	complaints []string // errores de la consola
+	asks       []string // direcciones que ha pedido
 }
 
-func (p *pestaña) pasa(m mensajeCDP) {
+func (p *tab) passes(m cdpMessage) {
 	var x struct {
 		Request          struct{ URL string }
 		Entry            struct{ Level, Text, URL string }
@@ -168,19 +168,19 @@ func (p *pestaña) pasa(m mensajeCDP) {
 	defer p.mu.Unlock()
 	switch m.Method {
 	case "Network.requestWillBeSent":
-		p.pide = append(p.pide, x.Request.URL)
+		p.asks = append(p.asks, x.Request.URL)
 	case "Runtime.exceptionThrown":
-		p.quejas = append(p.quejas, x.ExceptionDetails.Text+" "+x.ExceptionDetails.Exception.Description)
+		p.complaints = append(p.complaints, x.ExceptionDetails.Text+" "+x.ExceptionDetails.Exception.Description)
 	case "Log.entryAdded":
 		if x.Entry.Level == "error" {
-			p.quejas = append(p.quejas, x.Entry.Text+" "+x.Entry.URL)
+			p.complaints = append(p.complaints, x.Entry.Text+" "+x.Entry.URL)
 		}
 	}
 }
 
-func (p *pestaña) cdp(metodo string, params, v any) {
+func (p *tab) cdpConn(method string, params, v any) {
 	p.t.Helper()
-	if err := p.c.pide(p.s, metodo, params, v); err != nil {
+	if err := p.c.asks(p.s, method, params, v); err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -188,23 +188,23 @@ func (p *pestaña) cdp(metodo string, params, v any) {
 type mm = map[string]any
 
 // abre una pestaña del panel, ya con la sesión de n.
-func (c *chrome) abre(n *navegador, ruta string, ancho int, claro bool) *pestaña {
+func (c *chromePath) opens(n *browser, path string, width int, light bool) *tab {
 	c.t.Helper()
-	p := c.nueva(n.raiz, ancho, claro)
-	p.cdp("Page.addScriptToEvaluateOnNewDocument", mm{"source": "localStorage.setItem('trun.llave', '" + n.llave + "')"}, nil)
-	p.ir(ruta)
+	p := c.newer(n.root, width, light)
+	p.cdpConn("Page.addScriptToEvaluateOnNewDocument", mm{"source": "localStorage.setItem('trun.llave', '" + n.token + "')"}, nil)
+	p.ir(path)
 	return p
 }
 
 // nueva abre una pestaña en blanco.
-func (c *chrome) nueva(raiz string, ancho int, claro bool) *pestaña {
+func (c *chromePath) newer(root string, width int, light bool) *tab {
 	c.t.Helper()
 	var x struct{ TargetID, SessionID string }
-	if err := c.pide("", "Target.createTarget", mm{"url": "about:blank"}, &x); err != nil {
+	if err := c.asks("", "Target.createTarget", mm{"url": "about:blank"}, &x); err != nil {
 		c.t.Fatal(err)
 	}
-	p := &pestaña{t: c.t, c: c, id: x.TargetID, raiz: raiz}
-	if err := c.pide("", "Target.attachToTarget", mm{"targetId": p.id, "flatten": true}, &x); err != nil {
+	p := &tab{t: c.t, c: c, id: x.TargetID, root: root}
+	if err := c.asks("", "Target.attachToTarget", mm{"targetId": p.id, "flatten": true}, &x); err != nil {
 		c.t.Fatal(err)
 	}
 	p.s = x.SessionID
@@ -212,38 +212,38 @@ func (c *chrome) nueva(raiz string, ancho int, claro bool) *pestaña {
 	c.ps[p.s] = p
 	c.mu.Unlock()
 	for _, d := range []string{"Page", "Runtime", "Log", "Network"} {
-		p.cdp(d+".enable", mm{}, nil)
+		p.cdpConn(d+".enable", mm{}, nil)
 	}
-	p.talla(ancho, 900)
-	tema := "dark"
-	if claro {
-		tema = "light"
+	p.sizeOf(width, 900)
+	topic := "dark"
+	if light {
+		topic = "light"
 	}
-	p.cdp("Emulation.setEmulatedMedia", mm{"features": []mm{{"name": "prefers-color-scheme", "value": tema}}}, nil)
+	p.cdpConn("Emulation.setEmulatedMedia", mm{"features": []mm{{"name": "prefers-color-scheme", "value": topic}}}, nil)
 	return p
 }
 
-func (p *pestaña) talla(ancho, alto int) {
+func (p *tab) sizeOf(width, high int) {
 	p.t.Helper()
-	p.cdp("Emulation.setDeviceMetricsOverride", mm{"width": ancho, "height": alto, "deviceScaleFactor": 1, "mobile": false}, nil)
+	p.cdpConn("Emulation.setDeviceMetricsOverride", mm{"width": width, "height": high, "deviceScaleFactor": 1, "mobile": false}, nil)
 }
 
-func (p *pestaña) ir(ruta string) {
+func (p *tab) ir(path string) {
 	p.t.Helper()
-	p.cdp("Page.navigate", mm{"url": p.raiz + ruta}, nil)
-	p.until("carga "+ruta, "location.pathname + location.search === "+cita(ruta)+" && document.querySelector('main h1')?.textContent.trim() && document.fonts.status === 'loaded'")
+	p.cdpConn("Page.navigate", mm{"url": p.root + path}, nil)
+	p.until("carga "+path, "location.pathname + location.search === "+quote(path)+" && document.querySelector('main h1')?.textContent.trim() && document.fonts.status === 'loaded'")
 }
 
-func cita(s string) string { b, _ := json.Marshal(s); return string(b) }
+func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
 
 // js da el valor de una expresión.
-func (p *pestaña) js(what string, v any) {
+func (p *tab) js(what string, v any) {
 	p.t.Helper()
 	var r struct {
 		Result           struct{ Value json.RawMessage }
 		ExceptionDetails *struct{ Exception struct{ Description string } }
 	}
-	p.cdp("Runtime.evaluate", mm{"expression": "(async () => (" + what + "))()", "awaitPromise": true, "returnByValue": true}, &r)
+	p.cdpConn("Runtime.evaluate", mm{"expression": "(async () => (" + what + "))()", "awaitPromise": true, "returnByValue": true}, &r)
 	if r.ExceptionDetails != nil {
 		p.t.Fatalf("%s\n%s", what, r.ExceptionDetails.Exception.Description)
 	}
@@ -254,7 +254,7 @@ func (p *pestaña) js(what string, v any) {
 	}
 }
 
-func (p *pestaña) until(what, cond string) time.Duration {
+func (p *tab) until(what, cond string) time.Duration {
 	p.t.Helper()
 	t0 := time.Now()
 	for {
@@ -268,18 +268,18 @@ func (p *pestaña) until(what, cond string) time.Duration {
 			p.js("document.body.innerText", &s)
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			p.t.Fatalf("%s: no ocurre\n%s\n%v", what, s, p.quejas)
+			p.t.Fatalf("%s: no ocurre\n%s\n%v", what, s, p.complaints)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
-func (p *pestaña) dice(what string) {
+func (p *tab) says(what string) {
 	p.t.Helper()
-	p.until("dice "+what, "document.body.innerText.includes("+cita(what)+")")
+	p.until("dice "+what, "document.body.innerText.includes("+quote(what)+")")
 }
 
-func (p *pestaña) tecla(k string) {
+func (p *tab) keyCode(k string) {
 	p.t.Helper()
 	x := map[string]mm{"Tab": {"windowsVirtualKeyCode": 9}, "Enter": {"windowsVirtualKeyCode": 13, "text": "\r"}, " ": {"windowsVirtualKeyCode": 32, "text": " "},
 		"ArrowRight": {"windowsVirtualKeyCode": 39}, "Escape": {"windowsVirtualKeyCode": 27}}[k]
@@ -287,29 +287,29 @@ func (p *pestaña) tecla(k string) {
 		x = mm{"text": k}
 	}
 	x["key"], x["type"] = k, "keyDown"
-	p.cdp("Input.dispatchKeyEvent", x, nil)
+	p.cdpConn("Input.dispatchKeyEvent", x, nil)
 	delete(x, "text")
 	x["type"] = "keyUp"
-	p.cdp("Input.dispatchKeyEvent", x, nil)
+	p.cdpConn("Input.dispatchKeyEvent", x, nil)
 }
 
 // pulsa con el ratón lo que se llame así.
-func (p *pestaña) pulsa(nombre string) {
+func (p *tab) presses(name string) {
 	p.t.Helper()
-	what := "[...document.querySelectorAll('button, a, label')].find(b => (b.ariaLabel || b.textContent).trim() === " + cita(nombre) + ")"
-	p.until("sale «"+nombre+"»", what)
+	what := "[...document.querySelectorAll('button, a, label')].find(b => (b.ariaLabel || b.textContent).trim() === " + quote(name) + ")"
+	p.until("sale «"+name+"»", what)
 	var r []float64
 	p.js("(e => { e.scrollIntoView({block: 'center'}); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })("+what+")", &r)
-	for _, tipo := range []string{"mousePressed", "mouseReleased"} {
-		p.cdp("Input.dispatchMouseEvent", mm{"type": tipo, "x": r[0], "y": r[1], "button": "left", "clickCount": 1}, nil)
+	for _, kind := range []string{"mousePressed", "mouseReleased"} {
+		p.cdpConn("Input.dispatchMouseEvent", mm{"type": kind, "x": r[0], "y": r[1], "button": "left", "clickCount": 1}, nil)
 	}
 }
 
 // revisa lo que ninguna pantalla puede tener: algo que se sale, un texto que apenas se lee,
 // algo que no se alcanza con el teclado o un error (CA-14).
-func (p *pestaña) revisa(what string) {
+func (p *tab) reviews(what string) {
 	p.t.Helper()
-	var mal []string
+	var bad []string
 	p.js(`(() => {
 		const m = [], W = innerWidth, tapa = e => { for (let q = e.parentElement; q; q = q.parentElement) if (getComputedStyle(q).overflowX !== 'visible') return true; return false; };
 		const num = c => { const x = c.match(/[\d.]+/g).map(Number); return [x[0], x[1], x[2], x[3] ?? 1]; };
@@ -331,26 +331,26 @@ func (p *pestaña) revisa(what string) {
 		for (const e of document.querySelectorAll('button, a, input, select')) if (!(e.ariaLabel || e.textContent.trim() || e.labels?.length || e.title)) m.push('sin nombre ' + e.outerHTML.slice(0, 80));
 		if (document.querySelectorAll('h1').length !== 1) m.push('hay ' + document.querySelectorAll('h1').length + ' títulos');
 		return [...new Set(m)];
-	})()`, &mal)
+	})()`, &bad)
 	// Con el tabulador se pasa por todo lo que se puede usar.
 	var n int
 	p.js(`(() => { document.activeElement?.blur(); window.pasa = new Set(); const v = [...document.querySelectorAll('a[href], button, input, select, summary, [tabindex="0"]')].filter(e => e.tabIndex >= 0 && !e.disabled && e.getClientRects().length); window.faltan = new Set(v); return v.length; })()`, &n)
 	for range n + 3 {
-		p.tecla("Tab")
+		p.keyCode("Tab")
 		p.js("(window.faltan.delete(document.activeElement), 0)", nil)
 	}
-	var faltan []string
-	p.js("[...window.faltan].filter(e => e.isConnected && !(e.type === 'radio')).map(e => 'no se llega con el teclado a ' + e.outerHTML.slice(0, 90))", &faltan)
+	var stillMissing []string
+	p.js("[...window.faltan].filter(e => e.isConnected && !(e.type === 'radio')).map(e => 'no se llega con el teclado a ' + e.outerHTML.slice(0, 90))", &stillMissing)
 	p.mu.Lock()
-	mal = append(append(mal, faltan...), p.quejas...)
-	p.quejas = nil
+	bad = append(append(bad, stillMissing...), p.complaints...)
+	p.complaints = nil
 	p.mu.Unlock()
-	if len(mal) > 0 {
-		p.t.Errorf("%s:\n  %s", what, strings.Join(mal, "\n  "))
+	if len(bad) > 0 {
+		p.t.Errorf("%s:\n  %s", what, strings.Join(bad, "\n  "))
 	}
 }
 
-func (p *pestaña) captura(nombre string) {
+func (p *tab) capture(name string) {
 	p.t.Helper()
 	d := os.Getenv("TRUN_CAPTURAS")
 	if d == "" {
@@ -358,13 +358,13 @@ func (p *pestaña) captura(nombre string) {
 	}
 	var m []int
 	p.js("(document.activeElement?.blur(), scrollTo(0, 0), [innerWidth, document.documentElement.scrollHeight])", &m)
-	p.talla(m[0], max(300, m[1]))
+	p.sizeOf(m[0], max(300, m[1]))
 	time.Sleep(100 * time.Millisecond)
 	var r struct{ Data string }
-	p.cdp("Page.captureScreenshot", mm{"format": "png"}, &r)
-	p.talla(m[0], 900)
+	p.cdpConn("Page.captureScreenshot", mm{"format": "png"}, &r)
+	p.sizeOf(m[0], 900)
 	b, _ := base64.StdEncoding.DecodeString(r.Data)
-	if err := os.WriteFile(filepath.Join(d, nombre+".png"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(d, name+".png"), b, 0o644); err != nil {
 		p.t.Error(err)
 	}
 }
@@ -372,17 +372,17 @@ func (p *pestaña) captura(nombre string) {
 // CA-3, CA-4, CA-14 y CA-17: cada pantalla, ancha y estrecha, en claro y en oscuro.
 func TestNavegadorPantallas(t *testing.T) {
 	t.Parallel()
-	ch := abrirChrome(t)
-	c, a := reparto(t, "a", "b", "c", "d")
+	ch := openChrome(t)
+	c, a := sharing(t, "a", "b", "c", "d")
 	const xss = `<img src=x onerror="window.malo=1">`
-	paso := filepath.Join(t.TempDir(), "sigue")
-	falla := "echo '=== FAILURES ==='\necho '___ test_uno ___'\necho 'tests/test_a.py:12: in test_uno'\necho 'E   assert 402 == 200'\necho '" + xss + "'\necho 'FAILED tests/test_a.py::test_uno - " + xss + "'\necho '1 failed, 5 passed in 1.00s'\nexit 1\n"
-	a.project("api", map[string]string{"pytest.sh": falla, "espera.sh": "while [ ! -f " + paso + " ]; do sleep 0.2; done\n"})
-	a.git(a.project(xss[:20], map[string]string{"pytest.sh": pasa}), "checkout", "-q", "-b", "<b>rama</b>")
-	a.project("lento", map[string]string{"pytest.sh": "echo '" + xss + "'; while [ ! -f " + paso + " ]; do sleep 0.2; done; " + pasa})
-	a.lanza("api", "pytest", "-n", "auto", "tests/con/una/ruta/muy/larga/que/no/cabe/en/la/columna/test_a.py").es(t, "api", 1)
-	a.lanza(xss[:20], "pytest").es(t, "nombre raro", 0)
-	a.lanza("cosas", "sh", "-c", "echo hola").es(t, "script", 0)
+	step := filepath.Join(t.TempDir(), "sigue")
+	fails := "echo '=== FAILURES ==='\necho '___ test_uno ___'\necho 'tests/test_a.py:12: in test_uno'\necho 'E   assert 402 == 200'\necho '" + xss + "'\necho 'FAILED tests/test_a.py::test_uno - " + xss + "'\necho '1 failed, 5 passed in 1.00s'\nexit 1\n"
+	a.project("api", map[string]string{"pytest.sh": fails, "espera.sh": "while [ ! -f " + step + " ]; do sleep 0.2; done\n"})
+	a.git(a.project(xss[:20], map[string]string{"pytest.sh": passes}), "checkout", "-q", "-b", "<b>rama</b>")
+	a.project("lento", map[string]string{"pytest.sh": "echo '" + xss + "'; while [ ! -f " + step + " ]; do sleep 0.2; done; " + passes})
+	a.launches("api", "pytest", "-n", "auto", "tests/con/una/ruta/muy/larga/que/no/cabe/en/la/columna/test_a.py").es(t, "api", 1)
+	a.launches(xss[:20], "pytest").es(t, "nombre raro", 0)
+	a.launches("cosas", "sh", "-c", "echo hola").es(t, "script", 0)
 	x := a.en("lento", "--cores", "1", "pytest")
 	x.Start()
 	y := a.en("api", "--host", "c", "--cores", "3", "sh", "espera.sh")
@@ -393,61 +393,61 @@ func TestNavegadorPantallas(t *testing.T) {
 	ka, kb := n.key("a"), n.key("b")
 	defer func() {
 		if t.Failed() {
-			t.Logf("%s %+v", dy.String(), n.foto().Jobs)
+			t.Logf("%s %+v", dy.String(), n.snapshot().Jobs)
 		}
 	}()
 	a.until("el de c corre", 10*time.Second, func() bool {
-		return slices.ContainsFunc(n.foto().Jobs, func(t trabajoPanel) bool { return t.Repo == "api" && t.State == "ejecutando" })
+		return slices.ContainsFunc(n.snapshot().Jobs, func(t panelJob) bool { return t.Repo == "api" && t.State == "ejecutando" })
 	})
 	z := a.en("cosas", "--host", "c", "--cores", "3", "true") // espera a que c quede libre
 	z.Start()
-	c.eq["d"].apagar()
+	c.eq["d"].shutDown()
 	a.until("dos en marcha, uno en cola y d sin conexión", 25*time.Second, func() bool {
-		f, corren := n.foto(), 0
+		f, running := n.snapshot(), 0
 		for _, t := range f.Jobs {
 			if t.State == "ejecutando" {
-				corren++
+				running++
 			}
 		}
-		return corren == 2 && len(f.Jobs) == 3 && slices.ContainsFunc(f.Peers, func(m equipoPanel) bool {
+		return running == 2 && len(f.Jobs) == 3 && slices.ContainsFunc(f.Peers, func(m panelPeer) bool {
 			return m.Name == "d" && m.State == "caida"
 		})
 	})
-	var vivoID, colaID int
-	for _, t := range n.foto().Jobs {
+	var aliveID, queueID int
+	for _, t := range n.snapshot().Jobs {
 		if t.State == "en_cola" {
-			colaID = t.ID
+			queueID = t.ID
 		} else if t.Repo == "lento" {
-			vivoID = t.ID
+			aliveID = t.ID
 		}
 	}
-	pantallas := []struct{ nombre, ruta, dice string }{
+	screens := []struct{ name, path, says string }{
 		{"ahora", "/", "2 trabajos en marcha."}, {"historial", "/historial", "Terminados"}, {"equipos", "/equipos", "Tú eliges quién va primero."}, {"ajustes", "/ajustes", "Copias de tu código"},
 		{"equipo", "/equipos/" + kb, "Qué puede hacer"}, {"equipo-propio", "/equipos/" + ka, "Salir del grupo"}, {"equipo-caido", "/equipos/" + n.key("d"), "Sin conexión desde"},
 		{"trabajo-fallido", "/trabajos/" + ka + "/1", "Falla 1 test."}, {"trabajo-bien", "/trabajos/" + ka + "/2", "Pasa 1 test."}, {"trabajo-script", "/trabajos/" + ka + "/3", "Terminó bien"},
-		{"trabajo-en-marcha", fmt.Sprintf("/trabajos/%s/%d", ka, vivoID), "en directo"}, {"trabajo-en-cola", fmt.Sprintf("/trabajos/%s/%d", ka, colaID), "de la cola"},
+		{"trabajo-en-marcha", fmt.Sprintf("/trabajos/%s/%d", ka, aliveID), "en directo"}, {"trabajo-en-cola", fmt.Sprintf("/trabajos/%s/%d", ka, queueID), "de la cola"},
 		{"vincular", "/vincular", "Ya vinculado"}, {"instalar", "/vincular?instalar", "Copiar"},
 	}
-	for _, ancho := range []int{1280, 390} {
-		for _, claro := range []bool{false, true} {
-			p := ch.abre(n, "/", ancho, claro)
-			for _, s := range pantallas {
-				what := fmt.Sprintf("%s-%d%s", s.nombre, ancho, map[bool]string{true: "-claro"}[claro])
-				p.ir(s.ruta)
-				p.dice(s.dice)
-				p.captura(what)
-				p.revisa(what)
-				var malo bool
-				if p.js("window.malo === 1 || !!document.querySelector('main img, main b b')", &malo); malo {
+	for _, width := range []int{1280, 390} {
+		for _, light := range []bool{false, true} {
+			p := ch.opens(n, "/", width, light)
+			for _, s := range screens {
+				what := fmt.Sprintf("%s-%d%s", s.name, width, map[bool]string{true: "-claro"}[light])
+				p.ir(s.path)
+				p.says(s.says)
+				p.capture(what)
+				p.reviews(what)
+				var badOne bool
+				if p.js("window.malo === 1 || !!document.querySelector('main img, main b b')", &badOne); badOne {
 					t.Errorf("%s: se ha ejecutado HTML de fuera", what)
 				}
 			}
 			p.mu.Lock()
-			for _, u := range p.pide {
-				if !strings.HasPrefix(u, n.raiz+"/") && !strings.HasPrefix(u, "data:") && u != "about:blank" {
+			for _, u := range p.asks {
+				if !strings.HasPrefix(u, n.root+"/") && !strings.HasPrefix(u, "data:") && u != "about:blank" {
 					t.Errorf("pide algo fuera: %s", u)
 				}
-				if strings.Contains(u, n.llave) {
+				if strings.Contains(u, n.token) {
 					t.Errorf("la llave va en la dirección: %s", u)
 				}
 			}
@@ -456,8 +456,8 @@ func TestNavegadorPantallas(t *testing.T) {
 	}
 	// CA-4: las barritas suman los núcleos, el color es el de la fila, y lo libre es la suma
 	// de los grises de los que reciben.
-	p := ch.abre(n, "/", 1280, false)
-	p.dice("En cola")
+	p := ch.opens(n, "/", 1280, false)
+	p.says("En cola")
 	var v struct {
 		Title string `json:"titulo"`
 		Peers []struct {
@@ -476,34 +476,34 @@ func TestNavegadorPantallas(t *testing.T) {
 			return { nombre: l.querySelector('.nombre').textContent, total: is.length, tuyos: tu, rayas: ra, grises: is.length - tu - ra - cs.length, colores: cs }; }),
 			filas: Object.fromEntries([...document.querySelectorAll('.fila')].filter(f => !f.querySelector('.cuadro.hueco')).map(f => [f.querySelector('a').textContent, color(f.querySelector('.cuadro'))])) };
 	})()`, &v)
-	f, free := n.foto(), 0
+	f, free := n.snapshot(), 0
 	for _, e := range v.Peers {
-		i := slices.IndexFunc(f.Peers, func(m equipoPanel) bool {
+		i := slices.IndexFunc(f.Peers, func(m panelPeer) bool {
 			return m.Name == e.Name
 		})
-		m, usan := f.Peers[i], 0
+		m, theyUse := f.Peers[i], 0
 		for _, r := range m.RunningJobs {
-			usan += r.Cores
+			theyUse += r.Cores
 		}
 		switch {
 		case e.Total != max(m.Logical, m.Budget):
 			t.Errorf("%s pinta %d núcleos y tiene %d", e.Name, e.Total, m.Logical)
 		case m.State == "caida" && e.Dashes != e.Total:
 			t.Errorf("%s no está y pinta %+v", e.Name, e)
-		case m.State != "caida" && (len(e.Colours) != usan || e.Greys != m.Budget-usan):
-			t.Errorf("%s usa %d de %d y pinta %+v", e.Name, usan, m.Budget, e)
+		case m.State != "caida" && (len(e.Colours) != theyUse || e.Greys != m.Budget-theyUse):
+			t.Errorf("%s usa %d de %d y pinta %+v", e.Name, theyUse, m.Budget, e)
 		}
-		var quiero []string // el color de cada barrita es el del proyecto que la usa
+		var iWant []string // el color de cada barrita es el del proyecto que la usa
 		for _, r := range m.RunningJobs {
 			for _, t := range f.Jobs {
 				if t.Project == r.Project && t.Peer == m.Key && t.State == "ejecutando" {
-					quiero = append(quiero, slices.Repeat([]string{v.Rows[t.Repo+"@principal"]}, r.Cores)...)
+					iWant = append(iWant, slices.Repeat([]string{v.Rows[t.Repo+"@principal"]}, r.Cores)...)
 					break
 				}
 			}
 		}
-		if slices.Contains(e.Colours, "") || !slices.Equal(slices.Sorted(slices.Values(e.Colours)), slices.Sorted(slices.Values(quiero))) {
-			t.Errorf("%s pinta %v y tocaba %v (filas %v)", e.Name, e.Colours, quiero, v.Rows)
+		if slices.Contains(e.Colours, "") || !slices.Equal(slices.Sorted(slices.Values(e.Colours)), slices.Sorted(slices.Values(iWant))) {
+			t.Errorf("%s pinta %v y tocaba %v (filas %v)", e.Name, e.Colours, iWant, v.Rows)
 		}
 		free += e.Greys
 	}
@@ -511,12 +511,12 @@ func TestNavegadorPantallas(t *testing.T) {
 		t.Errorf("%q con %d grises: %+v", v.Title, free, v.Peers)
 	}
 	// Un equipo frenado por la CPU lo dice, y lo que tiene sin usar no cuenta como libre.
-	n.bien("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[1, 1]"}}, nil)
+	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[1, 1]"}}, nil)
 	p.until("frenados", "[...document.querySelectorAll('.equipos > li')].filter(l => /CPU al \\d+ %/.test(l.innerText)).length === 3")
 	p.until("sin núcleos libres", "!/Quedan? \\d+ núcleo/.test(document.querySelector('h1').innerText)")
-	p.captura("ahora-frenados-1280")
-	p.revisa("con la CPU frenada")
-	a.escribir(paso, "")
+	p.capture("ahora-frenados-1280")
+	p.reviews("con la CPU frenada")
+	a.write(step, "")
 	for _, k := range []*exec.Cmd{x, y, z} {
 		k.Wait()
 	}
@@ -526,27 +526,27 @@ func TestNavegadorPantallas(t *testing.T) {
 // que se ve cuando trund se para y vuelve.
 func TestNavegadorEnVivo(t *testing.T) {
 	t.Parallel()
-	ch := abrirChrome(t)
-	c, a := reparto(t, "a", "b")
+	ch := openChrome(t)
+	c, a := sharing(t, "a", "b")
 	n := a.panel()
 	ka := n.key("a")
 	x := a.en("cosas", "--local", "sh", "-c", "i=0; while [ $i -lt 600 ]; do echo linea $i; i=$((i+1)); sleep 0.1; done")
 	x.Start()
-	a.until("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Jobs) == 1 && f.Jobs[0].State == "ejecutando" })
-	var ps []*pestaña
+	a.until("corre", 10*time.Second, func() bool { f := n.snapshot(); return len(f.Jobs) == 1 && f.Jobs[0].State == "ejecutando" })
+	var ps []*tab
 	for range 8 {
-		ps = append(ps, ch.abre(n, "/trabajos/"+ka+"/1", 1280, false))
+		ps = append(ps, ch.opens(n, "/trabajos/"+ka+"/1", 1280, false))
 	}
 	for _, p := range ps {
-		p.dice("en directo")
+		p.says("en directo")
 	}
 	p := ps[7]
 	var before int
 	p.until("llegan líneas", "document.querySelector('pre.salida').childNodes.length > 5")
 	p.js("document.querySelector('pre.salida').childNodes.length", &before)
 	p.until("y siguen llegando", fmt.Sprintf("document.querySelector('pre.salida').childNodes.length > %d", before+3))
-	p.pulsa("Cancelar")
-	p.pulsa("Cancelar el trabajo")
+	p.presses("Cancelar")
+	p.presses("Cancelar el trabajo")
 	if err := x.Wait(); x.ProcessState.ExitCode() != 143 {
 		t.Errorf("sale %v", err)
 	}
@@ -555,142 +555,142 @@ func TestNavegadorEnVivo(t *testing.T) {
 			t.Errorf("la pestaña %d tarda %s", i, d)
 		}
 	}
-	p.pulsa("Relanzar") // es un script: pide otro clic
-	p.dice("Es un script: relanzarlo repite lo que haga.")
-	if len(n.foto().Jobs) != 0 {
+	p.presses("Relanzar") // es un script: pide otro clic
+	p.says("Es un script: relanzarlo repite lo que haga.")
+	if len(n.snapshot().Jobs) != 0 {
 		t.Error("se relanza con un solo clic")
 	}
-	p.pulsa("Relanzarlo")
+	p.presses("Relanzarlo")
 	p.until("lleva al nuevo", "location.pathname.endsWith('/2')")
-	p.dice("en directo")
+	p.says("en directo")
 	// Ahora se ve en menos de un segundo lo que se lanza en el otro.
 	p.ir("/")
-	p.dice("1 trabajo en marcha.")
+	p.says("1 trabajo en marcha.")
 	y := c.eq["b"].en("otras", "--local", "sleep", "60")
 	y.Start()
-	c.eq["b"].until("corre en b", 10*time.Second, func() bool { return len(c.eq["b"].estado().Running) > 0 })
+	c.eq["b"].until("corre en b", 10*time.Second, func() bool { return len(c.eq["b"].state().Running) > 0 })
 	if d := p.until("se ve aquí", "document.querySelector('h1').innerText.includes('2 trabajos')"); d > time.Second {
 		t.Errorf("tarda %s", d)
 	}
 	// Se cancela desde la fila, con dos clics y sin salir de ella.
-	n.bien("POST", "/jobs/"+ka+"/2/cancel", nil, nil)
-	p.dice("1 trabajo en marcha.")
-	p.pulsa("Cancelar otras sleep, sin proyecto")
-	p.revisa("la fila que pregunta")
-	p.pulsa("Cancelar otras, sí")
+	n.fine("POST", "/jobs/"+ka+"/2/cancel", nil, nil)
+	p.says("1 trabajo en marcha.")
+	p.presses("Cancelar otras sleep, sin proyecto")
+	p.reviews("la fila que pregunta")
+	p.presses("Cancelar otras, sí")
 	y.Wait()
-	p.dice("Todo libre.")
-	a.apagar()
-	p.dice("No hay conexión con trun")
+	p.says("Todo libre.")
+	a.shutDown()
+	p.says("No hay conexión con trun")
 	p.until("la pieza, en rojo", "document.querySelector('header rect').style.fill.includes('--rojo')")
 	a.trun("status")
 	p.until("vuelve solo", "!document.body.innerText.includes('No hay conexión con trun')")
 	p.mu.Lock()
-	p.quejas = slices.DeleteFunc(p.quejas, func(s string) bool {
+	p.complaints = slices.DeleteFunc(p.complaints, func(s string) bool {
 		return strings.Contains(s, "ERR_CONNECTION_REFUSED") || strings.Contains(s, "ERR_INCOMPLETE")
 	}) // mientras estaba parado
 	p.mu.Unlock()
-	p.revisa("tras volver")
+	p.reviews("tras volver")
 }
 
 // CA-15, CA-20 y CA-23: sin nada, cada pantalla dice qué hacer; un fallo se encuentra con el
 // teclado; y escribir 14 pasando por el 1 no pregunta nada.
 func TestNavegadorTeclado(t *testing.T) {
 	t.Parallel()
-	ch := abrirChrome(t)
-	c := nuevaCasa(t, "a")
+	ch := openChrome(t)
+	c := freshHome(t, "a")
 	a := c.eq["a"]
 	n := a.panel()
-	p := ch.abre(n, "/", 1280, false)
+	p := ch.opens(n, "/", 1280, false)
 	for _, x := range [][3]string{{"vacio-ahora", "/", "Vincula tus equipos."}, {"vacio-historial", "/historial", "Todavía no hay trabajos."}, {"vacio-equipos", "/equipos", "De momento, solo este."}, {"vacio-ajustes", "/ajustes", "Valdrán para todos tus equipos."}} {
-		for _, ancho := range []int{1280, 390} {
-			p.talla(ancho, 900)
+		for _, width := range []int{1280, 390} {
+			p.sizeOf(width, 900)
 			p.ir(x[1])
-			p.dice(x[2])
-			p.captura(fmt.Sprintf("%s-%d", x[0], ancho))
-			p.revisa(x[0])
+			p.says(x[2])
+			p.capture(fmt.Sprintf("%s-%d", x[0], width))
+			p.reviews(x[0])
 		}
 	}
-	p.talla(1280, 900)
+	p.sizeOf(1280, 900)
 	a.trun("sh", "-c", "echo Copiando build/; echo cp: build/: No existe el fichero; exit 4")
 	for range 30 { // los demás van bien
 		a.trun("true")
 	}
 	p.ir("/historial?ver=mal")
-	p.dice("Código 4")
+	p.says("Código 4")
 	p.ir("/historial")
-	p.dice("Terminados")
-	pasos := func(until string) {
+	p.says("Terminados")
+	steps := func(until string) {
 		t.Helper()
 		p.js("(document.querySelector('[aria-labelledby=te]').scrollIntoView(), 0)", nil)
 		for range 60 {
 			var si bool
-			if p.js("!!document.activeElement.matches("+cita(until)+")", &si); si {
+			if p.js("!!document.activeElement.matches("+quote(until)+")", &si); si {
 				return
 			}
-			p.tecla("Tab")
+			p.keyCode("Tab")
 		}
 		t.Fatalf("no se llega a %s", until)
 	}
-	pasos("[aria-labelledby=te] .selector button:not([aria-pressed=true])") // 1: el selector
-	p.tecla(" ")                                                            // 2: «Solo los que fallan»
+	steps("[aria-labelledby=te] .selector button:not([aria-pressed=true])") // 1: el selector
+	p.keyCode(" ")                                                          // 2: «Solo los que fallan»
 	p.until("solo los que fallan", "document.querySelectorAll('[aria-labelledby=te] .fila').length === 1")
-	pasos("[aria-labelledby=te] .fila a") // 3: el trabajo
-	p.tecla("Enter")                      // 4: se abre
-	p.dice("Falló con el código 4.")
-	p.dice("No existe el fichero") // ya entera: los botones llegan con la salida
-	dos := func(nombre string) {
+	steps("[aria-labelledby=te] .fila a") // 3: el trabajo
+	p.keyCode("Enter")                    // 4: se abre
+	p.says("Falló con el código 4.")
+	p.says("No existe el fichero") // ya entera: los botones llegan con la salida
+	two := func(name string) {
 		t.Helper()
-		for _, ancho := range []int{1280, 390} {
-			p.talla(ancho, 900)
-			p.revisa(fmt.Sprintf("%s a %d", nombre, ancho))
-			p.captura(fmt.Sprintf("%s-%d", nombre, ancho))
+		for _, width := range []int{1280, 390} {
+			p.sizeOf(width, 900)
+			p.reviews(fmt.Sprintf("%s a %d", name, width))
+			p.capture(fmt.Sprintf("%s-%d", name, width))
 		}
-		p.talla(1280, 900)
+		p.sizeOf(1280, 900)
 	}
-	dos("trabajo-sin-leer")
+	two("trabajo-sin-leer")
 
 	p.ir("/ajustes")
-	p.dice("Copias de tu código")
-	escribe := func(ks ...string) {
+	p.says("Copias de tu código")
+	writes := func(ks ...string) {
 		t.Helper()
 		p.js("(e => (e.focus(), e.select(), 0))(document.getElementById('log'))", nil)
 		for _, k := range ks {
-			p.tecla(k)
+			p.keyCode(k)
 		}
 	}
-	puesto := func() string { return strings.TrimSpace(a.trun("config", "get", "limpieza.log_ttl_days").out) }
-	escribe("1", "4")
+	placed := func() string { return strings.TrimSpace(a.trun("config", "get", "limpieza.log_ttl_days").out) }
+	writes("1", "4")
 	time.Sleep(300 * time.Millisecond)
-	if v := puesto(); v != "7" {
+	if v := placed(); v != "7" {
 		t.Errorf("guarda a medio escribir: %s", v)
 	}
-	p.tecla("Enter")
-	a.until("14 días", 5*time.Second, func() bool { return puesto() == "14" })
+	p.keyCode("Enter")
+	a.until("14 días", 5*time.Second, func() bool { return placed() == "14" })
 	var si bool
 	if p.js("!!document.querySelector('[role=alertdialog]')", &si); si {
 		t.Error("subir los días no borra nada: no se pregunta")
 	}
-	escribe("3", "Enter")
+	writes("3", "Enter")
 	p.until("pregunta", "document.querySelector('[role=alertdialog]')")
 	if p.js("document.querySelector('.ajuste:has([role=alertdialog]) .t').textContent.includes('Guardado')", &si); si {
 		t.Error("dice «Guardado» mientras pregunta")
 	}
 	p.until("con lo que se pregunta", "document.getElementById('log').value === '3'")
-	dos("ajustes-confirma")
-	if puesto() != "14" {
+	two("ajustes-confirma")
+	if placed() != "14" {
 		t.Error("ha bajado sin confirmar")
 	}
-	p.pulsa("No")
+	p.presses("No")
 	p.until("vuelve al 14", "document.getElementById('log').value === '14' && !document.querySelector('[role=alertdialog]')")
-	escribe("9", "9", "9", "Enter")
-	p.dice("Escribe de 1 a 365 días. No se ha guardado.")
-	p.revisa("un valor imposible")
+	writes("9", "9", "9", "Enter")
+	p.says("Escribe de 1 a 365 días. No se ha guardado.")
+	p.reviews("un valor imposible")
 	// Sin sesión.
-	p.pulsa("Cerrar la sesión")
-	p.dice("Abre el panel desde trun.")
-	dos("sin-llave")
-	if b := lee(filepath.Join(a.home, "sesiones.json")); strings.Contains(b, ":") {
+	p.presses("Cerrar la sesión")
+	p.says("Abre el panel desde trun.")
+	two("sin-llave")
+	if b := reads(filepath.Join(a.home, "sesiones.json")); strings.Contains(b, ":") {
 		t.Errorf("la sesión sigue abierta: %s", b)
 	}
 }
@@ -698,86 +698,86 @@ func TestNavegadorTeclado(t *testing.T) {
 // CA-14: los estados que no salen todos los días, cada uno con lo que se puede hacer.
 func TestNavegadorEstados(t *testing.T) {
 	t.Parallel()
-	ch := abrirChrome(t)
-	c, a := reparto(t, "a", "b")
+	ch := openChrome(t)
+	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
 	n := a.panel()
 	ka, kb := n.key("a"), n.key("b")
-	p := ch.abre(n, "/", 1280, false)
-	mira := func(q *pestaña, nombre, ruta string, dice ...string) {
+	p := ch.opens(n, "/", 1280, false)
+	looks := func(q *tab, name, path string, says ...string) {
 		t.Helper()
-		for _, ancho := range []int{390, 1280} {
-			q.talla(ancho, 900)
-			if ruta != "" {
-				q.ir(ruta)
+		for _, width := range []int{390, 1280} {
+			q.sizeOf(width, 900)
+			if path != "" {
+				q.ir(path)
 			}
-			for _, d := range dice {
-				q.dice(d)
+			for _, d := range says {
+				q.says(d)
 			}
-			q.captura(fmt.Sprintf("%s-%d", nombre, ancho))
-			q.revisa(fmt.Sprintf("%s-%d", nombre, ancho))
+			q.capture(fmt.Sprintf("%s-%d", name, width))
+			q.reviews(fmt.Sprintf("%s-%d", name, width))
 		}
 	}
 	// A b le falta el programa: queda marcado, y se puede volver a probar.
-	a.programa("revisa", "echo revisado")
+	a.program("revisa", "echo revisado")
 	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
-	a.lanza("lint", "revisa").es(t, "falta en b", 0, "revisado")
-	mira(p, "equipo-marcado", "/equipos/"+kb, "revisa", "Volver a probar")
-	p.pulsa("Volver a probar lint")
+	a.launches("lint", "revisa").es(t, "falta en b", 0, "revisado")
+	looks(p, "equipo-marcado", "/equipos/"+kb, "revisa", "Volver a probar")
+	p.presses("Volver a probar lint")
 	p.until("queda listo", "!document.body.innerText.includes('Volver a probar')")
 	// La salida ya no está.
 	if err := os.Remove(filepath.Join(a.home, "logs", "1.log")); err != nil {
 		t.Fatal(err)
 	}
-	mira(p, "trabajo-sin-salida", "/trabajos/"+ka+"/1", "La salida se borró por la limpieza.", "En b: no tiene revisa.")
+	looks(p, "trabajo-sin-salida", "/trabajos/"+ka+"/1", "La salida se borró por la limpieza.", "En b: no tiene revisa.")
 	// Un agente guarda menos días: se pide confirmarlo.
-	a.lanza("cosas", "true").es(t, "otro", 0)
-	hace5 := time.Now().AddDate(0, 0, -5)
-	if err := os.Chtimes(filepath.Join(a.home, "logs", "2.log"), hace5, hace5); err != nil {
+	a.launches("cosas", "true").es(t, "otro", 0)
+	fiveDaysAgo := time.Now().AddDate(0, 0, -5)
+	if err := os.Chtimes(filepath.Join(a.home, "logs", "2.log"), fiveDaysAgo, fiveDaysAgo); err != nil {
 		t.Fatal(err)
 	}
-	a.agente(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "un agente lo baja", 0)
+	a.agent(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "un agente lo baja", 0)
 	a.until("queda pendiente", 8*time.Second, func() bool {
-		return slices.ContainsFunc(n.foto().Peers, func(m equipoPanel) bool { return m.Key == ka && m.Cleanup != nil && m.Cleanup.Asks != nil })
+		return slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Key == ka && m.Cleanup != nil && m.Cleanup.Asks != nil })
 	})
-	mira(p, "ajustes-limpieza-pendiente", "/ajustes", "1 salida")
-	p.pulsa("No")
+	looks(p, "ajustes-limpieza-pendiente", "/ajustes", "1 salida")
+	p.presses("No")
 	p.until("vuelve a 7", "document.getElementById('log').value === '7' && !document.querySelector('[role=alertdialog]')")
 	// b se cae con un test y un script en marcha.
 	q := t.TempDir()
 	for _, d := range []string{"uno", "guion"} {
 		os.Mkdir(filepath.Join(q, d), 0o755)
 	}
-	a.project("api", map[string]string{"pytest.sh": lento(filepath.Join(q, "uno"), "a")})
-	a.project("guion", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": lento(filepath.Join(q, "guion"), "a")})
+	a.project("api", map[string]string{"pytest.sh": slow(filepath.Join(q, "uno"), "a")})
+	a.project("guion", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": slow(filepath.Join(q, "guion"), "a")})
 	x, y := a.en("api", "--cores", "1", "pytest"), a.en("guion", "--cores", "1", "sh", "x.sh")
 	x.Start()
-	apuntados(a.banco, filepath.Join(q, "uno", "b"))
+	notedOnes(a.bench, filepath.Join(q, "uno", "b"))
 	y.Start()
-	apuntados(a.banco, filepath.Join(q, "guion", "b"))
+	notedOnes(a.bench, filepath.Join(q, "guion", "b"))
 	p.ir("/")
-	p.dice("2 trabajos en marcha.")
-	b.apagar()
+	p.says("2 trabajos en marcha.")
+	b.shutDown()
 	y.Wait()
 	x.Wait()
-	mira(p, "aviso-caida", "/", "b se desconectó a mitad de 2 trabajos", "Ver el historial")
-	mira(p, "trabajo-relanzado", "/trabajos/"+ka+"/3", "Se cortó la conexión con b y trun lo relanzó en a.")
-	mira(p, "trabajo-cortado", "/trabajos/"+ka+"/4", "Se cortó la conexión con b")
+	looks(p, "aviso-caida", "/", "b se desconectó a mitad de 2 trabajos", "Ver el historial")
+	looks(p, "trabajo-relanzado", "/trabajos/"+ka+"/3", "Se cortó la conexión con b y trun lo relanzó en a.")
+	looks(p, "trabajo-cortado", "/trabajos/"+ka+"/4", "Se cortó la conexión con b")
 
 	// Sin Tailscale en este equipo.
-	only := nuevaCasa(t, "solo").eq["solo"]
+	only := freshHome(t, "solo").eq["solo"]
 	only.env = append(only.env, "TRUN_TAILSCALE=/no/existe")
-	mira(ch.abre(only.panel(), "/", 1280, true), "vincular-sin-tailscale", "/vincular", "Tailscale")
+	looks(ch.opens(only.panel(), "/", 1280, true), "vincular-sin-tailscale", "/vincular", "Tailscale")
 
 	// Con otra versión de trun, se ofrece ponerlos al día.
-	d := nuevaCasa(t, "nuevo", "viejo")
+	d := freshHome(t, "nuevo", "viejo")
 	d.eq["nuevo"].version("200")
 	d.eq["viejo"].version("100")
-	d.vincula("nuevo", "viejo")
+	d.linkTo("nuevo", "viejo")
 	m := d.eq["nuevo"].panel()
-	r := ch.abre(m, "/", 1280, false)
-	mira(r, "aviso-otra-version", "/", "otra versión")
-	mira(r, "equipo-otra-version", "/equipos/"+m.key("viejo"), "Actualizar")
-	r.pulsa("Cerrar el aviso")
+	r := ch.opens(m, "/", 1280, false)
+	looks(r, "aviso-otra-version", "/", "otra versión")
+	looks(r, "equipo-otra-version", "/equipos/"+m.key("viejo"), "Actualizar")
+	r.presses("Cerrar el aviso")
 	r.until("se cierra", "!document.body.innerText.includes('viejo tiene otra versión')")
 }

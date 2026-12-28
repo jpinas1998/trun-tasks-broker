@@ -1,6 +1,6 @@
 // Package vincular une y separa tus equipos y mantiene la conexión entre ellos
 // (0002, R-4 a R-24). No sabe de terminal ni de HTTP: lo usan la consola y el panel.
-package vincular
+package link
 
 import (
 	"context"
@@ -32,9 +32,9 @@ import (
 const Protocol = 1
 
 const (
-	esperaAceptar = 5 * time.Minute  // R-26
-	probarWifi    = 30 * time.Second // R-21
-	reintento     = 8 * time.Second
+	waitAccept = 5 * time.Minute  // R-26
+	tryWifi    = 30 * time.Second // R-21
+	retryAt    = 8 * time.Second
 )
 
 // Gestor lleva el grupo de este equipo.
@@ -46,48 +46,48 @@ type Manager struct {
 
 	// Lo que cuenta de este equipo en cada latido, y qué hacer con lo de los demás.
 	State       func() any
-	OnHeartbeat func(key string, estado json.RawMessage)
-	OnMessage   func(key, tipo string, cuerpo json.RawMessage)
-	OnChange    func()                    // cambió el grupo: equipos, orden o ajustes
-	OnDrop      func(key string)          // se perdió la conexión con un equipo
-	Serve       func(*canal.Conn, Header) // abre un trabajo o una copia
-	Delete      func()                    // borrar las copias de código de los demás
-	OnLeave     func()                    // este equipo ya no es de su grupo
-	Install     http.Handler              // la línea de R-1
+	OnHeartbeat func(key string, state json.RawMessage)
+	OnMessage   func(key, kind string, body json.RawMessage)
+	OnChange    func()                      // cambió el grupo: equipos, orden o ajustes
+	OnDrop      func(key string)            // se perdió la conexión con un equipo
+	Serve       func(*channel.Conn, Header) // abre un trabajo o una copia
+	Delete      func()                      // borrar las copias de código de los demás
+	OnLeave     func()                      // este equipo ya no es de su grupo
+	Install     http.Handler                // la línea de R-1
 
 	// En las pruebas se cambian: lo normal es preguntar a Tailscale y al sistema.
-	Account  func(context.Context) red.Account
-	Who      func(context.Context, string) (red.PeerNode, error)
-	Local    func(puerto int) red.Local
-	Name     string                  // si Tailscale no da otro
-	Taking   func(puerto int) string // qué programa tiene cogido el puerto
-	Deadline time.Duration           // para aceptar una vinculación
+	Account  func(context.Context) network.Account
+	Who      func(context.Context, string) (network.PeerNode, error)
+	Local    func(port int) network.Local
+	Name     string                // si Tailscale no da otro
+	Taking   func(port int) string // qué programa tiene cogido el puerto
+	Deadline time.Duration         // para aceptar una vinculación
 
-	id       *canal.Identity
-	servidor *canal.Server
-	yo       string
-	ctx      context.Context
+	id     *channel.Identity
+	server *channel.Server
+	yo     string
+	ctx    context.Context
 
-	mu        sync.Mutex
-	m         memoria
-	before    map[string]group.Before // por vinculación (R-10)
-	puerto    int
-	fallo     error // el puerto no se pudo abrir
-	cuenta    red.Account
-	local     red.Local
-	controles map[string]*control
-	persigue  map[string]chan struct{} // un aviso para volver a probar ya
-	esperan   map[string]chan *canal.Conn
-	pedidas   map[string]*LinkRequest
-	uno       chan struct{}        // una vinculación a la vez
-	abiertos  map[*canal.Conn]bool // trabajos y copias: se cortan si el otro deja el grupo
-	ajenos    map[string]bool      // están en el grupo, pero ellos aún no conocen a este
+	mu         sync.Mutex
+	m          memory
+	before     map[string]group.Before // por vinculación (R-10)
+	port       int
+	failure    error // el puerto no se pudo abrir
+	account    network.Account
+	local      network.Local
+	controls   map[string]*control
+	chases     map[string]chan struct{} // un aviso para volver a probar ya
+	areWaiting map[string]chan *channel.Conn
+	askedOnes  map[string]*LinkRequest
+	one        chan struct{}          // una vinculación a la vez
+	openedOnes map[*channel.Conn]bool // trabajos y copias: se cortan si el otro deja el grupo
+	guests     map[string]bool        // están en el grupo, pero ellos aún no conocen a este
 
-	abriendo sync.Mutex // de una en una: abrir el puerto
+	opening sync.Mutex // de una en una: abrir el puerto
 }
 
 // memoria es grupo.json: el documento del grupo y lo que es solo de este equipo.
-type memoria struct {
+type memory struct {
 	Doc       *group.Doc          `json:"doc"`
 	Installer string              `json:"instalador,omitempty"` // el equipo que lo instaló (R-26)
 	Tried     bool                `json:"estrenado,omitempty"`  // ya se ha vinculado alguna vez
@@ -117,45 +117,45 @@ const (
 // Solicitud es otro equipo de la cuenta que pide vincularse con este.
 type LinkRequest struct {
 	Key, Name string
-	desde     time.Time
-	respuesta chan bool
+	since     time.Time
+	response  chan bool
 }
 
-func azar(n int) string {
+func random(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
-func (g *Manager) ruta(n string) string { return filepath.Join(g.Dir, n) }
+func (g *Manager) path(n string) string { return filepath.Join(g.Dir, n) }
 
 // Preparar lee la clave y el grupo, sin tocar la red. ajustes son los comunes de
 // config.toml: si alguno cambió con trun parado, vale como un cambio hecho ahora.
-func (g *Manager) Prepare(ctx context.Context, puerto int, ajustes, before map[string]string) error {
+func (g *Manager) Prepare(ctx context.Context, port int, settings, before map[string]string) error {
 	if g.Account == nil {
-		g.Account = red.MyAccount
+		g.Account = network.MyAccount
 	}
 	if g.Who == nil {
-		g.Who = red.Who
+		g.Who = network.Who
 	}
 	if g.Local == nil {
-		g.Local = red.HereLocal
+		g.Local = network.HereLocal
 	}
 	if g.Deadline == 0 {
-		g.Deadline = esperaAceptar
+		g.Deadline = waitAccept
 	}
-	id, err := canal.Identify(g.ruta("clave"))
+	id, err := channel.Identify(g.path("clave"))
 	if err != nil {
 		return err
 	}
-	g.id, g.yo, g.ctx, g.puerto = id, id.Key, ctx, puerto
-	g.controles, g.persigue = map[string]*control{}, map[string]chan struct{}{}
-	g.esperan, g.pedidas, g.uno = map[string]chan *canal.Conn{}, map[string]*LinkRequest{}, make(chan struct{}, 1)
-	g.before, g.abiertos, g.ajenos = map[string]group.Before{}, map[*canal.Conn]bool{}, map[string]bool{}
-	if b, err := os.ReadFile(g.ruta("grupo.antes.json")); err == nil {
+	g.id, g.yo, g.ctx, g.port = id, id.Key, ctx, port
+	g.controls, g.chases = map[string]*control{}, map[string]chan struct{}{}
+	g.areWaiting, g.askedOnes, g.one = map[string]chan *channel.Conn{}, map[string]*LinkRequest{}, make(chan struct{}, 1)
+	g.before, g.openedOnes, g.guests = map[string]group.Before{}, map[*channel.Conn]bool{}, map[string]bool{}
+	if b, err := os.ReadFile(g.path("grupo.antes.json")); err == nil {
 		_ = json.Unmarshal(b, &g.before)
 	}
-	b, err := os.ReadFile(g.ruta("grupo.json"))
+	b, err := os.ReadFile(g.path("grupo.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err // un fallo del disco no puede dejar a este equipo sin su grupo
 	}
@@ -168,26 +168,26 @@ func (g *Manager) Prepare(ctx context.Context, puerto int, ajustes, before map[s
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		// Lo que no se entiende no se pisa sin más: se aparta para poder mirarlo.
 		g.Log("grupo.json no se puede leer (%v): se aparta y este equipo empieza solo", err)
-		_ = os.Rename(g.ruta("grupo.json"), g.ruta("grupo.roto.json"))
-		g.m = memoria{}
+		_ = os.Rename(g.path("grupo.json"), g.path("grupo.roto.json"))
+		g.m = memory{}
 	}
 	if g.m.Doc == nil || g.m.Doc.Peers[g.yo] == nil {
-		g.m.Doc = group.New(g.yo, g.Name, g.ficha(red.Account{}, red.Local{}))
+		g.m.Doc = group.New(g.yo, g.Name, g.card(network.Account{}, network.Local{}))
 		g.m.Doc.Peers[g.yo].Born = time.Now().UnixMilli()
 	}
-	for k, v := range ajustes {
+	for k, v := range settings {
 		if a, ok := g.m.Doc.Settings[k]; !ok {
 			g.m.Doc.Settings[k] = group.Datum[string]{V: v}
 		} else if a.V != v && before[k] != v {
 			g.m.Doc.Adjust(g.yo, k, v)
 		}
 	}
-	if b, err := os.ReadFile(g.ruta("instalador")); err == nil {
+	if b, err := os.ReadFile(g.path("instalador")); err == nil {
 		g.m.Installer = strings.TrimSpace(string(b))
 	}
-	g.servidor = &canal.Server{ID: id, Recognizes: g.reconoce, Who: g.Who, Serve: g.llega, Install: g.Install}
+	g.server = &channel.Server{ID: id, Recognizes: g.recognizes, Who: g.Who, Serve: g.arrives, Install: g.Install}
 	g.mu.Lock()
-	g.guardar()
+	g.save()
 	g.mu.Unlock()
 	return nil
 }
@@ -195,17 +195,17 @@ func (g *Manager) Prepare(ctx context.Context, puerto int, ajustes, before map[s
 // Arrancar abre el puerto y busca a los demás. Sigue hasta que termina el ctx de
 // Preparar.
 func (g *Manager) Start() {
-	g.mirarRed(true)
-	g.repartir(false)
-	go g.vigilarRed()
-	go g.despedirse()
+	g.lookNetwork(true)
+	g.share(false)
+	go g.watchNetwork()
+	go g.sayGoodbye()
 }
 
-func (g *Manager) ficha(c red.Account, l red.Local) group.Card {
-	f := group.Card{System: red.System(), Arq: runtime.GOARCH, Cores: config.Logical(), PeerNode: c.Yo.ID, Addresses: slices.Clone(l.Addresses)}
+func (g *Manager) card(c network.Account, l network.Local) group.Card {
+	f := group.Card{System: network.System(), Arq: runtime.GOARCH, Cores: config.Logical(), PeerNode: c.Yo.ID, Addresses: slices.Clone(l.Addresses)}
 	for _, ip := range c.Yo.IPs {
 		if strings.Contains(ip, ".") {
-			f.Addresses = append(f.Addresses, net.JoinHostPort(ip, strconv.Itoa(g.puerto)))
+			f.Addresses = append(f.Addresses, net.JoinHostPort(ip, strconv.Itoa(g.port)))
 		}
 	}
 	return f
@@ -222,15 +222,15 @@ func (g *Manager) Doc() *group.Doc {
 }
 
 // guardar escribe grupo.json. Con g.mu tomado.
-func (g *Manager) guardar() {
+func (g *Manager) save() {
 	b, err := json.MarshalIndent(g.m, "", " ")
 	if err == nil {
-		err = config.WriteAtomic(g.ruta("grupo.json"), b, 0o600)
+		err = config.WriteAtomic(g.path("grupo.json"), b, 0o600)
 	}
 	if err == nil {
 		b, _ = json.Marshal(g.before)
-		if v, e := os.ReadFile(g.ruta("grupo.antes.json")); (e != nil && len(g.before) > 0) || e == nil && string(v) != string(b) {
-			err = config.WriteAtomic(g.ruta("grupo.antes.json"), b, 0o600)
+		if v, e := os.ReadFile(g.path("grupo.antes.json")); (e != nil && len(g.before) > 0) || e == nil && string(v) != string(b) {
+			err = config.WriteAtomic(g.path("grupo.antes.json"), b, 0o600)
 		}
 	}
 	if err != nil {
@@ -239,20 +239,20 @@ func (g *Manager) guardar() {
 }
 
 // cambiar modifica el grupo, lo guarda y lo reparte.
-func (g *Manager) cambiar(f func(m *memoria)) {
+func (g *Manager) replace(f func(m *memory)) {
 	g.mu.Lock()
 	before := g.m.Doc.Clone()
 	f(&g.m)
-	g.recuperar()
-	cambio := !before.Same(g.m.Doc)
-	g.guardar()
+	g.recover()
+	changedCh := !before.Same(g.m.Doc)
+	g.save()
 	g.mu.Unlock()
-	g.repartir(cambio)
+	g.share(changedCh)
 }
 
 // recuperar devuelve el orden y los ajustes de antes si se deshizo la vinculación por
 // la que este equipo entró. Con g.mu tomado.
-func (g *Manager) recuperar() {
+func (g *Manager) recover() {
 	for _, u := range g.m.Doc.Unions {
 		if a, ok := g.before[u.ID]; ok && u.Undone {
 			g.m.Doc.Recover(g.yo, a)
@@ -263,15 +263,15 @@ func (g *Manager) recuperar() {
 
 // adoptar sustituye el documento por uno que ya incluye el de este equipo, y guarda
 // cómo estaba si con eso entra en un grupo. Con g.mu tomado.
-func (g *Manager) adoptar(d *group.Doc) {
+func (g *Manager) adopt(d *group.Doc) {
 	for k, u := range d.Unions {
 		if g.m.Doc.Unions[k] == nil && !u.Undone && slices.Contains(u.Joining, g.yo) {
 			g.before[u.ID] = g.m.Doc.Snapshot()
 		}
 	}
-	mio := g.m.Doc
+	myOne := g.m.Doc
 	g.m.Doc = d.Clone()
-	g.m.Doc.Merge(mio)
+	g.m.Doc.Merge(myOne)
 	for _, e := range g.m.Doc.Members(g.yo) {
 		delete(g.m.Farewells, e.Key)
 		if e.Key != g.yo {
@@ -284,7 +284,7 @@ func (g *Manager) adoptar(d *group.Doc) {
 }
 
 // repartir pone las conexiones de acuerdo con el grupo.
-func (g *Manager) repartir(cambio bool) {
+func (g *Manager) share(changedCh bool) {
 	g.mu.Lock()
 	doc := g.m.Doc.Clone()
 	es := map[string]bool{}
@@ -293,38 +293,38 @@ func (g *Manager) repartir(cambio bool) {
 			continue
 		}
 		es[e.Key] = true
-		if g.persigue[e.Key] == nil {
+		if g.chases[e.Key] == nil {
 			ch := make(chan struct{}, 1)
-			g.persigue[e.Key] = ch
-			go g.perseguir(e.Key, ch)
+			g.chases[e.Key] = ch
+			go g.chase(e.Key, ch)
 		}
 	}
-	var fuera, dentro []*control
-	for k, c := range g.controles {
+	var away, inside []*control
+	for k, c := range g.controls {
 		if es[k] {
-			dentro = append(dentro, c)
+			inside = append(inside, c)
 		} else {
-			fuera = append(fuera, c)
-			delete(g.controles, k)
+			away = append(away, c)
+			delete(g.controls, k)
 		}
 	}
 	refusals := map[string]*Msj{}
-	for _, c := range fuera {
+	for _, c := range away {
 		if r, ok := g.refusal(c.e.Key); ok {
-			refusals[c.e.Key] = g.baja(r)
+			refusals[c.e.Key] = g.removal(r)
 		}
 	}
-	var cortar []*canal.Conn
-	for e := range g.abiertos {
+	var cut []*channel.Conn
+	for e := range g.openedOnes {
 		if !es[e.Key] {
-			cortar = append(cortar, e)
+			cut = append(cut, e)
 		}
 	}
 	g.mu.Unlock()
-	for _, e := range cortar {
+	for _, e := range cut {
 		e.Close()
 	}
-	for _, c := range fuera {
+	for _, c := range away {
 		go func() {
 			if m := refusals[c.e.Key]; m != nil && c.e.Send(m) == nil {
 				select { // hablar cierra al llegar el «enterado»
@@ -335,28 +335,28 @@ func (g *Manager) repartir(cambio bool) {
 			c.e.Close()
 		}()
 	}
-	if cambio {
-		for _, c := range dentro {
+	if changedCh {
+		for _, c := range inside {
 			go c.e.Send(Msj{T: "grupo", Doc: doc})
 		}
 	}
-	g.escuchar()
+	g.listen()
 	if g.OnChange != nil {
 		g.OnChange()
 	}
 }
 
 // reconoce dice qué hacer con una clave que llama (R-8 y R-17).
-func (g *Manager) reconoce(key string) canal.Treatment {
+func (g *Manager) recognizes(key string) channel.Treatment {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.m.Doc.Member(g.yo, key) != nil {
-		return canal.Member
+		return channel.Member
 	}
 	if _, ok := g.refusal(key); ok {
-		return canal.OfRemoval
+		return channel.OfRemoval
 	}
-	return canal.Unknown
+	return channel.Unknown
 }
 
 // rechazo dice por qué una clave ya no está. Con g.mu tomado.
@@ -369,38 +369,38 @@ func (g *Manager) refusal(key string) (group.Rejection, bool) {
 
 // escuchar abre el puerto: solo por Tailscale mientras no haya nadie vinculado, y en
 // todas las redes cuando lo hay (R-18).
-func (g *Manager) escuchar() {
-	g.abriendo.Lock()
-	defer g.abriendo.Unlock()
+func (g *Manager) listen() {
+	g.opening.Lock()
+	defer g.opening.Unlock()
 	if g.ctx.Err() != nil {
 		return
 	}
 	g.mu.Lock()
 	var dirs []string
 	if len(g.m.Doc.Members(g.yo)) > 1 {
-		dirs = []string{":" + strconv.Itoa(g.puerto)}
+		dirs = []string{":" + strconv.Itoa(g.port)}
 	} else {
-		for _, ip := range g.cuenta.Yo.IPs {
-			dirs = append(dirs, net.JoinHostPort(ip, strconv.Itoa(g.puerto)))
+		for _, ip := range g.account.Yo.IPs {
+			dirs = append(dirs, net.JoinHostPort(ip, strconv.Itoa(g.port)))
 		}
 	}
 	g.mu.Unlock()
-	err := g.servidor.Listen(dirs)
+	err := g.server.Listen(dirs)
 	if errors.Is(err, syscall.EADDRINUSE) {
-		quien := ""
+		who := ""
 		if g.Taking != nil {
-			quien = g.Taking(g.puerto)
+			who = g.Taking(g.port)
 		}
-		if quien == "" {
-			quien = "otro programa"
+		if who == "" {
+			who = "otro programa"
 		}
-		err = fmt.Errorf("el puerto %d lo ocupa %s", g.puerto, quien)
+		err = fmt.Errorf("el puerto %d lo ocupa %s", g.port, who)
 	}
 	g.mu.Lock()
-	if err != nil && g.fallo == nil {
+	if err != nil && g.failure == nil {
 		g.Log("no se puede escuchar a otros equipos: %v", err)
 	}
-	g.fallo = err
+	g.failure = err
 	g.mu.Unlock()
 }
 
@@ -408,79 +408,79 @@ func (g *Manager) escuchar() {
 func (g *Manager) Port() (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.puerto, g.fallo
+	return g.port, g.failure
 }
 
 func (g *Manager) ChangePort(p int) {
 	g.mu.Lock()
-	cambia := p != g.puerto
-	g.puerto = p
+	changes := p != g.port
+	g.port = p
 	g.mu.Unlock()
-	if cambia {
-		g.mirarRed(true)
-		g.escuchar()
+	if changes {
+		g.lookNetwork(true)
+		g.listen()
 	}
 }
 
 // Red es la cuenta y la red local que ve este equipo ahora.
-func (g *Manager) Network() (red.Account, red.Local) {
+func (g *Manager) Network() (network.Account, network.Local) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.cuenta, g.local
+	return g.account, g.local
 }
 
 // mirarRed pone al día las direcciones propias. Dice si cambió la red.
-func (g *Manager) mirarRed(conCuenta bool) bool {
+func (g *Manager) lookNetwork(withAccount bool) bool {
 	g.mu.Lock()
-	c, puerto := g.cuenta, g.puerto
+	c, port := g.account, g.port
 	g.mu.Unlock()
-	if conCuenta {
+	if withAccount {
 		c = g.Account(g.ctx)
 	}
-	l := g.Local(puerto)
+	l := g.Local(port)
 	g.mu.Lock()
-	cambia := !slices.Equal(l.Addresses, g.local.Addresses) || l.Router != g.local.Router || !slices.Equal(c.Yo.IPs, g.cuenta.Yo.IPs)
-	if c.Missing != "" && g.cuenta.Yo.ID != "" { // Tailscale parado: sigue siendo el mismo equipo
-		c.Yo.ID = g.cuenta.Yo.ID
+	changes := !slices.Equal(l.Addresses, g.local.Addresses) || l.Router != g.local.Router || !slices.Equal(c.Yo.IPs, g.account.Yo.IPs)
+	if c.Missing != "" && g.account.Yo.ID != "" { // Tailscale parado: sigue siendo el mismo equipo
+		c.Yo.ID = g.account.Yo.ID
 	}
-	g.cuenta, g.local = c, l
-	f := g.ficha(c, l)
+	g.account, g.local = c, l
+	f := g.card(c, l)
 	if f.PeerNode == "" {
 		f.PeerNode = g.m.Doc.Peers[g.yo].Card.V.PeerNode
 	}
-	mio := g.m.Doc.Peers[g.yo]
+	myOne := g.m.Doc.Peers[g.yo]
 	if len(c.Yo.IPs) == 0 { // Tailscale parado: sus direcciones no cambian, y harán falta al volver
-		for _, d := range mio.Card.V.Addresses {
-			if ip, _, err := net.SplitHostPort(d); err == nil && red.OfTailscale(d) {
-				f.Addresses = append(f.Addresses, net.JoinHostPort(ip, strconv.Itoa(puerto)))
+		for _, d := range myOne.Card.V.Addresses {
+			if ip, _, err := net.SplitHostPort(d); err == nil && network.OfTailscale(d) {
+				f.Addresses = append(f.Addresses, net.JoinHostPort(ip, strconv.Itoa(port)))
 			}
 		}
 	}
-	nombre := mio.Name.M.N == 0 && c.Yo.Name != "" && c.Yo.Name != mio.Name.V && len(g.m.Doc.Members(g.yo)) == 1
+	name := myOne.Name.M.N == 0 && c.Yo.Name != "" && c.Yo.Name != myOne.Name.V && len(g.m.Doc.Members(g.yo)) == 1
 	g.mu.Unlock()
-	if cambia || nombre {
-		g.cambiar(func(m *memoria) {
-			if nombre {
+	if changes || name {
+		g.replace(func(m *memory) {
+			if name {
 				m.Doc.Peers[g.yo].Name.V = c.Yo.Name
 			}
 			m.Doc.Announce(g.yo, f)
 		})
 	}
-	return cambia
+	return changes
 }
 
-func (g *Manager) vigilarRed() {
+func (g *Manager) watchNetwork() {
 	tic := time.NewTicker(5 * time.Second)
 	defer tic.Stop()
 	for n := 1; ; n++ {
 		select {
 		case <-g.ctx.Done():
-			g.abriendo.Lock()
-			_ = g.servidor.Listen(nil)
-			g.abriendo.Unlock()
+			g.opening.Lock()
+			_ = g.server.Listen(nil)
+			g.opening.Unlock()
 			g.mu.Lock()
-			es := slices.Collect(maps.Keys(g.abiertos))
-			for _, c := range g.controles {
+			es := slices.Collect(maps.Keys(g.openedOnes))
+			for _, c := range g.controls {
 				es = append(es, c.e)
 			}
 			g.mu.Unlock()
@@ -491,21 +491,21 @@ func (g *Manager) vigilarRed() {
 		case <-tic.C:
 		}
 		c, _ := g.Network()
-		_, fallo := g.Port()
-		if g.mirarRed(n%12 == 0 || c.Missing != "" && n%2 == 0) {
+		_, failure := g.Port()
+		if g.lookNetwork(n%12 == 0 || c.Missing != "" && n%2 == 0) {
 			g.mu.Lock()
-			for _, ch := range g.persigue {
-				avisar(ch)
+			for _, ch := range g.chases {
+				warn(ch)
 			}
 			g.mu.Unlock()
 		}
-		if fallo != nil && n%2 == 0 {
-			g.escuchar()
+		if failure != nil && n%2 == 0 {
+			g.listen()
 		}
 	}
 }
 
-func avisar(ch chan struct{}) {
+func warn(ch chan struct{}) {
 	select {
 	case ch <- struct{}{}:
 	default:
@@ -514,26 +514,26 @@ func avisar(ch chan struct{}) {
 
 // Cambios que cualquiera puede hacer en el grupo.
 
-func (g *Manager) Sort(claves []string, modo string) {
-	g.cambiar(func(m *memoria) {
-		if claves != nil {
-			m.Doc.Sort(g.yo, claves)
+func (g *Manager) Sort(keys []string, mode string) {
+	g.replace(func(m *memory) {
+		if keys != nil {
+			m.Doc.Sort(g.yo, keys)
 		}
-		if modo != "" {
-			m.Doc.SetMode(g.yo, modo)
+		if mode != "" {
+			m.Doc.SetMode(g.yo, mode)
 		}
 	})
 }
 
-func (g *Manager) PauseAll(si bool) { g.cambiar(func(m *memoria) { m.Doc.PauseAll(g.yo, si) }) }
+func (g *Manager) PauseAll(si bool) { g.replace(func(m *memory) { m.Doc.PauseAll(g.yo, si) }) }
 
 func (g *Manager) Use(key string, si bool) {
-	g.cambiar(func(m *memoria) { m.Doc.Use(g.yo, key, si) })
+	g.replace(func(m *memory) { m.Doc.Use(g.yo, key, si) })
 }
 
-func (g *Manager) Adjust(ajustes map[string]string) {
-	g.cambiar(func(m *memoria) {
-		for k, v := range ajustes {
+func (g *Manager) Adjust(settings map[string]string) {
+	g.replace(func(m *memory) {
+		for k, v := range settings {
 			if m.Doc.Settings[k].V != v {
 				m.Doc.Adjust(g.yo, k, v)
 			}
@@ -543,48 +543,48 @@ func (g *Manager) Adjust(ajustes map[string]string) {
 
 func (g *Manager) Colour(project string) {
 	g.mu.Lock()
-	_, cambia := g.m.Doc.Clone().Colour(g.yo, project, time.Now().UnixMilli())
+	_, changes := g.m.Doc.Clone().Colour(g.yo, project, time.Now().UnixMilli())
 	g.mu.Unlock()
-	if cambia {
-		g.cambiar(func(m *memoria) { m.Doc.Colour(g.yo, project, time.Now().UnixMilli()) })
+	if changes {
+		g.replace(func(m *memory) { m.Doc.Colour(g.yo, project, time.Now().UnixMilli()) })
 	}
 }
 
 // ConfirmarLimpieza deja que se borre lo que sobra con menos días. Solo lo pide una
 // persona, y vale para todos los equipos del grupo de ahora.
-func (g *Manager) ConfirmCleanup(vistos map[string]string) {
-	g.cambiar(func(m *memoria) { m.Doc.Confirm(g.yo, vistos) })
+func (g *Manager) ConfirmCleanup(seenList map[string]string) {
+	g.replace(func(m *memory) { m.Doc.Confirm(g.yo, seenList) })
 }
 
-func (g *Manager) Confirmed(ajuste string) string {
+func (g *Manager) Confirmed(setting string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.m.Doc.Confirmed(g.yo, ajuste)
+	return g.m.Doc.Confirmed(g.yo, setting)
 }
 
 // Renombrar cambia el nombre de un equipo del grupo (R-14).
-func (g *Manager) Rename(key, nombre string) error {
-	nombre = strings.TrimSpace(nombre)
-	if n := len([]rune(nombre)); n == 0 || n > 40 || strings.ContainsFunc(nombre, func(r rune) bool { return r < ' ' }) {
+func (g *Manager) Rename(key, name string) error {
+	name = strings.TrimSpace(name)
+	if n := len([]rune(name)); n == 0 || n > 40 || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
 		return errors.New("el nombre debe tener entre 1 y 40 letras")
 	}
-	bien := false
-	g.cambiar(func(m *memoria) { bien = m.Doc.Rename(g.yo, key, nombre) })
-	if !bien {
-		return fmt.Errorf("ya hay otro equipo que se llama %q", nombre)
+	fine := false
+	g.replace(func(m *memory) { fine = m.Doc.Rename(g.yo, key, name) })
+	if !fine {
+		return fmt.Errorf("ya hay otro equipo que se llama %q", name)
 	}
 	return nil
 }
 
 // Quitar desvincula un equipo de todos. Si es este mismo, sale del grupo (R-16).
-func (g *Manager) Remove(key string, borrar bool) {
+func (g *Manager) Remove(key string, erase bool) {
 	if key != g.yo {
 		g.Log("se desvincula %s", key)
-		g.cambiar(func(m *memoria) { m.Doc.Remove(key, group.Unlinked, borrar) })
+		g.replace(func(m *memory) { m.Doc.Remove(key, group.Unlinked, erase) })
 		return
 	}
 	g.Log("este equipo sale del grupo")
-	g.cambiar(func(m *memoria) {
+	g.replace(func(m *memory) {
 		if m.Farewells == nil {
 			m.Farewells = map[string][]string{}
 		}
@@ -595,7 +595,7 @@ func (g *Manager) Remove(key string, borrar bool) {
 		}
 		// Se despide con lo que sabe: puede que presentara a dos que aún no se conocen.
 		m.Last = m.Doc.Clone()
-		g.quedarSolo(m, 0)
+		g.remainAlone(m, 0)
 	})
 	if g.OnLeave != nil {
 		g.OnLeave()
@@ -603,25 +603,25 @@ func (g *Manager) Remove(key string, borrar bool) {
 }
 
 // quedarSolo vacía la lista. baja es el contador con el que lo dieron de baja.
-func (g *Manager) quedarSolo(m *memoria, baja int64) {
+func (g *Manager) remainAlone(m *memory, removal int64) {
 	m.Doc = m.Doc.Drain(g.yo)
 	e := m.Doc.Peers[g.yo]
-	e.Removal = max(e.Joined, baja)
+	e.Removal = max(e.Joined, removal)
 	g.before = map[string]group.Before{}
 }
 
 // quitado: el equipo de esta clave dice que se ha desvinculado a este.
-func (g *Manager) quitado(key string, r group.Rejection) {
-	aplicado := false
-	g.cambiar(func(m *memoria) {
+func (g *Manager) removed(key string, r group.Rejection) {
+	applied := false
+	g.replace(func(m *memory) {
 		if m.Doc.Member(g.yo, key) == nil || r.Removal < m.Doc.Peers[g.yo].Joined {
 			return // ya lo sabía, o es una baja de antes de volver a vincularse
 		}
-		aplicado = true
-		g.quedarSolo(m, r.Removal)
-		m.Notices = append(m.Notices, Notice{ID: azar(6), Kind: NoticeUnlinked, When: time.Now().UnixMilli()})
+		applied = true
+		g.remainAlone(m, r.Removal)
+		m.Notices = append(m.Notices, Notice{ID: random(6), Kind: NoticeUnlinked, When: time.Now().UnixMilli()})
 	})
-	if !aplicado {
+	if !applied {
 		return
 	}
 	g.Log("este equipo ha sido desvinculado (borrar copias: %v)", r.Delete)
@@ -637,7 +637,7 @@ func (g *Manager) quitado(key string, r group.Rejection) {
 // desde aquí (R-10).
 func (g *Manager) WasNotMe(union string) {
 	g.Log("se deshace la vinculación %s", union)
-	g.cambiar(func(m *memoria) {
+	g.replace(func(m *memory) {
 		m.Doc.Undo(union)
 		m.Closed = true
 	})
@@ -648,27 +648,27 @@ func (g *Manager) Notices() []Notice {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	r := slices.Clone(g.m.Notices)
-	nombres := g.m.Doc.Names(g.yo)
+	names := g.m.Doc.Names(g.yo)
 	for _, u := range g.m.Doc.Unions {
-		if u.Copy > 0 || u.Undone || !slices.Contains(u.Side, g.yo) || slices.Contains(g.m.SeenOnes, u.ID) || len(nombres) < 2 {
+		if u.Copy > 0 || u.Undone || !slices.Contains(u.Side, g.yo) || slices.Contains(g.m.SeenOnes, u.ID) || len(names) < 2 {
 			continue
 		}
 		// Quien los unió pudo salir después: el aviso sigue hasta que alguien lo cierre.
-		quien := nombres[u.De]
-		if e := g.m.Doc.Peers[u.De]; quien == "" && e != nil {
-			quien = e.Name.V
+		who := names[u.De]
+		if e := g.m.Doc.Peers[u.De]; who == "" && e != nil {
+			who = e.Name.V
 		}
-		r = append(r, Notice{ID: u.ID, Kind: NoticeLinked, Peer: u.De, Who: quien, Union: u.ID, When: u.When})
+		r = append(r, Notice{ID: u.ID, Kind: NoticeLinked, Peer: u.De, Who: who, Union: u.ID, When: u.When})
 	}
-	for id, s := range g.pedidas {
-		r = append(r, Notice{ID: id, Kind: NoticeRequest, Peer: s.Key, Who: s.Name, When: s.desde.UnixMilli()})
+	for id, s := range g.askedOnes {
+		r = append(r, Notice{ID: id, Kind: NoticeRequest, Peer: s.Key, Who: s.Name, When: s.since.UnixMilli()})
 	}
 	slices.SortFunc(r, func(a, b Notice) int { return int(b.When - a.When) })
 	return r
 }
 
 func (g *Manager) DismissNotice(id string) {
-	g.cambiar(func(m *memoria) {
+	g.replace(func(m *memory) {
 		m.Notices = slices.DeleteFunc(m.Notices, func(a Notice) bool { return a.ID == id })
 		if m.Doc.Unions[id+"/0"] != nil && !slices.Contains(m.SeenOnes, id) {
 			m.SeenOnes = append(m.SeenOnes, id)
@@ -679,12 +679,12 @@ func (g *Manager) DismissNotice(id string) {
 // Responder contesta a un equipo que pide vincularse con este (R-26).
 func (g *Manager) Answer(id string, si bool) bool {
 	g.mu.Lock()
-	s := g.pedidas[id]
-	delete(g.pedidas, id)
+	s := g.askedOnes[id]
+	delete(g.askedOnes, id)
 	g.mu.Unlock()
 	if s == nil {
 		return false
 	}
-	s.respuesta <- si
+	s.response <- si
 	return true
 }

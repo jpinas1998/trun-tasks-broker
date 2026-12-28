@@ -25,20 +25,20 @@ func De(dir string) Repo {
 			if st.IsDir() {
 				return Repo{Common: g, Root: d, Name: filepath.Base(d), Tree: "principal"}
 			}
-			if r, ok := enlazado(d, g); ok {
+			if r, ok := linkedTo(d, g); ok {
 				return r
 			}
 		}
-		padre := filepath.Dir(d)
-		if padre == d {
+		parent := filepath.Dir(d)
+		if parent == d {
 			return Repo{Common: dir, Root: dir, Name: filepath.Base(dir), Tree: "sin git"}
 		}
-		d = padre
+		d = parent
 	}
 }
 
 // enlazado resuelve un .git que es un fichero (worktrees y submódulos).
-func enlazado(d, g string) (Repo, bool) {
+func linkedTo(d, g string) (Repo, bool) {
 	b, err := os.ReadFile(g)
 	gd, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
 	if err != nil || !ok {
@@ -51,25 +51,25 @@ func enlazado(d, g string) (Repo, bool) {
 	if err != nil { // submódulo
 		return Repo{Common: gd, Root: d, Name: filepath.Base(d), Tree: "principal"}, true
 	}
-	comun := strings.TrimSpace(string(c))
-	if !filepath.IsAbs(comun) {
-		comun = filepath.Join(gd, comun)
+	common := strings.TrimSpace(string(c))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gd, common)
 	}
-	if r, err := filepath.EvalSymlinks(comun); err == nil {
-		comun = r
+	if r, err := filepath.EvalSymlinks(common); err == nil {
+		common = r
 	}
-	nombre := strings.TrimSuffix(filepath.Base(comun), ".git")
-	if nombre == "" {
-		nombre = filepath.Base(filepath.Dir(comun))
+	name := strings.TrimSuffix(filepath.Base(common), ".git")
+	if name == "" {
+		name = filepath.Base(filepath.Dir(common))
 	}
-	return Repo{Common: comun, Root: d, Name: nombre, Tree: filepath.Base(d)}, true
+	return Repo{Common: common, Root: d, Name: name, Tree: filepath.Base(d)}, true
 }
 
 // Proyecto es el nombre por el que dos carpetas son el mismo proyecto, en este equipo o
 // en otro (0003, R-28): el declarado, el de origin o el de la carpeta principal.
-func (r Repo) Project(declarado string) string {
-	if declarado != "" {
-		return declarado
+func (r Repo) Project(declared string) string {
+	if declared != "" {
+		return declared
 	}
 	if o := origin(r.Common); o != "" {
 		return o
@@ -82,31 +82,31 @@ func (r Repo) HasGit() bool { return r.Tree != "sin git" }
 
 // origin lee el dueño y el repositorio de la configuración de git, se escriban con
 // https, con git@ o con un alias de SSH.
-func origin(comun string) string {
-	b, err := os.ReadFile(filepath.Join(comun, "config"))
+func origin(common string) string {
+	b, err := os.ReadFile(filepath.Join(common, "config"))
 	if err != nil {
 		return ""
 	}
-	dentro := false
+	inside := false
 	for l := range strings.Lines(string(b)) {
 		l = strings.TrimSpace(l)
 		if strings.HasPrefix(l, "[") {
-			dentro = strings.EqualFold(strings.Join(strings.Fields(l), " "), `[remote "origin"]`)
+			inside = strings.EqualFold(strings.Join(strings.Fields(l), " "), `[remote "origin"]`)
 			continue
 		}
 		k, v, ok := strings.Cut(l, "=")
-		if dentro && ok && strings.EqualFold(strings.TrimSpace(k), "url") {
-			return duenoYRepo(strings.Trim(strings.TrimSpace(v), `"`))
+		if inside && ok && strings.EqualFold(strings.TrimSpace(k), "url") {
+			return ownerAndRepo(strings.Trim(strings.TrimSpace(v), `"`))
 		}
 	}
 	return ""
 }
 
-func duenoYRepo(url string) string {
-	if _, resto, ok := strings.Cut(url, "://"); ok {
-		_, url, _ = strings.Cut(resto, "/") // fuera el servidor
-	} else if s, ruta, ok := strings.Cut(url, ":"); ok && !strings.Contains(s, "/") {
-		url = ruta // git@servidor:dueño/repo
+func ownerAndRepo(url string) string {
+	if _, rest, ok := strings.Cut(url, "://"); ok {
+		_, url, _ = strings.Cut(rest, "/") // fuera el servidor
+	} else if s, path, ok := strings.Cut(url, ":"); ok && !strings.Contains(s, "/") {
+		url = path // git@servidor:dueño/repo
 	}
 	p := strings.FieldsFunc(strings.ToLower(url), func(r rune) bool { return r == '/' || r == '\\' })
 	if len(p) > 0 {

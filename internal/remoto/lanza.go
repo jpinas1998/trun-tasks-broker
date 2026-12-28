@@ -1,4 +1,4 @@
-package remoto
+package remote
 
 import (
 	"context"
@@ -26,64 +26,64 @@ func (e ErrHere) Unwrap() error { return e.Err }
 type Launch struct {
 	T      *Pipe
 	Order  Order
-	Origin copia.Origin
+	Origin mirror.Origin
 	Peer   string // clave de quien lo ejecuta
 	Output io.Writer
 	Error  io.Writer
 
-	OnCopy  func(mandado int64, desde time.Duration) // una vez por segundo, si tarda; -1 mientras se lee el proyecto
+	OnCopy  func(sentOne int64, since time.Duration) // una vez por segundo, si tarda; -1 mientras se lee el proyecto
 	Secrets func([]string)                           // los del entorno de allí, para no guardarlos
 	OnPhase func(Phase)
-	Tracked func(rutas []string) ([]string, error) // lo que git sigue no se sobrescribe
+	Tracked func(paths []string) ([]string, error) // lo que git sigue no se sobrescribe
 
-	Snapshot copia.Snapshot // la que se mandó
+	Snapshot mirror.Snapshot // la que se mandó
 	before   Before
 }
 
 // Correr manda la copia, espera al comando y recoge lo que deja.
-func (l *Launch) Run(ctx context.Context) (end End, rec Collected, err error) {
+func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err error) {
 	t0 := time.Now()
-	callar := l.contar(func() int64 { return -1 })
+	hush := l.tellOthers(func() int64 { return -1 })
 	if !l.Order.WholeOnes {
 		l.before = Look(l.Order.Root, append(slices.Clone(l.Order.ComesBack), l.Order.Reports...))
 	}
 	l.Snapshot, err = l.Origin.TakeSnapshot(ctx)
-	if callar(); err != nil {
-		return end, rec, ErrHere{err}
+	if hush(); err != nil {
+		return end, collected, ErrHere{err}
 	}
-	leer := time.Since(t0).Milliseconds() // es parte de la copia, no del comando
+	read := time.Since(t0).Milliseconds() // es parte de la copia, no del comando
 	if err = l.T.SendJSON(TOrder, l.Order); err != nil {
-		return end, rec, ErrLost
+		return end, collected, ErrLost
 	}
-	type vuelta struct {
-		rec Collected
-		err error
+	type fallback struct {
+		collected Collected
+		err       error
 	}
-	var datos *io.PipeWriter
-	var vuelve chan vuelta
+	var data *io.PipeWriter
+	var comesBack chan fallback
 	defer func() {
-		if datos != nil {
-			datos.CloseWithError(ErrLost)
-			v := <-vuelve
-			v.rec.Discard()
+		if data != nil {
+			data.CloseWithError(ErrLost)
+			v := <-comesBack
+			v.collected.Discard()
 		}
 	}()
 	for {
-		tipo, b, e := l.T.Receive()
+		kind, b, e := l.T.Receive()
 		if e != nil {
-			return end, rec, fmt.Errorf("%w (%v)", ErrLost, e)
+			return end, collected, fmt.Errorf("%w (%v)", ErrLost, e)
 		}
-		switch tipo {
+		switch kind {
 		case THas:
 			var t Has
 			_ = json.Unmarshal(b, &t)
-			if err := l.mandar(ctx, t); err != nil {
-				return end, rec, err
+			if err := l.sendTo(ctx, t); err != nil {
+				return end, collected, err
 			}
 		case TPhase:
 			var f Phase
 			if json.Unmarshal(b, &f) == nil && l.OnPhase != nil {
-				f.SyncMS += leer
+				f.SyncMS += read
 				l.OnPhase(f)
 			}
 			if f.Phase == PhaseRunning && !l.Order.Repeats {
@@ -102,42 +102,42 @@ func (l *Launch) Run(ctx context.Context) (end End, rec Collected, err error) {
 		case TStderr:
 			_, _ = l.Error.Write(b)
 		case TRoots:
-			var raices []string
-			_ = json.Unmarshal(b, &raices)
+			var roots []string
+			_ = json.Unmarshal(b, &roots)
 			r, w := io.Pipe()
-			datos, vuelve = w, make(chan vuelta, 1)
+			data, comesBack = w, make(chan fallback, 1)
 			go func() {
-				rec, err := recoger(l.Order.Root, raices, l.Order.WholeOnes, l.before, l.Tracked, r)
+				collected, err := collect(l.Order.Root, roots, l.Order.WholeOnes, l.before, l.Tracked, r)
 				_, _ = io.Copy(io.Discard, r) // si falló a medias, que no se atasque
-				vuelve <- vuelta{rec, err}
+				comesBack <- fallback{collected, err}
 			}()
 		case TData:
-			if datos != nil {
-				_, _ = datos.Write(b)
+			if data != nil {
+				_, _ = data.Write(b)
 			}
 		case TDataEnd:
-			if datos != nil {
-				datos.Close()
-				v := <-vuelve
-				datos = nil
-				rec, rec.Error = v.rec, v.err
+			if data != nil {
+				data.Close()
+				v := <-comesBack
+				data = nil
+				collected, collected.Error = v.collected, v.err
 			}
 		case TEnd:
 			if err := json.Unmarshal(b, &end); err != nil {
-				return end, rec, ErrLost
+				return end, collected, ErrLost
 			}
-			end.SyncMS += leer
-			if end.NoFallback != "" && rec.Error == nil {
-				rec.Error = errors.New(end.NoFallback)
+			end.SyncMS += read
+			if end.NoFallback != "" && collected.Error == nil {
+				collected.Error = errors.New(end.NoFallback)
 			}
 			_ = l.T.Send(TBye, nil)
-			return end, rec, nil
+			return end, collected, nil
 		}
 	}
 }
 
 // mandar envía solo lo que le falta al otro equipo; si allí algo falló, entera (R-22).
-func (l *Launch) mandar(ctx context.Context, t Has) error {
+func (l *Launch) sendTo(ctx context.Context, t Has) error {
 	c := Copy{Commit: l.Snapshot.Commit, Excludes: l.Snapshot.Excludes, Branch: l.Snapshot.Branch, Whole: t.Error != "", HasData: t.Commit != l.Snapshot.Commit}
 	base := ""
 	if !c.Whole && c.HasData && l.Origin.Has(ctx, t.Commit) {
@@ -147,10 +147,10 @@ func (l *Launch) mandar(ctx context.Context, t Has) error {
 		return ErrLost
 	}
 	if c.HasData {
-		cu := &cuenta{w: l.T.Writer(TData)}
-		callar := l.contar(cu.n.Load)
+		cu := &account{w: l.T.Writer(TData)}
+		hush := l.tellOthers(cu.n.Load)
 		err := l.Origin.Pack(ctx, l.Snapshot.Commit, base, cu)
-		callar()
+		hush()
 		if cu.err != nil {
 			return ErrLost
 		}
@@ -165,13 +165,13 @@ func (l *Launch) mandar(ctx context.Context, t Has) error {
 }
 
 // contar dice cada segundo cómo va la copia, hasta que se llama a lo que devuelve.
-func (l *Launch) contar(n func() int64) (callar func()) {
+func (l *Launch) tellOthers(n func() int64) (hush func()) {
 	if l.OnCopy == nil {
 		return func() {}
 	}
-	end, hecho := make(chan struct{}), make(chan struct{})
+	end, doneCh := make(chan struct{}), make(chan struct{})
 	go func() {
-		defer close(hecho)
+		defer close(doneCh)
 		t0, tic := time.Now(), time.NewTicker(time.Second)
 		defer tic.Stop()
 		for {
@@ -183,16 +183,16 @@ func (l *Launch) contar(n func() int64) (callar func()) {
 			}
 		}
 	}()
-	return func() { close(end); <-hecho }
+	return func() { close(end); <-doneCh }
 }
 
-type cuenta struct {
+type account struct {
 	w   io.Writer
 	n   atomic.Int64
 	err error
 }
 
-func (c *cuenta) Write(b []byte) (int, error) {
+func (c *account) Write(b []byte) (int, error) {
 	n, err := c.w.Write(b)
 	c.n.Add(int64(n))
 	if err != nil {

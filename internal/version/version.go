@@ -18,7 +18,7 @@ func Full() string { return Number + "+" + Date }
 // Corta es la que se enseña.
 func Cuts(v string) string { n, _, _ := strings.Cut(v, "+"); return n }
 
-func partes(v string) (r [4]int64) {
+func parts(v string) (r [4]int64) {
 	n, f, _ := strings.Cut(v, "+")
 	for i, p := range strings.SplitN(n, ".", 3) {
 		r[i], _ = strconv.ParseInt(p, 10, 64)
@@ -29,7 +29,7 @@ func partes(v string) (r [4]int64) {
 
 // Comparar da -1 si a es más vieja que b, 1 si es más nueva y 0 si son la misma.
 func Compare(a, b string) int {
-	x, y := partes(a), partes(b)
+	x, y := parts(a), parts(b)
 	for i := range x {
 		if x[i] < y[i] {
 			return -1

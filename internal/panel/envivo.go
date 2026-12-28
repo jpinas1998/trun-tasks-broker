@@ -20,50 +20,50 @@ import (
 // entera, y un evento por cada cosa que ha pasado, para otros programas.
 
 const (
-	cadaCuanto = 250 * time.Millisecond // lo que se tarda en ver un cambio
-	latido     = 15 * time.Second
-	maxTrozo   = 2 << 20 // lo que se manda de golpe de una salida: el resto, al descargarla
+	howOften  = 250 * time.Millisecond // lo que se tarda en ver un cambio
+	heartbeat = 15 * time.Second
+	maxChunk  = 2 << 20 // lo que se manda de golpe de una salida: el resto, al descargarla
 )
 
-type evento struct {
-	tipo string
-	dato []byte
+type event struct {
+	kind  string
+	datum []byte
 }
 
-type conexion struct {
-	ch    chan evento
-	corta context.CancelFunc
-	ctx   context.Context
-	mu    sync.Mutex
-	sigue map[string]context.CancelFunc // salidas en directo, por el nombre que les da la página
+type connection struct {
+	ch   chan event
+	cuts context.CancelFunc
+	ctx  context.Context
+	mu   sync.Mutex
+	goOn map[string]context.CancelFunc // salidas en directo, por el nombre que les da la página
 }
 
 // mandar no espera a un navegador que no lee: se corta, y al volver recibe la foto entera.
-func (c *conexion) mandar(e evento) {
+func (c *connection) sendTo(e event) {
 	select {
 	case c.ch <- e:
 	default:
-		c.corta()
+		c.cuts()
 	}
 }
 
-type enVivo struct {
-	d     *daemon.Daemon
-	mu    sync.Mutex
-	cs    map[string]*conexion
-	foto  *daemon.Snapshot
-	dato  []byte
-	toca  chan struct{}
-	entra chan struct{}
+type liveView struct {
+	d        *daemon.Daemon
+	mu       sync.Mutex
+	cs       map[string]*connection
+	snapshot *daemon.Snapshot
+	datum    []byte
+	touches  chan struct{}
+	enters   chan struct{}
 }
 
-func nuevoEnVivo(ctx context.Context, d *daemon.Daemon) *enVivo {
-	v := &enVivo{d: d, cs: map[string]*conexion{}, toca: make(chan struct{}, 1), entra: make(chan struct{}, 1)}
-	go v.vigilar(ctx)
+func newLiveView(ctx context.Context, d *daemon.Daemon) *liveView {
+	v := &liveView{d: d, cs: map[string]*connection{}, touches: make(chan struct{}, 1), enters: make(chan struct{}, 1)}
+	go v.watch(ctx)
 	return v
 }
 
-func avisar(c chan struct{}) {
+func warn(c chan struct{}) {
 	select {
 	case c <- struct{}{}:
 	default:
@@ -71,69 +71,69 @@ func avisar(c chan struct{}) {
 }
 
 // mirar adelanta la siguiente foto: alguien acaba de cambiar algo desde aquí.
-func (v *enVivo) mirar() { avisar(v.toca) }
+func (v *liveView) look() { warn(v.touches) }
 
-func (v *enVivo) contar(tipo string, x any) {
+func (v *liveView) tellOthers(kind string, x any) {
 	b, _ := json.Marshal(x)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for _, c := range v.cs {
-		c.mandar(evento{tipo, b})
+		c.sendTo(event{kind, b})
 	}
 }
 
 // vigilar saca fotos mientras haya alguien mirando, y cuenta las diferencias.
-func (v *enVivo) vigilar(ctx context.Context) {
+func (v *liveView) watch(ctx context.Context) {
 	for {
 		v.mu.Lock()
 		n := len(v.cs)
 		if n == 0 {
-			v.foto, v.dato = nil, nil
+			v.snapshot, v.datum = nil, nil
 		}
 		v.mu.Unlock()
 		if n == 0 {
 			select {
 			case <-ctx.Done():
 				return
-			case <-v.entra:
+			case <-v.enters:
 			}
 		}
-		v.mirarAhora()
+		v.lookNow()
 		select {
 		case <-ctx.Done():
 			return
-		case <-v.toca:
-		case <-time.After(cadaCuanto):
+		case <-v.touches:
+		case <-time.After(howOften):
 		}
 	}
 }
 
-func (v *enVivo) mirarAhora() {
+func (v *liveView) lookNow() {
 	f := v.d.Snapshot()
 	b, _ := json.Marshal(f)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if bytes.Equal(b, v.dato) {
+	if bytes.Equal(b, v.datum) {
 		return
 	}
-	var es []evento
-	if v.foto != nil {
-		es = diferencias(v.foto, f)
+	var es []event
+	if v.snapshot != nil {
+		es = differences(v.snapshot, f)
 	}
-	v.foto, v.dato = f, b
-	es = append(es, evento{"estado", b})
+	v.snapshot, v.datum = f, b
+	es = append(es, event{"estado", b})
 	for _, c := range v.cs {
 		for _, e := range es {
-			c.mandar(e)
+			c.sendTo(e)
 		}
 	}
 }
 
 // diferencias entre dos fotos, con los nombres de 7.3.
-func diferencias(a, b *daemon.Snapshot) (r []evento) {
-	pon := func(tipo string, x any) {
+func differences(a, b *daemon.Snapshot) (r []event) {
+	add := func(kind string, x any) {
 		d, _ := json.Marshal(x)
-		r = append(r, evento{tipo, d})
+		r = append(r, event{kind, d})
 	}
 	k := func(l daemon.Launched) string { return fmt.Sprintf("%s/%d", l.De, l.ID) }
 	before, now := map[string]daemon.Launched{}, map[string]bool{}
@@ -142,90 +142,90 @@ func diferencias(a, b *daemon.Snapshot) (r []evento) {
 	}
 	for _, l := range b.Jobs {
 		now[k(l)] = true
-		x, habia := before[k(l)]
+		x, had := before[k(l)]
 		switch {
-		case !habia && l.State == "en_cola", habia && x.State != "en_cola" && l.State == "en_cola":
-			pon("job.queued", l)
-		case !habia || x.State == "en_cola" && l.State != "en_cola":
-			pon("job.admitted", l)
+		case !had && l.State == "en_cola", had && x.State != "en_cola" && l.State == "en_cola":
+			add("job.queued", l)
+		case !had || x.State == "en_cola" && l.State != "en_cola":
+			add("job.admitted", l)
 		case x.State != l.State:
-			pon("job.phase", l)
+			add("job.phase", l)
 		}
 	}
-	estado := map[string]string{}
+	state := map[string]string{}
 	for _, m := range b.Peers {
-		estado[m.Key] = m.State
+		state[m.Key] = m.State
 	}
 	for _, l := range a.Jobs {
-		if !now[k(l)] && estado[l.De] != daemon.Down { // de uno que se fue no se sabe
-			pon("job.finished", l)
+		if !now[k(l)] && state[l.De] != daemon.Down { // de uno que se fue no se sabe
+			add("job.finished", l)
 		}
 	}
-	era := map[string]daemon.MachineState{}
+	was := map[string]daemon.MachineState{}
 	for _, m := range a.Peers {
-		era[m.Key] = m
+		was[m.Key] = m
 	}
 	for _, m := range b.Peers {
-		x, habia := era[m.Key]
+		x, had := was[m.Key]
 		switch {
-		case habia && x.State != daemon.Down && m.State == daemon.Down:
-			pon("machine.down", m)
-		case m.State != daemon.Down && (!habia || x.State == daemon.Down):
-			pon("machine.up", m)
+		case had && x.State != daemon.Down && m.State == daemon.Down:
+			add("machine.down", m)
+		case m.State != daemon.Down && (!had || x.State == daemon.Down):
+			add("machine.up", m)
 		default:
 			if p, _ := json.Marshal(x); true {
 				if q, _ := json.Marshal(m); !bytes.Equal(p, q) {
-					pon("machine.update", m)
+					add("machine.update", m)
 				}
 			}
 		}
 	}
 	if a.Paused != b.Paused {
-		pon("queue.paused", mapa{"pausada": b.Paused})
+		add("queue.paused", object{"pausada": b.Paused})
 	}
 	x, _ := json.Marshal(a.Settings)
 	if y, _ := json.Marshal(b.Settings); !bytes.Equal(x, y) || a.Config != b.Config {
-		pon("config.changed", mapa{"ajustes": b.Settings, "error": b.Config})
+		add("config.changed", object{"ajustes": b.Settings, "error": b.Config})
 	}
 	return r
 }
 
 // eventos es la conexión abierta de un navegador.
-func (p *panel) eventos(w http.ResponseWriter, r *http.Request) {
-	ctx, corta := context.WithCancel(r.Context())
-	defer corta()
-	if llave := r.Header.Get(HeaderSession); llave != "" && p.l.de(r) == persona {
-		c, olvidar := p.l.alSalir(llave)
-		defer olvidar()
+func (p *panel) events(w http.ResponseWriter, r *http.Request) {
+	ctx, cuts := context.WithCancel(r.Context())
+	defer cuts()
+	if token := r.Header.Get(HeaderSession); token != "" && p.l.de(r) == person {
+		c, forget := p.l.onLeave(token)
+		defer forget()
 		go func() {
 			select {
 			case <-c:
-				corta()
+				cuts()
 			case <-ctx.Done():
 			}
 		}()
 	}
-	c := &conexion{ch: make(chan evento, 256), corta: corta, ctx: ctx, sigue: map[string]context.CancelFunc{}}
+	c := &connection{ch: make(chan event, 256), cuts: cuts, ctx: ctx, goOn: map[string]context.CancelFunc{}}
 	id := rand.Text()
-	hola, _ := json.Marshal(mapa{"conexion": id})
-	c.ch <- evento{"hola", hola}
-	v, _ := json.Marshal(p.v.foto())
-	c.ch <- evento{"link.update", v}
-	p.enV.mu.Lock()
-	if p.enV.dato != nil {
-		c.ch <- evento{"estado", p.enV.dato}
+	hello, _ := json.Marshal(object{"conexion": id})
+	c.ch <- event{"hola", hello}
+	v, _ := json.Marshal(p.v.snapshot())
+	c.ch <- event{"link.update", v}
+	p.inV.mu.Lock()
+	if p.inV.datum != nil {
+		c.ch <- event{"estado", p.inV.datum}
 	}
-	p.enV.cs[id] = c
-	p.enV.mu.Unlock()
-	avisar(p.enV.entra)
+	p.inV.cs[id] = c
+	p.inV.mu.Unlock()
+	warn(p.inV.enters)
 	defer func() {
-		p.enV.mu.Lock()
-		delete(p.enV.cs, id)
-		p.enV.mu.Unlock()
+		p.inV.mu.Lock()
+		delete(p.inV.cs, id)
+		p.inV.mu.Unlock()
 	}()
 	w.Header().Set("Content-Type", "text/event-stream")
 	x := http.NewResponseController(w)
-	escribir := func(s string) bool {
+	write := func(s string) bool {
 		_ = x.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		_, err := io.WriteString(w, s)
 		return err == nil && x.Flush() == nil
@@ -235,11 +235,11 @@ func (p *panel) eventos(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case e := <-c.ch:
-			if !escribir("event: " + e.tipo + "\ndata: " + string(e.dato) + "\n\n") {
+			if !write("event: " + e.kind + "\ndata: " + string(e.datum) + "\n\n") {
 				return
 			}
-		case <-time.After(latido):
-			if !escribir(": sigo\n\n") {
+		case <-time.After(heartbeat):
+			if !write(": sigo\n\n") {
 				return
 			}
 		}
@@ -247,7 +247,7 @@ func (p *panel) eventos(w http.ResponseWriter, r *http.Request) {
 }
 
 // trozo es lo nuevo de una salida en directo.
-type trozo struct {
+type chunk struct {
 	N        string `json:"n"`                 // el nombre que le puso la página
 	TextLine string `json:"texto,omitempty"`   // líneas enteras
 	Rest     string `json:"resto"`             // la última, a medias: sustituye a la anterior
@@ -257,118 +257,118 @@ type trozo struct {
 	Fails    bool   `json:"falla,omitempty"`   // se ha cortado: hay que volver a pedirla
 }
 
-func (p *panel) conexion(w http.ResponseWriter, r *http.Request) *conexion {
-	p.enV.mu.Lock()
-	c := p.enV.cs[r.PathValue("conexion")]
-	p.enV.mu.Unlock()
+func (p *panel) connection(w http.ResponseWriter, r *http.Request) *connection {
+	p.inV.mu.Lock()
+	c := p.inV.cs[r.PathValue("conexion")]
+	p.inV.mu.Unlock()
 	if c == nil {
-		fallar(w, http.StatusNotFound, daemon.NotThere, "esa conexión ya no está abierta")
+		failWith(w, http.StatusNotFound, daemon.NotThere, "esa conexión ya no está abierta")
 	}
 	return c
 }
 
 // seguir manda por una conexión lo que va escribiendo un trabajo.
-func (p *panel) seguir(w http.ResponseWriter, r *http.Request) {
+func (p *panel) follow(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		N     string
 		Peer  string `json:"equipo"`
 		ID    int
 		Since int64 `json:"desde"`
 	}
-	c := p.conexion(w, r)
-	if c == nil || !leer(w, r, &q) {
+	c := p.connection(w, r)
+	if c == nil || !read(w, r, &q) {
 		return
 	}
 	k, err := p.d.Peer(q.Peer)
 	if err != nil {
-		falla(w, err)
+		fails(w, err)
 		return
 	}
-	ctx, corta := context.WithCancel(c.ctx)
-	_, f, err := p.d.Query1(ctx, k, daemon.Query{What: "seguir", ID: q.ID, Since: q.Since})
+	ctx, cuts := context.WithCancel(c.ctx)
+	_, f, err := p.d.QueryPeer(ctx, k, daemon.Query{What: "seguir", ID: q.ID, Since: q.Since})
 	if err != nil {
-		corta()
-		falla(w, err)
+		cuts()
+		fails(w, err)
 		return
 	}
 	c.mu.Lock()
-	if x := c.sigue[q.N]; x != nil {
+	if x := c.goOn[q.N]; x != nil {
 		x()
 	}
-	c.sigue[q.N] = corta
+	c.goOn[q.N] = cuts
 	c.mu.Unlock()
 	go func() {
-		defer corta()
+		defer cuts()
 		defer f.Close()
-		enDirecto(ctx, f, func(t trozo) {
+		tail(ctx, f, func(t chunk) {
 			t.N = q.N
 			b, _ := json.Marshal(t)
-			c.mandar(evento{"job.output", b})
+			c.sendTo(event{"job.output", b})
 		})
 	}()
-	responder(w, nil)
+	reply(w, nil)
 }
 
-func (p *panel) dejar(w http.ResponseWriter, r *http.Request) {
+func (p *panel) giveUp(w http.ResponseWriter, r *http.Request) {
 	var q struct{ N string }
-	c := p.conexion(w, r)
-	if c == nil || !leer(w, r, &q) {
+	c := p.connection(w, r)
+	if c == nil || !read(w, r, &q) {
 		return
 	}
 	c.mu.Lock()
-	if x := c.sigue[q.N]; x != nil {
+	if x := c.goOn[q.N]; x != nil {
 		x()
-		delete(c.sigue, q.N)
+		delete(c.goOn, q.N)
 	}
 	c.mu.Unlock()
-	responder(w, nil)
+	reply(w, nil)
 }
 
 // enDirecto junta lo que llega cada décima y lo manda como se vería en un terminal.
-func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
-	llega := make(chan []byte)
-	var corte error
+func tail(ctx context.Context, f io.Reader, leads func(chunk)) {
+	arrives := make(chan []byte)
+	var cutting error
 	go func() {
-		defer close(llega)
+		defer close(arrives)
 		b := make([]byte, 64<<10)
 		for {
 			n, err := f.Read(b)
 			if n > 0 {
 				select {
-				case llega <- bytes.Clone(b[:n]):
+				case arrives <- bytes.Clone(b[:n]):
 				case <-ctx.Done():
 					return
 				}
 			}
 			if err != nil {
 				if err != io.EOF {
-					corte = err
+					cutting = err
 				}
 				return
 			}
 		}
 	}()
-	var junto []byte
-	salta, resto := 0, ""
+	var together []byte
+	skips, rest := 0, ""
 	release := func(end bool) {
-		i := bytes.LastIndexByte(junto, '\n') + 1
-		t := trozo{Skips: salta, Ends: end, Lines: bytes.Count(junto[:i], []byte{'\n'})}
+		i := bytes.LastIndexByte(together, '\n') + 1
+		t := chunk{Skips: skips, Ends: end, Lines: bytes.Count(together[:i], []byte{'\n'})}
 		if i > 0 {
-			t.TextLine = daemon.Clean(strings.ToValidUTF8(string(junto[:i-1]), "�"))
+			t.TextLine = daemon.Clean(strings.ToValidUTF8(string(together[:i-1]), "�"))
 		}
-		cola := junto[i:]
-		for n := 0; n < utf8.UTFMax-1 && len(cola) > 0 && !end; n++ { // una letra a medias espera a la siguiente vez
-			if r, _ := utf8.DecodeLastRune(cola); r != utf8.RuneError {
+		queue := together[i:]
+		for n := 0; n < utf8.UTFMax-1 && len(queue) > 0 && !end; n++ { // una letra a medias espera a la siguiente vez
+			if r, _ := utf8.DecodeLastRune(queue); r != utf8.RuneError {
 				break
 			}
-			cola = cola[:len(cola)-1]
+			queue = queue[:len(queue)-1]
 		}
-		t.Rest = daemon.Clean(strings.ToValidUTF8(string(cola[max(0, len(cola)-4000):]), "�"))
-		if t.Lines == 0 && t.Rest == resto && !end && salta == 0 {
+		t.Rest = daemon.Clean(strings.ToValidUTF8(string(queue[max(0, len(queue)-4000):]), "�"))
+		if t.Lines == 0 && t.Rest == rest && !end && skips == 0 {
 			return
 		}
-		junto, resto, salta = bytes.Clone(junto[i:]), t.Rest, 0
-		manda(t)
+		together, rest, skips = bytes.Clone(together[i:]), t.Rest, 0
+		leads(t)
 	}
 	t := time.NewTicker(100 * time.Millisecond)
 	defer t.Stop()
@@ -377,20 +377,20 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 		select {
 		case <-ctx.Done():
 			return
-		case b, ok := <-llega:
-			if !ok && corte != nil {
-				manda(trozo{Fails: true})
+		case b, ok := <-arrives:
+			if !ok && cutting != nil {
+				leads(chunk{Fails: true})
 				return
 			}
 			if !ok {
 				release(true)
 				return
 			}
-			junto, newOne = append(junto, b...), true
-			if len(junto) > maxTrozo { // nadie lee tan deprisa: queda el final
-				i := bytes.IndexByte(junto[len(junto)-maxTrozo/2:], '\n') + 1 + len(junto) - maxTrozo/2
-				salta += bytes.Count(junto[:i], []byte{'\n'})
-				junto = bytes.Clone(junto[i:])
+			together, newOne = append(together, b...), true
+			if len(together) > maxChunk { // nadie lee tan deprisa: queda el final
+				i := bytes.IndexByte(together[len(together)-maxChunk/2:], '\n') + 1 + len(together) - maxChunk/2
+				skips += bytes.Count(together[:i], []byte{'\n'})
+				together = bytes.Clone(together[i:])
 			}
 		case <-t.C:
 			if newOne {

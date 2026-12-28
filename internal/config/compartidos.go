@@ -26,78 +26,78 @@ const (
 	CedePower    = "potencia"
 )
 
-func (g *Global) politica() (*string, string) {
+func (g *Global) policy() (*string, string) {
 	if runtime.GOOS == "darwin" {
 		return &g.SO.MacPolicy, "so.mac_politica"
 	}
 	return &g.SO.LinuxPolicy, "so.linux_politica"
 }
 
-var politicas = map[string]string{CedeAuto: "auto", CedeDiscreet: "background", CedePower: "none"}
+var policies = map[string]string{CedeAuto: "auto", CedeDiscreet: "background", CedePower: "none"}
 
 func number(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 // Compartidos saca de la configuración los ajustes comunes.
 func (g Global) Shared() map[string]string {
-	p, _ := g.politica()
-	ceder := CedeAuto // «nice» y «systemd» son variantes de este sistema: no se reparten
-	for c, v := range politicas {
+	p, _ := g.policy()
+	cede := CedeAuto // «nice» y «systemd» son variantes de este sistema: no se reparten
+	for c, v := range policies {
 		if v == *p {
-			ceder = c
+			cede = c
 		}
 	}
-	vez, _ := json.Marshal(g.Admission.Concurrency)
+	turnN, _ := json.Marshal(g.Admission.Concurrency)
 	return map[string]string{
 		SettingCPU:     fmt.Sprintf("[%s,%s]", number(g.Admission.CPUHigh), number(g.Admission.CPULow)),
-		SettingAtOnce:  string(vez),
+		SettingAtOnce:  string(turnN),
 		SettingPause:   number(g.Admission.AdmitSpacingS),
-		SettingCede:    ceder,
+		SettingCede:    cede,
 		SettingOutputs: strconv.Itoa(g.Cleanup.LogTTLDays),
 		SettingCopies:  strconv.Itoa(g.Cleanup.WorkTTLDays),
 	}
 }
 
 // claves traduce un ajuste común a las líneas de config.toml de este equipo.
-func (g Global) claves(ajuste, valor string) ([][2]string, error) {
-	switch ajuste {
+func (g Global) keys(setting, value string) ([][2]string, error) {
+	switch setting {
 	case SettingCPU:
 		var p []float64
-		if json.Unmarshal([]byte(valor), &p) != nil || len(p) != 2 {
+		if json.Unmarshal([]byte(value), &p) != nil || len(p) != 2 {
 			return nil, fmt.Errorf("los límites de CPU son dos números")
 		}
 		return [][2]string{{"admision.cpu_high", number(p[0])}, {"admision.cpu_low", number(p[1])}}, nil
 	case SettingAtOnce:
-		return [][2]string{{"admision.concurrencia", valor}}, nil
+		return [][2]string{{"admision.concurrencia", value}}, nil
 	case SettingPause:
-		return [][2]string{{"admision.admit_spacing_s", valor}}, nil
+		return [][2]string{{"admision.admit_spacing_s", value}}, nil
 	case SettingCede:
-		v, ok := politicas[valor]
+		v, ok := policies[value]
 		if !ok {
-			return nil, fmt.Errorf("%q no es auto, discreto ni potencia", valor)
+			return nil, fmt.Errorf("%q no es auto, discreto ni potencia", value)
 		}
-		_, k := g.politica()
+		_, k := g.policy()
 		return [][2]string{{k, `"` + v + `"`}}, nil
 	case SettingOutputs:
-		return [][2]string{{"limpieza.log_ttl_days", valor}}, nil
+		return [][2]string{{"limpieza.log_ttl_days", value}}, nil
 	case SettingCopies:
-		return [][2]string{{"limpieza.work_ttl_days", valor}}, nil
+		return [][2]string{{"limpieza.work_ttl_days", value}}, nil
 	}
-	return nil, fmt.Errorf("no existe el ajuste %q", ajuste)
+	return nil, fmt.Errorf("no existe el ajuste %q", setting)
 }
 
 // Probar dice cómo queda la configuración en uso con esos ajustes comunes, sin guardar nada.
-func (g Global) Try(ajustes map[string]string) (Global, error) {
-	n, _, err := g.probar(ajustes)
+func (g Global) Try(settings map[string]string) (Global, error) {
+	n, _, err := g.tryIt(settings)
 	return n, err
 }
 
-func (g Global) probar(ajustes map[string]string) (n Global, cs [][2]string, err error) {
+func (g Global) tryIt(settings map[string]string) (n Global, cs [][2]string, err error) {
 	now := g.Shared()
-	for k, v := range ajustes {
+	for k, v := range settings {
 		if now[k] == v {
 			continue
 		}
-		c, err := g.claves(k, v)
+		c, err := g.keys(k, v)
 		if err != nil {
 			return g, nil, err
 		}
@@ -106,12 +106,12 @@ func (g Global) probar(ajustes map[string]string) (n Global, cs [][2]string, err
 	if len(cs) == 0 {
 		return g, nil, nil
 	}
-	texto := ""
+	text := ""
 	for _, c := range cs {
-		sec, k, _ := strings.Cut(c[0], ".")
-		texto = fijarEn(texto, sec, k, literal(c[1]))
+		secs, k, _ := strings.Cut(c[0], ".")
+		text = setIn(text, secs, k, literal(c[1]))
 	}
-	if n, err = interpretar(texto, g); err != nil {
+	if n, err = interpret(text, g); err != nil {
 		return g, nil, err
 	}
 	n.Profiles = g.Profiles
@@ -121,16 +121,16 @@ func (g Global) probar(ajustes map[string]string) (n Global, cs [][2]string, err
 // Aplicar pone los ajustes comunes que cambian y los escribe en config.toml. Uno con
 // errores, o escrito de una forma que trun no sabe cambiar, se deja como está: los ajustes
 // valen igual, y lo que siga diciendo el fichero no cuenta como un cambio (Leida).
-func (g Global) Apply(ajustes map[string]string) (Global, error) {
-	n, cs, err := g.probar(ajustes)
+func (g Global) Apply(settings map[string]string) (Global, error) {
+	n, cs, err := g.tryIt(settings)
 	if err != nil || len(cs) == 0 {
 		return n, err
 	}
 	if err = SetSeveral(cs); err == nil {
 		return n, nil
 	}
-	if b, e := os.ReadFile(Path(fichero)); e == nil {
-		if _, e = interpretar(string(b), g); e == nil {
+	if b, e := os.ReadFile(Path(file)); e == nil {
+		if _, e = interpret(string(b), g); e == nil {
 			err = fmt.Errorf("no se ha podido cambiar %s: hazlo tú en el fichero", cs[0][0])
 		}
 	}
@@ -142,13 +142,13 @@ func (g Global) Apply(ajustes map[string]string) (Global, error) {
 // no se pudo escribir devolvería a todos los ajustes viejos (0004, R-24).
 func Seen() map[string]string {
 	var r map[string]string
-	if b, err := os.ReadFile(Path(leida)); err == nil {
+	if b, err := os.ReadFile(Path(seen)); err == nil {
 		_ = json.Unmarshal(b, &r)
 	}
 	return r
 }
 
-func SaveSeen(ajustes map[string]string) error {
-	b, _ := json.Marshal(ajustes)
-	return WriteAtomic(Path(leida), b, 0o600)
+func SaveSeen(settings map[string]string) error {
+	b, _ := json.Marshal(settings)
+	return WriteAtomic(Path(seen), b, 0o600)
 }

@@ -1,4 +1,4 @@
-package sistema
+package system
 
 import (
 	"fmt"
@@ -22,11 +22,11 @@ func TestMedirCPUConCarga(t *testing.T) {
 			}
 		}()
 	}
-	otro := CPU{Window: time.Second}
+	other := CPU{Window: time.Second}
 	for range 5 {
 		c := CPU{Window: time.Second}
 		c.Measure()
-		otro.Measure()
+		other.Measure()
 		time.Sleep(200 * time.Millisecond)
 		if v := c.Measure(); v < 30 {
 			t.Errorf("CPU al %.0f %% con la mitad de los núcleos ocupados", v)

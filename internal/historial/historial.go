@@ -1,5 +1,5 @@
 // Package historial guarda cada trabajo en SQLite (RF-72, sección 6.5).
-package historial
+package history
 
 import (
 	"database/sql"
@@ -18,30 +18,30 @@ import (
 
 // Trabajo es la fila de la tabla `trabajos` y también lo que viaja por la API.
 type Job struct {
-	ID             int               `json:"id"`
-	Origin         string            `json:"origen"`
-	Repo           string            `json:"repo"`
-	Worktree       string            `json:"worktree"`
-	Cwd            string            `json:"cwd"`
-	Profile        string            `json:"perfil"`
-	Runner         string            `json:"runner"`
-	CmdOriginal    string            `json:"cmd_original"`
-	CmdFinal       string            `json:"cmd_final,omitempty"`
-	Machine        string            `json:"maquina,omitempty"`
-	CoresRequested int               `json:"nucleos_pedidos"`
-	CoresGranted   int               `json:"nucleos_concedidos,omitempty"`
-	OSLimit        string            `json:"limite_so,omitempty"`
-	State          string            `json:"estado"`
-	QueuedAt       time.Time         `json:"t_encolado"`
-	StartedAt      time.Time         `json:"t_inicio,omitzero"`
-	End            time.Time         `json:"t_fin,omitzero"`
-	SyncMS         int64             `json:"t_sync_ms,omitempty"`
-	DepsMS         int64             `json:"t_deps_ms,omitempty"`
-	ExitCode       *int              `json:"exit_code,omitempty"`
-	Tests          *resultado.Digest `json:"tests,omitempty"`
-	LocalFallback  string            `json:"vuelta_a_local,omitempty"` // motivo; vacío = no hubo
-	SnapshotID     string            `json:"instantanea,omitempty"`
-	Log            string            `json:"log,omitempty"`
+	ID             int             `json:"id"`
+	Origin         string          `json:"origen"`
+	Repo           string          `json:"repo"`
+	Worktree       string          `json:"worktree"`
+	Cwd            string          `json:"cwd"`
+	Profile        string          `json:"perfil"`
+	Runner         string          `json:"runner"`
+	CmdOriginal    string          `json:"cmd_original"`
+	CmdFinal       string          `json:"cmd_final,omitempty"`
+	Machine        string          `json:"maquina,omitempty"`
+	CoresRequested int             `json:"nucleos_pedidos"`
+	CoresGranted   int             `json:"nucleos_concedidos,omitempty"`
+	OSLimit        string          `json:"limite_so,omitempty"`
+	State          string          `json:"estado"`
+	QueuedAt       time.Time       `json:"t_encolado"`
+	StartedAt      time.Time       `json:"t_inicio,omitzero"`
+	End            time.Time       `json:"t_fin,omitzero"`
+	SyncMS         int64           `json:"t_sync_ms,omitempty"`
+	DepsMS         int64           `json:"t_deps_ms,omitempty"`
+	ExitCode       *int            `json:"exit_code,omitempty"`
+	Tests          *outcome.Digest `json:"tests,omitempty"`
+	LocalFallback  string          `json:"vuelta_a_local,omitempty"` // motivo; vacío = no hubo
+	SnapshotID     string          `json:"instantanea,omitempty"`
+	Log            string          `json:"log,omitempty"`
 
 	// Varios equipos (0003)
 	Project        string  `json:"proyecto,omitempty"` // identidad (R-28)
@@ -78,7 +78,7 @@ type Stage struct {
 	TextLine string `json:"texto,omitempty"`
 }
 
-const esquema = `CREATE TABLE IF NOT EXISTS trabajos (
+const schema = `CREATE TABLE IF NOT EXISTS trabajos (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	origen TEXT, repo TEXT, worktree TEXT, cwd TEXT, perfil TEXT, runner TEXT,
 	cmd_original TEXT, cmd_final TEXT, maquina TEXT,
@@ -89,18 +89,18 @@ const esquema = `CREATE TABLE IF NOT EXISTS trabajos (
 CREATE INDEX IF NOT EXISTS trabajos_fin ON trabajos(t_fin);`
 
 // Columnas que ha ido ganando la tabla: un historial anterior las recibe vacías.
-var columnas = []string{"proyecto TEXT", "huella TEXT", "maquina_clave TEXT", "red TEXT", "relanzado_de TEXT", "repetido TEXT", "recorrido TEXT",
+var columns = []string{"proyecto TEXT", "huella TEXT", "maquina_clave TEXT", "red TEXT", "relanzado_de TEXT", "repetido TEXT", "recorrido TEXT",
 	"cierre INTEGER", "exige TEXT", "cancelado_desde TEXT", "repetible INTEGER", "relanzar TEXT", "suelto INTEGER"}
 
 // Lo que otros equipos cuentan de sus trabajos terminados: las mismas columnas, pero cada
 // uno se nombra por equipo y número (0004, R-3).
-const esquemaAjenos = `CREATE TABLE IF NOT EXISTS resumenes (de TEXT, id INTEGER, t_fin INTEGER, cierre INTEGER, proyecto TEXT, trabajo TEXT, PRIMARY KEY (de, id));
+const peersSchema = `CREATE TABLE IF NOT EXISTS resumenes (de TEXT, id INTEGER, t_fin INTEGER, cierre INTEGER, proyecto TEXT, trabajo TEXT, PRIMARY KEY (de, id));
 CREATE INDEX IF NOT EXISTS resumenes_fin ON resumenes(t_fin);
 CREATE INDEX IF NOT EXISTS trabajos_cierre ON trabajos(cierre);`
 
 type DB struct{ db *sql.DB }
 
-func (d *DB) ampliar() error {
+func (d *DB) extend() error {
 	f, err := d.db.Query(`SELECT name FROM pragma_table_info('trabajos')`)
 	if err != nil {
 		return err
@@ -116,7 +116,7 @@ func (d *DB) ampliar() error {
 	if err := errors.Join(f.Err(), f.Close()); err != nil {
 		return err
 	}
-	for _, c := range columnas {
+	for _, c := range columns {
 		n, _, _ := strings.Cut(c, " ")
 		if !present[n] {
 			if _, err := d.db.Exec(`ALTER TABLE trabajos ADD COLUMN ` + c); err != nil {
@@ -124,7 +124,7 @@ func (d *DB) ampliar() error {
 			}
 		}
 	}
-	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS trabajos_huella ON trabajos(huella);` + esquemaAjenos)
+	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS trabajos_huella ON trabajos(huella);` + peersSchema)
 	return err
 }
 
@@ -134,13 +134,13 @@ func Open() (*DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(esquema); err != nil {
+	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, err
 	}
 	_ = os.Chmod(config.Path("trun.db"), 0o600)
 	d := &DB{db}
-	if err := d.ampliar(); err != nil {
+	if err := d.extend(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (d *DB) Shut() {
 	}
 }
 
-func enJSON(v any, present bool) any {
+func toJSON(v any, present bool) any {
 	if !present {
 		return nil
 	}
@@ -172,7 +172,7 @@ func ms(t time.Time) any {
 func (d *DB) Create(t *Job) error {
 	r, err := d.db.Exec(`INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, runner, cmd_original, nucleos_pedidos, estado, t_encolado, proyecto, huella, exige, repetible, relanzar, suelto)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
-		enJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, enJSON(t.Relaunch, t.Relaunch != nil), t.Loose)
+		toJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, toJSON(t.Relaunch, t.Relaunch != nil), t.Loose)
 	if err != nil {
 		return err
 	}
@@ -183,18 +183,18 @@ func (d *DB) Create(t *Job) error {
 
 // Guardar actualiza lo que cambia durante la vida del trabajo.
 func (d *DB) Save(t *Job) error {
-	var ok, mal, om, fallos any
+	var ok, bad, om, failures any
 	if t.Tests != nil {
-		ok, mal, om, fallos = t.Tests.OK, t.Tests.Failed, t.Tests.Skipped, enJSON(t.Tests.Failures, true)
+		ok, bad, om, failures = t.Tests.OK, t.Tests.Failed, t.Tests.Skipped, toJSON(t.Tests.Failures, true)
 	}
-	var salida any
+	var output any
 	if t.ExitCode != nil {
-		salida = *t.ExitCode
+		output = *t.ExitCode
 	}
 	// El turno sube siempre, aunque cambie el reloj: así nadie se pierde uno al ponerse al día.
-	var cierre any
+	var closing any
 	if !t.End.IsZero() {
-		cierre = time.Now().UnixMilli()
+		closing = time.Now().UnixMilli()
 	}
 	err := d.db.QueryRow(`UPDATE trabajos SET runner=?, cmd_final=?, maquina=?, nucleos_concedidos=?, limite_so=?, estado=?, t_inicio=?, t_fin=?,
 		t_sync_ms=?, t_deps_ms=?, exit_code=?, tests_ok=?, tests_fallidos=?, tests_omitidos=?, fallos=?, vuelta_a_local=?, vuelta_motivo=?,
@@ -202,8 +202,8 @@ func (d *DB) Save(t *Job) error {
 		cierre=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(cierre, MAX(?, (SELECT COALESCE(MAX(cierre),0)+1 FROM trabajos))) END
 		WHERE id=? RETURNING COALESCE(cierre,0)`,
 		t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
-		salida, ok, mal, om, fallos, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
-		t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, enJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, cierre, cierre, t.ID).Scan(&t.Turn)
+		output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
+		t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, closing, closing, t.ID).Scan(&t.Turn)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // lo borraron a mano mientras corría
 	}
@@ -212,8 +212,8 @@ func (d *DB) Save(t *Job) error {
 
 // Huerfanos cierra los trabajos que quedaron a medias en un corte de luz: todos menos los
 // que siguen. Dice cuántos eran.
-func (d *DB) Orphans(siguen []int) (int64, error) {
-	b, _ := json.Marshal(append([]int{}, siguen...))
+func (d *DB) Orphans(stillGoing []int) (int64, error) {
+	b, _ := json.Marshal(append([]int{}, stillGoing...))
 	r, err := d.db.Exec(`UPDATE trabajos SET estado='cancelado', t_fin=COALESCE(t_inicio, t_encolado), cierre=?+id
 		WHERE t_fin IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, time.Now().UnixMilli(), string(b))
 	if err != nil {
@@ -224,7 +224,7 @@ func (d *DB) Orphans(siguen []int) (int64, error) {
 
 // EnMarcha son los que corrían en este equipo cuando trund se paró.
 func (d *DB) StillRunning(key string) (ids []int, err error) {
-	ts, err := d.leer(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, key)
+	ts, err := d.read(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, key)
 	for _, t := range ts {
 		ids = append(ids, t.ID)
 	}
@@ -233,24 +233,24 @@ func (d *DB) StillRunning(key string) (ids []int, err error) {
 
 // Recientes devuelve los últimos n trabajos terminados.
 func (d *DB) Recent(n int) ([]Job, error) {
-	return d.leer(`WHERE t_fin IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
+	return d.read(`WHERE t_fin IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
 
 func (d *DB) Uno(id int) (*Job, error) {
-	ts, err := d.leer(`WHERE id=?`, id)
+	ts, err := d.read(`WHERE id=?`, id)
 	if err != nil || len(ts) == 0 {
 		return nil, err
 	}
 	return &ts[0], nil
 }
 
-func (d *DB) leer(donde string, args ...any) ([]Job, error) {
+func (d *DB) read(where string, args ...any) ([]Job, error) {
 	f, err := d.db.Query(`SELECT id, origen, repo, worktree, cwd, perfil, COALESCE(runner,''), cmd_original, COALESCE(cmd_final,''), COALESCE(maquina,''),
 		nucleos_pedidos, COALESCE(nucleos_concedidos,0), COALESCE(limite_so,''), estado, t_encolado, COALESCE(t_inicio,0), COALESCE(t_fin,0),
 		exit_code, tests_ok, tests_fallidos, tests_omitidos, COALESCE(fallos,''), COALESCE(vuelta_motivo,''), COALESCE(log,''),
 		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(proyecto,''), COALESCE(huella,''), COALESCE(maquina_clave,''), COALESCE(red,''),
 		COALESCE(relanzado_de,''), COALESCE(repetido,''), COALESCE(recorrido,''), COALESCE(cierre,t_fin,0), COALESCE(exige,''), COALESCE(cancelado_desde,''),
-		COALESCE(repetible,0), COALESCE(relanzar,''), COALESCE(suelto,0) FROM trabajos `+donde, args...)
+		COALESCE(repetible,0), COALESCE(relanzar,''), COALESCE(suelto,0) FROM trabajos `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -258,34 +258,34 @@ func (d *DB) leer(donde string, args ...any) ([]Job, error) {
 	var ts []Job
 	for f.Next() {
 		var t Job
-		var enc, ini, end int64
-		var salida, ok, mal, om sql.NullInt64
-		var fallos, recorrido, needs, relanzar string
+		var encoded, ini, end int64
+		var output, ok, bad, om sql.NullInt64
+		var failures, journey, needs, relaunchJob string
 		if err := f.Scan(&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Profile, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
-			&t.CoresRequested, &t.CoresGranted, &t.OSLimit, &t.State, &enc, &ini, &end, &salida, &ok, &mal, &om, &fallos, &t.LocalFallback, &t.Log,
-			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Network, &t.RelaunchedFrom, &t.RepeatedFrom, &recorrido,
-			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relanzar, &t.Loose); err != nil {
+			&t.CoresRequested, &t.CoresGranted, &t.OSLimit, &t.State, &encoded, &ini, &end, &output, &ok, &bad, &om, &failures, &t.LocalFallback, &t.Log,
+			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Network, &t.RelaunchedFrom, &t.RepeatedFrom, &journey,
+			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose); err != nil {
 			return nil, err
 		}
-		t.QueuedAt = time.UnixMilli(enc)
+		t.QueuedAt = time.UnixMilli(encoded)
 		if ini > 0 {
 			t.StartedAt = time.UnixMilli(ini)
 		}
 		if end > 0 {
 			t.End = time.UnixMilli(end)
 		}
-		if salida.Valid {
-			n := int(salida.Int64)
+		if output.Valid {
+			n := int(output.Int64)
 			t.ExitCode = &n
 		}
 		if ok.Valid {
-			t.Tests = &resultado.Digest{Runner: t.Runner, OK: int(ok.Int64), Failed: int(mal.Int64), Skipped: int(om.Int64)}
-			_ = json.Unmarshal([]byte(fallos), &t.Tests.Failures)
+			t.Tests = &outcome.Digest{Runner: t.Runner, OK: int(ok.Int64), Failed: int(bad.Int64), Skipped: int(om.Int64)}
+			_ = json.Unmarshal([]byte(failures), &t.Tests.Failures)
 		}
 		for _, x := range []struct {
 			de string
 			a  any
-		}{{recorrido, &t.Journey}, {needs, &t.Needs}, {relanzar, &t.Relaunch}} {
+		}{{journey, &t.Journey}, {needs, &t.Needs}, {relaunchJob, &t.Relaunch}} {
 			if x.de != "" {
 				_ = json.Unmarshal([]byte(x.de), x.a)
 			}
@@ -297,9 +297,9 @@ func (d *DB) leer(donde string, args ...any) ([]Job, error) {
 
 // Habitual es la mediana de lo que tardó ese comando las últimas 5 veces, en cualquier
 // equipo y sin contar la copia ni la instalación (0003, R-4). ok es falso sin historial.
-func (d *DB) Usual(project, huella string) (dura time.Duration, ok bool) {
+func (d *DB) Usual(project, fingerprint string) (lasts time.Duration, ok bool) {
 	f, err := d.db.Query(`SELECT t_fin-t_inicio-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM trabajos
-		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, huella, project)
+		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, fingerprint, project)
 	if err != nil {
 		return 0, false
 	}

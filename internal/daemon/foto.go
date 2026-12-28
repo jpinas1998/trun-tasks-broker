@@ -23,7 +23,7 @@ import (
 // Panel atiende al navegador en cuanto trund está listo. Lo pone quien arranca el servicio,
 // para no depender aquí del paquete que lo hace. Devuelve cómo se abre: la dirección, con un
 // código de un solo uso.
-var Panel func(ctx context.Context, d *Daemon) (abrir func() (string, error))
+var Panel func(ctx context.Context, d *Daemon) (open func() (string, error))
 
 // Foto es lo que pasa ahora en todos los equipos conectados.
 type Snapshot struct {
@@ -45,16 +45,16 @@ type Snapshot struct {
 func (d *Daemon) Snapshot() *Snapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	ms := d.maquinas()
-	f := &Snapshot{Yo: d.local.Key, Version: version.Full(), Paused: d.plan.Paused, Mode: "orden", Config: d.errorConfig, Colours: map[string]int{},
-		Settings: d.cfg.Shared(), Changes: d.terminados, Notices: d.avisosPanel(ms), Jobs: []Launched{}, Peers: ms}
-	if d.red != nil {
-		doc := d.red.Doc()
+	ms := d.machines()
+	f := &Snapshot{Yo: d.local.Key, Version: version.Full(), Paused: d.plan.Paused, Mode: "orden", Config: d.configError, Colours: map[string]int{},
+		Settings: d.cfg.Shared(), Changes: d.finishedJobs, Notices: d.panelNotices(ms), Jobs: []Launched{}, Peers: ms}
+	if d.network != nil {
+		doc := d.network.Doc()
 		f.Mode = doc.Mode.V
 		for p, c := range doc.Colours {
 			f.Colours[p] = c.V.C
 		}
-		if _, err := d.red.Port(); err != nil {
+		if _, err := d.network.Port(); err != nil {
 			f.Port = err.Error()
 		}
 	}
@@ -89,8 +89,8 @@ func (d *Daemon) PanelPort() int {
 
 // PuertoEquipos es por el que se instala trun en otro.
 func (d *Daemon) PeersPort() int {
-	if d.red != nil {
-		if n, err := d.red.Port(); err == nil {
+	if d.network != nil {
+		if n, err := d.network.Port(); err == nil {
 			return n
 		}
 	}
@@ -106,65 +106,65 @@ func (d *Daemon) Peer(s string) (string, error) {
 	if s == "" {
 		return "", &Failure{NotThere, "falta el equipo"}
 	}
-	k, err := d.equipo(s)
+	k, err := d.peer(s)
 	if err != nil {
 		return "", &Failure{NotThere, err.Error()}
 	}
 	return k, nil
 }
 
-func (d *Daemon) Query1(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
-	return d.preguntar(ctx, key, c)
+func (d *Daemon) QueryPeer(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
+	return d.query(ctx, key, c)
 }
 
-func (d *Daemon) Action(ctx context.Context, nombre string, cuerpo any, persona bool) (any, error) {
-	b, err := json.Marshal(cuerpo)
+func (d *Daemon) Action(ctx context.Context, name string, body any, person bool) (any, error) {
+	b, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	return d.accion(ctx, nombre, b, persona)
+	return d.action(ctx, name, b, person)
 }
 
 // Vincular une los elegidos en la última lista de «vecinos».
-func (d *Daemon) Link(ctx context.Context, ids []string, persona bool, progreso func(vincular.Step)) ([]vincular.Step, error) {
-	return d.vincular(ctx, ids, persona, progreso)
+func (d *Daemon) Link(ctx context.Context, ids []string, person bool, progress func(link.Step)) ([]link.Step, error) {
+	return d.link(ctx, ids, person, progress)
 }
 
-func (d *Daemon) DismissNotice(id string) { d.cerrarAviso(id) }
+func (d *Daemon) DismissNotice(id string) { d.dismissNotice(id) }
 
 // Medir es cuánto tarda en contestar un equipo por cada red.
 func (d *Daemon) Measure(ctx context.Context, key string) map[string]float64 {
 	r := map[string]float64{}
-	if d.red != nil {
-		for red, t := range d.red.Measure(ctx, key) {
-			r[red] = math.Ceil(float64(t.Microseconds()) / 1000)
+	if d.network != nil {
+		for network, t := range d.network.Measure(ctx, key) {
+			r[network] = math.Ceil(float64(t.Microseconds()) / 1000)
 		}
 	}
 	return r
 }
 
-var errSinHistorial = errors.New("no hay historial: mira `trun doctor`")
+var errNoHistory = errors.New("no hay historial: mira `trun doctor`")
 
 // Terminados de todos los equipos, hasta donde se guarda su salida. Lo del que no está
 // conectado es un resumen.
-func (d *Daemon) Finished(x historial.Filter) ([]historial.Job, error) {
+func (d *Daemon) Finished(x history.Filter) ([]history.Job, error) {
 	if d.hist == nil {
-		return nil, errSinHistorial
+		return nil, errNoHistory
 	}
 	return d.hist.Finished(x)
 }
 
-func (d *Daemon) Stats(desde time.Time) ([]historial.Row, error) {
+func (d *Daemon) Stats(since time.Time) ([]history.Row, error) {
 	if d.hist == nil {
-		return nil, errSinHistorial
+		return nil, errNoHistory
 	}
-	return d.hist.Stats(desde)
+	return d.hist.Stats(since)
 }
 
 // Ajeno es lo que se sabe aquí de un trabajo de otro equipo que no está conectado.
-func (d *Daemon) Guest(key string, id int) (*historial.Job, error) {
+func (d *Daemon) Guest(key string, id int) (*history.Job, error) {
 	if d.hist == nil {
-		return nil, errSinHistorial
+		return nil, errNoHistory
 	}
 	return d.hist.Guest(key, id)
 }
@@ -173,13 +173,13 @@ func (d *Daemon) Guest(key string, id int) (*historial.Job, error) {
 func (d *Daemon) KeepsDays() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.dias[0]
+	return d.days[0]
 }
 
 // Puede dice si un equipo tiene lo que exige un proyecto (R-13): la herramienta que le
 // falta, o vacío.
 func Can(m MachineState, needs []string) string {
-	return (&plan.Job{Requires: needs}).Missing(&plan.Machine{Key: m.Key, Name: m.Name, Capabilities: capacidades(m.Capabilities)})
+	return (&plan.Job{Requires: needs}).Missing(&plan.Machine{Key: m.Key, Name: m.Name, Capabilities: capabilities(m.Capabilities)})
 }
 
 // Sobran son las salidas y copias que borraría cada equipo conectado al guardar menos días.
@@ -194,21 +194,21 @@ type SurplusOnes struct {
 }
 
 // Sobrarian pregunta a todos (R-15).
-func (d *Daemon) WouldBeSurplus(ctx context.Context, dias [2]int) SurplusOnes {
-	r := SurplusOnes{Days: dias}
+func (d *Daemon) WouldBeSurplus(ctx context.Context, days [2]int) SurplusOnes {
+	r := SurplusOnes{Days: days}
 	d.mu.Lock()
-	ms := d.maquinas()
+	ms := d.machines()
 	d.mu.Unlock()
-	type cuenta struct {
+	type account struct {
 		n   [2]int
 		err error
 	}
-	ch := make([]chan cuenta, len(ms))
+	ch := make([]chan account, len(ms))
 	for i, m := range ms {
-		ch[i] = make(chan cuenta, 1)
+		ch[i] = make(chan account, 1)
 		go func() {
-			b, _, err := d.preguntar(ctx, m.Key, Query{What: "sobran", Days: dias})
-			var c cuenta
+			b, _, err := d.query(ctx, m.Key, Query{What: "sobran", Days: days})
+			var c account
 			if c.err = err; err == nil {
 				c.err = json.Unmarshal(b, &c.n)
 			}
@@ -219,7 +219,7 @@ func (d *Daemon) WouldBeSurplus(ctx context.Context, dias [2]int) SurplusOnes {
 		if m.Cleanup != nil {
 			for j, u := range m.Cleanup.Uses {
 				r.Uses[j] = max(r.Uses[j], u)
-				r.Removal = r.Removal || dias[j] < u
+				r.Removal = r.Removal || days[j] < u
 			}
 		}
 		c := <-ch[i]
@@ -233,31 +233,31 @@ func (d *Daemon) WouldBeSurplus(ctx context.Context, dias [2]int) SurplusOnes {
 	return r
 }
 
-var errCambio = errors.New("los días han cambiado mientras lo mirabas: míralo otra vez")
+var errChange = errors.New("los días han cambiado mientras lo mirabas: míralo otra vez")
 
 // confirmarLimpieza contesta a si se borra lo que sobra con los días que la persona ha visto.
 // Con un «no» vuelven los que se estaban usando (R-25).
-func (d *Daemon) confirmarLimpieza(si bool, vistos [2]int) error {
-	d.ajustes.Lock()
-	defer d.ajustes.Unlock()
+func (d *Daemon) confirmCleanup(si bool, seenList [2]int) error {
+	d.settings.Lock()
+	defer d.settings.Unlock()
 	d.mu.Lock()
-	pide, usa := d.pide(), [2]int{}
-	for _, m := range d.maquinas() {
+	asks, uses := d.asks(), [2]int{}
+	for _, m := range d.machines() {
 		if m.Cleanup != nil {
-			usa = [2]int{max(usa[0], m.Cleanup.Uses[0]), max(usa[1], m.Cleanup.Uses[1])}
+			uses = [2]int{max(uses[0], m.Cleanup.Uses[0]), max(uses[1], m.Cleanup.Uses[1])}
 		}
 	}
-	mal := d.errorConfig
+	bad := d.configError
 	d.mu.Unlock()
 	switch {
-	case si && vistos != pide:
-		return errCambio
+	case si && seenList != asks:
+		return errChange
 	case si:
-		d.red.ConfirmCleanup(comoAjustes(pide))
-	case mal != "":
-		return errors.New(mal)
+		d.network.ConfirmCleanup(asSettings(asks))
+	case bad != "":
+		return errors.New(bad)
 	default:
-		d.red.Adjust(comoAjustes([2]int{max(pide[0], usa[0]), max(pide[1], usa[1])}))
+		d.network.Adjust(asSettings([2]int{max(asks[0], uses[0]), max(asks[1], uses[1])}))
 	}
 	return nil
 }
@@ -270,16 +270,16 @@ type Placed struct {
 
 // ponerAviso pone o quita el aviso de Claude Code en un equipo o, sin decir cuál, en todos
 // los conectados (R-16).
-func (d *Daemon) ponerAviso(ctx context.Context, key string, si bool) []Placed {
+func (d *Daemon) putNotice(ctx context.Context, key string, si bool) []Placed {
 	d.mu.Lock()
-	ms := slices.DeleteFunc(d.maquinas(), func(m MachineState) bool {
+	ms := slices.DeleteFunc(d.machines(), func(m MachineState) bool {
 		return m.State == Down || key != "" && m.Key != key || m.Claude.Folders == 0
 	})
 	d.mu.Unlock()
 	r := []Placed{}
 	for _, m := range ms {
 		x := Placed{Peer: m.Name}
-		if _, _, err := d.preguntar(ctx, m.Key, Query{What: "aviso", Si: si}); err != nil {
+		if _, _, err := d.query(ctx, m.Key, Query{What: "aviso", Si: si}); err != nil {
 			x.Error = err.Error()
 		}
 		r = append(r, x)
@@ -288,40 +288,40 @@ func (d *Daemon) ponerAviso(ctx context.Context, key string, si bool) []Placed {
 }
 
 // cambiarNucleos lo hace el propio equipo: es un ajuste suyo, no del grupo (R-15).
-func (d *Daemon) cambiarNucleos(ctx context.Context, key string, n int) error {
-	_, _, err := d.preguntar(ctx, key, Query{What: "nucleos", N: n})
+func (d *Daemon) changeCores(ctx context.Context, key string, n int) error {
+	_, _, err := d.query(ctx, key, Query{What: "nucleos", N: n})
 	return err
 }
 
 // ajustar cambia ajustes comunes desde el panel: valen todos o ninguno. vistos son los días
 // con los que la persona ha visto lo que se borra, si los baja; cero en el que no los ha
 // visto, que no se confirma (R-25).
-func (d *Daemon) ajustar(cambios map[string]string, vistos [2]int) error {
-	d.ajustes.Lock()
-	defer d.ajustes.Unlock()
+func (d *Daemon) adjust(changesList map[string]string, seenList [2]int) error {
+	d.settings.Lock()
+	defer d.settings.Unlock()
 	d.mu.Lock()
-	n, err := d.cfg.Try(cambios)
-	remain, si := comoAjustes([2]int{n.Cleanup.LogTTLDays, n.Cleanup.WorkTTLDays}), map[string]string{}
-	for i, k := range deLimpieza {
-		if vistos[i] == 0 {
+	n, err := d.cfg.Try(changesList)
+	remain, si := asSettings([2]int{n.Cleanup.LogTTLDays, n.Cleanup.WorkTTLDays}), map[string]string{}
+	for i, k := range ofCleanup {
+		if seenList[i] == 0 {
 			continue
 		}
-		if si[k] = remain[k]; err == nil && si[k] != itoa(vistos[i]) {
-			err = errCambio
+		if si[k] = remain[k]; err == nil && si[k] != itoa(seenList[i]) {
+			err = errChange
 		}
 	}
 	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	every, van := n.Shared(), map[string]string{}
-	for k := range cambios {
-		van[k] = every[k]
+	every, shown := n.Shared(), map[string]string{}
+	for k := range changesList {
+		shown[k] = every[k]
 	}
-	d.red.Adjust(van)
+	d.network.Adjust(shown)
 	if len(si) > 0 {
-		d.red.ConfirmCleanup(si)
+		d.network.ConfirmCleanup(si)
 	}
-	d.cambiaGrupo() // lo escribe en config.toml; si no puede, vale igual (R-24)
+	d.groupChanges() // lo escribe en config.toml; si no puede, vale igual (R-24)
 	return nil
 }

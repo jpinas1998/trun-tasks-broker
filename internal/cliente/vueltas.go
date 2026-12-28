@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"context"
@@ -23,24 +23,24 @@ import (
 // Un trabajo puede dar más de una vuelta: se corta, allí faltaba algo o hay que comprobar
 // aquí lo que salió en otro equipo. Este fichero decide cuál es el resultado que vale.
 
-func (e *ejecucion) encolar() int {
-	if cod := e.saludar(); cod != 0 {
-		return cod
+func (e *execution) enqueue() int {
+	if code := e.greet(); code != 0 {
+		return code
 	}
 	for {
-		c, m, err := (*Connection)(nil), daemon.Msg{}, e.sinTrund
+		c, m, err := (*Connection)(nil), daemon.Msg{}, e.noTrund
 		if err == nil {
-			c, m, err = AskFor(e.solicitud("run"))
+			c, m, err = AskFor(e.petitionMsg("run"))
 		}
 		if err != nil {
 			e.s.Notice("DAEMON_UNAVAILABLE", err.Error())
-			return e.sinDaemon()
+			return e.noDaemon()
 		}
-		e.perdido = false
-		cod, acabado := e.vueltas(c, m)
+		e.lost = false
+		code, finished := e.rounds(c, m)
 		c.Close()
-		if acabado {
-			return cod
+		if finished {
+			return code
 		}
 		// trund se reinició mientras esperábamos, o con el trabajo en otro equipo: se
 		// vuelve a pedir turno.
@@ -51,204 +51,204 @@ func (e *ejecucion) encolar() int {
 type what int
 
 const (
-	turno   what = iota // le ha tocado, o ya no puede correr
-	perdido             // se perdió trund
-	acabado             // cancelado o abandonado
-	averia              // trund contesta con un error
+	turn     what = iota // le ha tocado, o ya no puede correr
+	lost                 // se perdió trund
+	finished             // cancelado o abandonado
+	broken               // trund contesta con un error
 )
 
 // vueltas lleva el trabajo hasta su resultado. acabado es falso si se perdió trund.
-func (e *ejecucion) vueltas(c *Connection, m daemon.Msg) (cod int, end bool) {
-	ch := escuchar(c)
+func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
+	ch := listen(c)
 	for {
 		t0 := time.Now()
-		m, q, cod := e.await(c, ch, m)
+		m, q, code := e.await(c, ch, m)
 		waits := time.Since(t0)
-		e.esperado += waits
+		e.waited += waits
 		switch q {
-		case perdido:
+		case lost:
 			return 0, false
-		case acabado:
-			return cod, true
-		case averia:
+		case finished:
+			return code, true
+		case broken:
 			e.s.Notice("DAEMON_UNAVAILABLE", m.Error)
-			return e.sinDaemon(), true
+			return e.noDaemon(), true
 		}
-		e.etapa("espera", daemon.Msg{}, waits, "")
+		e.stage("espera", daemon.Msg{}, waits, "")
 		if m.T == "none" {
-			return e.sinSitio(c, m), true
+			return e.noRoom(c, m), true
 		}
-		e.noAqui = m.NotHere != ""
-		e.etapa("dado", m, 0, strings.TrimSuffix(m.Reason+"; "+m.Before, "; "))
+		e.notHere = m.NotHere != ""
+		e.stage("dado", m, 0, strings.TrimSuffix(m.Reason+"; "+m.Before, "; "))
 		if m.Notice != "" {
-			e.s.fase("aviso", campos{"id": m.ID, "detalle": m.Notice}, "⚠ %s", m.Notice)
+			e.s.phase("aviso", fields{"id": m.ID, "detalle": m.Notice}, "⚠ %s", m.Notice)
 		}
 		if !m.Away {
-			return e.aqui(c, ch, m, waits), true
+			return e.here(c, ch, m, waits), true
 		}
-		p := e.correrFuera(c, ch, m, waits)
-		if e.trasFuera(p) {
-			return e.acabar(c, p), true
+		p := e.runAway(c, ch, m, waits)
+		if e.afterAway(p) {
+			return e.finish(c, p), true
 		}
-		if e.perdido || c.Send(daemon.Msg{T: "again", Request: &e.ped}) != nil {
+		if e.lost || c.Send(daemon.Msg{T: "again", Request: &e.ped}) != nil {
 			return 0, false
 		}
 	}
 }
 
 // esperar atiende la cola hasta que al trabajo le toca, o no va a tocarle.
-func (e *ejecucion) await(c *Connection, ch <-chan respuesta, m daemon.Msg) (daemon.Msg, what, int) {
-	var limite <-chan time.Time
+func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daemon.Msg, what, int) {
+	var limit <-chan time.Time
 	if e.o.MaxWait >= 0 { // cuenta solo lo que se espera, no lo que se ejecuta
-		limite = time.After(max(0, e.o.MaxWait-e.esperado))
+		limit = time.After(max(0, e.o.MaxWait-e.waited))
 	}
 	reason := m.Reason
 	for {
 		if m.ID != 0 {
 			e.id = m.ID
-			callar()
+			hush()
 		}
 		switch m.T {
 		case "admit", "none":
-			return m, turno, 0
+			return m, turn, 0
 		case "queued":
 			reason = m.Reason
 			if m.Position == 0 { // solo dice que ha llegado
 				break
 			}
-			enCurso := "nada en ejecución"
+			runningJobs := "nada en ejecución"
 			if len(m.Running) > 0 {
-				enCurso = "en ejecución: " + strings.Join(m.Running, ", ")
+				runningJobs = "en ejecución: " + strings.Join(m.Running, ", ")
 			}
-			e.s.fase("cola", campos{"id": m.ID, "posicion": m.Position, "motivo": m.Reason, "en_curso": m.Running, "cpu": int(m.CPU)},
-				"⏳ #%d en cola, puesto %d · %s · %s · CPU %.0f %%", m.ID, m.Position, m.Reason, enCurso, m.CPU)
+			e.s.phase("cola", fields{"id": m.ID, "posicion": m.Position, "motivo": m.Reason, "en_curso": m.Running, "cpu": int(m.CPU)},
+				"⏳ #%d en cola, puesto %d · %s · %s · CPU %.0f %%", m.ID, m.Position, m.Reason, runningJobs, m.CPU)
 		case "cancel":
-			return m, acabado, e.dejar(c, "cancelado", salidaCancelado)
+			return m, finished, e.giveUp(c, "cancelado", exitCancelled)
 		case "error":
-			return m, averia, 0
+			return m, broken, 0
 		}
 		m = daemon.Msg{}
 		select {
 		case r := <-ch:
 			if r.err != nil {
-				return m, perdido, 0
+				return m, lost, 0
 			}
 			m = r.m
-		case <-limite:
-			if p := e.previa; p != nil { // no hay tiempo de comprobarlo: vale lo de allí (R-29)
-				return m, acabado, e.sinComprobar(c, "no quedaba espera para repetirlo aquí")
+		case <-limit:
+			if p := e.earlier; p != nil { // no hay tiempo de comprobarlo: vale lo de allí (R-29)
+				return m, finished, e.unchecked(c, "no quedaba espera para repetirlo aquí")
 			}
 			_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: ExitRetry})
-			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d sigue en cola tras %s: %s", e.id, texto.Duration(e.o.MaxWait), reason))
-			return m, acabado, ExitRetry
-		case s := <-e.senales:
-			return m, acabado, e.dejar(c, "cancelado", 128+int(s.(syscall.Signal)))
+			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d sigue en cola tras %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
+			return m, finished, ExitRetry
+		case s := <-e.signalsOf:
+			return m, finished, e.giveUp(c, "cancelado", 128+int(s.(syscall.Signal)))
 		}
 	}
 }
 
 // dejar termina un trabajo que esperaba en la cola. Si esperaba para comprobarse, se
 // enseña lo que salió en el otro equipo (R-31).
-func (e *ejecucion) dejar(c *Connection, estado string, cod int) int {
-	_ = c.Send(daemon.Msg{T: "done", State: estado, Exit: cod})
-	if e.previa != nil {
-		e.previa.rec.Discard()
-		e.previa.salida.ver()
-		e.s.fase("aviso", campos{"id": e.id, "comprobado": false}, "  lo de arriba es de %s y no se llegó a comprobar aquí", e.previa.adm.Machine)
+func (e *execution) giveUp(c *Connection, state string, code int) int {
+	_ = c.Send(daemon.Msg{T: "done", State: state, Exit: code})
+	if e.earlier != nil {
+		e.earlier.collected.Discard()
+		e.earlier.output.show()
+		e.s.phase("aviso", fields{"id": e.id, "comprobado": false}, "  lo de arriba es de %s y no se llegó a comprobar aquí", e.earlier.adm.Machine)
 	}
-	e.s.fase("resultado", campos{"id": e.id, "estado": estado, "exit_code": cod}, "■ #%d %s en la cola", e.id, estado)
-	return cod
+	e.s.phase("resultado", fields{"id": e.id, "estado": state, "exit_code": code}, "■ #%d %s en la cola", e.id, state)
+	return code
 }
 
 // seGuarda: mientras no se sepa cuál vale, un agente no ve dos salidas (R-31).
-func (e *ejecucion) seGuarda(est *daemon.FirstRun) bool {
-	return e.seRepite() && (est == nil || !est.Past) && (e.agente || !e.terminal.Output)
+func (e *execution) isHeld(firstRun *daemon.FirstRun) bool {
+	return e.canRepeat() && (firstRun == nil || !firstRun.Past) && (e.agent || !e.terminal.Output)
 }
 
 // seRepite dice si lo que pase en otro equipo se puede comprobar aquí (R-25 y R-29).
-func (e *ejecucion) seRepite() bool {
-	return e.repite && e.o.Host == "" && !e.ped.Forbid && !e.noAqui
+func (e *execution) canRepeat() bool {
+	return e.repeats && e.o.Host == "" && !e.ped.Forbid && !e.notHere
 }
 
 // trasFuera mira cómo fue en otro equipo. Es cierto si ese es el resultado; si no, deja en
 // e.ped cómo hay que volver a pedir turno.
-func (e *ejecucion) trasFuera(p *pasada) bool {
+func (e *execution) afterAway(p *round) bool {
 	m := p.adm
-	e.etapa("copia", m, time.Duration(p.rem.SyncMS)*time.Millisecond, "")
+	e.stage("copia", m, time.Duration(p.rem.SyncMS)*time.Millisecond, "")
 	if p.rem.DepsMS > 0 {
-		e.etapa("dependencias", m, time.Duration(p.rem.DepsMS)*time.Millisecond, "")
+		e.stage("dependencias", m, time.Duration(p.rem.DepsMS)*time.Millisecond, "")
 	}
-	if p.err != nil || p.datos || p.estado == "cancelado" {
-		p.rec.Discard()
+	if p.err != nil || p.data || p.state == "cancelado" {
+		p.collected.Discard()
 	}
-	var aqui remoto.ErrHere
+	var here remote.ErrHere
 	switch {
-	case p.estado == "cancelado" || p.estado == "timeout":
-		if p.salida.ver(); p.rec.Error == nil {
-			_ = p.rec.Put()
+	case p.state == "cancelado" || p.state == "timeout":
+		if p.output.show(); p.collected.Error == nil {
+			_ = p.collected.Put()
 		}
 		return true
-	case p.datos:
+	case p.data:
 		e.ped.Here = "recibe datos por la entrada estándar"
-		e.s.fase("aviso", campos{"id": m.ID, "detalle": e.ped.Here}, "↩ #%d %s: corre aquí", m.ID, e.ped.Here)
+		e.s.phase("aviso", fields{"id": m.ID, "detalle": e.ped.Here}, "↩ #%d %s: corre aquí", m.ID, e.ped.Here)
 		return false
-	case errors.As(p.err, &aqui):
-		return e.sinCopia(p, aqui.Error(), true)
+	case errors.As(p.err, &here):
+		return e.noCopy(p, here.Error(), true)
 	case p.err != nil:
-		return e.cortado(p)
+		return e.cutOff(p)
 	}
 	switch p.rem.Stage {
-	case remoto.StageCopy:
-		return e.sinCopia(p, p.rem.Detail, false)
-	case remoto.StageMissing, remoto.StageDeps:
+	case remote.StageCopy:
+		return e.noCopy(p, p.rem.Detail, false)
+	case remote.StageMissing, remote.StageDeps:
 		e.missing(p)
 		return false
 	}
 	if p.rem.DepsMS > 0 {
-		e.apuntar(daemon.Learned{Peer: m.Key, DidInstall: true})
+		e.note(daemon.Learned{Peer: m.Key, DidInstall: true})
 	}
-	p.res, p.huella = e.analizar(p.adm.ID)
-	e.etapa("ejecucion", m, p.dura(), fmt.Sprintf("exit %d", p.cod))
-	duda := e.duda(p)
-	holds := duda == "" || !e.seRepite() // si se va a repetir, en el proyecto no se pone nada
-	if !e.poner(p, holds) {
+	p.res, p.fingerprint = e.parse(p.adm.ID)
+	e.stage("ejecucion", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
+	doubt := e.doubt(p)
+	holds := doubt == "" || !e.canRepeat() // si se va a repetir, en el proyecto no se pone nada
+	if !e.putInto(p, holds) {
 		return false
 	}
 	if holds {
-		if duda != "" {
-			e.nota("Primera vez en %s, sin comprobar: %s.", m.Machine, duda)
-		} else if p.estado == "ok" {
-			e.apuntar(daemon.Learned{Peer: m.Key, Good: true, Skipped: estreno(p).Skipped, Uses: e.usa()})
+		if doubt != "" {
+			e.remark("Primera vez en %s, sin comprobar: %s.", m.Machine, doubt)
+		} else if p.state == "ok" {
+			e.note(daemon.Learned{Peer: m.Key, Good: true, Skipped: trial(p).Skipped, Uses: e.uses()})
 		}
-		p.salida.ver()
+		p.output.show()
 		return true
 	}
-	e.previa, e.ped.Recheck, e.repetido = p, true, m.Machine
-	e.s.fase("aviso", campos{"id": m.ID, "maquina": m.Machine, "detalle": duda, "repite": true}, "⟲ #%d %s: se repite aquí, y vale lo de aquí", m.ID, duda)
+	e.earlier, e.ped.Recheck, e.repeatedFrom = p, true, m.Machine
+	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": doubt, "repite": true}, "⟲ #%d %s: se repite aquí, y vale lo de aquí", m.ID, doubt)
 	return false
 }
 
 // poner deja en el proyecto lo que ha vuelto. Es falso si no se pudo y hay que repetirlo
 // aquí: un build que acaba bien y no deja nada engaña.
-func (e *ejecucion) poner(p *pasada, ya bool) bool {
-	err := p.rec.Error
+func (e *execution) putInto(p *round, ya bool) bool {
+	err := p.collected.Error
 	if err == nil && ya {
-		err = p.rec.Put()
+		err = p.collected.Put()
 	}
 	if err == nil {
 		return true
 	}
-	p.rec.Discard()
+	p.collected.Discard()
 	e.s.Notice("SYNC_FAILED", "no se pudieron escribir aquí los ficheros que deja: "+err.Error())
-	if e.previa == nil && e.seRepite() {
+	if e.earlier == nil && e.canRepeat() {
 		e.ped.Here = "aquí no se pudieron escribir los ficheros que dejó en " + p.adm.Machine
 		return false
 	}
-	p.cod, p.estado = max(1, p.cod), "fallido"
+	p.code, p.state = max(1, p.code), "fallido"
 	return true
 }
 
-func estreno(p *pasada) daemon.FirstRun {
+func trial(p *round) daemon.FirstRun {
 	if p.adm.FirstRun == nil {
 		return daemon.FirstRun{}
 	}
@@ -257,107 +257,107 @@ func estreno(p *pasada) daemon.FirstRun {
 
 // duda dice por qué no basta con lo que salió en otro equipo; vacío si basta (R-20, R-27
 // y R-30).
-func (e *ejecucion) duda(p *pasada) string {
-	if !e.repite {
+func (e *execution) doubt(p *round) string {
+	if !e.repeats {
 		return ""
 	}
-	est, r, donde := estreno(p), p.res, p.adm.Machine
+	firstRun, r, where := trial(p), p.res, p.adm.Machine
 	switch {
-	case p.estado == "fallido" && !est.Past:
-		return "ha fallado en " + donde + ", donde nunca había pasado"
-	case p.estado != "ok":
+	case p.state == "fallido" && !firstRun.Past:
+		return "ha fallado en " + where + ", donde nunca había pasado"
+	case p.state != "ok":
 		return ""
-	case e.clase.Name == perfil.Test && r == nil:
-		e.nota("No se sabe cuántos tests corrieron en %s: trun no entiende la salida de %s.", donde, e.clase.Runner)
+	case e.class.Name == profile.Test && r == nil:
+		e.remark("No se sabe cuántos tests corrieron en %s: trun no entiende la salida de %s.", where, e.class.Runner)
 	case r != nil && r.Zero():
-		return "en " + donde + " no corrió ningún test"
-	case r != nil && r.Skipped > est.Skipped:
-		return fmt.Sprintf("en %s se %s %s", donde, map[bool]string{true: "ha omitido", false: "han omitido"}[r.Skipped == 1], texto.Plural(r.Skipped, "test", "tests"))
-	case e.conocidas && (len(p.rem.StillMissing) > 0 || len(p.quedaron(e, true)) > 0):
-		return "en " + donde + " no dejó los ficheros que se esperaban"
+		return "en " + where + " no corrió ningún test"
+	case r != nil && r.Skipped > firstRun.Skipped:
+		return fmt.Sprintf("en %s se %s %s", where, map[bool]string{true: "ha omitido", false: "han omitido"}[r.Skipped == 1], text.Plural(r.Skipped, "test", "tests"))
+	case e.known && (len(p.rem.StillMissing) > 0 || len(p.leftBehind(e, true)) > 0):
+		return "en " + where + " no dejó los ficheros que se esperaban"
 	}
 	return ""
 }
 
 // cortado: se perdió el otro equipo a mitad (R-24 y R-25).
-func (e *ejecucion) cortado(p *pasada) bool {
+func (e *execution) cutOff(p *round) bool {
 	m := p.adm
-	e.relanzado = m.Machine
-	e.etapa("corte", m, time.Since(p.inicio), "")
-	corre := p.salida // lo que se llegó a ver ya no vale
+	e.relaunchedFrom = m.Machine
+	e.stage("corte", m, time.Since(p.began), "")
+	runs := p.output // lo que se llegó a ver ya no vale
 	switch {
-	case !e.repite && p.arranco:
-		p.salida.ver()
-		p.cod, p.estado = ExitCut, "cortado"
+	case !e.repeats && p.startMark:
+		p.output.show()
+		p.code, p.state = ExitCut, "cortado"
 		e.s.Error("LINK_LOST", fmt.Sprintf("se cortó la conexión con %s a mitad de #%d, y no se sabe si acabó: un script no se repite solo", m.Machine, m.ID))
 		return true
-	case e.cortes > 0 && (e.o.Host != "" || e.ped.Forbid):
-		p.salida.ver()
-		p.cod, p.estado = ExitCut, "cortado"
+	case e.cuttings > 0 && (e.o.Host != "" || e.ped.Forbid):
+		p.output.show()
+		p.code, p.state = ExitCut, "cortado"
 		e.s.Error("LINK_LOST", fmt.Sprintf("se ha cortado dos veces la conexión, la última con %s", m.Machine))
 		return true
-	case e.cortes > 0:
+	case e.cuttings > 0:
 		e.ped.Here = "se ha cortado dos veces en otros equipos"
-	case e.o.Host == "" && !e.perdido:
-		e.evitar(m.Key, "se cortó la conexión")
+	case e.o.Host == "" && !e.lost:
+		e.avoid(m.Key, "se cortó la conexión")
 	}
-	e.cortes++
+	e.cuttings++
 	what := "se relanza"
-	if corre == nil {
+	if runs == nil {
 		what += "; lo de arriba no vale"
 	}
-	e.s.fase("aviso", campos{"id": m.ID, "maquina": m.Machine, "detalle": "se cortó la conexión", "relanza": true}, "⟲ #%d se cortó la conexión con %s: %s", m.ID, m.Machine, what)
+	e.s.phase("aviso", fields{"id": m.ID, "maquina": m.Machine, "detalle": "se cortó la conexión", "relanza": true}, "⟲ #%d se cortó la conexión con %s: %s", m.ID, m.Machine, what)
 	return false
 }
 
 // sinCopia: el proyecto no llegó. Si el problema es de aquí, mandarlo a otro daría igual.
-func (e *ejecucion) sinCopia(p *pasada, detalle string, aqui bool) bool {
+func (e *execution) noCopy(p *round, detail string, here bool) bool {
 	m := p.adm
-	e.s.Notice("SYNC_FAILED", fmt.Sprintf("no se pudo copiar el proyecto a %s: %s", m.Machine, detalle))
-	e.etapa("copia", m, time.Since(p.inicio), "falló: "+detalle)
-	if aqui && (e.o.Host != "" || e.ped.Forbid) {
-		p.cod, p.estado = 1, "fallido"
+	e.s.Notice("SYNC_FAILED", fmt.Sprintf("no se pudo copiar el proyecto a %s: %s", m.Machine, detail))
+	e.stage("copia", m, time.Since(p.began), "falló: "+detail)
+	if here && (e.o.Host != "" || e.ped.Forbid) {
+		p.code, p.state = 1, "fallido"
 		return true
 	}
-	if aqui {
+	if here {
 		e.ped.Here = "el proyecto no se puede copiar"
 		return false
 	}
-	e.evitar(m.Key, "falló la copia")
-	e.pendiente = p
+	e.avoid(m.Key, "falló la copia")
+	e.pending = p
 	return false
 }
 
 // falta: allí no está el programa o no se instalan las dependencias. El trabajo va a otro
 // equipo, y ese queda marcado (R-21).
-func (e *ejecucion) missing(p *pasada) {
+func (e *execution) missing(p *round) {
 	m := p.adm
 	p.rem.Missing, p.rem.Detail = e.censor.Redact(p.rem.Missing), e.censor.Redact(p.rem.Detail) // salen de lo que escribió, y se guardan
-	cod, reason := "REMOTE_PATH_MISSING", "no tiene "+p.rem.Missing
+	code, reason := "REMOTE_PATH_MISSING", "no tiene "+p.rem.Missing
 	if p.rem.Missing == "" {
 		reason = "le falta algún programa"
 	}
-	if p.rem.Stage == remoto.StageDeps {
-		cod, reason = "DEPS_INSTALL_FAILED", "no se instalan las dependencias ("+p.rem.Detail+")"
+	if p.rem.Stage == remote.StageDeps {
+		code, reason = "DEPS_INSTALL_FAILED", "no se instalan las dependencias ("+p.rem.Detail+")"
 	}
-	dice := ""
-	if u := ultimaLinea(p.rem.Output); u != "" && p.rem.Stage == remoto.StageDeps {
-		dice = ": " + e.censor.Redact(u)
+	says := ""
+	if u := lastLine(p.rem.Output); u != "" && p.rem.Stage == remote.StageDeps {
+		says = ": " + e.censor.Redact(u)
 	}
-	e.s.Notice(cod, m.Machine+": "+reason+dice)
-	e.etapa("falta", m, time.Since(p.inicio), reason)
-	e.apuntar(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.rem.Missing, Lock: e.ped.Lock}})
-	e.evitar(m.Key, reason)
+	e.s.Notice(code, m.Machine+": "+reason+says)
+	e.stage("falta", m, time.Since(p.began), reason)
+	e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.rem.Missing, Lock: e.ped.Lock}})
+	e.avoid(m.Key, reason)
 	e.ped.WasMissing = true
-	e.pendiente = p
+	e.pending = p
 }
 
-func ultimaLinea(b []byte) string {
+func lastLine(b []byte) string {
 	ls := strings.Split(strings.TrimSpace(string(b)), "\n")
 	return strings.TrimSpace(ls[len(ls)-1])
 }
 
-func (e *ejecucion) evitar(key, reason string) {
+func (e *execution) avoid(key, reason string) {
 	if e.ped.Avoid == nil {
 		e.ped.Avoid = map[string]string{}
 	}
@@ -365,183 +365,183 @@ func (e *ejecucion) evitar(key, reason string) {
 }
 
 // sinSitio: ningún equipo va a poder con el trabajo.
-func (e *ejecucion) sinSitio(c *Connection, m daemon.Msg) int {
-	if e.previa != nil { // este equipo no puede comprobarlo (R-29)
-		return e.sinComprobar(c, m.Reason)
+func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
+	if e.earlier != nil { // este equipo no puede comprobarlo (R-29)
+		return e.unchecked(c, m.Reason)
 	}
-	if p := e.pendiente; p != nil && m.Code == plan.NoOther { // vale lo que falló allí (R-7)
-		p.salida.ver()
+	if p := e.pending; p != nil && m.Code == plan.NoOther { // vale lo que falló allí (R-7)
+		p.output.show()
 		os.Stderr.Write(p.rem.Output)
-		p.cod, p.estado = max(1, p.rem.Code), "fallido"
-		e.nota("Falló en %s, y no queda otro equipo donde probar: %s.", p.adm.Machine, m.Reason)
-		return e.acabar(c, p)
+		p.code, p.state = max(1, p.rem.Code), "fallido"
+		e.remark("Falló en %s, y no queda otro equipo donde probar: %s.", p.adm.Machine, m.Reason)
+		return e.finish(c, p)
 	}
-	cod, codigo := ExitRetry, m.Code
-	if codigo == plan.NoOther {
-		codigo = "LINK_LOST"
-		if cod = ExitCut; e.ped.Forbid {
-			codigo, cod = plan.NoFallback, ExitRetry
+	code, why := ExitRetry, m.Code
+	if why == plan.NoOther {
+		why = "LINK_LOST"
+		if code = ExitCut; e.ped.Forbid {
+			why, code = plan.NoFallback, ExitRetry
 		}
 	}
-	_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: cod})
-	e.s.Error(codigo, fmt.Sprintf("#%d no ha podido correr: %s", e.id, m.Reason))
-	return cod
+	_ = c.Send(daemon.Msg{T: "done", State: "abandonado", Exit: code})
+	e.s.Error(why, fmt.Sprintf("#%d no ha podido correr: %s", e.id, m.Reason))
+	return code
 }
 
 // sinComprobar: vale lo que salió en el otro equipo, y se dice.
-func (e *ejecucion) sinComprobar(c *Connection, why string) int {
-	p := e.previa
-	e.poner(p, true)
-	e.previa, e.repetido = nil, ""
-	p.salida.ver()
-	e.nota("Primera vez en %s, sin comprobar: %s.", p.adm.Machine, why)
-	return e.acabar(c, p)
+func (e *execution) unchecked(c *Connection, why string) int {
+	p := e.earlier
+	e.putInto(p, true)
+	e.earlier, e.repeatedFrom = nil, ""
+	p.output.show()
+	e.remark("Primera vez en %s, sin comprobar: %s.", p.adm.Machine, why)
+	return e.finish(c, p)
 }
 
 // aqui ejecuta en este equipo: porque le toca, porque nada más puede o para comprobar lo
 // que salió en otro.
-func (e *ejecucion) aqui(c *Connection, ch <-chan respuesta, m daemon.Msg, waits time.Duration) int {
-	if !existe(e.argv[0], e.vars) {
+func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) int {
+	if !exists(e.argv[0], e.vars) {
 		_ = c.Send(daemon.Msg{T: "done", State: "fallido", Exit: ExitNotFound})
-		if e.previa.ver(); e.previa != nil {
-			e.previa.rec.Discard()
+		if e.earlier.show(); e.earlier != nil {
+			e.earlier.collected.Discard()
 		}
 		e.s.Error("COMMAND_NOT_FOUND", "no se encuentra el comando "+e.argv[0])
 		return ExitNotFound
 	}
-	igual := true
-	if v := e.previa; v != nil {
-		v.rec.Discard() // lo que vino de allí no se mezcla con lo de aquí
-		if f, err := e.origen.TakeSnapshot(context.Background()); err == nil {
-			igual = f.Commit == v.commit
+	equal := true
+	if v := e.earlier; v != nil {
+		v.collected.Discard() // lo que vino de allí no se mezcla con lo de aquí
+		if f, err := e.origin.TakeSnapshot(context.Background()); err == nil {
+			equal = f.Commit == v.commit
 		}
 	}
-	p := e.correrAqui(c, ch, m, waits)
-	e.etapa("ejecucion", m, p.dura(), fmt.Sprintf("exit %d", p.cod))
-	if v := e.previa; v != nil {
-		e.compare(v, p, igual)
+	p := e.runHere(c, ch, m, waits)
+	e.stage("ejecucion", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
+	if v := e.earlier; v != nil {
+		e.compare(v, p, equal)
 	}
-	if m.Last && e.clase.LocalFallback == "avisar" {
-		e.nota("No equivalente: corrió aquí porque ningún otro equipo podía (%s).", m.Before)
+	if m.Last && e.class.LocalFallback == "avisar" {
+		e.remark("No equivalente: corrió aquí porque ningún otro equipo podía (%s).", m.Before)
 	}
 	if m.Last {
-		e.vuelta = m.Before
+		e.fallback = m.Before
 	}
-	if q := e.quieto; q.como != "" && !e.o.Local {
-		e.nota("No salió de este equipo: %s. Para que pueda, declara %s.", q.why, q.como)
-	} else if q.dilo && !e.o.Local {
-		e.nota("No salió de este equipo: %s.", q.why)
+	if q := e.staying; q.how != "" && !e.o.Local {
+		e.remark("No salió de este equipo: %s. Para que pueda, declara %s.", q.why, q.how)
+	} else if q.sayIt && !e.o.Local {
+		e.remark("No salió de este equipo: %s.", q.why)
 	}
-	return e.acabar(c, p)
+	return e.finish(c, p)
 }
 
-func (p *pasada) ver() {
+func (p *round) show() {
 	if p != nil {
-		p.salida.ver()
+		p.output.show()
 	}
 }
 
 // comparar decide, con las dos ejecuciones, si el otro equipo sirve para este trabajo
 // (R-20 y R-27). Vale siempre la de aquí.
-func (e *ejecucion) compare(alli, aqui *pasada, igual bool) {
-	donde := alli.adm.Machine
-	if aqui.estado == "cancelado" {
-		alli.salida.ver()
-		e.nota("Lo de %s no se llegó a comprobar aquí.", donde)
+func (e *execution) compare(there, here *round, equal bool) {
+	where := there.adm.Machine
+	if here.state == "cancelado" {
+		there.output.show()
+		e.remark("Lo de %s no se llegó a comprobar aquí.", where)
 		return
 	}
-	bueno := daemon.Learned{Peer: alli.adm.Key, Good: true, Uses: e.usa()}
-	if alli.res != nil {
-		bueno.Skipped = alli.res.Skipped
+	good := daemon.Learned{Peer: there.adm.Key, Good: true, Uses: e.uses()}
+	if there.res != nil {
+		good.Skipped = there.res.Skipped
 	}
-	what := func(p *pasada) string {
+	what := func(p *round) string {
 		switch {
-		case p.estado == "timeout":
+		case p.state == "timeout":
 			return "se agota el tiempo"
 		case p.res != nil && p.res.Failed > 0:
-			return map[bool]string{true: "falla ", false: "fallan "}[p.res.Failed == 1] + texto.Plural(p.res.Failed, "test", "tests")
-		case p.cod != 0:
-			return fmt.Sprintf("sale %d", p.cod)
+			return map[bool]string{true: "falla ", false: "fallan "}[p.res.Failed == 1] + text.Plural(p.res.Failed, "test", "tests")
+		case p.code != 0:
+			return fmt.Sprintf("sale %d", p.code)
 		case p.res != nil && p.res.Skipped > 0:
-			return fmt.Sprintf("pasa, con %s", texto.Plural(p.res.Skipped, "test omitido", "tests omitidos"))
+			return fmt.Sprintf("pasa, con %s", text.Plural(p.res.Skipped, "test omitido", "tests omitidos"))
 		}
 		return "pasa"
 	}
-	resumen := fmt.Sprintf("allí %s y aquí %s", what(alli), what(aqui))
-	mejor, sabe, stays := e.mejorAqui(alli, aqui)
+	digest := fmt.Sprintf("allí %s y aquí %s", what(there), what(here))
+	better, knowledge, stays := e.betterHere(there, here)
 	switch {
-	case stays != "" && aqui.estado == "ok":
-		e.apuntar(daemon.Learned{Stays: stays})
-		e.nota("Repetido aquí: en %s no dejó los ficheros que trun conoce. Desde ahora se queda aquí; para que salga, declara %s.", donde, stays)
-	case !igual:
-		e.nota("Repetido aquí: %s. El código cambió entre las dos, así que no dice nada de %s.", resumen, donde)
-	case aqui.estado == "timeout":
-		e.nota("Repetido aquí: %s.", resumen)
-	case !sabe:
-		e.nota("Repetido aquí: %s, y no se sabe si es por lo mismo. La próxima vez se vuelve a comprobar.", resumen)
-	case mejor:
-		only := alli.estado != "ok" && soloEse(e.clase.Runner, alli.res)
-		e.apuntar(daemon.Learned{Peer: alli.adm.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.clase.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: resumen}})
-		what := e.clase.Runner + " de este proyecto"
+	case stays != "" && here.state == "ok":
+		e.note(daemon.Learned{Stays: stays})
+		e.remark("Repetido aquí: en %s no dejó los ficheros que trun conoce. Desde ahora se queda aquí; para que salga, declara %s.", where, stays)
+	case !equal:
+		e.remark("Repetido aquí: %s. El código cambió entre las dos, así que no dice nada de %s.", digest, where)
+	case here.state == "timeout":
+		e.remark("Repetido aquí: %s.", digest)
+	case !knowledge:
+		e.remark("Repetido aquí: %s, y no se sabe si es por lo mismo. La próxima vez se vuelve a comprobar.", digest)
+	case better:
+		only := there.state != "ok" && onlyThatOne(e.class.Runner, there.res)
+		e.note(daemon.Learned{Peer: there.adm.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}})
+		what := e.class.Runner + " de este proyecto"
 		if only {
 			what = "este comando"
 		}
-		e.nota("Repetido aquí: %s. %s deja de recibir %s durante un día.", resumen, donde, what)
-		if env := e.origen.Secrets(context.Background()); len(env) > 0 {
-			e.nota("Puede ser por %s, que no se copia: declara %s.", env[0], e.incluir(env))
+		e.remark("Repetido aquí: %s. %s deja de recibir %s durante un día.", digest, where, what)
+		if env := e.origin.Secrets(context.Background()); len(env) > 0 {
+			e.remark("Puede ser por %s, que no se copia: declara %s.", env[0], e.include(env))
 		}
 	default:
-		e.apuntar(bueno)
-		e.nota("Repetido aquí: sale lo mismo que en %s, que queda por bueno para este comando.", donde)
+		e.note(good)
+		e.remark("Repetido aquí: sale lo mismo que en %s, que queda por bueno para este comando.", where)
 	}
 }
 
 // soloEse: lo que falló allí es cosa de ese comando y no dice nada de los demás del mismo
 // runner. Cada página de Playwright falla por lo suyo, como las letras o el teclado; y sin
 // cargar ningún test, lo más probable es que sea una ruta o un fichero de ese comando.
-func soloEse(runner string, r *resultado.Digest) bool {
-	return runner == "playwright" || sinCargar(runner, r)
+func onlyThatOne(runner string, r *outcome.Digest) bool {
+	return runner == "playwright" || notLoaded(runner, r)
 }
 
 // sinCargar: el runner de tests falló sin llegar a cargar ninguno. Si ni siquiera arranca,
 // por ejemplo por una ruta que allí no existe, tampoco hay resumen.
-func sinCargar(runner string, r *resultado.Digest) bool {
+func notLoaded(runner string, r *outcome.Digest) bool {
 	if r == nil {
-		return resultado.Knows(runner)
+		return outcome.Knows(runner)
 	}
 	return r.Zero() && r.Skipped == 0
 }
 
 // mejorAqui dice si aquí ha ido mejor que allí, si es que se puede saber; o, en un build
 // que dejó otros ficheros, qué habría que declarar.
-func (e *ejecucion) mejorAqui(alli, aqui *pasada) (mejor, sabe bool, stays string) {
-	a, b := alli.res, aqui.res
-	if alli.estado == "ok" {
+func (e *execution) betterHere(there, here *round) (better, knowledge bool, stays string) {
+	a, b := there.res, here.res
+	if there.state == "ok" {
 		if a == nil {
-			sal := slices.Clone(e.salidas)
-			sal = slices.DeleteFunc(sal, func(s string) bool { return slices.Contains(alli.rem.StillMissing, s) })
-			return aqui.estado != "ok", true, e.declarar(e.enToml(append(sal, alli.quedaron(e, true)...)))
+			kept := slices.Clone(e.outputs)
+			kept = slices.DeleteFunc(kept, func(s string) bool { return slices.Contains(there.rem.StillMissing, s) })
+			return here.state != "ok", true, e.declare(e.toToml(append(kept, there.leftBehind(e, true)...)))
 		}
-		return aqui.estado != "ok" || b != nil && (b.Skipped < a.Skipped || a.Zero() && !b.Zero()), true, ""
+		return here.state != "ok" || b != nil && (b.Skipped < a.Skipped || a.Zero() && !b.Zero()), true, ""
 	}
-	if aqui.estado == "ok" {
+	if here.state == "ok" {
 		return true, true, ""
 	}
 	// Los dos fallan. Sin tests fallidos que comparar, como al no poder ni cargarlos, un
 	// código distinto de cero no dice que sea por lo mismo.
-	present := func(r *resultado.Digest) bool { return r != nil && r.Failed > 0 }
+	present := func(r *outcome.Digest) bool { return r != nil && r.Failed > 0 }
 	switch {
 	case !present(a) && !present(b):
-		return false, alli.cod == aqui.cod && alli.huella == aqui.huella, ""
+		return false, there.code == here.code && there.fingerprint == here.fingerprint, ""
 	case !present(a):
 		return true, true, "" // aquí al menos llegaron a correr
 	case !present(b):
 		return false, false, ""
 	}
 	if len(a.Failures) == a.Failed && len(b.Failures) == b.Failed { // con los nombres se sabe seguro
-		key := func(f resultado.Failure) string { return f.File + "\n" + f.Test }
+		key := func(f outcome.Failure) string { return f.File + "\n" + f.Test }
 		for _, f := range a.Failures {
-			if !slices.ContainsFunc(b.Failures, func(g resultado.Failure) bool { return key(g) == key(f) }) {
+			if !slices.ContainsFunc(b.Failures, func(g outcome.Failure) bool { return key(g) == key(f) }) {
 				return true, true, ""
 			}
 		}
@@ -551,56 +551,56 @@ func (e *ejecucion) mejorAqui(alli, aqui *pasada) (mejor, sabe bool, stays strin
 }
 
 // usa son los programas del comando, para quitar la marca de que alguno faltaba.
-func (e *ejecucion) usa() []string {
+func (e *execution) uses() []string {
 	return append(slices.Clone(e.ped.Tools), filepath.Base(e.argv[0]))
 }
 
 // apuntar cuenta a trund lo aprendido. Si no se puede, la próxima vez se aprende otra vez.
-func (e *ejecucion) apuntar(a daemon.Learned) {
-	a.Project, a.Fingerprint, a.Runner = e.ped.Project, e.ped.Fingerprint, e.clase.Runner
+func (e *execution) note(a daemon.Learned) {
+	a.Project, a.Fingerprint, a.Runner = e.ped.Project, e.ped.Fingerprint, e.class.Runner
 	_, _ = Ask(daemon.Msg{T: "mark", Learned: &a})
 }
 
-func (e *ejecucion) nota(f string, a ...any) { e.notas = append(e.notas, fmt.Sprintf(f, a...)) }
+func (e *execution) remark(f string, a ...any) { e.remarks = append(e.remarks, fmt.Sprintf(f, a...)) }
 
 // acabar cierra el trabajo con el resultado que vale.
-func (e *ejecucion) acabar(c *Connection, p *pasada) int {
-	if p.fuera {
-		e.notasDeFuera(p)
+func (e *execution) finish(c *Connection, p *round) int {
+	if p.away {
+		e.remarksFromAway(p)
 	}
-	end := daemon.Msg{T: "done", State: p.estado, Exit: p.cod, Tests: p.res, Job: e.hecho(p)}
+	end := daemon.Msg{T: "done", State: p.state, Exit: p.code, Tests: p.res, Job: e.doneCh(p)}
 	if !c.Terminate(end) {
-		defer p.apuntar(end)
+		defer p.note(end)
 	}
-	e.resumen(p)
+	e.digest(p)
 	if !e.o.JSON && Person() {
 		Warn(p.adm.Notices)
 	}
-	return p.cod
+	return p.code
 }
 
 // apuntar deja en el historial cómo acabó un trabajo si trund se paró mientras: sin esto
 // constaría como cancelado, también en los demás equipos.
-func (p *pasada) apuntar(end daemon.Msg) {
-	if p.alta == nil {
+func (p *round) note(end daemon.Msg) {
+	if p.joined == nil {
 		return
 	}
-	p.alta.Adopt = true
+	p.joined.Adopt = true
 	for range 3 {
-		c, err := marcar()
+		c, err := dial()
 		if err != nil {
 			break
 		}
-		escuchar(c)
-		bien := c.Send(*p.alta) == nil && c.Terminate(end) // ya ha vuelto
-		if c.Close(); bien {
+		listen(c)
+		fine := c.Send(*p.joined) == nil && c.Terminate(end) // ya ha vuelto
+		if c.Close(); fine {
 			return
 		}
 		time.Sleep(100 * time.Millisecond) // aún se está parando
 	}
-	if h, err := historial.Open(); err == nil {
+	if h, err := history.Open(); err == nil {
 		defer h.Shut()
-		t := p.alta.Job
+		t := p.joined.Job
 		end.Record(t)
 		if t.End.IsZero() {
 			t.End = p.end
@@ -609,39 +609,39 @@ func (p *pasada) apuntar(end daemon.Msg) {
 	}
 }
 
-func (e *ejecucion) hecho(p *pasada) *historial.Job {
+func (e *execution) doneCh(p *round) *history.Job {
 	m := p.adm
-	for _, n := range e.notas {
-		e.etapa("nota", daemon.Msg{}, 0, n)
+	for _, n := range e.remarks {
+		e.stage("nota", daemon.Msg{}, 0, n)
 	}
-	return &historial.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.inicio, End: p.end, CoresGranted: m.Cores,
-		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.rem.SyncMS, DepsMS: p.rem.DepsMS, SnapshotID: p.commit, LocalFallback: e.vuelta,
-		RelaunchedFrom: e.relanzado, RepeatedFrom: e.repetido, Journey: e.recorrido}
+	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores,
+		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.rem.SyncMS, DepsMS: p.rem.DepsMS, SnapshotID: p.commit, LocalFallback: e.fallback,
+		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey}
 }
 
 // notasDeFuera cuenta lo que hay que saber de un resultado que viene de otro equipo.
-func (e *ejecucion) notasDeFuera(p *pasada) {
-	donde := p.adm.Machine
-	if p.rem.Stage != "" || p.estado == "cortado" {
+func (e *execution) remarksFromAway(p *round) {
+	where := p.adm.Machine
+	if p.rem.Stage != "" || p.state == "cortado" {
 		return
 	}
-	if n := p.quedaron(e, e.aCiegas); len(n) > 0 {
-		e.s.Notice("FILES_LEFT", fmt.Sprintf("el trabajo creó o cambió ficheros en %s que no han vuelto: %s", donde, lista(n)))
+	if n := p.leftBehind(e, e.blindly); len(n) > 0 {
+		e.s.Notice("FILES_LEFT", fmt.Sprintf("el trabajo creó o cambió ficheros en %s que no han vuelto: %s", where, list(n)))
 	}
-	if len(p.rec.LeftAlone) > 0 {
-		e.nota("No se ha sobrescrito %s: git lo sigue.", lista(p.rec.LeftAlone))
+	if len(p.collected.LeftAlone) > 0 {
+		e.remark("No se ha sobrescrito %s: git lo sigue.", list(p.collected.LeftAlone))
 	}
-	if len(p.rec.Touched) > 0 {
-		e.nota("No se ha sobrescrito %s: ha cambiado aquí mientras tanto.", lista(p.rec.Touched))
+	if len(p.collected.Touched) > 0 {
+		e.remark("No se ha sobrescrito %s: ha cambiado aquí mientras tanto.", list(p.collected.Touched))
 	}
-	if p.rec.Guest != "" {
-		e.s.Notice("FOREIGN_BINARIES", fmt.Sprintf("lo que ha vuelto de %s lleva programas de otro sistema, como %s", donde, p.rec.Guest))
+	if p.collected.Guest != "" {
+		e.s.Notice("FOREIGN_BINARIES", fmt.Sprintf("lo que ha vuelto de %s lleva programas de otro sistema, como %s", where, p.collected.Guest))
 	}
-	if p.estado != "fallido" {
+	if p.state != "fallido" {
 		return
 	}
-	if env := e.origen.Secrets(context.Background()); len(env) > 0 {
-		e.nota("Aquí hay un %s que no se copia: si hace falta, declara %s.", env[0], e.incluir(env))
+	if env := e.origin.Secrets(context.Background()); len(env) > 0 {
+		e.remark("Aquí hay un %s que no se copia: si hace falta, declara %s.", env[0], e.include(env))
 	}
-	e.nota("Para comprobarlo aquí: trun --local %s", e.censor.Redact(e.original))
+	e.remark("Para comprobarlo aquí: trun --local %s", e.censor.Redact(e.original))
 }

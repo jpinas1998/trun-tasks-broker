@@ -101,14 +101,14 @@ func TestProject(t *testing.T) {
 // al volver a arrancar.
 func TestUltimaValida(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	escribir := func(s string) { os.WriteFile(Path("config.toml"), []byte(s), 0o600) }
-	escribir("[admision]\ncpu_high = 60\ncpu_low = 50\n[limpieza]\nlog_ttl_days = 90\n[perfil.x]\npatrones=['a']\nsalidas=[]\n")
+	write := func(s string) { os.WriteFile(Path("config.toml"), []byte(s), 0o600) }
+	write("[admision]\ncpu_high = 60\ncpu_low = 50\n[limpieza]\nlog_ttl_days = 90\n[perfil.x]\npatrones=['a']\nsalidas=[]\n")
 	g, err := Load()
 	if err != nil || SaveValid(g) != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"[limpieza\nlog", "", "  \n", "[admision]\ncpu_high = 10\ncpu_low = 50\n", "[limpieza]\nlog_ttl_days = 0\n"} {
-		escribir(s)
+		write(s)
 		if g, err := Load(); err == nil || g.Cleanup.LogTTLDays != 90 || g.Admission.CPUHigh != 60 || g.Profiles["x"].Outputs == nil {
 			t.Errorf("%q: %v %+v", s, err, g)
 		}
@@ -119,7 +119,7 @@ func TestUltimaValida(t *testing.T) {
 	}
 	// Al cambiar uno, el fichero se rehace con los que había, no con los de fábrica.
 	for _, s := range []string{"", "-"} {
-		if escribir(s); s == "-" {
+		if write(s); s == "-" {
 			os.Remove(Path("config.toml"))
 		}
 		if err := Set("admision.admit_spacing_s", "2"); err != nil {
@@ -131,7 +131,7 @@ func TestUltimaValida(t *testing.T) {
 		}
 	}
 	// Un ajuste que falta no es un cambio; un perfil que falta sí se ha quitado.
-	escribir("[admision]\ncpu_low = 40\n")
+	write("[admision]\ncpu_low = 40\n")
 	if g, err := Load(); err != nil || g.Cleanup.LogTTLDays != 90 || g.Admission.CPUHigh != 60 || g.Admission.CPULow != 40 || len(g.Profiles) != 0 {
 		t.Errorf("%v %+v", err, g)
 	}
@@ -143,7 +143,7 @@ func TestVariables(t *testing.T) {
 	if err != nil || !slices.Equal(g.Copy.Travel, []string{"A"}) || !slices.Equal(g.Copy.StayHere, []string{"B"}) {
 		t.Fatalf("%+v %v", g.Copy, err)
 	}
-	if g, err = interpretar("[admision]\n", g); err != nil || g.Copy.Travel != nil || g.Copy.StayHere != nil {
+	if g, err = interpret("[admision]\n", g); err != nil || g.Copy.Travel != nil || g.Copy.StayHere != nil {
 		t.Errorf("siguen: %+v %v", g.Copy, err)
 	}
 }

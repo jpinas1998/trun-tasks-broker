@@ -1,4 +1,4 @@
-package copia
+package mirror
 
 import (
 	"context"
@@ -18,18 +18,18 @@ var caches = []string{"node_modules", ".venv", "venv", ".tox", ".nox", "__pycach
 	".dart_tool", ".flutter-plugins", ".flutter-plugins-dependencies", ".packages", ".gradle", "Pods", "target", "vendor", ".bundle"}
 
 // En una carpeta sin git no se sabe si estas son dependencias o código que hace falta.
-var dudosas = []string{"vendor", "Pods", ".yarn", ".bundle", "target"}
+var doubtful = []string{"vendor", "Pods", ".yarn", ".bundle", "target"}
 
 // Lo que instala un gestor de paquetes, que no vuelve a aparecer solo.
-var dependencias = []string{"node_modules", ".venv", "venv", "vendor", "Pods", ".dart_tool", ".yarn", ".bundle"}
+var dependencies = []string{"node_modules", ".venv", "venv", "vendor", "Pods", ".dart_tool", ".yarn", ".bundle"}
 
 // EsCache dice si una ruta es una dependencia o una caché, por su nombre.
-func IsCache(ruta string) bool {
-	ruta = strings.TrimSuffix(ruta, "/")
-	if strings.HasSuffix("/"+ruta, "/.next/cache") {
+func IsCache(file string) bool {
+	file = strings.TrimSuffix(file, "/")
+	if strings.HasSuffix("/"+file, "/.next/cache") {
 		return true
 	}
-	n := path.Base(ruta)
+	n := path.Base(file)
 	return slices.ContainsFunc(caches, func(p string) bool { ok, _ := path.Match(p, n); return ok })
 }
 
@@ -39,16 +39,16 @@ type Target struct {
 	Folder string // donde corre el trabajo
 }
 
-const refUltimo = "refs/trun/ultimo"
+const refLast = "refs/trun/ultimo"
 
 func (d Target) git() git { return git{d.Store, d.Folder} }
 
 // instalado guarda qué ficheros dejó la instalación de dependencias.
-func (d Target) instalado() string { return filepath.Join(d.Store, "instalado") }
+func (d Target) installed() string { return filepath.Join(d.Store, "instalado") }
 
 // Ultima es la copia que hay ya; vacía si ninguna.
 func (d Target) Latest(ctx context.Context) string {
-	b, err := git{dir: d.Store}.hacer(ctx, "rev-parse", "-q", "--verify", refUltimo)
+	b, err := git{dir: d.Store}.do(ctx, "rev-parse", "-q", "--verify", refLast)
 	if err != nil {
 		return ""
 	}
@@ -57,57 +57,57 @@ func (d Target) Latest(ctx context.Context) string {
 
 // Olvidar empieza de cero: la próxima copia llega entera. Las dependencias se quedan.
 func (d Target) Forget() error {
-	b, _ := os.ReadFile(d.instalado())
+	b, _ := os.ReadFile(d.installed())
 	err := os.RemoveAll(d.Store)
 	if len(b) > 0 && err == nil {
 		if err = os.MkdirAll(d.Store, 0o700); err == nil {
-			err = os.WriteFile(d.instalado(), b, 0o600)
+			err = os.WriteFile(d.installed(), b, 0o600)
 		}
 	}
 	return err
 }
 
 // Recibir guarda lo que manda Empaquetar.
-func (d Target) Receive(ctx context.Context, r io.Reader, excluye string) error {
+func (d Target) Receive(ctx context.Context, r io.Reader, excludes string) error {
 	g := git{dir: d.Store}
-	if err := g.preparar(ctx, excluye); err != nil {
+	if err := g.prepare(ctx, excludes); err != nil {
 		return err
 	}
-	_, err := correr(g.orden(ctx, "index-pack", "--stdin", "--fix-thin"), r)
+	_, err := runCmd(g.order(ctx, "index-pack", "--stdin", "--fix-thin"), r)
 	return err
 }
 
 // Poner deja la carpeta como en el origen, sin lo que dejara el trabajo anterior y con
 // las dependencias y las cachés que ya había.
-func (d Target) Put(ctx context.Context, commit, excluye string) error {
+func (d Target) Put(ctx context.Context, commit, excludes string) error {
 	if err := os.MkdirAll(d.Folder, 0o700); err != nil {
 		return err
 	}
 	g := d.git()
-	release, err := g.cerrojo(ctx)
+	release, err := g.lockFile(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if err := g.preparar(ctx, excluye); err != nil {
+	if err := g.prepare(ctx, excludes); err != nil {
 		return err
 	}
-	if _, err := g.hacer(ctx, "read-tree", "--reset", "-u", commit); err != nil {
+	if _, err := g.do(ctx, "read-tree", "--reset", "-u", commit); err != nil {
 		return err
 	}
-	deja := d.OfInstall()
-	present, err := g.lista(ctx, "ls-files", "-o", "--directory")
+	leaves := d.OfInstall()
+	present, err := g.list(ctx, "ls-files", "-o", "--directory")
 	if err != nil {
 		return err
 	}
 	for _, n := range present {
-		if !IsCache(n) && !slices.Contains(deja, n) {
-			if err := borrar(filepath.Join(d.Folder, filepath.FromSlash(n))); err != nil {
+		if !IsCache(n) && !slices.Contains(leaves, n) {
+			if err := erase(filepath.Join(d.Folder, filepath.FromSlash(n))); err != nil {
 				return err
 			}
 		}
 	}
-	_, err = g.hacer(ctx, "update-ref", refUltimo, commit)
+	_, err = g.do(ctx, "update-ref", refLast, commit)
 	return err
 }
 
@@ -115,19 +115,19 @@ func (d Target) Put(ctx context.Context, commit, excluye string) error {
 // trabajo: los ficheros de la copia y ningún commit, para que lo que mira el historial falle
 // en vez de contestar otra cosa (RF-37). Lo que le haga el trabajo no llega al almacén. Sin
 // rama, la carpeta no usa git en su equipo, y aquí tampoco.
-func (d Target) Repository(rama, excluye string) error {
+func (d Target) Repository(branch, excludes string) error {
 	g := filepath.Join(d.Folder, ".git")
-	if err := Remove(g); err != nil || rama == "" {
+	if err := Remove(g); err != nil || branch == "" {
 		return err
 	}
-	if !strings.HasPrefix(rama, "refs/heads/") || strings.ContainsFunc(rama, unicode.IsControl) {
-		rama = sinRama
+	if !strings.HasPrefix(branch, "refs/heads/") || strings.ContainsFunc(branch, unicode.IsControl) {
+		branch = noBranch
 	}
 	for n, c := range map[string]string{
-		"HEAD":                    "ref: " + rama + "\n",
-		"config":                  configCopia,
-		"info/exclude":            excluye,
-		"info/attributes":         sinFiltros,
+		"HEAD":                    "ref: " + branch + "\n",
+		"config":                  mirrorConfig,
+		"info/exclude":            excludes,
+		"info/attributes":         withoutFilters,
 		"objects/info/alternates": filepath.Join(d.Store, "objects") + "\n",
 	} {
 		f := filepath.Join(g, filepath.FromSlash(n))
@@ -141,12 +141,12 @@ func (d Target) Repository(rama, excluye string) error {
 	if err := os.MkdirAll(filepath.Join(g, "refs", "heads"), 0o700); err != nil {
 		return err
 	}
-	indice := filepath.Join(d.Store, "index")
-	st, err := os.Stat(indice)
+	index := filepath.Join(d.Store, "index")
+	st, err := os.Stat(index)
 	if err != nil {
 		return err
 	}
-	b, err := os.ReadFile(indice)
+	b, err := os.ReadFile(index)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (d Target) Repository(rama, excluye string) error {
 }
 
 // Los nombres, como están en el disco, y sin dejar un vigilante de git en marcha.
-const configCopia = `[core]
+const mirrorConfig = `[core]
 	repositoryformatversion = 0
 	bare = false
 	filemode = true
@@ -171,22 +171,22 @@ const configCopia = `[core]
 // Instalado apunta lo que acaba de dejar la instalación, para no borrarlo la próxima vez.
 // Devuelve las carpetas de dependencias que hay: si falta alguna, habrá que repetirla.
 func (d Target) Installed(ctx context.Context) (deps []string, err error) {
-	present, err := d.git().lista(ctx, "ls-files", "-o", "--directory")
+	present, err := d.git().list(ctx, "ls-files", "-o", "--directory")
 	if err != nil {
 		return nil, err
 	}
 	for _, n := range present {
-		if strings.HasSuffix(n, "/") && slices.Contains(dependencias, path.Base(n)) {
+		if strings.HasSuffix(n, "/") && slices.Contains(dependencies, path.Base(n)) {
 			deps = append(deps, n)
 		}
 	}
-	return deps, os.WriteFile(d.instalado(), []byte(strings.Join(present, "\x00")+"\x00"), 0o600)
+	return deps, os.WriteFile(d.installed(), []byte(strings.Join(present, "\x00")+"\x00"), 0o600)
 }
 
 // DeInstalar son los ficheros y carpetas que dejó la instalación, estas con barra final.
 func (d Target) OfInstall() []string {
-	b, _ := os.ReadFile(d.instalado())
-	return ceros(b)
+	b, _ := os.ReadFile(d.installed())
+	return zeros(b)
 }
 
 // Dejado es lo que cambió un trabajo en su copia, sin contar dependencias ni cachés.
@@ -199,20 +199,20 @@ type Left struct {
 // Mirar compara la carpeta con la copia que se puso.
 func (d Target) Look(ctx context.Context) (r Left, err error) {
 	g := d.git()
-	_, _ = g.hacer(ctx, "update-index", "-q", "--refresh") // sin esto, un fichero solo tocado saldría como cambiado
-	if r.Changed, err = g.lista(ctx, "diff-files", "--name-only"); err != nil {
+	_, _ = g.do(ctx, "update-index", "-q", "--refresh") // sin esto, un fichero solo tocado saldría como cambiado
+	if r.Changed, err = g.list(ctx, "diff-files", "--name-only"); err != nil {
 		return r, err
 	}
-	deja := d.OfInstall()
-	sin := func(ns []string) []string {
-		return slices.DeleteFunc(ns, func(n string) bool { return IsCache(n) || slices.Contains(deja, n) || d.soloCaches(n) })
+	leaves := d.OfInstall()
+	without := func(ns []string) []string {
+		return slices.DeleteFunc(ns, func(n string) bool { return IsCache(n) || slices.Contains(leaves, n) || d.onlyCaches(n) })
 	}
-	if r.Added, err = g.lista(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "--no-empty-directory"); err != nil {
+	if r.Added, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "--no-empty-directory"); err != nil {
 		return r, err
 	}
-	r.Added = sin(r.Added)
-	every, err := g.lista(ctx, "ls-files", "-o", "--directory", "--no-empty-directory")
-	for _, n := range sin(every) {
+	r.Added = without(r.Added)
+	every, err := g.list(ctx, "ls-files", "-o", "--directory", "--no-empty-directory")
+	for _, n := range without(every) {
 		if !slices.Contains(r.Added, n) {
 			r.Ignored = append(r.Ignored, n)
 		}
@@ -222,13 +222,13 @@ func (d Target) Look(ctx context.Context) (r Left, err error) {
 
 // Abrir cambia una carpeta nueva por lo que tiene dentro si en ella está algo que se
 // esperaba: `build/` no dice que además de `build/client` haya quedado otra cosa.
-func (d Target) Open(ns, esperadas []string) (r []string) {
+func (d Target) Open(ns, expectedOnes []string) (r []string) {
 	for _, n := range ns {
-		dentro := func(s string) bool {
+		inside := func(s string) bool {
 			return strings.HasPrefix(strings.TrimSuffix(s, "/")+"/", n) && strings.TrimSuffix(s, "/")+"/" != n
 		}
 		es, err := os.ReadDir(filepath.Join(d.Folder, filepath.FromSlash(n)))
-		if !strings.HasSuffix(n, "/") || err != nil || !slices.ContainsFunc(esperadas, dentro) {
+		if !strings.HasSuffix(n, "/") || err != nil || !slices.ContainsFunc(expectedOnes, inside) {
 			r = append(r, n)
 			continue
 		}
@@ -238,47 +238,47 @@ func (d Target) Open(ns, esperadas []string) (r []string) {
 			if e.IsDir() {
 				h += "/"
 			}
-			if !IsCache(h) && !d.soloCaches(h) {
+			if !IsCache(h) && !d.onlyCaches(h) {
 				hs = append(hs, h)
 			}
 		}
-		r = append(r, d.Open(hs, esperadas)...)
+		r = append(r, d.Open(hs, expectedOnes)...)
 	}
 	return r
 }
 
 // Intactos son los ficheros de la copia, en esas rutas, que el trabajo no ha cambiado.
-func (d Target) Untouched(ctx context.Context, rutas, cambiados []string) (map[string]bool, error) {
-	ns, err := deRutas(rutas, func(args ...string) ([]byte, error) { return d.git().hacer(ctx, args...) })
+func (d Target) Untouched(ctx context.Context, paths, changedOnes []string) (map[string]bool, error) {
+	ns, err := ofPaths(paths, func(args ...string) ([]byte, error) { return d.git().do(ctx, args...) })
 	r := map[string]bool{}
 	for _, n := range ns {
 		r[n] = true
 	}
-	for _, n := range cambiados {
+	for _, n := range changedOnes {
 		delete(r, n)
 	}
 	return r, err
 }
 
 // maxRutas que se pasan a git de una vez: con miles, el sistema no deja lanzarlo.
-const maxRutas = 200
+const maxPaths = 200
 
 // deRutas da los ficheros que git sigue en unas rutas.
-func deRutas(rutas []string, git func(...string) ([]byte, error)) ([]string, error) {
-	args, son := []string{"ls-files", "-z", "--"}, map[string]bool{}
-	for _, r := range rutas {
+func ofPaths(paths []string, git func(...string) ([]byte, error)) ([]string, error) {
+	args, theyAre := []string{"ls-files", "-z", "--"}, map[string]bool{}
+	for _, r := range paths {
 		r = strings.TrimSuffix(r, "/")
-		son[r] = true
-		if len(rutas) <= maxRutas {
+		theyAre[r] = true
+		if len(paths) <= maxPaths {
 			args = append(args, ":(literal)"+r)
 		}
 	}
 	b, err := git(args...)
-	ns := ceros(b)
-	if len(rutas) > maxRutas {
+	ns := zeros(b)
+	if len(paths) > maxPaths {
 		ns = slices.DeleteFunc(ns, func(n string) bool {
 			for ; n != "."; n = path.Dir(n) {
-				if son[n] {
+				if theyAre[n] {
 					return false
 				}
 			}
@@ -289,7 +289,7 @@ func deRutas(rutas []string, git func(...string) ([]byte, error)) ([]string, err
 }
 
 // soloCaches: una carpeta nueva en la que no hay más que cachés no es un resultado.
-func (d Target) soloCaches(n string) bool {
+func (d Target) onlyCaches(n string) bool {
 	if !strings.HasSuffix(n, "/") {
 		return false
 	}
@@ -302,7 +302,7 @@ func (d Target) soloCaches(n string) bool {
 		if e.IsDir() {
 			h += "/"
 		}
-		if !IsCache(h) && !d.soloCaches(h) {
+		if !IsCache(h) && !d.onlyCaches(h) {
 			return false
 		}
 	}
@@ -310,8 +310,8 @@ func (d Target) soloCaches(n string) bool {
 }
 
 // borrar quita un fichero o una carpeta, menos las cachés que tenga dentro.
-func borrar(ruta string) error {
-	st, err := os.Lstat(ruta)
+func erase(path string) error {
+	st, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -319,21 +319,21 @@ func borrar(ruta string) error {
 		return err
 	}
 	if !st.IsDir() {
-		return os.Remove(ruta)
+		return os.Remove(path)
 	}
-	_ = os.Chmod(ruta, 0o700) // una carpeta de solo lectura no se deja vaciar
-	es, err := os.ReadDir(ruta)
+	_ = os.Chmod(path, 0o700) // una carpeta de solo lectura no se deja vaciar
+	es, err := os.ReadDir(path)
 	if err != nil {
 		return err
 	}
 	stays := false
 	for _, e := range es {
-		h := filepath.Join(ruta, e.Name())
+		h := filepath.Join(path, e.Name())
 		if IsCache(filepath.ToSlash(h)) {
 			stays = true
 			continue
 		}
-		if err := borrar(h); err != nil {
+		if err := erase(h); err != nil {
 			return err
 		}
 		if _, err := os.Lstat(h); err == nil {
@@ -343,5 +343,5 @@ func borrar(ruta string) error {
 	if stays {
 		return nil
 	}
-	return os.Remove(ruta)
+	return os.Remove(path)
 }

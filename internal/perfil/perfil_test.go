@@ -1,4 +1,4 @@
-package perfil
+package profile
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 	"trun/internal/config"
 )
 
-func reglas() []Rule { return Rules(config.Default(), nil) }
+func rules() []Rule { return Rules(config.Default(), nil) }
 
 // CA-08: reescritura de flags. N = 4 núcleos concedidos.
 func TestAjustar(t *testing.T) {
@@ -17,7 +17,7 @@ func TestAjustar(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
 		"test":"vitest run","test:jest":"NODE_ENV=test jest","test:py":"pytest -n auto",
 		"test:fijo":"jest --maxWorkers=50%","test:doble":"tsc && jest","test:otro":"node test.js"}}`), 0o644)
-	casos := []struct{ de, a string }{
+	cases := []struct{ de, a string }{
 		{"pytest -n auto", "pytest -n 4"},
 		{"pytest -n4", "pytest -n4"},
 		{"pytest -n8 tests/", "pytest -n4 tests/"},
@@ -87,12 +87,12 @@ func TestAjustar(t *testing.T) {
 		{"python manage.py migrate --parallel 6", "python manage.py migrate --parallel 6"},
 		{"ffmpeg -n auto", "ffmpeg -n auto"},
 	}
-	if len(casos) < 40 {
+	if len(cases) < 40 {
 		t.Fatal("CA-08 pide al menos 40 casos")
 	}
-	for _, c := range casos {
+	for _, c := range cases {
 		argv := strings.Fields(c.de)
-		if got := strings.Join(Classify(reglas(), argv, dir).Adjust(argv, 4), " "); got != c.a {
+		if got := strings.Join(Classify(rules(), argv, dir).Adjust(argv, 4), " "); got != c.a {
 			t.Errorf("%-45s → %s\n%48s %s", c.de, got, "esperado", c.a)
 		}
 	}
@@ -107,9 +107,9 @@ func TestClasificar(t *testing.T) {
 	}
 	p := &config.Project{Profiles: map[string]config.Profile{"test": {Patterns: []string{"make check"}, Cores: &n, LocalFallback: "prohibir"}}}
 	rs := Rules(g, p)
-	casos := []struct {
-		cmd, perfil string
-		pesado      bool
+	cases := []struct {
+		cmd, profile string
+		heavy        bool
 	}{
 		{"pytest", "test", true}, {"cargo test", "script", false},
 		{"python3 scripts/heavy_a.py --x", "script", true},
@@ -130,10 +130,10 @@ func TestClasificar(t *testing.T) {
 		{"python backend/manage.py test", "test", true}, {"uv run manage.py test", "test", true}, {"django-admin test", "test", true}, {"python -m django test", "test", true},
 		{"python manage.py migrate", "script", false}, {"python manage.py runserver", "script", false}, {"python manage.py test --help", "script", false},
 	}
-	for _, c := range casos {
+	for _, c := range cases {
 		k := Classify(rs, strings.Fields(c.cmd), t.TempDir())
-		if k.Name != c.perfil || k.Heavy != c.pesado {
-			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Name, k.Heavy, c.perfil, c.pesado)
+		if k.Name != c.profile || k.Heavy != c.heavy {
+			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Name, k.Heavy, c.profile, c.heavy)
 		}
 	}
 	if k := Classify(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Heavy {

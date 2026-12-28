@@ -1,4 +1,4 @@
-package vincular
+package link
 
 import (
 	"context"
@@ -21,7 +21,7 @@ type Msj struct {
 	Rejection *group.Rejection `json:"rechazo,omitempty"`
 	Card      string           `json:"ficha,omitempty"` // para reconocer la conexión que marca el otro
 	Version   string           `json:"version,omitempty"`
-	Local     *red.Local       `json:"local,omitempty"`
+	Local     *network.Local   `json:"local,omitempty"`
 	N         int64            `json:"n,omitempty"`
 	Kind      string           `json:"tipo,omitempty"`
 	Body      json.RawMessage  `json:"cuerpo,omitempty"`
@@ -38,19 +38,19 @@ type Header struct {
 }
 
 const (
-	tipoControl = "control"
-	tipoInversa = "inversa"
+	controlKind = "control"
+	inverseKind = "inversa"
 )
 
 // control es la conexión abierta con un equipo del grupo.
 type control struct {
-	e        *canal.Conn
-	marcoYo  bool
-	desde    time.Time
+	e        *channel.Conn
+	dialedMe bool
+	since    time.Time
 	version  string
-	local    red.Local
-	latencia time.Duration
-	enviado  map[int64]time.Time
+	local    network.Local
+	latency  time.Duration
+	sent     map[int64]time.Time
 	n        int64
 	end      chan struct{} // se cierra al acabar
 }
@@ -70,13 +70,13 @@ type Situation struct {
 func (g *Manager) Situation(key string) Situation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	c := g.controles[key]
+	c := g.controls[key]
 	if c == nil || c.version == "" { // hasta su primer latido no se sabe nada de él
-		return Situation{Guest: g.ajenos[key]}
+		return Situation{Guest: g.guests[key]}
 	}
-	s := Situation{Connected: true, Network: c.e.Network, Latency: c.latencia, Version: c.version, SameWifi: g.local.SameNetwork(c.local)}
+	s := Situation{Connected: true, Network: c.e.Network, Latency: c.latency, Version: c.version, SameWifi: g.local.SameNetwork(c.local)}
 	if e := g.m.Doc.Peers[key]; e != nil {
-		for _, n := range g.cuenta.Peers {
+		for _, n := range g.account.Peers {
 			if n.ID == e.Card.V.PeerNode {
 				s.Direct, s.Repeater = n.Direct != "", n.Repeated
 			}
@@ -86,20 +86,20 @@ func (g *Manager) Situation(key string) Situation {
 }
 
 // perseguir mantiene la conexión con un equipo mientras esté en el grupo.
-func (g *Manager) perseguir(key string, ya chan struct{}) {
+func (g *Manager) chase(key string, ya chan struct{}) {
 	defer func() {
 		g.mu.Lock()
-		delete(g.persigue, key)
-		delete(g.ajenos, key)
+		delete(g.chases, key)
+		delete(g.guests, key)
 		g.mu.Unlock()
 	}()
 	waits := time.Second
-	var mirado time.Time
-	fallos := 0
+	var looked time.Time
+	failures := 0
 	for g.ctx.Err() == nil {
 		g.mu.Lock()
 		e := g.m.Doc.Member(g.yo, key)
-		c := g.controles[key]
+		c := g.controls[key]
 		var dirs []string
 		if e != nil {
 			dirs = slices.Clone(e.Card.V.Addresses)
@@ -109,100 +109,100 @@ func (g *Manager) perseguir(key string, ya chan struct{}) {
 			return
 		}
 		if c != nil {
-			waits, fallos = time.Second, 0
+			waits, failures = time.Second, 0
 		}
-		pausa := waits
+		pause := waits
 		switch {
 		case c == nil:
 			// Marcar bien no dice que lo acepten: el rechazo llega después.
-			waits = min(waits*2, reintento)
-			g.conectar(key, dirs)
-			if fallos++; fallos > 1 && time.Since(mirado) > probarWifi {
-				mirado = time.Now()
-				g.meConoce(key, dirs)
+			waits = min(waits*2, retryAt)
+			g.connect(key, dirs)
+			if failures++; failures > 1 && time.Since(looked) > tryWifi {
+				looked = time.Now()
+				g.knowsMe(key, dirs)
 			}
-		case c.e.Network == red.Tailscale && time.Since(c.desde) > time.Second:
+		case c.e.Network == network.Tailscale && time.Since(c.since) > time.Second:
 			// Yendo por Tailscale se vuelve a probar la wifi (R-21).
-			pausa = probarWifi
-			dirs = slices.DeleteFunc(dirs, red.OfTailscale)
+			pause = tryWifi
+			dirs = slices.DeleteFunc(dirs, network.OfTailscale)
 			if len(dirs) > 0 {
-				g.conectar(key, dirs)
+				g.connect(key, dirs)
 			}
 		default:
-			pausa = reintento
-			if c.e.Network == red.Tailscale {
-				pausa = time.Second
+			pause = retryAt
+			if c.e.Network == network.Tailscale {
+				pause = time.Second
 			}
 		}
 		select {
 		case <-g.ctx.Done():
 		case <-ya:
-		case <-time.After(pausa):
+		case <-time.After(pause):
 		}
 	}
 }
 
 // meConoce distingue a un equipo apagado de uno que contesta pero no conoce a este:
 // pasa si quien los presentó dejó el grupo antes de que se vieran.
-func (g *Manager) meConoce(key string, dirs []string) {
-	i := slices.IndexFunc(dirs, red.OfTailscale)
+func (g *Manager) knowsMe(key string, dirs []string) {
+	i := slices.IndexFunc(dirs, network.OfTailscale)
 	if i < 0 {
 		return
 	}
-	p, k, err := g.mirar(g.ctx, dirs[i])
-	ajeno := err == nil && k == key && p.Doc.Member(key, g.yo) == nil
+	p, k, err := g.look(g.ctx, dirs[i])
+	guest := err == nil && k == key && p.Doc.Member(key, g.yo) == nil
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if ajeno && !g.ajenos[key] {
+	if guest && !g.guests[key] {
 		g.Log("%s no conoce a este equipo: hay que volver a vincularlo", key)
 	}
-	g.ajenos[key] = ajeno
+	g.guests[key] = guest
 }
 
-func (g *Manager) conectar(key string, dirs []string) {
+func (g *Manager) connect(key string, dirs []string) {
 	e, err := g.id.MarkIt(g.ctx, dirs, key)
 	if err != nil {
 		return
 	}
-	if e.Send(Header{Kind: tipoControl}) != nil {
+	if e.Send(Header{Kind: controlKind}) != nil {
 		e.Close()
 		return
 	}
-	go g.hablar(e, true)
+	go g.speak(e, true)
 }
 
 // llega recibe una conexión ya comprobada.
-func (g *Manager) llega(e *canal.Conn) {
+func (g *Manager) arrives(e *channel.Conn) {
 	if e.New {
 		g.first(e)
 		return
 	}
 	var c Header
-	if e.Receive(&c, canal.Silence) != nil {
+	if e.Receive(&c, channel.Silence) != nil {
 		e.Close()
 		return
 	}
-	if e.Treatment == canal.OfRemoval {
+	if e.Treatment == channel.OfRemoval {
 		g.mu.Lock()
 		r, ok := g.refusal(e.Key)
-		adios := g.baja(r)
+		bye := g.removal(r)
 		g.mu.Unlock()
-		if ok && e.Send(adios) == nil {
+		if ok && e.Send(bye) == nil {
 			var m Msj
 			if e.Receive(&m, 5*time.Second) == nil && m.T == "enterado" && r.Reason == group.Output {
-				g.despedido(e.Key)
+				g.dismissedPeer(e.Key)
 			}
 		}
 		e.Close()
 		return
 	}
 	switch c.Kind {
-	case tipoControl:
-		g.hablar(e, false)
-	case tipoInversa:
+	case controlKind:
+		g.speak(e, false)
+	case inverseKind:
 		g.mu.Lock()
-		ch := g.esperan[c.Card]
-		delete(g.esperan, c.Card)
+		ch := g.areWaiting[c.Card]
+		delete(g.areWaiting, c.Card)
 		g.mu.Unlock()
 		if ch == nil {
 			e.Close()
@@ -210,29 +210,29 @@ func (g *Manager) llega(e *canal.Conn) {
 		}
 		ch <- e
 	default:
-		g.abre(e, c)
+		g.opens(e, c)
 	}
 }
 
 // apuntar lleva la cuenta de lo que se abre para un trabajo o una copia, para cortarlo
 // si se desvincula al otro. Falso si ya no está en el grupo.
-func (g *Manager) apuntar(e *canal.Conn) bool {
+func (g *Manager) note(e *channel.Conn) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.m.Doc.Member(g.yo, e.Key) == nil || g.ctx.Err() != nil {
 		return false
 	}
-	g.abiertos[e] = true
+	g.openedOnes[e] = true
 	e.OnClose = sync.OnceFunc(func() {
 		g.mu.Lock()
-		delete(g.abiertos, e)
+		delete(g.openedOnes, e)
 		g.mu.Unlock()
 	})
 	return true
 }
 
 // baja es lo que se le manda a quien ya no está.
-func (g *Manager) baja(r group.Rejection) *Msj {
+func (g *Manager) removal(r group.Rejection) *Msj {
 	m := &Msj{T: "baja", Rejection: &r}
 	if r.Reason == group.Output {
 		m.Doc = g.m.Last
@@ -240,8 +240,8 @@ func (g *Manager) baja(r group.Rejection) *Msj {
 	return m
 }
 
-func (g *Manager) abre(e *canal.Conn, c Header) {
-	if g.Serve == nil || !g.apuntar(e) {
+func (g *Manager) opens(e *channel.Conn, c Header) {
+	if g.Serve == nil || !g.note(e) {
 		e.Close()
 		return
 	}
@@ -251,81 +251,81 @@ func (g *Manager) abre(e *canal.Conn, c Header) {
 // mejor decide cuál se queda cuando hay dos conexiones con el mismo equipo. Los dos
 // lados llegan a lo mismo: la wifi antes que Tailscale; si no, la que marcó el de
 // clave menor; y si no, la última.
-func (g *Manager) mejor(nueva, vieja *control) bool {
-	if nueva.e.Network != vieja.e.Network {
-		return nueva.e.Network == red.Wifi
+func (g *Manager) better(newer, oldOne *control) bool {
+	if newer.e.Network != oldOne.e.Network {
+		return newer.e.Network == network.Wifi
 	}
-	marcaMenor := func(c *control) bool { return c.marcoYo == (g.yo < c.e.Key) }
-	if a, b := marcaMenor(nueva), marcaMenor(vieja); a != b {
+	lesserMark := func(c *control) bool { return c.dialedMe == (g.yo < c.e.Key) }
+	if a, b := lesserMark(newer), lesserMark(oldOne); a != b {
 		return a
 	}
 	return true
 }
 
 // hablar atiende la conexión de control hasta que se corta.
-func (g *Manager) hablar(e *canal.Conn, marcoYo bool) {
-	c := &control{e: e, marcoYo: marcoYo, desde: time.Now(), enviado: map[int64]time.Time{}, end: make(chan struct{})}
-	if marcoYo { // el primer mensaje dice si sigue en el grupo
-		if e.Send(g.latido(c)) != nil {
+func (g *Manager) speak(e *channel.Conn, dialedMe bool) {
+	c := &control{e: e, dialedMe: dialedMe, since: time.Now(), sent: map[int64]time.Time{}, end: make(chan struct{})}
+	if dialedMe { // el primer mensaje dice si sigue en el grupo
+		if e.Send(g.heartbeat(c)) != nil {
 			e.Close()
 			return
 		}
 	}
-	entro := false
+	entered := false
 	defer func() {
 		close(c.end)
 		e.Close()
 		g.mu.Lock()
-		mio := g.controles[e.Key] == c
-		if mio {
-			delete(g.controles, e.Key)
-			if ch := g.persigue[e.Key]; ch != nil {
-				avisar(ch)
+		myOne := g.controls[e.Key] == c
+		if myOne {
+			delete(g.controls, e.Key)
+			if ch := g.chases[e.Key]; ch != nil {
+				warn(ch)
 			}
 		}
 		g.mu.Unlock()
-		if mio && entro {
+		if myOne && entered {
 			g.Log("sin conexión con %s", e.Key)
 			if g.OnDrop != nil {
 				g.OnDrop(e.Key)
 			}
 		}
 	}()
-	entrar := func() bool {
+	enter := func() bool {
 		g.mu.Lock()
 		if g.m.Doc.Member(g.yo, e.Key) == nil {
 			g.mu.Unlock()
 			return false
 		}
-		if v := g.controles[e.Key]; v != nil {
-			if !g.mejor(c, v) {
+		if v := g.controls[e.Key]; v != nil {
+			if !g.better(c, v) {
 				g.mu.Unlock()
 				return false
 			}
 			defer v.e.Close()
 			c.version, c.local = v.version, v.local // es el mismo equipo, por otra red
 		}
-		g.controles[e.Key] = c
-		delete(g.ajenos, e.Key)
+		g.controls[e.Key] = c
+		delete(g.guests, e.Key)
 		doc := g.m.Doc.Clone()
 		g.mu.Unlock()
-		entro = true
+		entered = true
 		g.Log("conectado con %s por %s", e.Key, e.Network)
-		if !marcoYo && e.Send(g.latido(c)) != nil {
+		if !dialedMe && e.Send(g.heartbeat(c)) != nil {
 			return false
 		}
 		if e.Send(Msj{T: "grupo", Doc: doc}) != nil {
 			return false
 		}
 		go func() {
-			t := time.NewTicker(canal.Heartbeat)
+			t := time.NewTicker(channel.Heartbeat)
 			defer t.Stop()
 			for {
 				select {
 				case <-c.end:
 					return
 				case <-t.C:
-					if e.Send(g.latido(c)) != nil {
+					if e.Send(g.heartbeat(c)) != nil {
 						e.Close()
 						return
 					}
@@ -336,28 +336,28 @@ func (g *Manager) hablar(e *canal.Conn, marcoYo bool) {
 	}
 	for {
 		var m Msj
-		if err := e.Receive(&m, canal.Silence); err != nil {
+		if err := e.Receive(&m, channel.Silence); err != nil {
 			return
 		}
 		if m.T == "baja" {
 			if m.Rejection != nil {
 				_ = e.Send(Msj{T: "enterado"})
-				g.rechazado(e.Key, *m.Rejection, m.Doc)
+				g.rejected(e.Key, *m.Rejection, m.Doc)
 			}
 			return
 		}
-		if !entro {
-			if !entrar() {
+		if !entered {
+			if !enter() {
 				return
 			}
 		}
 		// Quien ha dejado el grupo ya no cuenta nada: solo que se ha enterado.
 		g.mu.Lock()
-		sigue := g.sigue(c)
+		goOn := g.goOn(c)
 		g.mu.Unlock()
-		if !sigue {
+		if !goOn {
 			if m.T == "enterado" {
-				g.despedido(e.Key)
+				g.dismissedPeer(e.Key)
 				return
 			}
 			continue
@@ -376,17 +376,17 @@ func (g *Manager) hablar(e *canal.Conn, marcoYo bool) {
 			}
 		case "eco":
 			g.mu.Lock()
-			if t, ok := c.enviado[m.N]; ok {
-				c.latencia = time.Since(t)
-				delete(c.enviado, m.N)
+			if t, ok := c.sent[m.N]; ok {
+				c.latency = time.Since(t)
+				delete(c.sent, m.N)
 			}
 			g.mu.Unlock()
 		case "grupo":
 			if m.Doc != nil {
-				g.juntar(c, m.Doc.Clone())
+				g.merge(c, m.Doc.Clone())
 			}
 		case "marca":
-			go g.marcarDeVuelta(e.Key, m.Card)
+			go g.dialBack(e.Key, m.Card)
 		case "mensaje":
 			if g.OnMessage != nil {
 				g.OnMessage(e.Key, m.Kind, m.Body)
@@ -395,7 +395,7 @@ func (g *Manager) hablar(e *canal.Conn, marcoYo bool) {
 	}
 }
 
-func (g *Manager) latido(c *control) Msj {
+func (g *Manager) heartbeat(c *control) Msj {
 	var b json.RawMessage
 	if g.State != nil {
 		b, _ = json.Marshal(g.State())
@@ -403,8 +403,8 @@ func (g *Manager) latido(c *control) Msj {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	c.n++
-	clear(c.enviado)
-	c.enviado[c.n] = time.Now()
+	clear(c.sent)
+	c.sent[c.n] = time.Now()
 	l := g.local
 	l.Addresses = nil
 	return Msj{T: "latido", N: c.n, Version: g.Version, Local: &l, Body: b}
@@ -413,110 +413,110 @@ func (g *Manager) latido(c *control) Msj {
 // Latir manda ahora el estado a todos, sin esperar al siguiente latido.
 func (g *Manager) Beat() {
 	g.mu.Lock()
-	cs := make([]*control, 0, len(g.controles))
-	for _, c := range g.controles {
+	cs := make([]*control, 0, len(g.controls))
+	for _, c := range g.controls {
 		cs = append(cs, c)
 	}
 	g.mu.Unlock()
 	for _, c := range cs {
-		go c.e.Send(g.latido(c))
+		go c.e.Send(g.heartbeat(c))
 	}
 }
 
 // Enviar manda un mensaje propio de quien usa el gestor.
-func (g *Manager) Send(key, tipo string, cuerpo any) error {
-	b, err := json.Marshal(cuerpo)
+func (g *Manager) Send(key, kind string, body any) error {
+	b, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
 	g.mu.Lock()
-	c := g.controles[key]
+	c := g.controls[key]
 	g.mu.Unlock()
 	if c == nil {
 		return ErrOffline
 	}
-	return c.e.Send(Msj{T: "mensaje", Kind: tipo, Body: b})
+	return c.e.Send(Msj{T: "mensaje", Kind: kind, Body: b})
 }
 
 // ErrSinConexion: el equipo está en el grupo, pero ahora no responde.
 var ErrOffline = errors.New("no está conectado")
 
 // sigue dice si una conexión es la que vale de un equipo del grupo. Con g.mu tomado.
-func (g *Manager) sigue(c *control) bool {
-	return g.controles[c.e.Key] == c && g.m.Doc.Member(g.yo, c.e.Key) != nil
+func (g *Manager) goOn(c *control) bool {
+	return g.controls[c.e.Key] == c && g.m.Doc.Member(g.yo, c.e.Key) != nil
 }
 
-func (g *Manager) juntar(c *control, own *group.Doc) {
-	if mio := own.Peers[g.yo]; mio != nil && !mio.Is() {
+func (g *Manager) merge(c *control, own *group.Doc) {
+	if myOne := own.Peers[g.yo]; myOne != nil && !myOne.Is() {
 		g.mu.Lock()
-		fuera := mio.Removal >= g.m.Doc.Peers[g.yo].Joined
+		away := myOne.Removal >= g.m.Doc.Peers[g.yo].Joined
 		g.mu.Unlock()
-		if fuera {
-			g.quitado(c.e.Key, group.Rejection{Removal: mio.Removal, Delete: mio.Delete})
+		if away {
+			g.removed(c.e.Key, group.Rejection{Removal: myOne.Removal, Delete: myOne.Delete})
 			return
 		}
 	}
-	igual := false
+	equal := false
 	g.mu.Lock()
-	igual = g.m.Doc.Same(own)
+	equal = g.m.Doc.Same(own)
 	g.mu.Unlock()
-	if igual {
+	if equal {
 		return
 	}
-	sigue := false
-	g.cambiar(func(m *memoria) {
-		if sigue = g.sigue(c); sigue { // pudo dejar el grupo mientras se leía esto
-			g.adoptar(own)
+	goOn := false
+	g.replace(func(m *memory) {
+		if goOn = g.goOn(c); goOn { // pudo dejar el grupo mientras se leía esto
+			g.adopt(own)
 			m.Doc.SplitColours(g.yo)
 		}
 	})
-	if d := g.Doc(); sigue && !d.Same(own) {
+	if d := g.Doc(); goOn && !d.Same(own) {
 		_ = c.e.Send(Msj{T: "grupo", Doc: d})
 	}
 }
 
 // rechazado: el otro dice que este equipo ya no está con él (R-27).
-func (g *Manager) rechazado(key string, r group.Rejection, doc *group.Doc) {
+func (g *Manager) rejected(key string, r group.Rejection, doc *group.Doc) {
 	switch r.Reason {
 	case group.Output:
 		g.Log("%s ha salido del grupo", key)
-		g.cambiar(func(m *memoria) {
+		g.replace(func(m *memory) {
 			if m.Doc.Member(g.yo, key) == nil {
 				return
 			}
 			if doc != nil && doc.Clone().Member(g.yo, key) != nil {
-				g.adoptar(doc.Clone())
+				g.adopt(doc.Clone())
 			}
 			m.Doc.Remove(key, group.Output, false)
 		})
 	case group.Undone:
-		g.cambiar(func(m *memoria) {
+		g.replace(func(m *memory) {
 			if m.Doc.Member(g.yo, key) == nil {
 				return
 			}
 			for _, u := range r.Unions {
 				m.Doc.Undo(u)
 			}
-			g.ajenos[key] = m.Doc.Member(g.yo, key) != nil
+			g.guests[key] = m.Doc.Member(g.yo, key) != nil
 		})
 	default:
-		g.quitado(key, r)
+		g.removed(key, r)
 	}
 }
 
 // Abrir abre una conexión nueva con un equipo del grupo, por la mejor red. Si este no
 // puede marcar, pide al otro que marque él (R-22).
-func (g *Manager) Open(ctx context.Context, key string, c Header) (*canal.Conn, error) {
+func (g *Manager) Open(ctx context.Context, key string, c Header) (*channel.Conn, error) {
 	g.mu.Lock()
 	m := g.m.Doc.Member(g.yo, key)
-	ctl := g.controles[key]
+	ctl := g.controls[key]
 	g.mu.Unlock()
 	if m == nil {
 		return nil, errors.New("no está vinculado")
 	}
 	e, err := g.id.MarkIt(ctx, m.Card.V.Addresses, key)
-	if ctl != nil && (err != nil || e.Network == red.Tailscale && ctl.e.Network == red.Wifi) {
-		if o := g.pedirMarca(ctx, ctl); o != nil && (err != nil || o.Network == red.Wifi) {
+	if ctl != nil && (err != nil || e.Network == network.Tailscale && ctl.e.Network == network.Wifi) {
+		if o := g.askMark(ctx, ctl); o != nil && (err != nil || o.Network == network.Wifi) {
 			if err == nil {
 				e.Close()
 			}
@@ -528,7 +528,7 @@ func (g *Manager) Open(ctx context.Context, key string, c Header) (*canal.Conn, 
 	if err != nil {
 		return nil, err
 	}
-	if !g.apuntar(e) {
+	if !g.note(e) {
 		e.Close()
 		return nil, errors.New("ya no está vinculado")
 	}
@@ -550,14 +550,14 @@ func (g *Manager) Measure(ctx context.Context, key string) map[string]time.Durat
 	}
 	ctx, end := context.WithTimeout(ctx, 2*time.Second)
 	defer end()
-	type medida struct {
-		red string
-		t   time.Duration
+	type measured struct {
+		network string
+		t       time.Duration
 	}
-	ch := make(chan medida, len(m.Card.V.Addresses))
+	ch := make(chan measured, len(m.Card.V.Addresses))
 	for _, d := range m.Card.V.Addresses {
 		go func() {
-			x := medida{}
+			x := measured{}
 			for range 3 { // la mejor de tres: la primera puede pillar dormida la wifi de un portátil
 				t0 := time.Now()
 				c, err := (&net.Dialer{}).DialContext(ctx, "tcp", d)
@@ -565,8 +565,8 @@ func (g *Manager) Measure(ctx context.Context, key string) map[string]time.Durat
 					break
 				}
 				c.Close()
-				if t := time.Since(t0); x.red == "" || t < x.t {
-					x = medida{red.Name(d), t}
+				if t := time.Since(t0); x.network == "" || t < x.t {
+					x = measured{network.Name(d), t}
 				}
 			}
 			ch <- x
@@ -574,21 +574,21 @@ func (g *Manager) Measure(ctx context.Context, key string) map[string]time.Durat
 	}
 	r := map[string]time.Duration{}
 	for range m.Card.V.Addresses {
-		if x := <-ch; x.red != "" && (r[x.red] == 0 || x.t < r[x.red]) {
-			r[x.red] = x.t
+		if x := <-ch; x.network != "" && (r[x.network] == 0 || x.t < r[x.network]) {
+			r[x.network] = x.t
 		}
 	}
 	return r
 }
 
-func (g *Manager) pedirMarca(ctx context.Context, c *control) *canal.Conn {
-	f, ch := azar(16), make(chan *canal.Conn, 1)
+func (g *Manager) askMark(ctx context.Context, c *control) *channel.Conn {
+	f, ch := random(16), make(chan *channel.Conn, 1)
 	g.mu.Lock()
-	g.esperan[f] = ch
+	g.areWaiting[f] = ch
 	g.mu.Unlock()
-	olvidar := func() *canal.Conn {
+	forget := func() *channel.Conn {
 		g.mu.Lock()
-		delete(g.esperan, f)
+		delete(g.areWaiting, f)
 		g.mu.Unlock()
 		select {
 		case e := <-ch:
@@ -598,7 +598,7 @@ func (g *Manager) pedirMarca(ctx context.Context, c *control) *canal.Conn {
 		}
 	}
 	if c.e.Send(Msj{T: "marca", Card: f}) != nil {
-		return olvidar()
+		return forget()
 	}
 	select {
 	case e := <-ch:
@@ -606,10 +606,10 @@ func (g *Manager) pedirMarca(ctx context.Context, c *control) *canal.Conn {
 	case <-ctx.Done():
 	case <-time.After(7 * time.Second):
 	}
-	return olvidar()
+	return forget()
 }
 
-func (g *Manager) marcarDeVuelta(key, ficha string) {
+func (g *Manager) dialBack(key, card string) {
 	g.mu.Lock()
 	m := g.m.Doc.Member(g.yo, key)
 	g.mu.Unlock()
@@ -621,45 +621,45 @@ func (g *Manager) marcarDeVuelta(key, ficha string) {
 		return
 	}
 	var c Header
-	if e.Send(Header{Kind: tipoInversa, Card: ficha}) != nil || e.Receive(&c, canal.Silence) != nil {
+	if e.Send(Header{Kind: inverseKind, Card: card}) != nil || e.Receive(&c, channel.Silence) != nil {
 		e.Close()
 		return
 	}
-	g.abre(e, c)
+	g.opens(e, c)
 }
 
 // despedirse avisa de que este equipo salió a los que entonces no contestaban.
-func (g *Manager) despedirse() {
+func (g *Manager) sayGoodbye() {
 	for {
 		g.mu.Lock()
-		faltan := map[string][]string{}
+		stillMissing := map[string][]string{}
 		for k, d := range g.m.Farewells {
-			if g.controles[k] == nil {
-				faltan[k] = d
+			if g.controls[k] == nil {
+				stillMissing[k] = d
 			}
 		}
-		adios := g.baja(group.Rejection{Reason: group.Output})
+		bye := g.removal(group.Rejection{Reason: group.Output})
 		g.mu.Unlock()
-		for k, dirs := range faltan {
+		for k, dirs := range stillMissing {
 			e, err := g.id.MarkIt(g.ctx, dirs, k)
 			if err != nil {
 				continue
 			}
 			var m Msj
-			if e.Send(Header{Kind: tipoControl}) == nil && e.Send(adios) == nil && enterado(e, &m) {
-				g.despedido(k)
+			if e.Send(Header{Kind: controlKind}) == nil && e.Send(bye) == nil && told(e, &m) {
+				g.dismissedPeer(k)
 			}
 			e.Close()
 		}
 		select {
 		case <-g.ctx.Done():
 			return
-		case <-time.After(reintento):
+		case <-time.After(retryAt):
 		}
 	}
 }
 
-func (g *Manager) despedido(key string) {
+func (g *Manager) dismissedPeer(key string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if _, ok := g.m.Farewells[key]; ok {
@@ -667,12 +667,12 @@ func (g *Manager) despedido(key string) {
 		if len(g.m.Farewells) == 0 {
 			g.m.Last = nil
 		}
-		g.guardar()
+		g.save()
 	}
 }
 
 // enterado espera la respuesta a una despedida, y pasa por alto lo demás que llegue.
-func enterado(e *canal.Conn, m *Msj) bool {
+func told(e *channel.Conn, m *Msj) bool {
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
 		if e.Receive(m, 5*time.Second) != nil {
 			return false

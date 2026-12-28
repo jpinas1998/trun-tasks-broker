@@ -1,4 +1,4 @@
-package remoto
+package remote
 
 import (
 	"bytes"
@@ -16,8 +16,8 @@ type Paths struct {
 	w     io.Writer
 	de    [][]byte
 	a     []byte
-	resto []byte
-	reloj *time.Timer
+	rest  []byte
+	clock *time.Timer
 	err   error
 }
 
@@ -40,26 +40,26 @@ func (r *Paths) Write(b []byte) (int, error) {
 	if r.err != nil {
 		return 0, r.err
 	}
-	if r.reloj != nil {
-		r.reloj.Stop()
+	if r.clock != nil {
+		r.clock.Stop()
 	}
-	x := append(r.resto, b...)
+	x := append(r.rest, b...)
 	for _, d := range r.de {
 		x = bytes.ReplaceAll(x, d, r.a)
 	}
 	n := 0
 	for _, d := range r.de {
-		n = max(n, solapa(x, d))
+		n = max(n, overlaps(x, d))
 	}
-	r.escribir(x[:len(x)-n])
-	r.resto = bytes.Clone(x[len(x)-n:])
+	r.write(x[:len(x)-n])
+	r.rest = bytes.Clone(x[len(x)-n:])
 	if n > 0 {
-		r.reloj = time.AfterFunc(waits, r.Drain)
+		r.clock = time.AfterFunc(waits, r.Drain)
 	}
 	return len(b), r.err
 }
 
-func (r *Paths) escribir(b []byte) {
+func (r *Paths) write(b []byte) {
 	if len(b) > 0 && r.err == nil {
 		_, r.err = r.w.Write(b)
 	}
@@ -69,12 +69,12 @@ func (r *Paths) escribir(b []byte) {
 func (r *Paths) Drain() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.escribir(r.resto)
-	r.resto = nil
+	r.write(r.rest)
+	r.rest = nil
 }
 
 // solapa dice cuántos bytes del final de x son el principio de d.
-func solapa(x, d []byte) int {
+func overlaps(x, d []byte) int {
 	for n := min(len(d)-1, len(x)); n > 0; n-- {
 		if bytes.HasSuffix(x, d[:n]) {
 			return n
@@ -84,10 +84,10 @@ func solapa(x, d []byte) int {
 }
 
 // Traducir cambia en un comando las rutas de una carpeta por las de otra.
-func Translate(ps []string, de, a string) []string { return traducir(ps, de, a) }
+func Translate(ps []string, de, a string) []string { return translate(ps, de, a) }
 
 // traducir cambia en el comando las rutas del proyecto por las de la copia.
-func traducir(ps []string, de, a string) []string {
+func translate(ps []string, de, a string) []string {
 	r := slices.Clone(ps)
 	for i, p := range r {
 		for j := 0; ; {
@@ -98,7 +98,7 @@ func traducir(ps []string, de, a string) []string {
 			k += j
 			end := k + len(de)
 			// /proyecto2 no es /proyecto
-			if end == len(p) || !esDeNombre(p[end]) {
+			if end == len(p) || !isNameChar(p[end]) {
 				p = p[:k] + a + p[end:]
 				j = k + len(a)
 			} else {
@@ -110,6 +110,6 @@ func traducir(ps []string, de, a string) []string {
 	return r
 }
 
-func esDeNombre(c byte) bool {
+func isNameChar(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c >= 0x80
 }

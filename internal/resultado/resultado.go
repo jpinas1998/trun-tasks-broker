@@ -1,6 +1,6 @@
 // Package resultado lee la salida de pytest, Django, Vitest y Jest para sacar los
 // recuentos y los fallos (RF-63 a RF-65).
-package resultado
+package outcome
 
 import (
 	"regexp"
@@ -28,22 +28,22 @@ func (r *Digest) Zero() bool { return r.OK+r.Failed == 0 }
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07]*\x07")
 
-var analizadores = map[string]func([]string) *Digest{"pytest": pytest, "vitest": vitest, "jest": jest, "django": django}
+var parsers = map[string]func([]string) *Digest{"pytest": pytest, "vitest": vitest, "jest": jest, "django": django}
 
 // Conoce dice si trun sabe leer el resumen de ese runner. Si lo conoce y no hay resumen, es
 // que no llegó a correr.
-func Knows(runner string) bool { return analizadores[runner] != nil }
+func Knows(runner string) bool { return parsers[runner] != nil }
 
 // Analizar devuelve nil si la salida no trae un resumen reconocible. Con runner
 // vacío o desconocido los prueba todos.
-func Parse(runner, salida string) *Digest {
-	salida = strings.ReplaceAll(ansi.ReplaceAllString(salida, ""), "\r\n", "\n")
-	l := strings.Split(salida, "\n")
-	if f, ok := analizadores[runner]; ok {
+func Parse(runner, output string) *Digest {
+	output = strings.ReplaceAll(ansi.ReplaceAllString(output, ""), "\r\n", "\n")
+	l := strings.Split(output, "\n")
+	if f, ok := parsers[runner]; ok {
 		return f(l)
 	}
 	for _, n := range []string{"pytest", "vitest", "jest", "django"} {
-		if r := analizadores[n](l); r != nil {
+		if r := parsers[n](l); r != nil {
 			return r
 		}
 	}
@@ -51,33 +51,33 @@ func Parse(runner, salida string) *Digest {
 }
 
 var (
-	pyFinal   = regexp.MustCompile(`^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+|no tests ran|no tests collected.*) in [\d.:]+`)
-	pyCuenta  = regexp.MustCompile(`(\d+) ([a-z]+)`)
-	pyFallo   = regexp.MustCompile(`^(?:FAILED|ERROR) (\S+?\.py)(?:::(\S+(?:\[.*?\])?))?(?: - (.*))?$`)
-	pyCabeza  = regexp.MustCompile(`^_+ (?:ERROR (?:at \w+ of|collecting) )?(.+?) _+$`)
-	pyLugar   = regexp.MustCompile(`^(\S+\.py):(\d+): `)
+	pyEnd     = regexp.MustCompile(`^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+|no tests ran|no tests collected.*) in [\d.:]+`)
+	pyCount   = regexp.MustCompile(`(\d+) ([a-z]+)`)
+	pyFailure = regexp.MustCompile(`^(?:FAILED|ERROR) (\S+?\.py)(?:::(\S+(?:\[.*?\])?))?(?: - (.*))?$`)
+	pyHead    = regexp.MustCompile(`^_+ (?:ERROR (?:at \w+ of|collecting) )?(.+?) _+$`)
+	pyPlace   = regexp.MustCompile(`^(\S+\.py):(\d+): `)
 	vtTests   = regexp.MustCompile(`^\s+Tests\s+(.*\(\d+\)|no tests)\s*$`)
-	vtFallo   = regexp.MustCompile(`^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+)(?:\s+\[.*\])?(?: > (.*))?$`)
-	vtLugar   = regexp.MustCompile(`^\s*❯ (?:.*\s)?\(?([^\s()]+):(\d+):\d+\)?$`)
+	vtFailure = regexp.MustCompile(`^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+)(?:\s+\[.*\])?(?: > (.*))?$`)
+	vtPlace   = regexp.MustCompile(`^\s*❯ (?:.*\s)?\(?([^\s()]+):(\d+):\d+\)?$`)
 	jsTests   = regexp.MustCompile(`^Tests:\s+(.*\d+ total)`)
-	jsFichero = regexp.MustCompile(`^FAIL\s+(?:\S+\s+)?(\S+\.[cm]?[jt]sx?)`)
-	jsLugar   = regexp.MustCompile(`^\s+at .*?\(?([^\s()]+):(\d+):\d+\)?$`)
-	djCuenta  = regexp.MustCompile(`^Ran (\d+) tests? in `)
-	djFinal   = regexp.MustCompile(`^(?:OK|FAILED|NO TESTS RAN)(?: \((.*)\))?$`)
-	djSuma    = regexp.MustCompile(`([a-z ]+)=(\d+)`)
-	djFallo   = regexp.MustCompile(`^(?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) \(([^\s()]+)\)(.*)$`)
-	djLugar   = regexp.MustCompile(`^  File "([^"]+)", line (\d+)`)
-	djObjeto  = regexp.MustCompile(` \[<object object at 0x[0-9a-f]+>\]`) // un subtest en paralelo
-	cuentaJS  = regexp.MustCompile(`(\d+) (passed|failed|skipped|todo|pending)`)
+	jsFile    = regexp.MustCompile(`^FAIL\s+(?:\S+\s+)?(\S+\.[cm]?[jt]sx?)`)
+	jsPlace   = regexp.MustCompile(`^\s+at .*?\(?([^\s()]+):(\d+):\d+\)?$`)
+	djCount   = regexp.MustCompile(`^Ran (\d+) tests? in `)
+	djEnd     = regexp.MustCompile(`^(?:OK|FAILED|NO TESTS RAN)(?: \((.*)\))?$`)
+	djSum     = regexp.MustCompile(`([a-z ]+)=(\d+)`)
+	djFailure = regexp.MustCompile(`^(?:FAIL|ERROR|UNEXPECTED SUCCESS): (\S+) \(([^\s()]+)\)(.*)$`)
+	djPlace   = regexp.MustCompile(`^  File "([^"]+)", line (\d+)`)
+	djObject  = regexp.MustCompile(` \[<object object at 0x[0-9a-f]+>\]`) // un subtest en paralelo
+	countOfJS = regexp.MustCompile(`(\d+) (passed|failed|skipped|todo|pending)`)
 )
 
 func pytest(l []string) *Digest {
 	r := &Digest{Runner: "pytest"}
 	end := -1
 	for i := len(l) - 1; i >= 0; i-- {
-		if m := pyFinal.FindStringSubmatch(l[i]); m != nil {
+		if m := pyEnd.FindStringSubmatch(l[i]); m != nil {
 			end = i
-			for _, c := range pyCuenta.FindAllStringSubmatch(m[1], -1) {
+			for _, c := range pyCount.FindAllStringSubmatch(m[1], -1) {
 				n, _ := strconv.Atoi(c[1])
 				switch c[2] {
 				case "passed", "xpassed":
@@ -97,28 +97,28 @@ func pytest(l []string) *Digest {
 		return nil
 	}
 	// Línea de cada fallo: la última mención a su fichero dentro de su bloque.
-	lugares := map[string][][2]string{}
-	cab := ""
+	places := map[string][][2]string{}
+	head := ""
 	for _, x := range l[:end] {
-		if m := pyCabeza.FindStringSubmatch(x); m != nil {
-			cab = m[1]
+		if m := pyHead.FindStringSubmatch(x); m != nil {
+			head = m[1]
 		} else if strings.HasPrefix(x, "=====") {
-			cab = ""
-		} else if m := pyLugar.FindStringSubmatch(x); m != nil && cab != "" {
-			lugares[cab] = append(lugares[cab], [2]string{m[1], m[2]})
+			head = ""
+		} else if m := pyPlace.FindStringSubmatch(x); m != nil && head != "" {
+			places[head] = append(places[head], [2]string{m[1], m[2]})
 		}
 	}
 	for _, x := range l[:end] {
-		m := pyFallo.FindStringSubmatch(x)
+		m := pyFailure.FindStringSubmatch(x)
 		if m == nil {
 			continue
 		}
 		f := Failure{File: m[1], Test: m[2], Msg: m[3]}
-		nombre := strings.ReplaceAll(m[2], "::", ".")
-		if nombre == "" {
-			nombre = m[1]
+		name := strings.ReplaceAll(m[2], "::", ".")
+		if name == "" {
+			name = m[1]
 		}
-		for _, d := range lugares[nombre] {
+		for _, d := range places[name] {
 			if d[0] == m[1] || strings.HasSuffix(m[1], d[0]) {
 				f.Line, _ = strconv.Atoi(d[1])
 			}
@@ -131,18 +131,18 @@ func pytest(l []string) *Digest {
 // django lee el resumen de `manage.py test`, que es el de unittest.
 func django(l []string) *Digest {
 	r := &Digest{Runner: "django"}
-	end, estado := -1, []string(nil)
+	end, state := -1, []string(nil)
 	for i := len(l) - 1; i >= 0 && end < 0; i-- {
-		if djCuenta.MatchString(l[i]) {
+		if djCount.MatchString(l[i]) {
 			end = i
-		} else if m := djFinal.FindStringSubmatch(l[i]); m != nil {
-			estado = m
+		} else if m := djEnd.FindStringSubmatch(l[i]); m != nil {
+			state = m
 		}
 	}
-	if end < 0 || estado == nil { // lo cortaron antes de acabar
+	if end < 0 || state == nil { // lo cortaron antes de acabar
 		return nil
 	}
-	for _, c := range djSuma.FindAllStringSubmatch(estado[1], -1) {
+	for _, c := range djSum.FindAllStringSubmatch(state[1], -1) {
 		n, _ := strconv.Atoi(c[2])
 		switch strings.TrimSpace(c[1]) {
 		case "failures", "errors", "unexpected successes":
@@ -151,56 +151,56 @@ func django(l []string) *Digest {
 			r.Skipped += n
 		}
 	}
-	malos := map[string]bool{} // un test puede fallar varias veces, una por subtest
+	badOnes := map[string]bool{} // un test puede fallar varias veces, una por subtest
 	for i := 1; i < end; i++ {
-		m := djFallo.FindStringSubmatch(l[i])
+		m := djFailure.FindStringSubmatch(l[i])
 		if m == nil || !strings.HasPrefix(l[i-1], "=====") && !strings.HasPrefix(l[i-1], "UNEXPECTED SUCCESS: ") {
 			continue
 		}
-		f := falloDjango(m)
+		f := djangoFailure(m)
 		if !strings.HasPrefix(m[1], "setUp") && !strings.HasPrefix(m[1], "tearDown") { // estos no cuentan como test
-			malos[m[1]+m[2]] = true
+			badOnes[m[1]+m[2]] = true
 		}
-		traza := false
+		trace := false
 		for _, x := range l[i+1 : end] {
 			if strings.HasPrefix(x, "=====") {
 				break
 			}
-			if p := djLugar.FindStringSubmatch(x); p != nil {
-				traza, f.Msg = true, "" // vale el de la última excepción de la cadena
+			if p := djPlace.FindStringSubmatch(x); p != nil {
+				trace, f.Msg = true, "" // vale el de la última excepción de la cadena
 				if strings.HasSuffix("/"+p[1], "/"+f.File) {
 					f.Line, _ = strconv.Atoi(p[2])
 				}
-			} else if traza && f.Msg == "" && x != "" && x[0] != ' ' {
+			} else if trace && f.Msg == "" && x != "" && x[0] != ' ' {
 				f.Msg = x
 			}
 		}
 		r.Failures = append(r.Failures, f)
 	}
-	n, _ := strconv.Atoi(djCuenta.FindStringSubmatch(l[end])[1])
-	mal := len(malos)
+	n, _ := strconv.Atoi(djCount.FindStringSubmatch(l[end])[1])
+	bad := len(badOnes)
 	if len(r.Failures) == 0 {
-		mal = r.Failed
+		bad = r.Failed
 	}
-	r.OK = max(0, n-r.Skipped-mal)
+	r.OK = max(0, n-r.Skipped-bad)
 	return r
 }
 
 // falloDjango saca el fichero y el nombre de «test_x (app.tests.test_a.Clase.test_x)». Antes
 // de Python 3.11 el nombre no se repetía: así sale igual en dos equipos con otra versión.
-func falloDjango(m []string) Failure {
-	nombre, ruta := m[1], strings.TrimSuffix(m[2], "."+m[1])
-	if strings.HasPrefix(ruta, "unittest.loader._FailedTest") { // no se pudo cargar
-		return Failure{File: strings.ReplaceAll(nombre, ".", "/") + ".py"}
+func djangoFailure(m []string) Failure {
+	name, path := m[1], strings.TrimSuffix(m[2], "."+m[1])
+	if strings.HasPrefix(path, "unittest.loader._FailedTest") { // no se pudo cargar
+		return Failure{File: strings.ReplaceAll(name, ".", "/") + ".py"}
 	}
-	if i := strings.LastIndex(ruta, "."); i >= 0 && !strings.HasSuffix(nombre, "Module") {
-		nombre, ruta = ruta[i+1:]+"."+nombre, ruta[:i]
+	if i := strings.LastIndex(path, "."); i >= 0 && !strings.HasSuffix(name, "Module") {
+		name, path = path[i+1:]+"."+name, path[:i]
 	}
-	return Failure{File: strings.ReplaceAll(ruta, ".", "/") + ".py", Test: nombre + djObjeto.ReplaceAllString(m[3], "")}
+	return Failure{File: strings.ReplaceAll(path, ".", "/") + ".py", Test: name + djObject.ReplaceAllString(m[3], "")}
 }
 
-func (r *Digest) contarJS(s string) {
-	for _, c := range cuentaJS.FindAllStringSubmatch(s, -1) {
+func (r *Digest) countJS(s string) {
+	for _, c := range countOfJS.FindAllStringSubmatch(s, -1) {
 		n, _ := strconv.Atoi(c[1])
 		switch c[2] {
 		case "passed":
@@ -215,29 +215,29 @@ func (r *Digest) contarJS(s string) {
 
 func vitest(l []string) *Digest {
 	r := &Digest{Runner: "vitest"}
-	visto := false
+	seenOne := false
 	for _, x := range l {
 		if m := vtTests.FindStringSubmatch(x); m != nil {
 			*r = Digest{Runner: "vitest"}
-			r.contarJS(m[1])
-			visto = true
+			r.countJS(m[1])
+			seenOne = true
 		} else if strings.HasPrefix(x, "No test files found") {
-			visto = true
+			seenOne = true
 		}
 	}
-	if !visto {
+	if !seenOne {
 		return nil
 	}
-	vistos := map[string]bool{}
+	seenList := map[string]bool{}
 	for i, x := range l {
-		m := vtFallo.FindStringSubmatch(x)
-		if m == nil || vistos[m[1]+m[2]] {
+		m := vtFailure.FindStringSubmatch(x)
+		if m == nil || seenList[m[1]+m[2]] {
 			continue
 		}
-		vistos[m[1]+m[2]] = true
+		seenList[m[1]+m[2]] = true
 		f := Failure{File: m[1], Test: m[2]}
 		for _, y := range l[i+1:] {
-			if vtFallo.MatchString(y) || strings.HasPrefix(strings.TrimSpace(y), "⎯⎯⎯") {
+			if vtFailure.MatchString(y) || strings.HasPrefix(strings.TrimSpace(y), "⎯⎯⎯") {
 				if f.Msg != "" {
 					break
 				}
@@ -246,7 +246,7 @@ func vitest(l []string) *Digest {
 			if f.Msg == "" {
 				f.Msg = strings.TrimSpace(y)
 			}
-			if p := vtLugar.FindStringSubmatch(y); p != nil && strings.HasSuffix(p[1], f.File) {
+			if p := vtPlace.FindStringSubmatch(y); p != nil && strings.HasSuffix(p[1], f.File) {
 				f.Line, _ = strconv.Atoi(p[2])
 				break
 			}
@@ -258,40 +258,40 @@ func vitest(l []string) *Digest {
 
 func jest(l []string) *Digest {
 	r := &Digest{Runner: "jest"}
-	visto := false
+	seenOne := false
 	for _, x := range l {
 		if m := jsTests.FindStringSubmatch(x); m != nil {
 			*r = Digest{Runner: "jest"}
-			r.contarJS(m[1])
-			visto = true
+			r.countJS(m[1])
+			seenOne = true
 		} else if strings.HasPrefix(x, "No tests found, exiting") {
-			visto = true
+			seenOne = true
 		}
 	}
-	if !visto {
+	if !seenOne {
 		return nil
 	}
-	fichero := ""
-	vistos := map[string]bool{}
+	file := ""
+	seenList := map[string]bool{}
 	for i, x := range l {
-		if m := jsFichero.FindStringSubmatch(x); m != nil {
-			fichero = strings.TrimPrefix(m[1], "./")
+		if m := jsFile.FindStringSubmatch(x); m != nil {
+			file = strings.TrimPrefix(m[1], "./")
 			continue
 		}
 		n, ok := strings.CutPrefix(x, "  ● ")
-		if !ok || fichero == "" || strings.HasPrefix(n, "Console") || vistos[fichero+n] {
+		if !ok || file == "" || strings.HasPrefix(n, "Console") || seenList[file+n] {
 			continue
 		}
-		vistos[fichero+n] = true
-		f := Failure{File: fichero, Test: n}
+		seenList[file+n] = true
+		f := Failure{File: file, Test: n}
 		for _, y := range l[i+1:] {
-			if strings.HasPrefix(y, "  ● ") || jsFichero.MatchString(y) || strings.HasPrefix(y, "Test Suites:") {
+			if strings.HasPrefix(y, "  ● ") || jsFile.MatchString(y) || strings.HasPrefix(y, "Test Suites:") {
 				break
 			}
 			if f.Msg == "" {
 				f.Msg = strings.TrimSpace(y)
 			}
-			if p := jsLugar.FindStringSubmatch(y); p != nil && strings.HasSuffix(p[1], fichero) {
+			if p := jsPlace.FindStringSubmatch(y); p != nil && strings.HasSuffix(p[1], file) {
 				f.Line, _ = strconv.Atoi(p[2])
 				break
 			}

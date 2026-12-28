@@ -1,4 +1,4 @@
-package historial
+package history
 
 import (
 	"database/sql"
@@ -10,7 +10,7 @@ import (
 	"trun/internal/resultado"
 )
 
-func abrir(t *testing.T) *DB {
+func open(t *testing.T) *DB {
 	t.Helper()
 	d, err := Open()
 	if err != nil {
@@ -23,15 +23,15 @@ func abrir(t *testing.T) *DB {
 // CA-21: la mediana de las últimas cinco veces, sin la copia ni la instalación.
 func TestHabitual(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	d := abrir(t)
-	pon := func(dura time.Duration, sync int64, estado string) {
+	d := open(t)
+	add := func(lasts time.Duration, sync int64, state string) {
 		t.Helper()
 		x := &Job{Project: "acme/api", Fingerprint: "h", QueuedAt: time.Now()}
 		if err := d.Create(x); err != nil {
 			t.Fatal(err)
 		}
-		x.State, x.StartedAt, x.SyncMS = estado, time.UnixMilli(1_700_000_000_000), sync
-		x.End = x.StartedAt.Add(dura + time.Duration(sync)*time.Millisecond)
+		x.State, x.StartedAt, x.SyncMS = state, time.UnixMilli(1_700_000_000_000), sync
+		x.End = x.StartedAt.Add(lasts + time.Duration(sync)*time.Millisecond)
 		x.Journey = []Stage{{Phase: "copia", Peer: "nuc", MS: sync}}
 		if err := d.Save(x); err != nil {
 			t.Fatal(err)
@@ -41,9 +41,9 @@ func TestHabitual(t *testing.T) {
 		t.Error("sin historial no se sabe")
 	}
 	for _, s := range []time.Duration{100, 100, 100, 5, 6, 90, 4, 5} { // cuentan 5, 6, 90, 4 y 5
-		pon(s*time.Second, 7000, "ok")
+		add(s*time.Second, 7000, "ok")
 	}
-	pon(time.Hour, 0, "cancelado")
+	add(time.Hour, 0, "cancelado")
 	if h, ok := d.Usual("acme/api", "h"); !ok || h != 5*time.Second {
 		t.Errorf("%s %v", h, ok)
 	}
@@ -63,13 +63,13 @@ func TestHistorialAnterior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.Exec(esquema + `INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, cmd_original, nucleos_pedidos, estado, t_encolado, t_inicio, t_fin, exit_code)
+	if _, err := v.Exec(schema + `INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, cmd_original, nucleos_pedidos, estado, t_encolado, t_inicio, t_fin, exit_code)
 		VALUES ('terminal','api','principal','/x','test','pytest',2,'ok',1,2,3,0)`); err != nil {
 		t.Fatal(err)
 	}
 	v.Close()
 	for range 2 { // también la segunda vez que se abre
-		d := abrir(t)
+		d := open(t)
 		if r, err := d.Recent(5); err != nil || len(r) != 1 || r[0].Repo != "api" || r[0].Network != "" {
 			t.Fatalf("%+v %v", r, err)
 		}
@@ -83,27 +83,27 @@ func TestHistorialAnterior(t *testing.T) {
 // pone al día por turnos y es de su clave, no de su nombre.
 func TestVariosEquipos(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	d := abrir(t)
+	d := open(t)
 	now := time.Now().Truncate(time.Millisecond)
-	pon := func(estado, key string, hace time.Duration) *Job {
-		x := &Job{Project: "acme/api", Repo: "api", Runner: "pytest", CmdOriginal: "pytest", QueuedAt: now.Add(-hace - 3*time.Second),
+	add := func(state, key string, ago time.Duration) *Job {
+		x := &Job{Project: "acme/api", Repo: "api", Runner: "pytest", CmdOriginal: "pytest", QueuedAt: now.Add(-ago - 3*time.Second),
 			Relaunch: &Relaunch{Args: []string{"pytest"}, Cwd: "/x"}, Needs: []string{"python"}}
 		if err := d.Create(x); err != nil {
 			t.Fatal(err)
 		}
-		x.State, x.Key, x.Machine, x.CoresGranted, x.Log = estado, key, "nombre de entonces", 2, "/x.log"
-		x.StartedAt, x.End = now.Add(-hace), now.Add(-hace+time.Second)
-		x.Tests = &resultado.Digest{Runner: "pytest", OK: 3, Failed: 1, Failures: []resultado.Failure{{Test: "t", Msg: "lo que imprime"}}}
+		x.State, x.Key, x.Machine, x.CoresGranted, x.Log = state, key, "nombre de entonces", 2, "/x.log"
+		x.StartedAt, x.End = now.Add(-ago), now.Add(-ago+time.Second)
+		x.Tests = &outcome.Digest{Runner: "pytest", OK: 3, Failed: 1, Failures: []outcome.Failure{{Test: "t", Msg: "lo que imprime"}}}
 		if err := d.Save(x); err != nil {
 			t.Fatal(err)
 		}
 		return x
 	}
-	a, b := pon("ok", "yo", 3*time.Minute), pon("fallido", "otro", time.Minute)
-	sin := &Job{QueuedAt: now, State: "cancelado"} // no llegó a empezar
-	_ = d.Create(sin)
-	sin.End = now
-	_ = d.Save(sin)
+	a, b := add("ok", "yo", 3*time.Minute), add("fallido", "otro", time.Minute)
+	without := &Job{QueuedAt: now, State: "cancelado"} // no llegó a empezar
+	_ = d.Create(without)
+	without.End = now
+	_ = d.Save(without)
 	if b.Turn <= a.Turn {
 		t.Errorf("turnos %d y %d", a.Turn, b.Turn)
 	}

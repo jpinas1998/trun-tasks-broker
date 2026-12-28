@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"bufio"
@@ -17,12 +17,12 @@ import (
 	"trun/internal/daemon"
 )
 
-const paciencia = 3 * time.Second // RF-11
+const patience = 3 * time.Second // RF-11
 
 type Connection struct {
 	net.Conn
-	s        *bufio.Scanner
-	apuntado chan bool // trund ha guardado el final del trabajo; falso si se fue antes
+	s     *bufio.Scanner
+	noted chan bool // trund ha guardado el final del trabajo; falso si se fue antes
 }
 
 func (c *Connection) Send(m daemon.Msg) error {
@@ -37,7 +37,7 @@ func (c *Connection) Send(m daemon.Msg) error {
 func (c *Connection) Receive() (daemon.Msg, error) {
 	var m daemon.Msg
 	if !c.s.Scan() {
-		c.diApuntado(false)
+		c.sayNoted(false)
 		if err := c.s.Err(); err != nil {
 			return m, err
 		}
@@ -45,14 +45,14 @@ func (c *Connection) Receive() (daemon.Msg, error) {
 	}
 	err := json.Unmarshal(c.s.Bytes(), &m)
 	if m.T == "noted" {
-		c.diApuntado(m.Error == "")
+		c.sayNoted(m.Error == "")
 	}
 	return m, err
 }
 
-func (c *Connection) diApuntado(si bool) {
+func (c *Connection) sayNoted(si bool) {
 	select {
-	case c.apuntado <- si:
+	case c.noted <- si:
 	default:
 	}
 }
@@ -65,15 +65,15 @@ func (c *Connection) Terminate(end daemon.Msg) bool {
 		return false
 	}
 	select {
-	case si := <-c.apuntado:
+	case si := <-c.noted:
 		return si
 	case <-time.After(time.Second):
 		return true // va despacio, pero está
 	}
 }
 
-func marcar() (*Connection, error) {
-	n, err := net.DialTimeout("unix", daemon.Socket(), paciencia)
+func dial() (*Connection, error) {
+	n, err := net.DialTimeout("unix", daemon.Socket(), patience)
 	if err != nil {
 		return nil, err
 	}
@@ -84,12 +84,12 @@ func marcar() (*Connection, error) {
 
 // preguntar envía el primer mensaje y exige respuesta en 3 s: un daemon colgado
 // acepta conexiones pero no contesta.
-func preguntar(m daemon.Msg) (*Connection, daemon.Msg, error) {
-	c, err := marcar()
+func query(m daemon.Msg) (*Connection, daemon.Msg, error) {
+	c, err := dial()
 	if err != nil {
 		return nil, m, err
 	}
-	_ = c.SetDeadline(time.Now().Add(paciencia))
+	_ = c.SetDeadline(time.Now().Add(patience))
 	if err = c.Send(m); err == nil {
 		var r daemon.Msg
 		if r, err = c.Receive(); err == nil {
@@ -103,21 +103,21 @@ func preguntar(m daemon.Msg) (*Connection, daemon.Msg, error) {
 
 // Pedir habla con trund y lo arranca si hace falta (RF-11).
 func AskFor(m daemon.Msg) (*Connection, daemon.Msg, error) {
-	c, r, err := preguntar(m)
+	c, r, err := query(m)
 	if err == nil {
 		return c, r, nil
 	}
-	if e := arrancar(); e != nil {
+	if e := start(); e != nil {
 		return nil, r, e
 	}
-	limite := time.Now().Add(paciencia)
-	for time.Now().Before(limite) {
+	limit := time.Now().Add(patience)
+	for time.Now().Before(limit) {
 		time.Sleep(20 * time.Millisecond)
-		if c, r, err = preguntar(m); err == nil {
+		if c, r, err = query(m); err == nil {
 			return c, r, nil
 		}
-		var red net.Error
-		if errors.As(err, &red) && red.Timeout() {
+		var network net.Error
+		if errors.As(err, &network) && network.Timeout() {
 			break
 		}
 	}
@@ -138,7 +138,7 @@ func Ask(m daemon.Msg) (daemon.Msg, error) {
 }
 
 // deTrund son las variables con las que arranca trund.
-var deTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_RED_PRUEBA", "TRUN_SIN_SERVICIO"}
+var forTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_RED_PRUEBA", "TRUN_SIN_SERVICIO"}
 
 const Service = "com.trun.trund"
 
@@ -150,7 +150,7 @@ func ServicePath() string {
 	return filepath.Join(h, ".config", "systemd", "user", "trund.service")
 }
 
-func arrancar() error {
+func start() error {
 	if os.Getenv("TRUN_HOME") == "" {
 		if _, err := os.Stat(ServicePath()); err == nil {
 			c := exec.Command("systemctl", "--user", "start", "trund")
@@ -172,7 +172,7 @@ func arrancar() error {
 	c := exec.Command(exe, "daemon")
 	c.Dir = "/"
 	// El daemon no necesita el entorno del agente, que puede llevar secretos.
-	for _, k := range deTrund {
+	for _, k := range forTrund {
 		if v, ok := os.LookupEnv(k); ok {
 			c.Env = append(c.Env, k+"="+v)
 		}

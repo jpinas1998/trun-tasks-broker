@@ -1,4 +1,4 @@
-package instalar
+package install
 
 import (
 	"context"
@@ -23,86 +23,89 @@ import (
 
 // Doctor revisa la instalación. Devuelve 1 solo si algo impide ejecutar.
 func Doctor([]string, bool) int {
-	grave := false
-	bien := func(what, f string, a ...any) { fmt.Printf("✔ %-14s %s\n", what, fmt.Sprintf(f, a...)) }
+	serious := false
+	fine := func(what, f string, a ...any) { fmt.Printf("✔ %-14s %s\n", what, fmt.Sprintf(f, a...)) }
 	notice := func(what, f string, a ...any) { fmt.Printf("⚠ %-14s %s\n", what, fmt.Sprintf(f, a...)) }
-	mal := func(what, f string, a ...any) { grave = true; fmt.Printf("✖ %-14s %s\n", what, fmt.Sprintf(f, a...)) }
+	bad := func(what, f string, a ...any) {
+		serious = true
+		fmt.Printf("✖ %-14s %s\n", what, fmt.Sprintf(f, a...))
+	}
 
 	g, err := config.Load()
-	bien("Plataforma", "%s %s · %s", runtime.GOOS, runtime.GOARCH, cores())
+	fine("Plataforma", "%s %s · %s", runtime.GOOS, runtime.GOARCH, cores())
 	if err != nil {
 		notice("Configuración", "%v (siguen los ajustes que había)", err)
 	} else {
-		bien("Configuración", "%d de %d núcleos para trun · frena al %.0f %% y sigue por debajo del %.0f %%",
+		fine("Configuración", "%d de %d núcleos para trun · frena al %.0f %% y sigue por debajo del %.0f %%",
 			g.CoresBudget(config.Logical()), config.Logical(), g.Admission.CPUHigh, g.Admission.CPULow)
 	}
-	lim := sistema.Limiting(g.SO, 100, 2, 0)
-	if runtime.GOOS == "linux" && g.SO.LinuxPolicy == "auto" && !sistema.HasSystemd() {
+	lim := system.Limiting(g.SO, 100, 2, 0)
+	if runtime.GOOS == "linux" && g.SO.LinuxPolicy == "auto" && !system.HasSystemd() {
 		notice("Límite del SO", "no hay systemd de usuario: se usa %s", lim.TextLine)
 	} else if len(lim.Prefix) > 0 {
 		if _, err := exec.LookPath(lim.Prefix[0]); err != nil {
-			mal("Límite del SO", "falta %s", lim.Prefix[0])
+			bad("Límite del SO", "falta %s", lim.Prefix[0])
 		} else {
-			bien("Límite del SO", "%s con la CPU alta", lim.TextLine)
+			fine("Límite del SO", "%s con la CPU alta", lim.TextLine)
 		}
 	} else {
 		notice("Límite del SO", "desactivado")
 	}
-	var estado *daemon.State
-	if r, err := cliente.Ask(daemon.Msg{T: "status"}); err != nil {
+	var state *daemon.State
+	if r, err := client.Ask(daemon.Msg{T: "status"}); err != nil {
 		notice("Servicio", "trund no responde (%v): los trabajos se ejecutan sin cola", err)
 	} else {
-		bien("Servicio", "trund %s, PID %d", version.Cuts(r.All.Version), r.All.PID)
+		fine("Servicio", "trund %s, PID %d", version.Cuts(r.All.Version), r.All.PID)
 		if r.All.Version != version.Full() {
 			notice("Servicio", "es de otra versión que este programa: ejecuta `trun setup`")
 		}
-		estado = r.All
+		state = r.All
 	}
 	if p, err := exec.LookPath("git"); err != nil {
 		notice("git", "no está: hace falta para ejecutar en otros equipos")
 	} else {
-		bien("git", "%s", p)
+		fine("git", "%s", p)
 	}
-	bien("Capacidades", "%s", strings.Join(sistema.Capabilities(os.Getenv("PATH")), ", "))
+	fine("Capacidades", "%s", strings.Join(system.Capabilities(os.Getenv("PATH")), ", "))
 	exe, _ := os.Executable()
-	if env, err := entorno.Read1(context.Background(), exe); err != nil {
+	if env, err := environ.Load(context.Background(), exe); err != nil {
 		notice("Entorno", "%v. Los trabajos de otros equipos no encontrarán aquí tus herramientas", err)
 	} else {
-		var faltan []string // lo que tú ves en este terminal y un trabajo de otro equipo no vería
-		present := sistema.PresentOnes(proceso.ValueOf(env, "PATH"))
-		for _, c := range sistema.PresentOnes(os.Getenv("PATH")) {
+		var stillMissing []string // lo que tú ves en este terminal y un trabajo de otro equipo no vería
+		present := system.PresentOnes(process.ValueOf(env, "PATH"))
+		for _, c := range system.PresentOnes(os.Getenv("PATH")) {
 			if !slices.Contains(present, c) {
-				faltan = append(faltan, c)
+				stillMissing = append(stillMissing, c)
 			}
 		}
-		if len(faltan) > 0 {
-			notice("Entorno", "un trabajo de otro equipo no encontraría %s: ponlo en el arranque de tu shell", strings.Join(faltan, ", "))
+		if len(stillMissing) > 0 {
+			notice("Entorno", "un trabajo de otro equipo no encontraría %s: ponlo en el arranque de tu shell", strings.Join(stillMissing, ", "))
 		} else {
-			bien("Entorno", "los trabajos de otros equipos encuentran lo mismo que tu terminal")
+			fine("Entorno", "los trabajos de otros equipos encuentran lo mismo que tu terminal")
 		}
 	}
-	for _, c := range carpetasClaude(os.Environ(), true) {
-		if h := hookPuesto(c); h != "" {
-			bien("Hook", "%s, en %s", h, c)
+	for _, c := range claudeFolders(os.Environ(), true) {
+		if h := hookInPlace(c); h != "" {
+			fine("Hook", "%s, en %s", h, c)
 		} else {
-			notice("Hook", "no está en %s: ejecuta `trun setup`", filepath.Join(c, ajustes))
+			notice("Hook", "no está en %s: ejecuta `trun setup`", filepath.Join(c, settings))
 		}
 	}
-	c := red.MyAccount(context.Background())
+	c := network.MyAccount(context.Background())
 	switch c.Missing {
 	case "":
-		bien("Tailscale", "este equipo es %s; ves %s más de tu cuenta", c.Yo.Name, texto.Plural(len(c.Peers), "equipo", "equipos"))
-	case red.NeedsInstall:
+		fine("Tailscale", "este equipo es %s; ves %s más de tu cuenta", c.Yo.Name, text.Plural(len(c.Peers), "equipo", "equipos"))
+	case network.NeedsInstall:
 		notice("Tailscale", "no está: hace falta para vincular otros equipos")
-	case red.NeedsLogin:
+	case network.NeedsLogin:
 		notice("Tailscale", "no tiene la sesión iniciada: hace falta para vincular otros equipos")
-	case red.NeedsApproval:
+	case network.NeedsApproval:
 		notice("Tailscale", "%s", c.Missing)
 	default:
 		notice("Tailscale", "no está en marcha: hace falta para vincular otros equipos")
 	}
-	if estado != nil {
-		equipos(estado, g.Network.Port, c.Missing == "", bien, notice)
+	if state != nil {
+		peers(state, g.Network.Port, c.Missing == "", fine, notice)
 	}
 	if _, err := os.Stat(config.Path("grupo.roto.json")); err == nil {
 		notice("Equipos", "la lista de tus equipos se estropeó y este empezó solo: vuelve a vincularlo con `trun link` y borra %s", config.Path("grupo.roto.json"))
@@ -110,14 +113,14 @@ func Doctor([]string, bool) int {
 	if o := LingerCommand(); o != "" {
 		notice("Sin sesión", "trun se para al cerrar la sesión. Para que siga: %s", o)
 	}
-	if grave {
+	if serious {
 		return 1
 	}
 	return 0
 }
 
 func cores() string {
-	p, e := sistema.CoresPE()
+	p, e := system.CoresPE()
 	if p == 0 {
 		return fmt.Sprintf("%d núcleos", config.Logical())
 	}
@@ -125,15 +128,15 @@ func cores() string {
 }
 
 // equipos dice cómo está el puerto y la conexión con cada uno.
-func equipos(e *daemon.State, puerto int, hayRed bool, bien, notice func(string, string, ...any)) {
-	vinculados := len(e.Machines) > 1
+func peers(e *daemon.State, port int, hasNetwork bool, fine, notice func(string, string, ...any)) {
+	linked := len(e.Machines) > 1
 	switch {
 	case e.Port != "":
 		notice("Puerto", "%s: los demás equipos no pueden conectar con este, aunque aquí todo sigue funcionando. Ciérralo, o pon otro en [red] puerto en todos tus equipos", e.Port)
-	case vinculados:
-		bien("Puerto", "%d, abierto en todas las redes, solo para tus equipos", puerto)
-	case hayRed:
-		bien("Puerto", "%d, abierto solo en Tailscale hasta que vincules un equipo", puerto)
+	case linked:
+		fine("Puerto", "%d, abierto en todas las redes, solo para tus equipos", port)
+	case hasNetwork:
+		fine("Puerto", "%d, abierto solo en Tailscale hasta que vincules un equipo", port)
 	}
 	for _, m := range e.Machines {
 		if m.Yo {
@@ -141,24 +144,24 @@ func equipos(e *daemon.State, puerto int, hayRed bool, bien, notice func(string,
 		}
 		switch m.State {
 		case daemon.Down:
-			notice(m.Name, "PEER_UNREACHABLE: no contesta por la wifi ni por Tailscale. Mira si está encendido y si su cortafuegos deja pasar el puerto %d", puerto)
+			notice(m.Name, "PEER_UNREACHABLE: no contesta por la wifi ni por Tailscale. Mira si está encendido y si su cortafuegos deja pasar el puerto %d", port)
 			continue
 		case daemon.OtherVersion:
 			notice(m.Name, "VERSION_MISMATCH: lleva un trun más %s que este; repite `trun link` para actualizar el más viejo", map[bool]string{true: "viejo", false: "nuevo"}[version.Compare(m.Version, e.Version) < 0])
 			continue
 		}
-		detalle := fmt.Sprintf("%s, %d ms", m.Network, max(1, int(m.MS+0.5)))
-		if m.Network == red.Tailscale {
+		detail := fmt.Sprintf("%s, %d ms", m.Network, max(1, int(m.MS+0.5)))
+		if m.Network == network.Tailscale {
 			if m.Direct {
-				detalle += ", directo"
+				detail += ", directo"
 			} else if m.Repeater != "" {
-				detalle += ", por internet (" + m.Repeater + ")"
+				detail += ", por internet (" + m.Repeater + ")"
 			}
 		}
 		if m.Notice != "" {
-			notice(m.Name, "%s. %s", detalle, m.Notice)
+			notice(m.Name, "%s. %s", detail, m.Notice)
 		} else {
-			bien(m.Name, "%s", detalle)
+			fine(m.Name, "%s", detail)
 		}
 	}
 }

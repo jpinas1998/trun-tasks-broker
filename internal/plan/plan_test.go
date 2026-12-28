@@ -258,12 +258,12 @@ func TestToolsAndMarks(t *testing.T) {
 	if m := va(t, p, w); m != "pc" {
 		t.Errorf("no respeta la marca: %s", m)
 	}
-	for what, cambia := range map[string]func(*Job){"otro runner": func(w *Job) { w.Runner = "tsc" }, "otro lockfile": func(w *Job) { w.Lock = "M" },
+	for what, changes := range map[string]func(*Job){"otro runner": func(w *Job) { w.Runner = "tsc" }, "otro lockfile": func(w *Job) { w.Lock = "M" },
 		"otro .trun.toml": func(w *Job) { w.Toml = "U" }} {
 		p.Remove(Key{"", 4})
 		w := web(4)
 		w.Folder = what
-		cambia(w)
+		changes(w)
 		if m := va(t, p, w); m != "nuc" {
 			t.Errorf("%s: la marca seguía valiendo (%s)", what, m)
 		}
@@ -600,7 +600,7 @@ func TestInvariants(t *testing.T) {
 // Quien lanza sabe por qué no fue al primero de su orden.
 func TestWhyNotTheFirst(t *testing.T) {
 	for what, c := range map[string]struct {
-		pon    func(p *Plan, n *Machine, x *Job)
+		add    func(p *Plan, n *Machine, x *Job)
 		before string
 	}{
 		"va al primero": {func(*Plan, *Machine, *Job) {}, ""},
@@ -618,7 +618,7 @@ func TestWhyNotTheFirst(t *testing.T) {
 		pc.Capabilities = map[string]string{"uv": "", "node": ""}
 		m.Capabilities = pc.Capabilities
 		x := tr(1, "a", 1)
-		c.pon(p, n, x)
+		c.add(p, n, x)
 		if va(t, p, x); x.Before != c.before {
 			t.Errorf("%s: %q y no %q", what, x.Before, c.before)
 		}

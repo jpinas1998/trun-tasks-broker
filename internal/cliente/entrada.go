@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"io"
@@ -10,7 +10,7 @@ import (
 
 // entrada dice qué hay en la entrada estándar: si ya trae datos, o si es una tubería que
 // todavía no ha mandado nada ni se ha cerrado (R-8).
-func entrada() (datos, callada bool) {
+func input() (data, quiet bool) {
 	st, err := os.Stdin.Stat()
 	switch {
 	case err != nil, st.Mode()&os.ModeCharDevice != 0:
@@ -20,10 +20,10 @@ func entrada() (datos, callada bool) {
 		return err == nil && st.Size() > n, false
 	}
 	// Lo que hay a la izquierda de la tubería puede tardar un instante en escribir.
-	return hayDatos(50 * time.Millisecond)
+	return hasData(50 * time.Millisecond)
 }
 
-func hayDatos(waits time.Duration) (datos, callada bool) {
+func hasData(waits time.Duration) (data, quiet bool) {
 	fd := int(os.Stdin.Fd())
 	ps := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	n, err := unix.Poll(ps, int(waits.Milliseconds()))
@@ -39,12 +39,12 @@ func hayDatos(waits time.Duration) (datos, callada bool) {
 
 // vigilarEntrada avisa cuando una tubería callada trae datos, o cuando se cierra sin
 // haberlos traído.
-func vigilarEntrada() <-chan bool {
+func watchInput() <-chan bool {
 	ch := make(chan bool, 1)
 	go func() {
 		for {
-			if datos, callada := hayDatos(time.Second); !callada {
-				ch <- datos
+			if data, quiet := hasData(time.Second); !quiet {
+				ch <- data
 				return
 			}
 		}

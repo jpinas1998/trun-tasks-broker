@@ -1,6 +1,6 @@
 // Package programas guarda en ~/.trun/bin el trun de cada sistema, para instalarlo en
 // otros equipos y ponerlos al día (0002, R-2 y R-13).
-package programas
+package programs
 
 import (
 	"crypto/sha256"
@@ -26,10 +26,10 @@ const Maximum = 200 << 20
 func Is() string { return runtime.GOOS + "-" + runtime.GOARCH }
 
 // Fichero es el nombre del programa de un sistema.
-func File(plataforma string) string { return "trun-" + plataforma }
+func File(platform string) string { return "trun-" + platform }
 
-func ruta(plataforma string) string { return config.Path("bin", File(plataforma)) }
-func rutaVersiones() string         { return config.Path("bin", "versiones.json") }
+func path(platform string) string { return config.Path("bin", File(platform)) }
+func versionsPath() string        { return config.Path("bin", "versiones.json") }
 
 func Sum(b []byte) string {
 	s := sha256.Sum256(b)
@@ -38,23 +38,23 @@ func Sum(b []byte) string {
 
 // versiones dice de qué versión es cada uno: tras actualizar solo este, los demás se
 // quedan viejos y no hay que darlos por buenos.
-func versiones() map[string]string {
+func versions() map[string]string {
 	m := map[string]string{}
-	if b, err := os.ReadFile(rutaVersiones()); err == nil {
+	if b, err := os.ReadFile(versionsPath()); err == nil {
 		_ = json.Unmarshal(b, &m)
 	}
 	return m
 }
 
 // Leer da el programa de un sistema, si está y es de la misma versión que este.
-func Read1(plataforma string) ([]byte, error) {
-	if !slices.Contains(Platforms, plataforma) {
-		return nil, fmt.Errorf("trun todavía no funciona en %s", plataforma)
+func Load(platform string) ([]byte, error) {
+	if !slices.Contains(Platforms, platform) {
+		return nil, fmt.Errorf("trun todavía no funciona en %s", platform)
 	}
-	if versiones()[plataforma] != version.Full() {
-		return nil, fmt.Errorf("este equipo no tiene el programa para %s de su versión: compílalo con `make instalar`", plataforma)
+	if versions()[platform] != version.Full() {
+		return nil, fmt.Errorf("este equipo no tiene el programa para %s de su versión: compílalo con `make instalar`", platform)
 	}
-	return os.ReadFile(ruta(plataforma))
+	return os.ReadFile(path(platform))
 }
 
 // Guardar deja los programas de una versión.
@@ -62,21 +62,21 @@ func Save(ps map[string][]byte, v string) error {
 	if err := os.MkdirAll(config.Path("bin"), 0o700); err != nil {
 		return err
 	}
-	vs := versiones()
+	vs := versions()
 	for p, b := range ps {
-		if err := config.WriteAtomic(ruta(p), b, 0o700); err != nil {
+		if err := config.WriteAtomic(path(p), b, 0o700); err != nil {
 			return err
 		}
 		vs[p] = v
 	}
 	b, _ := json.MarshalIndent(vs, "", " ")
-	return config.WriteAtomic(rutaVersiones(), b, 0o600)
+	return config.WriteAtomic(versionsPath(), b, 0o600)
 }
 
 // GuardarPropio guarda el programa que está en marcha.
 func SaveOwn() error {
-	if versiones()[Is()] == version.Full() {
-		if _, err := os.Stat(ruta(Is())); err == nil {
+	if versions()[Is()] == version.Full() {
+		if _, err := os.Stat(path(Is())); err == nil {
 			return nil
 		}
 	}

@@ -1,6 +1,6 @@
 // Package remoto es la conversación entre quien lanza un trabajo y quien lo ejecuta en
 // otro equipo (0003). Los dos extremos son el comando `trun`: los trund solo transportan.
-package remoto
+package remote
 
 import (
 	"bufio"
@@ -36,8 +36,8 @@ const (
 	TEnd        = 'Z' // ejecutor → quien lanza: Fin
 	TBye        = 'z' // quien lanza: ya lo tengo todo
 
-	trozo    = 64 << 10
-	maxTrama = 32 << 20
+	chunk    = 64 << 10
+	maxFrame = 32 << 20
 	Protocol = 1
 )
 
@@ -48,11 +48,11 @@ type Pipe struct {
 	w  io.Writer
 }
 
-func NewPipe(r io.Reader, w io.Writer) *Pipe { return &Pipe{r: bufio.NewReaderSize(r, trozo), w: w} }
+func NewPipe(r io.Reader, w io.Writer) *Pipe { return &Pipe{r: bufio.NewReaderSize(r, chunk), w: w} }
 
-func (t *Pipe) Send(tipo byte, b []byte) error {
+func (t *Pipe) Send(kind byte, b []byte) error {
 	c := make([]byte, 5, 5+len(b))
-	c[0] = tipo
+	c[0] = kind
 	binary.BigEndian.PutUint32(c[1:], uint32(len(b)))
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -60,21 +60,21 @@ func (t *Pipe) Send(tipo byte, b []byte) error {
 	return err
 }
 
-func (t *Pipe) SendJSON(tipo byte, v any) error {
+func (t *Pipe) SendJSON(kind byte, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return t.Send(tipo, b)
+	return t.Send(kind, b)
 }
 
-func (t *Pipe) Receive() (tipo byte, b []byte, err error) {
+func (t *Pipe) Receive() (kind byte, b []byte, err error) {
 	var c [5]byte
 	if _, err = io.ReadFull(t.r, c[:]); err != nil {
 		return 0, nil, err
 	}
 	n := binary.BigEndian.Uint32(c[1:])
-	if n > maxTrama {
+	if n > maxFrame {
 		return 0, nil, fmt.Errorf("trama de %d bytes", n)
 	}
 	b = make([]byte, n)
@@ -83,15 +83,15 @@ func (t *Pipe) Receive() (tipo byte, b []byte, err error) {
 }
 
 // escritor manda lo que se escribe como tramas de un tipo.
-type escritor struct {
+type writer struct {
 	t    *Pipe
-	tipo byte
+	kind byte
 }
 
-func (e escritor) Write(b []byte) (n int, err error) {
+func (e writer) Write(b []byte) (n int, err error) {
 	for len(b) > 0 {
-		x := b[:min(len(b), trozo)]
-		if err := e.t.Send(e.tipo, x); err != nil {
+		x := b[:min(len(b), chunk)]
+		if err := e.t.Send(e.kind, x); err != nil {
 			return n, err
 		}
 		n += len(x)
@@ -101,34 +101,34 @@ func (e escritor) Write(b []byte) (n int, err error) {
 }
 
 // Escritor manda lo que se escriba en él como tramas de ese tipo.
-func (t *Pipe) Writer(tipo byte) io.Writer { return escritor{t, tipo} }
+func (t *Pipe) Writer(kind byte) io.Writer { return writer{t, kind} }
 
 // Anfitrion es lo que pone el equipo que ejecuta.
 type HostInfo struct {
-	Peer    string        `json:"equipo"` // clave de quien lanza
-	Limit   sistema.Limit `json:"limite"`
-	Threads bool          `json:"hilos"` // una sola hebra en las librerías de cálculo (RF-27)
-	Environ []string      `json:"entorno"`
+	Peer    string       `json:"equipo"` // clave de quien lanza
+	Limit   system.Limit `json:"limite"`
+	Threads bool         `json:"hilos"` // una sola hebra en las librerías de cálculo (RF-27)
+	Environ []string     `json:"entorno"`
 }
 
 // Orden es lo que pide quien lanza.
 type Order struct {
-	ID        int                 `json:"id"`
-	Root      string              `json:"raiz"`  // allí donde se lanza
-	Copy      string              `json:"copia"` // nombre de la carpeta en el destino
-	Cwd       string              `json:"cwd"`   // dentro del proyecto
-	Argv      []string            `json:"argv"`
-	Vars      []string            `json:"vars"`    // escritas delante del comando
-	Environ   []string            `json:"entorno"` // las que sí viajan (R-13)
-	Umask     int                 `json:"umask"`
-	Cores     int                 `json:"nucleos"`
-	Terminal  proceso.Terminal    `json:"terminal"`
-	Quiet     bool                `json:"callada,omitempty"` // la entrada es una tubería que aún no trae nada: que allí también espere
-	Deps      []perfil.Dependency `json:"deps"`
-	ComesBack []string            `json:"vuelve"`            // salidas
-	WholeOnes bool                `json:"enteras,omitempty"` // las genera ese comando: sustituyen a las de aquí
-	Repeats   bool                `json:"repite,omitempty"`  // se puede volver a ejecutar en otro equipo
-	Reports   []string            `json:"informes"`          // ficheros que nombra el comando, con las rutas de aquí
+	ID        int                  `json:"id"`
+	Root      string               `json:"raiz"`  // allí donde se lanza
+	Copy      string               `json:"copia"` // nombre de la carpeta en el destino
+	Cwd       string               `json:"cwd"`   // dentro del proyecto
+	Argv      []string             `json:"argv"`
+	Vars      []string             `json:"vars"`    // escritas delante del comando
+	Environ   []string             `json:"entorno"` // las que sí viajan (R-13)
+	Umask     int                  `json:"umask"`
+	Cores     int                  `json:"nucleos"`
+	Terminal  process.Terminal     `json:"terminal"`
+	Quiet     bool                 `json:"callada,omitempty"` // la entrada es una tubería que aún no trae nada: que allí también espere
+	Deps      []profile.Dependency `json:"deps"`
+	ComesBack []string             `json:"vuelve"`            // salidas
+	WholeOnes bool                 `json:"enteras,omitempty"` // las genera ese comando: sustituyen a las de aquí
+	Repeats   bool                 `json:"repite,omitempty"`  // se puede volver a ejecutar en otro equipo
+	Reports   []string             `json:"informes"`          // ficheros que nombra el comando, con las rutas de aquí
 }
 
 // Copia anuncia qué foto toca poner. Sin Datos, el ejecutor ya la tiene.

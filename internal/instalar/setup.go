@@ -1,6 +1,6 @@
 // Package instalar deja trun listo en una máquina: `trun setup` (RF-60, RF-61,
 // RF-77) y `trun doctor` (RF-79).
-package instalar
+package install
 
 import (
 	"cmp"
@@ -45,16 +45,16 @@ devuelve la misma salida y el mismo exit code.
 `
 
 func Setup(args []string, _ bool) int {
-	conHook, timeouts := true, false
+	withHook, timeouts := true, false
 	for _, a := range args {
 		switch a {
 		case "--no-hook":
-			conHook = false
+			withHook = false
 		case "--timeouts":
 			timeouts = true
 		default:
 			fmt.Fprintf(os.Stderr, "trun: opción desconocida de setup: %s\n", a)
-			return cliente.ExitUsage
+			return client.ExitUsage
 		}
 	}
 	exe, err := os.Executable()
@@ -65,37 +65,37 @@ func Setup(args []string, _ bool) int {
 		fmt.Fprintln(os.Stderr, "trun:", err)
 		return 1
 	}
-	fallos := 0
-	paso := func(what string, f func() (string, error)) {
+	failures := 0
+	step := func(what string, f func() (string, error)) {
 		if d, err := f(); err != nil {
-			fallos++
+			failures++
 			fmt.Printf("✖ %s: %v\n", what, err)
 		} else {
 			fmt.Printf("✔ %s: %s\n", what, d)
 		}
 	}
-	paso("Configuración", crearConfig)
-	paso("Servicio", func() (string, error) { return servicio(exe) })
+	step("Configuración", createConfig)
+	step("Servicio", func() (string, error) { return service(exe) })
 	if runtime.GOOS == "linux" {
-		paso("Sin sesión abierta", seguirSinSesion)
+		step("Sin sesión abierta", followNoSession)
 	}
-	if conHook {
-		for _, c := range carpetasClaude(os.Environ(), true) {
-			paso("Hook de Claude Code", func() (string, error) { return PutHook(filepath.Join(c, ajustes), exe+" hook", timeouts) })
+	if withHook {
+		for _, c := range claudeFolders(os.Environ(), true) {
+			step("Hook de Claude Code", func() (string, error) { return PutHook(filepath.Join(c, settings), exe+" hook", timeouts) })
 		}
 	}
-	paso("Instrucciones para agentes", func() (string, error) {
+	step("Instrucciones para agentes", func() (string, error) {
 		r := config.Path("AGENTS.md")
 		return "cópialas de " + r + " a tu CLAUDE.md y a tu AGENTS.md", os.WriteFile(r, []byte(Instructions), 0o644)
 	})
-	if fallos > 0 {
+	if failures > 0 {
 		return 1
 	}
 	fmt.Println("\nListo. `trun doctor` revisa la instalación y `trun top` enseña lo que se ejecuta.")
 	return 0
 }
 
-func crearConfig() (string, error) {
+func createConfig() (string, error) {
 	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
 		return "", err
 	}
@@ -110,34 +110,34 @@ func crearConfig() (string, error) {
 // SinServicio permite probar setup sin registrar nada en el sistema.
 const NoService = "TRUN_SIN_SERVICIO"
 
-func servicio(exe string) (string, error) {
+func service(exe string) (string, error) {
 	if os.Getenv(NoService) != "" {
 		return "omitido", nil
 	}
-	ruta := cliente.ServicePath()
-	if err := os.MkdirAll(filepath.Dir(ruta), 0o755); err != nil {
+	path := client.ServicePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
 	// Se para el que hubiera para que arranque la versión recién instalada.
-	_, _ = cliente.Ask(daemon.Msg{T: "stop"})
-	contenido, ordenes := unidadSystemd(exe), [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "trund"}}
+	_, _ = client.Ask(daemon.Msg{T: "stop"})
+	content, orders := systemdUnit(exe), [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "trund"}}
 	if runtime.GOOS == "darwin" {
-		dominio := "gui/" + strconv.Itoa(os.Getuid())
-		contenido = plist(exe)
-		_ = exec.Command("launchctl", "bootout", dominio+"/"+cliente.Service).Run()
+		domain := "gui/" + strconv.Itoa(os.Getuid())
+		content = plist(exe)
+		_ = exec.Command("launchctl", "bootout", domain+"/"+client.Service).Run()
 		time.Sleep(300 * time.Millisecond)
-		ordenes = [][]string{{"launchctl", "bootstrap", dominio, ruta}}
+		orders = [][]string{{"launchctl", "bootstrap", domain, path}}
 	}
-	if err := config.WriteAtomic(ruta, []byte(contenido), 0o644); err != nil {
+	if err := config.WriteAtomic(path, []byte(content), 0o644); err != nil {
 		return "", err
 	}
-	for _, o := range ordenes {
+	for _, o := range orders {
 		if s, err := exec.Command(o[0], o[1:]...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s: %s", strings.Join(o, " "), strings.TrimSpace(string(s)))
 		}
 	}
 	for range 50 {
-		if r, err := cliente.Ask(daemon.Msg{T: "status"}); err == nil {
+		if r, err := client.Ask(daemon.Msg{T: "status"}); err == nil {
 			return fmt.Sprintf("trund %s en marcha (PID %d); arranca solo", version.Cuts(r.All.Version), r.All.PID), nil
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -145,7 +145,7 @@ func servicio(exe string) (string, error) {
 	return "", errors.New("se registró, pero trund no responde")
 }
 
-func escaparXML(s string) string {
+func escapeXML(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
@@ -163,10 +163,10 @@ func plist(exe string) string {
 	<key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, cliente.Service, escaparXML(exe), escaparXML(os.Getenv("PATH")), escaparXML(config.Path("daemon.err")))
+`, client.Service, escapeXML(exe), escapeXML(os.Getenv("PATH")), escapeXML(config.Path("daemon.err")))
 }
 
-func unidadSystemd(exe string) string {
+func systemdUnit(exe string) string {
 	return fmt.Sprintf(`[Unit]
 Description=trund: reparto de trabajos pesados
 
@@ -180,18 +180,18 @@ WantedBy=default.target
 `, exe, os.Getenv("PATH"))
 }
 
-const ajustes = "settings.json"
+const settings = "settings.json"
 
 // carpetasClaude son las de Claude Code que usa este equipo: la de siempre y la que diga el
 // terminal de la persona (0004, R-16). Solo las que existen; con alguna, si no hay ninguna,
 // la que tocaría crear.
-func carpetasClaude(env []string, alguna bool) (r []string) {
-	suya := proceso.ValueOf(env, "CLAUDE_CONFIG_DIR")
-	h := proceso.ValueOf(env, "HOME")
+func claudeFolders(env []string, someOne bool) (r []string) {
+	hisOne := process.ValueOf(env, "CLAUDE_CONFIG_DIR")
+	h := process.ValueOf(env, "HOME")
 	if h == "" {
 		h, _ = os.UserHomeDir()
 	}
-	for _, c := range []string{suya, filepath.Join(h, ".claude")} {
+	for _, c := range []string{hisOne, filepath.Join(h, ".claude")} {
 		if st, err := os.Stat(c); c != "" && err == nil && st.IsDir() && !slices.ContainsFunc(r, func(o string) bool {
 			x, err := os.Stat(o)
 			return err == nil && os.SameFile(st, x)
@@ -199,113 +199,113 @@ func carpetasClaude(env []string, alguna bool) (r []string) {
 			r = append(r, c)
 		}
 	}
-	if r == nil && alguna {
-		return []string{cmp.Or(suya, filepath.Join(h, ".claude"))}
+	if r == nil && someOne {
+		return []string{cmp.Or(hisOne, filepath.Join(h, ".claude"))}
 	}
 	return r
 }
 
 func init() {
-	daemon.Installation = func(env []string) (arranque, sinSesion string, c daemon.Claude) {
-		if _, err := os.Stat(cliente.ServicePath()); err == nil && os.Getenv(NoService) == "" {
-			arranque = "solo"
+	daemon.Installation = func(env []string) (startup, noSession string, c daemon.Claude) {
+		if _, err := os.Stat(client.ServicePath()); err == nil && os.Getenv(NoService) == "" {
+			startup = "solo"
 		}
-		for _, d := range carpetasClaude(env, false) {
+		for _, d := range claudeFolders(env, false) {
 			c.Folders++
-			if hookPuesto(d) != "" {
+			if hookInPlace(d) != "" {
 				c.WithNotice++
 			}
 		}
-		return arranque, LingerCommand(), c
+		return startup, LingerCommand(), c
 	}
 	daemon.PutNotice = func(env []string, si bool) error {
 		exe, err := os.Executable()
 		if err != nil {
 			return err
 		}
-		var mal []error // que una carpeta falle no deja a las demás sin él
-		for _, d := range carpetasClaude(env, false) {
-			r := filepath.Join(d, ajustes)
+		var bad []error // que una carpeta falle no deja a las demás sin él
+		for _, d := range claudeFolders(env, false) {
+			r := filepath.Join(d, settings)
 			if si {
 				_, err = PutHook(r, exe+" hook", false)
 			} else {
 				err = RemoveHook(r)
 			}
-			mal = append(mal, err)
+			bad = append(bad, err)
 		}
-		return errors.Join(mal...)
+		return errors.Join(bad...)
 	}
 }
 
 // leerAjustes da el settings.json de Claude Code; uno que falta o está vacío es «{}».
-func leerAjustes(ruta string) (s string, habia bool, err error) {
-	b, err := os.ReadFile(ruta)
+func readSettings(path string) (s string, had bool, err error) {
+	b, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", false, err
 	}
-	habia = err == nil
+	had = err == nil
 	if len(strings.TrimSpace(string(b))) == 0 {
-		return "{}", habia, nil
+		return "{}", had, nil
 	}
 	if !json.Valid(b) || !gjson.ParseBytes(b).IsObject() {
-		return "", habia, fmt.Errorf("%s no es un JSON válido; no se toca", ruta)
+		return "", had, fmt.Errorf("%s no es un JSON válido; no se toca", path)
 	}
-	return string(b), habia, nil
+	return string(b), had, nil
 }
 
 // escribirAjustes guarda antes una copia de lo que había.
-func escribirAjustes(ruta, s string, habia bool) (nota string, err error) {
-	var sal strings.Builder
-	if err := indentar(&sal, s); err != nil {
+func writeSettings(path, s string, had bool) (remark string, err error) {
+	var stdout strings.Builder
+	if err := indent(&stdout, s); err != nil {
 		return "", err
 	}
-	modo := os.FileMode(0o600)
-	if habia {
-		if st, err := os.Stat(ruta); err == nil {
-			modo = st.Mode().Perm()
+	mode := os.FileMode(0o600)
+	if had {
+		if st, err := os.Stat(path); err == nil {
+			mode = st.Mode().Perm()
 		}
-		b, err := os.ReadFile(ruta)
+		b, err := os.ReadFile(path)
 		if err != nil {
 			return "", err
 		}
-		copia := ruta + ".bak-trun-" + time.Now().Format("20060102-150405.000")
-		if err := os.WriteFile(copia, b, modo); err != nil {
+		mirror := path + ".bak-trun-" + time.Now().Format("20060102-150405.000")
+		if err := os.WriteFile(mirror, b, mode); err != nil {
 			return "", err
 		}
-		nota = "; copia de seguridad en " + copia
-	} else if err := os.MkdirAll(filepath.Dir(ruta), 0o755); err != nil {
+		remark = "; copia de seguridad en " + mirror
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	return nota, config.WriteAtomic(ruta, []byte(sal.String()), modo)
+	return remark, config.WriteAtomic(path, []byte(stdout.String()), mode)
 }
 
 // deTrun reconoce el aviso de trun entre los demás.
-func deTrun(orden string) bool {
-	bin, ok := strings.CutSuffix(orden, " hook")
+func ofTrun(order string) bool {
+	bin, ok := strings.CutSuffix(order, " hook")
 	return ok && filepath.Base(strings.Trim(bin, `'"`)) == "trun"
 }
 
 // QuitarHook deja settings.json como si trun no hubiera estado.
-func RemoveHook(ruta string) error {
-	s, habia, err := leerAjustes(ruta)
-	if err != nil || !habia {
+func RemoveHook(path string) error {
+	s, had, err := readSettings(path)
+	if err != nil || !had {
 		return err
 	}
-	const donde = "hooks.PreToolUse"
+	const where = "hooks.PreToolUse"
 	before := s
-	gs := gjson.Get(s, donde).Array()
+	gs := gjson.Get(s, where).Array()
 	for i := len(gs) - 1; i >= 0; i-- { // del final al principio: así no se mueven los que faltan
-		hs, quitados := gs[i].Get("hooks").Array(), 0
+		hs, removedAll := gs[i].Get("hooks").Array(), 0
 		for j := len(hs) - 1; j >= 0; j-- {
-			if deTrun(hs[j].Get("command").String()) {
-				if s, err = sjson.Delete(s, fmt.Sprintf("%s.%d.hooks.%d", donde, i, j)); err != nil {
+			if ofTrun(hs[j].Get("command").String()) {
+				if s, err = sjson.Delete(s, fmt.Sprintf("%s.%d.hooks.%d", where, i, j)); err != nil {
 					return err
 				}
-				quitados++
+				removedAll++
 			}
 		}
-		if quitados > 0 && quitados == len(hs) {
-			if s, err = sjson.Delete(s, fmt.Sprintf("%s.%d", donde, i)); err != nil {
+		if removedAll > 0 && removedAll == len(hs) {
+			if s, err = sjson.Delete(s, fmt.Sprintf("%s.%d", where, i)); err != nil {
 				return err
 			}
 		}
@@ -313,43 +313,43 @@ func RemoveHook(ruta string) error {
 	if s == before {
 		return nil
 	}
-	for _, k := range []string{donde, "hooks"} {
+	for _, k := range []string{where, "hooks"} {
 		if v := gjson.Get(s, k); v.Exists() && len(v.Array()) == 0 || v.IsObject() && len(v.Map()) == 0 {
 			if s, err = sjson.Delete(s, k); err != nil {
 				return err
 			}
 		}
 	}
-	_, err = escribirAjustes(ruta, s, true)
+	_, err = writeSettings(path, s, true)
 	return err
 }
 
 // PonerHook añade el hook a settings.json conservando el orden y el resto de
 // hooks, y deja una copia de seguridad si cambia algo (RF-60).
-func PutHook(ruta, orden string, timeouts bool) (string, error) {
-	partes := strings.TrimSuffix(orden, " hook")
-	orden = shell.Quote(partes) + " hook"
-	before, habia, err := leerAjustes(ruta)
+func PutHook(path, order string, timeouts bool) (string, error) {
+	parts := strings.TrimSuffix(order, " hook")
+	order = shell.Quote(parts) + " hook"
+	before, had, err := readSettings(path)
 	if err != nil {
 		return "", err
 	}
 	s := before
-	puesto := false
+	placed := false
 	gjson.Get(s, "hooks.PreToolUse").ForEach(func(i, group gjson.Result) bool {
 		group.Get("hooks").ForEach(func(j, h gjson.Result) bool {
-			if c := h.Get("command").String(); deTrun(c) {
-				puesto = true
-				if c != orden {
-					s, _ = sjson.Set(s, fmt.Sprintf("hooks.PreToolUse.%d.hooks.%d.command", i.Int(), j.Int()), orden)
+			if c := h.Get("command").String(); ofTrun(c) {
+				placed = true
+				if c != order {
+					s, _ = sjson.Set(s, fmt.Sprintf("hooks.PreToolUse.%d.hooks.%d.command", i.Int(), j.Int()), order)
 				}
 			}
 			return true
 		})
 		return true
 	})
-	if !puesto {
+	if !placed {
 		s, err = sjson.Set(s, "hooks.PreToolUse.-1", map[string]any{"matcher": "Bash",
-			"hooks": []any{map[string]any{"type": "command", "command": orden}}})
+			"hooks": []any{map[string]any{"type": "command", "command": order}}})
 		if err != nil {
 			return "", err
 		}
@@ -359,29 +359,29 @@ func PutHook(ruta, orden string, timeouts bool) (string, error) {
 		s, _ = sjson.Set(s, "env.BASH_MAX_TIMEOUT_MS", "3600000")
 	}
 	if s == before {
-		return "ya estaba en " + ruta, nil
+		return "ya estaba en " + path, nil
 	}
-	nota, err := escribirAjustes(ruta, s, habia)
-	return "instalado en " + ruta + nota, err
+	remark, err := writeSettings(path, s, had)
+	return "instalado en " + path + remark, err
 }
 
-func indentar(w *strings.Builder, s string) error {
-	var crudo json.RawMessage
-	if err := json.Unmarshal([]byte(s), &crudo); err != nil {
+func indent(w *strings.Builder, s string) error {
+	var raw json.RawMessage
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
 		return err
 	}
 	e := json.NewEncoder(w)
 	e.SetEscapeHTML(false)
 	e.SetIndent("", "  ")
-	return e.Encode(crudo)
+	return e.Encode(raw)
 }
 
 // hookPuesto dice qué orden de trun hay en una carpeta de Claude Code.
-func hookPuesto(carpeta string) string {
-	b, _ := os.ReadFile(filepath.Join(carpeta, ajustes))
+func hookInPlace(folder string) string {
+	b, _ := os.ReadFile(filepath.Join(folder, settings))
 	for _, h := range gjson.GetBytes(b, "hooks.PreToolUse.#.hooks.#.command").Array() {
 		for _, c := range h.Array() {
-			if deTrun(c.String()) {
+			if ofTrun(c.String()) {
 				return c.String()
 			}
 		}

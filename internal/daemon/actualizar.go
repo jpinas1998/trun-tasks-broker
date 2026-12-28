@@ -22,7 +22,7 @@ import (
 )
 
 // oferta describe un programa que se va a mandar.
-type oferta struct {
+type offer struct {
 	Platform string `json:"plataforma"`
 	Version  string `json:"version,omitempty"`
 	Bytes    int64  `json:"bytes,omitempty"`
@@ -31,18 +31,18 @@ type oferta struct {
 }
 
 // darPrograma manda a otro equipo del grupo el programa de un sistema.
-func (d *Daemon) darPrograma(e *canal.Conn, c vincular.Header) {
+func (d *Daemon) giveProgram(e *channel.Conn, c link.Header) {
 	defer e.Close()
-	var o oferta
+	var o offer
 	if json.Unmarshal(c.Body, &o) != nil {
 		return
 	}
-	b, err := programas.Read1(o.Platform)
+	b, err := programs.Load(o.Platform)
 	if err != nil {
-		_ = e.Send(oferta{Error: err.Error()})
+		_ = e.Send(offer{Error: err.Error()})
 		return
 	}
-	o.Version, o.Bytes, o.Sum = version.Full(), int64(len(b)), programas.Sum(b)
+	o.Version, o.Bytes, o.Sum = version.Full(), int64(len(b)), programs.Sum(b)
 	if e.Send(o) != nil {
 		return
 	}
@@ -53,30 +53,30 @@ func (d *Daemon) darPrograma(e *canal.Conn, c vincular.Header) {
 	}
 }
 
-func (d *Daemon) pedirPrograma(key, plataforma string) (b []byte, ver string, err error) {
+func (d *Daemon) askProgram(key, platform string) (b []byte, show string, err error) {
 	ctx, end := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer end()
-	c, _ := json.Marshal(oferta{Platform: plataforma})
-	e, err := d.red.Open(ctx, key, vincular.Header{Kind: "programa", Body: c})
+	c, _ := json.Marshal(offer{Platform: platform})
+	e, err := d.network.Open(ctx, key, link.Header{Kind: "programa", Body: c})
 	if err != nil {
 		return nil, "", err
 	}
 	defer e.Close()
-	var o oferta
-	if err := e.Receive(&o, canal.Silence); err != nil {
+	var o offer
+	if err := e.Receive(&o, channel.Silence); err != nil {
 		return nil, "", err
 	}
 	if o.Error != "" {
 		return nil, "", errors.New(o.Error)
 	}
-	if o.Bytes <= 0 || o.Bytes > programas.Maximum {
+	if o.Bytes <= 0 || o.Bytes > programs.Maximum {
 		return nil, "", errors.New("el programa no tiene un tamaño creíble")
 	}
 	b = make([]byte, o.Bytes)
 	if _, err := io.ReadFull(e.Live(), b); err != nil {
 		return nil, "", err
 	}
-	if programas.Sum(b) != o.Sum {
+	if programs.Sum(b) != o.Sum {
 		return nil, "", errors.New("el programa llegó dañado")
 	}
 	return b, o.Version, nil
@@ -84,10 +84,10 @@ func (d *Daemon) pedirPrograma(key, plataforma string) (b []byte, ver string, er
 
 // actualizar pone de acuerdo a este equipo y a otro: el más viejo toma el programa del
 // más nuevo, nunca al revés (R-13).
-func (d *Daemon) actualizar(key string) error {
-	s := d.red.Situation(key)
+func (d *Daemon) update(key string) error {
+	s := d.network.Situation(key)
 	switch {
-	case key == d.red.Yo():
+	case key == d.network.Yo():
 		return errors.New("elige otro equipo: este se actualiza desde uno más nuevo")
 	case !s.Connected:
 		return errors.New("no está conectado")
@@ -96,41 +96,41 @@ func (d *Daemon) actualizar(key string) error {
 	case 0:
 		return nil
 	case 1:
-		d.empiezaActualizar(key)
-		if err := d.red.Send(key, "actualizate", nil); err != nil {
-			d.falloActualizar(key, err.Error())
+		d.beginsUpdate(key)
+		if err := d.network.Send(key, "actualizate", nil); err != nil {
+			d.updateFailed(key, err.Error())
 			return err
 		}
 		return nil
 	}
-	d.empiezaActualizar(key)
-	go d.ponerseAlDia(key, false)
+	d.beginsUpdate(key)
+	go d.catchUp(key, false)
 	return nil
 }
 
-func (d *Daemon) empiezaActualizar(key string) {
+func (d *Daemon) beginsUpdate(key string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	delete(d.fallosAct, key)
-	d.actuando[key] = true
+	delete(d.updateFailures, key)
+	d.updating[key] = true
 }
 
 // falloActualizar recuerda por qué no se pudo poner de acuerdo con un equipo.
-func (d *Daemon) falloActualizar(key, why string) {
+func (d *Daemon) updateFailed(key, why string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	delete(d.actuando, key)
-	d.fallosAct[key] = why
-	d.reg.Printf("no se pudo actualizar con %s: %s", d.nombre(key), why)
+	delete(d.updating, key)
+	d.updateFailures[key] = why
+	d.reg.Printf("no se pudo actualizar con %s: %s", d.name(key), why)
 }
 
 // ponerseAlDia toma el programa de un equipo más nuevo y se reinicia con él cuando
 // termina lo que haya en marcha. Si se lo pidió él y no sale, se lo cuenta.
-func (d *Daemon) ponerseAlDia(key string, pedido bool) {
+func (d *Daemon) catchUp(key string, request bool) {
 	d.mu.Lock()
-	con := d.renovando
+	con := d.renewing
 	if con == "" {
-		d.renovando = key
+		d.renewing = key
 	}
 	d.mu.Unlock()
 	if con == key {
@@ -138,21 +138,21 @@ func (d *Daemon) ponerseAlDia(key string, pedido bool) {
 	}
 	err := errors.New("ya se está actualizando con otro equipo")
 	if con == "" {
-		err = d.renovar(key)
+		err = d.renew(key)
 		d.mu.Lock()
-		d.renovando, d.plan.Closed = "", false
-		d.evaluar()
+		d.renewing, d.plan.Closed = "", false
+		d.evaluate()
 		d.mu.Unlock()
 	}
 	if err != nil {
-		d.falloActualizar(key, err.Error())
-		if pedido {
-			_ = d.red.Send(key, "no_actualizado", err.Error())
+		d.updateFailed(key, err.Error())
+		if request {
+			_ = d.network.Send(key, "no_actualizado", err.Error())
 		}
 	}
 }
 
-func (d *Daemon) renovar(key string) error {
+func (d *Daemon) renew(key string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -160,11 +160,11 @@ func (d *Daemon) renovar(key string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	nuevos, nueva := map[string][]byte{}, ""
-	for _, p := range programas.Platforms {
-		b, v, err := d.pedirPrograma(key, p)
+	newOnes, newer := map[string][]byte{}, ""
+	for _, p := range programs.Platforms {
+		b, v, err := d.askProgram(key, p)
 		if err != nil {
-			if p == programas.Is() {
+			if p == programs.Is() {
 				return err
 			}
 			continue // el otro no lo tiene: se queda el que haya
@@ -172,10 +172,10 @@ func (d *Daemon) renovar(key string) error {
 		if version.Compare(v, version.Full()) <= 0 {
 			return fmt.Errorf("su versión (%s) no es más nueva que esta (%s)", v, version.Full())
 		}
-		nuevos[p], nueva = b, v
+		newOnes[p], newer = b, v
 	}
-	propio := nuevos[programas.Is()]
-	if propio == nil {
+	ownBinary := newOnes[programs.Is()]
+	if ownBinary == nil {
 		return errors.New("no tiene el programa para este sistema")
 	}
 	// Desde ya no arranca nada nuevo: lo que espera en la cola sigue después.
@@ -184,32 +184,32 @@ func (d *Daemon) renovar(key string) error {
 	d.plan.Closed = true
 	d.mu.Unlock()
 	// Lo que mandó un equipo que ya no está vinculado no se instala.
-	echado := func() error {
-		if d.red.Doc().Member(d.red.Yo(), key) == nil {
+	expelled := func() error {
+		if d.network.Doc().Member(d.network.Yo(), key) == nil {
 			return errors.New("ya no está vinculado")
 		}
 		return nil
 	}
 	for {
-		if err := echado(); err != nil {
+		if err := expelled(); err != nil {
 			return err
 		}
 		d.mu.Lock()
 		// También lo que se lanzó aquí y corre en otro: sus conexiones pasan por este trund.
-		libre := !slices.ContainsFunc(d.plan.Machines, func(m *plan.Machine) bool { return len(m.Running()) > 0 })
+		freePort := !slices.ContainsFunc(d.plan.Machines, func(m *plan.Machine) bool { return len(m.Running()) > 0 })
 		d.mu.Unlock()
-		if libre {
+		if freePort {
 			break
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if err := echado(); err != nil {
+	if err := expelled(); err != nil {
 		return err
 	}
-	if err := config.WriteAtomic(exe, propio, 0o755); err != nil {
+	if err := config.WriteAtomic(exe, ownBinary, 0o755); err != nil {
 		return err
 	}
-	_ = programas.Save(nuevos, nueva)
+	_ = programs.Save(newOnes, newer)
 	d.reg.Printf("programa actualizado: trund se reinicia con él")
 	// Se sustituye a sí mismo: sirve igual como servicio o suelto, y los clientes que
 	// esperan vuelven a pedir turno.

@@ -28,28 +28,28 @@ import (
 )
 
 // ajeno es un trabajo de otro equipo que corre en este.
-type ajeno struct {
-	corre RunningJob
-	e     *canal.Conn
+type guest struct {
+	runs RunningJob
+	e    *channel.Conn
 }
 
 // recibirTrabajo decide si hay sitio para un trabajo de otro equipo y, si lo hay, lo
 // ejecuta. Vuelve cuando no queda nada suyo.
-func (d *Daemon) recibirTrabajo(e *canal.Conn, c vincular.Header) {
+func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	defer e.Close()
-	var x pideSitio
+	var x asksRoom
 	if json.Unmarshal(c.Body, &x) != nil || x.Request == nil {
 		return
 	}
 	k := plan.Key{Origin: e.Key, ID: x.RunningJob.ID}
 	p := x.Request.plan(k.ID)
 	p.Origin = e.Key
-	var r daSitio
-	var a remoto.HostInfo
+	var r givesRoom
+	var a remote.HostInfo
 	var held []plan.Wait
 	var cause plan.Wait
 	last := time.Now()
-	for limite := time.Now().Add(esperaSitio); ; time.Sleep(50 * time.Millisecond) {
+	for limit := time.Now().Add(roomWait); ; time.Sleep(50 * time.Millisecond) {
 		d.mu.Lock()
 		if n := time.Since(last).Milliseconds(); n > 0 {
 			last = last.Add(time.Duration(n) * time.Millisecond)
@@ -57,17 +57,17 @@ func (d *Daemon) recibirTrabajo(e *canal.Conn, c vincular.Header) {
 				held = plan.AddWait(held, cause)
 			}
 		}
-		r = daSitio{}
+		r = givesRoom{}
 		switch {
-		case d.ajenos[k] != nil:
+		case d.guests[k] != nil:
 			r.Reason = "todavía termina ese mismo trabajo"
-		case d.entorno == nil:
+		case d.environ == nil:
 			r.Reason, r.Waits, r.Cause = "está arrancando", true, plan.Wait{Cause: plan.CauseStopped}
-		case d.pocoDisco():
+		case d.lowDisk():
 			r.Reason, r.Cause = "tiene poco disco", plan.Wait{Cause: plan.CauseMachine}
 		default:
-			d.ponerMaquinas()
-			if w := d.finishing(k, x); w != nil && time.Now().Before(limite) {
+			d.setMachines()
+			if w := d.finishing(k, x); w != nil && time.Now().Before(limit) {
 				r.Reason, r.Waits, r.Cause = "termina el trabajo anterior", true, *w
 				break
 			}
@@ -75,19 +75,19 @@ func (d *Daemon) recibirTrabajo(e *canal.Conn, c vincular.Header) {
 			r.Cores, r.Reason, r.Waits, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
 		}
 		if r.Cores > 0 {
-			d.serie++ // el nombre de la unidad de systemd no puede chocar con el de uno propio
-			lim := sistema.Limiting(d.cfg.SO, d.local.CPU, r.Cores, 1_000_000+d.serie)
-			r.Limit, r.FirstRun = lim.TextLine, d.sabe.estreno(x.Request)
-			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.nombre(e.Key), r.Cores, time.Now()
-			d.ajenos[k] = &ajeno{x.RunningJob, e}
-			a = remoto.HostInfo{Peer: carpetaDe(x.RunningJob.Since, e.Key), Limit: lim, Threads: d.cfg.SO.OneBlasThread, Environ: d.entorno}
+			d.serial++ // el nombre de la unidad de systemd no puede chocar con el de uno propio
+			lim := system.Limiting(d.cfg.SO, d.local.CPU, r.Cores, 1_000_000+d.serial)
+			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
+			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
+			d.guests[k] = &guest{x.RunningJob, e}
+			a = remote.HostInfo{Peer: folderOf(x.RunningJob.Since, e.Key), Limit: lim, Threads: d.cfg.SO.OneBlasThread, Environ: d.environ}
 			d.reg.Printf("#%d de %s: %d de %d núcleos, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
 				x.RunningJob.Repo, x.RunningJob.Worktree, x.RunningJob.Runner)
-			d.contar()
+			d.tellOthers()
 		}
 		d.mu.Unlock()
 		// Until the next look, the request is held for this.
-		if r.Cores > 0 || !r.Waits || time.Now().After(limite) {
+		if r.Cores > 0 || !r.Waits || time.Now().After(limit) {
 			break
 		}
 		cause = r.Cause
@@ -100,27 +100,27 @@ func (d *Daemon) recibirTrabajo(e *canal.Conn, c vincular.Header) {
 	t0 := time.Now()
 	err := e.Send(r)
 	if err == nil {
-		err = d.ejecutar(e, a)
+		err = d.execute(e, a)
 	}
 	d.mu.Lock()
-	delete(d.ajenos, k)
+	delete(d.guests, k)
 	d.plan.Remove(k)
-	d.reg.Printf("#%d de %s: termina tras %s%s", k.ID, x.RunningJob.Since, time.Since(t0).Round(time.Millisecond), siNo(err))
-	d.evaluar()
-	d.contar()
+	d.reg.Printf("#%d de %s: termina tras %s%s", k.ID, x.RunningJob.Since, time.Since(t0).Round(time.Millisecond), ifErr(err))
+	d.evaluate()
+	d.tellOthers()
 	d.mu.Unlock()
 }
 
 // finishing is what holds back a job when the one that asks already gave another as done:
 // between two in a row there is a moment when the first is still closing here. Nil if nothing
 // does. Call it with d.mu held.
-func (d *Daemon) finishing(k plan.Key, x pideSitio) *plan.Wait {
-	for o, a := range d.ajenos {
+func (d *Daemon) finishing(k plan.Key, x asksRoom) *plan.Wait {
+	for o, a := range d.guests {
 		if o.Origin != k.Origin || o == k || slices.Contains(x.Alive, o.ID) {
 			continue
 		}
-		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origin, ID: o.ID, Project: a.corre.Project}
-		if a.corre.Project == x.RunningJob.Project {
+		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origin, ID: o.ID, Project: a.runs.Project}
+		if a.runs.Project == x.RunningJob.Project {
 			return w
 		}
 		if d.local.Budget-d.local.InUse() < min(x.Request.Cores, d.local.Budget) {
@@ -131,7 +131,7 @@ func (d *Daemon) finishing(k plan.Key, x pideSitio) *plan.Wait {
 	return nil
 }
 
-func siNo(err error) string {
+func ifErr(err error) string {
 	if err == nil {
 		return ""
 	}
@@ -140,7 +140,7 @@ func siNo(err error) string {
 
 // ejecutar corre `trun ejecutor` con la conexión como entrada y salida (0003, Diseño). Si
 // se corta, el ejecutor termina lo que lanzó; si no lo hace en 8 s, se le termina a él.
-func (d *Daemon) ejecutar(e *canal.Conn, a remoto.HostInfo) error {
+func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -150,116 +150,116 @@ func (d *Daemon) ejecutar(e *canal.Conn, a remoto.HostInfo) error {
 	c := exec.Command(exe, "ejecutor")
 	c.Dir, c.Env, c.Stderr = "/", append(a.Environ[:len(a.Environ):len(a.Environ)], "TRUN_HOME="+config.Dir()), d.reg
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	entra, err := c.StdinPipe()
+	enters, err := c.StdinPipe()
 	if err != nil {
 		return err
 	}
-	sale, err := c.StdoutPipe()
+	leavesTo, err := c.StdoutPipe()
 	if err != nil {
 		return err
 	}
 	if err := c.Start(); err != nil {
 		return err
 	}
-	if err := remoto.NewPipe(nil, entra).SendJSON(remoto.THost, a); err != nil {
-		entra.Close()
+	if err := remote.NewPipe(nil, enters).SendJSON(remote.THost, a); err != nil {
+		enters.Close()
 	}
-	corte := make(chan error, 1)
+	cutting := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(entra, v)
-		entra.Close()
-		corte <- err
+		_, err := io.Copy(enters, v)
+		enters.Close()
+		cutting <- err
 	}()
-	leido := make(chan struct{})
+	readDone := make(chan struct{})
 	go func() {
-		defer close(leido)
-		if _, err := io.Copy(v, sale); err != nil {
-			_, _ = io.Copy(io.Discard, sale) // sin quien lo lea, el ejecutor tiene que poder acabar
+		defer close(readDone)
+		if _, err := io.Copy(v, leavesTo); err != nil {
+			_, _ = io.Copy(io.Discard, leavesTo) // sin quien lo lea, el ejecutor tiene que poder acabar
 		}
 		_ = v.EndWrite()
 	}()
 	select {
-	case <-leido:
-	case err = <-corte:
+	case <-readDone:
+	case err = <-cutting:
 		select {
-		case <-leido:
+		case <-readDone:
 		case <-time.After(8 * time.Second):
 			proc.Terminate(c.Process.Pid, time.Second)
-			<-leido
+			<-readDone
 		}
 	}
-	return joinFin(err, c.Wait())
+	return joinEnd(err, c.Wait())
 }
 
-func joinFin(corte, end error) error {
-	if corte != nil {
-		return corte
+func joinEnd(cutting, end error) error {
+	if cutting != nil {
+		return cutting
 	}
 	return end
 }
 
-var noNombre = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
+var notName = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
 
 // carpetaDe es donde se guardan las copias de un equipo: con su nombre a la vista, pero
 // la misma aunque se lo cambien.
-func carpetaDe(nombre, key string) string {
-	h := "-" + copia.Fingerprint(key)
+func folderOf(name, key string) string {
+	h := "-" + mirror.Fingerprint(key)
 	es, _ := os.ReadDir(config.Path("work"))
 	for _, e := range es {
 		if strings.HasSuffix(e.Name(), h) {
 			return e.Name()
 		}
 	}
-	return strings.Trim(noNombre.ReplaceAllString(nombre, "-"), ".-") + h
+	return strings.Trim(notName.ReplaceAllString(name, "-"), ".-") + h
 }
 
 // leyendoEntorno tiene al día lo que ve el terminal de la persona (R-17) y, con ello, qué
 // herramientas hay.
-func (d *Daemon) leyendoEntorno(ctx context.Context) {
+func (d *Daemon) readingEnviron(ctx context.Context) {
 	exe, _ := os.Executable()
 	for {
-		env, err := entorno.Read1(ctx, exe)
+		env, err := environ.Load(ctx, exe)
 		if ctx.Err() != nil {
 			return
 		}
 		d.mu.Lock()
 		if err != nil {
 			d.reg.Printf("%v", err)
-			if env = d.entorno; env == nil {
+			if env = d.environ; env == nil {
 				env = os.Environ()
 			}
 		}
 		d.mu.Unlock()
-		caps := sistema.Capabilities(proceso.ValueOf(env, "PATH"))
+		caps := system.Capabilities(process.ValueOf(env, "PATH"))
 		d.mu.Lock()
-		d.entorno = env
-		d.ponerCapacidades(caps)
-		d.evaluar()
-		d.contar()
+		d.environ = env
+		d.setCapabilities(caps)
+		d.evaluate()
+		d.tellOthers()
 		d.mu.Unlock()
-		d.mirarInstalacion()
+		d.lookInstallation()
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Hour):
-		case <-d.releer: // se acaba de instalar algo
+		case <-d.reread: // se acaba de instalar algo
 		}
 	}
 }
 
-func (d *Daemon) releerEntorno() {
+func (d *Daemon) rereadEnviron() {
 	select {
-	case d.releer <- struct{}{}:
+	case d.reread <- struct{}{}:
 	default:
 	}
 }
 
-func (d *Daemon) ponerCapacidades(caps []string) {
-	d.caps, d.local.Capabilities = caps, capacidades(caps)
+func (d *Daemon) setCapabilities(caps []string) {
+	d.caps, d.local.Capabilities = caps, capabilities(caps)
 }
 
 // capacidades separa el nombre de la versión: «python 3.12.4».
-func capacidades(caps []string) map[string]string {
+func capabilities(caps []string) map[string]string {
 	r := make(map[string]string, len(caps))
 	for _, c := range caps {
 		n, v, _ := strings.Cut(c, " ")
@@ -269,36 +269,36 @@ func capacidades(caps []string) map[string]string {
 }
 
 // pocoDisco con d.mu tomado (R-15).
-func (d *Daemon) pocoDisco() bool {
-	return d.disco >= 0 && float64(d.disco) < d.cfg.Cleanup.MinFreeGB*(1<<30)
+func (d *Daemon) lowDisk() bool {
+	return d.disk >= 0 && float64(d.disk) < d.cfg.Cleanup.MinFreeGB*(1<<30)
 }
 
-func (d *Daemon) mirarDisco() {
-	n := sistema.FreeDisk(config.Dir())
-	total, usada := sistema.Memory()
+func (d *Daemon) lookDisk() {
+	n := system.FreeDisk(config.Dir())
+	total, usedOne := system.Memory()
 	d.mu.Lock()
-	d.ram = [2]int64{total, usada}
-	before := d.pocoDisco()
-	d.disco = n
-	if d.pocoDisco() != before {
+	d.ram = [2]int64{total, usedOne}
+	before := d.lowDisk()
+	d.disk = n
+	if d.lowDisk() != before {
 		d.reg.Printf("disco: %.1f GB libres", float64(n)/(1<<30))
-		d.contar()
+		d.tellOthers()
 	}
 	d.mu.Unlock()
 }
 
 // borrarCopias quita el código de los demás equipos, cuando ya no lo usa ningún trabajo.
-func (d *Daemon) borrarCopias() {
-	for limite := time.Now().Add(time.Minute); time.Now().Before(limite); time.Sleep(200 * time.Millisecond) {
+func (d *Daemon) deleteCopies() {
+	for limit := time.Now().Add(time.Minute); time.Now().Before(limit); time.Sleep(200 * time.Millisecond) {
 		d.mu.Lock()
-		n := len(d.ajenos)
+		n := len(d.guests)
 		d.mu.Unlock()
 		if n == 0 {
 			break
 		}
 	}
 	for _, x := range []string{"work", "mirrors"} {
-		if err := copia.Remove(config.Path(x)); err != nil {
+		if err := mirror.Remove(config.Path(x)); err != nil {
 			d.reg.Printf("no se pudieron borrar todas las copias: %v", err)
 			return
 		}
@@ -307,39 +307,39 @@ func (d *Daemon) borrarCopias() {
 }
 
 // cancelarAjeno pide a quien lanzó un trabajo que lo cancele.
-func (d *Daemon) cancelarAjeno(equipo string, id int) error {
-	k, err := d.equipo(equipo)
+func (d *Daemon) cancelGuest(peer string, id int) error {
+	k, err := d.peer(peer)
 	if err != nil {
 		return err
 	}
-	if d.red == nil || k == d.red.Yo() {
+	if d.network == nil || k == d.network.Yo() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		return d.cancelar(id, d.local.Name)
+		return d.cancelJob(id, d.local.Name)
 	}
-	if err := d.red.Send(k, "cancela", id); err != nil {
-		return fmt.Errorf("no hay conexión con %s", equipo)
+	if err := d.network.Send(k, "cancela", id); err != nil {
+		return fmt.Errorf("no hay conexión con %s", peer)
 	}
 	return nil
 }
 
 // cancelar con d.mu tomado. desde es el equipo donde se pide.
-func (d *Daemon) cancelar(id int, desde string) error {
+func (d *Daemon) cancelJob(id int, since string) error {
 	t := d.jobs[id]
 	if t == nil {
 		return fmt.Errorf("#%d no está en cola ni en ejecución", id)
 	}
 	d.reg.Printf("#%d: cancelación pedida", id)
-	t.reg.CancelledFrom = desde
-	t.cx.enviar(Msg{T: "cancel"})
+	t.reg.CancelledFrom = since
+	t.cx.send(Msg{T: "cancel"})
 	return nil
 }
 
 // enUso son las copias que está usando un trabajo ahora. Con d.mu tomado.
-func (d *Daemon) enUso(carpeta string) bool {
-	for _, a := range d.ajenos {
-		_, raiz, _ := strings.Cut(a.corre.Folder, ":")
-		if strings.HasSuffix(carpeta, "-"+copia.Fingerprint(raiz)) && strings.HasSuffix(filepath.Dir(carpeta), "-"+copia.Fingerprint(a.corre.Origin)) {
+func (d *Daemon) inUse(folder string) bool {
+	for _, a := range d.guests {
+		_, root, _ := strings.Cut(a.runs.Folder, ":")
+		if strings.HasSuffix(folder, "-"+mirror.Fingerprint(root)) && strings.HasSuffix(filepath.Dir(folder), "-"+mirror.Fingerprint(a.runs.Origin)) {
 			return true
 		}
 	}
@@ -347,51 +347,51 @@ func (d *Daemon) enUso(carpeta string) bool {
 }
 
 // apuntar guarda lo aprendido de un trabajo, aquí o en el equipo que lo ejecutó.
-func (d *Daemon) apuntar(a Learned) {
+func (d *Daemon) note(a Learned) {
 	d.mu.Lock()
 	if a.Stays != "" {
-		d.sabe.Stay[delComando(a.Project, a.Fingerprint)] = a.Stays
+		d.knowledge.Stay[ofCommand(a.Project, a.Fingerprint)] = a.Stays
 	}
 	if a.Stays != "" || a.Peer == d.local.Key {
-		d.guardarSabe()
+		d.saveKnown()
 	}
-	if l := d.lejos[a.Peer]; l != nil && a.Mark != nil { // sin esperar a su próximo latido
+	if l := d.remotePeers[a.Peer]; l != nil && a.Mark != nil { // sin esperar a su próximo latido
 		m := *a.Mark
 		m.When = time.Now()
-		l.estado.Marks = append(l.estado.Marks, m)
+		l.state.Marks = append(l.state.Marks, m)
 	}
 	d.mu.Unlock()
-	if d.red == nil || a.Peer == "" || a.Peer == d.red.Yo() || a.Mark == nil && !a.Good && !a.DidInstall {
+	if d.network == nil || a.Peer == "" || a.Peer == d.network.Yo() || a.Mark == nil && !a.Good && !a.DidInstall {
 		return
 	}
-	if err := d.red.Send(a.Peer, "apunte", a); err != nil {
+	if err := d.network.Send(a.Peer, "apunte", a); err != nil {
 		d.reg.Printf("no se pudo apuntar en otro equipo lo que se ha comprobado: %v", err)
 	}
 }
 
 // aprender: otro equipo cuenta cómo fue un trabajo suyo que corrió aquí.
-func (d *Daemon) aprender(a Learned) {
+func (d *Daemon) learn(a Learned) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.sabe.apuntar(a, time.Now())
+	d.knowledge.note(a, time.Now())
 	if a.Mark != nil {
 		d.reg.Printf("este equipo queda marcado para %s: %s", a.Project, a.Mark.Reason)
 	}
-	d.guardarSabe()
-	d.contar()
+	d.saveKnown()
+	d.tellOthers()
 }
 
-func (d *Daemon) volverAProbar(project string) {
+func (d *Daemon) tryAgain(project string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.sabe.probar(project)
-	d.guardarSabe()
-	d.releerEntorno()
-	d.contar()
+	d.knowledge.tryIt(project)
+	d.saveKnown()
+	d.rereadEnviron()
+	d.tellOthers()
 }
 
-func (d *Daemon) guardarSabe() {
-	if err := d.sabe.guardar(time.Now()); err != nil {
+func (d *Daemon) saveKnown() {
+	if err := d.knowledge.save(time.Now()); err != nil {
 		d.reg.Printf("no se pudo guardar proyectos.json: %v", err)
 	}
 }
@@ -399,40 +399,40 @@ func (d *Daemon) guardarSabe() {
 // desatascar suelta las reservas con un equipo que no tienen ya un trabajo detrás (las que
 // se están pidiendo ahora sí lo tienen), y le
 // dice cuáles siguen vivas (RF-56). Devuelve cuántas había aquí.
-func (d *Daemon) desatascar(key string) (n int) {
+func (d *Daemon) unstick(key string) (n int) {
 	d.mu.Lock()
-	vivos := []int{}
+	aliveIDs := []int{}
 	if m := d.plan.Machine(key); m != nil {
 		for _, p := range m.Running() {
-			if t := d.jobs[p.ID]; p.Origin == "" && t != nil && (t.vivo != nil || p.Reserving || m.Yo) {
-				vivos = append(vivos, p.ID)
-			} else if d.ajenos[plan.Key{Origin: p.Origin, ID: p.ID}] == nil {
+			if t := d.jobs[p.ID]; p.Origin == "" && t != nil && (t.alive != nil || p.Reserving || m.Yo) {
+				aliveIDs = append(aliveIDs, p.ID)
+			} else if d.guests[plan.Key{Origin: p.Origin, ID: p.ID}] == nil {
 				d.plan.Remove(plan.Key{Origin: p.Origin, ID: p.ID})
 				n++
 			}
 		}
 	}
-	d.evaluar()
+	d.evaluate()
 	d.mu.Unlock()
-	if d.red != nil && key != d.red.Yo() {
-		_ = d.red.Send(key, "suelta", vivos)
+	if d.network != nil && key != d.network.Yo() {
+		_ = d.network.Send(key, "suelta", aliveIDs)
 	}
 	return n
 }
 
 // soltarAtascados corta los trabajos de un equipo que él ya no reconoce.
-func (d *Daemon) soltarAtascados(key string, vivos []int) {
+func (d *Daemon) releaseStuck(key string, aliveIDs []int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for k, a := range d.ajenos {
-		if k.Origin == key && !slices.Contains(vivos, k.ID) {
-			d.reg.Printf("#%d de %s: reserva atascada, se suelta", k.ID, a.corre.Since)
+	for k, a := range d.guests {
+		if k.Origin == key && !slices.Contains(aliveIDs, k.ID) {
+			d.reg.Printf("#%d de %s: reserva atascada, se suelta", k.ID, a.runs.Since)
 			go a.e.Close()
 		}
 	}
 }
 
-func conRed(err error) error {
+func withNetwork(err error) error {
 	if err != nil {
 		return errors.New("no está conectado")
 	}

@@ -1,4 +1,4 @@
-package texto
+package text
 
 import (
 	"bytes"
@@ -21,7 +21,7 @@ func TestCensor(t *testing.T) { // RNF-14
 	v := strings.Repeat("ab", 6) // un valor inventado que gitleaks no confunda con uno real
 	c := NewCensor([]string{"MI_TOKEN=" + v, "HOME=/Users/x", "CORTO_KEY=1"})
 	var b bytes.Buffer
-	r := &Log1{W: &b, C: c}
+	r := &LogFile{W: &b, C: c}
 	for _, s := range []string{"usa " + v[:6], v[6:] + " y\nAWS_SECRET_ACCESS_KEY=xyz fin\nHOME=/Users/x", "\nDB_PASSWORD='a b' ok"} {
 		r.Write([]byte(s))
 	}

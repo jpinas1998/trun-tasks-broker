@@ -18,69 +18,69 @@ import (
 // sobrevive a un reinicio, y la que hace veintiuna echa a la más vieja.
 func TestLlaves(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	l, err := abrirLlaves()
+	l, err := openKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := l.codigo()
-	l.codigos[huella(c)] = time.Now().Add(-time.Second)
-	if _, _, ok := l.entrar(c); ok {
+	c := l.code()
+	l.codes[fingerprint(c)] = time.Now().Add(-time.Second)
+	if _, _, ok := l.enter(c); ok {
 		t.Error("vale un código caducado")
 	}
-	if c = l.codigo(); l.codigos[huella(c)].After(time.Now().Add(30 * time.Second)) {
+	if c = l.code(); l.codes[fingerprint(c)].After(time.Now().Add(30 * time.Second)) {
 		t.Error("un código dura más de 30 s")
 	}
-	llave, vence, ok := l.entrar(c)
-	if !ok || vence.Before(time.Now().Add(29*24*time.Hour)) {
-		t.Fatal("no entra", vence)
+	token, expires, ok := l.enter(c)
+	if !ok || expires.Before(time.Now().Add(29*24*time.Hour)) {
+		t.Fatal("no entra", expires)
 	}
-	if _, _, ok := l.entrar(c); ok {
+	if _, _, ok := l.enter(c); ok {
 		t.Error("un código vale dos veces")
 	}
-	b, _ := os.ReadFile(rutaSesiones())
-	if len(b) == 0 || strings.Contains(string(b), llave) {
+	b, _ := os.ReadFile(sessionsPath())
+	if len(b) == 0 || strings.Contains(string(b), token) {
 		t.Errorf("la llave está en el disco: %s", b)
 	}
-	for _, f := range []string{rutaSesiones(), rutaToken()} {
+	for _, f := range []string{sessionsPath(), tokenPath()} {
 		if st, err := os.Stat(f); err != nil || st.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v %v", f, st.Mode(), err)
 		}
 	}
-	m, err := abrirLlaves()
-	if err != nil || m.token != l.token || m.sesiones[huella(llave)] == 0 {
+	m, err := openKeys()
+	if err != nil || m.token != l.token || m.sessions[fingerprint(token)] == 0 {
 		t.Fatal("al reiniciar se pierde la sesión o cambia el token", err)
 	}
-	m.sesiones[huella(llave)] -= 1000
-	for range maxSesion {
-		m.entrar(m.codigo())
+	m.sessions[fingerprint(token)] -= 1000
+	for range maxSession {
+		m.enter(m.code())
 	}
-	if m.sesiones[huella(llave)] != 0 || len(m.sesiones) != maxSesion {
-		t.Errorf("hay %d sesiones", len(m.sesiones))
+	if m.sessions[fingerprint(token)] != 0 || len(m.sessions) != maxSession {
+		t.Errorf("hay %d sesiones", len(m.sessions))
 	}
 }
 
 // CA-3 y CA-17: las pantallas no piden nada fuera, no convierten texto en HTML y caben en
 // menos de 1 MB.
 func TestPantallasSinNadaDeFuera(t *testing.T) {
-	fuera := regexp.MustCompile(`(?:https?:)?//[a-z0-9-]+\.[a-z0-9.-]+[^\s'"` + "`" + `)]*`)
-	enlaces := map[string]bool{"http://www.w3.org/2000/svg": true, "https://tailscale.com/download": true, "https://login.tailscale.com/admin/machines": true}
+	away := regexp.MustCompile(`(?:https?:)?//[a-z0-9-]+\.[a-z0-9.-]+[^\s'"` + "`" + `)]*`)
+	links := map[string]bool{"http://www.w3.org/2000/svg": true, "https://tailscale.com/download": true, "https://login.tailscale.com/admin/machines": true}
 	html := regexp.MustCompile(`innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc|DOMParser`)
 	total := 0
-	err := fs.WalkDir(web, "web", func(ruta string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(web, "web", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		b, err := web.ReadFile(ruta)
+		b, err := web.ReadFile(path)
 		total += len(b)
-		switch filepath.Ext(ruta) {
+		switch filepath.Ext(path) {
 		case ".js", ".css", ".html", ".svg":
-			for _, u := range fuera.FindAllString(string(b), -1) {
-				if !enlaces[u] {
-					t.Errorf("%s lleva fuera: %s", ruta, u)
+			for _, u := range away.FindAllString(string(b), -1) {
+				if !links[u] {
+					t.Errorf("%s lleva fuera: %s", path, u)
 				}
 			}
 			if m := html.FindString(string(b)); m != "" {
-				t.Errorf("%s usa %s", ruta, m)
+				t.Errorf("%s usa %s", path, m)
 			}
 		}
 		return err
@@ -93,10 +93,10 @@ func TestPantallasSinNadaDeFuera(t *testing.T) {
 // El token se vuelve a hacer si el fichero se estropea.
 func TestTokenRoto(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	if err := config.WriteAtomic(rutaToken(), []byte("\n"), 0o600); err != nil {
+	if err := config.WriteAtomic(tokenPath(), []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := abrirLlaves(); err != nil || len(l.token) < 40 {
+	if l, err := openKeys(); err != nil || len(l.token) < 40 {
 		t.Errorf("%v %v", l, err)
 	}
 }
@@ -104,17 +104,17 @@ func TestTokenRoto(t *testing.T) {
 // CA-9: si se corta lo que llega de otro equipo, la página lo sabe y la vuelve a pedir; no lo
 // toma por el final.
 func TestEnDirecto(t *testing.T) {
-	for nombre, x := range map[string]struct {
-		lee    io.Reader
-		quiero trozo
+	for name, x := range map[string]struct {
+		reads io.Reader
+		iWant chunk
 	}{
-		"acaba":    {strings.NewReader("hola\nadi"), trozo{TextLine: "hola", Rest: "adi", Lines: 1, Ends: true}},
-		"se cortó": {io.MultiReader(strings.NewReader("hola\n"), iotest.ErrReader(io.ErrUnexpectedEOF)), trozo{Fails: true}},
+		"acaba":    {strings.NewReader("hola\nadi"), chunk{TextLine: "hola", Rest: "adi", Lines: 1, Ends: true}},
+		"se cortó": {io.MultiReader(strings.NewReader("hola\n"), iotest.ErrReader(io.ErrUnexpectedEOF)), chunk{Fails: true}},
 	} {
-		var ult trozo
-		enDirecto(t.Context(), x.lee, func(y trozo) { ult = y })
-		if ult != x.quiero {
-			t.Errorf("%s: %+v", nombre, ult)
+		var lastIdx chunk
+		tail(t.Context(), x.reads, func(y chunk) { lastIdx = y })
+		if lastIdx != x.iWant {
+			t.Errorf("%s: %+v", name, lastIdx)
 		}
 	}
 }

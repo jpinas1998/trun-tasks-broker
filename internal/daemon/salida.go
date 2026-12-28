@@ -18,10 +18,10 @@ import (
 // Este fichero lee la salida guardada de un trabajo (0004, R-8 y R-22).
 
 const (
-	maxLineas    = 5000
-	maxAncho     = 4000    // una línea más larga se corta en la pantalla, no en la descarga
-	maxCola      = 8 << 20 // lo que se lee del final, como mucho
-	maxHallazgos = 500
+	maxLines    = 5000
+	maxWidth    = 4000    // una línea más larga se corta en la pantalla, no en la descarga
+	maxQueue    = 8 << 20 // lo que se lee del final, como mucho
+	maxFindings = 500
 )
 
 // Salida es el final de lo que escribió un trabajo.
@@ -67,34 +67,34 @@ func Clean(s string) string {
 	return strings.Join(ls, "\n")
 }
 
-func cortar(l string) string {
-	if len(l) <= maxAncho {
+func cut(l string) string {
+	if len(l) <= maxWidth {
 		return l
 	}
-	return strings.ToValidUTF8(l[:maxAncho], "") + "…"
+	return strings.ToValidUTF8(l[:maxWidth], "") + "…"
 }
 
-func rutaSalida(id int) string { return config.Path("logs", strconv.Itoa(id)+".log") }
+func outputPath(id int) string { return config.Path("logs", strconv.Itoa(id)+".log") }
 
 // leerSalida da las últimas líneas de un registro.
-func leerSalida(ruta string, lineas int) (*Output, error) {
-	f, err := os.Open(ruta)
+func readOutput(path string, lines int) (*Output, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	if lineas < 1 || lineas > maxLineas {
-		lineas = maxLineas
+	if lines < 1 || lines > maxLines {
+		lines = maxLines
 	}
 	// Contar las líneas de 200 MB tarda una décima: se lee entero, pero solo se guarda el final.
-	total, tam := 0, int64(0)
+	total, sizeN := 0, int64(0)
 	buf := make([]byte, 1<<20)
 	last := byte('\n')
 	for {
 		n, err := f.Read(buf)
 		if n > 0 {
 			total += bytes.Count(buf[:n], []byte{'\n'})
-			tam += int64(n)
+			sizeN += int64(n)
 			last = buf[n-1]
 		}
 		if err == io.EOF {
@@ -107,35 +107,35 @@ func leerSalida(ruta string, lineas int) (*Output, error) {
 	if last != '\n' {
 		total++
 	}
-	desde := max(0, tam-maxCola)
-	b := make([]byte, tam-desde)
-	if n, err := f.ReadAt(b, desde); err != nil && err != io.EOF {
+	since := max(0, sizeN-maxQueue)
+	b := make([]byte, sizeN-since)
+	if n, err := f.ReadAt(b, since); err != nil && err != io.EOF {
 		return nil, err
 	} else {
 		b = b[:n]
 	}
-	if desde > 0 { // lo que queda de la línea cortada no vale
+	if since > 0 { // lo que queda de la línea cortada no vale
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
 			b = b[i+1:]
 		}
 	}
-	medias := int64(len(b) - 1 - bytes.LastIndexByte(b, '\n'))
+	halves := int64(len(b) - 1 - bytes.LastIndexByte(b, '\n'))
 	ls := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	if len(b) == 0 {
 		ls = nil
 	}
-	ls = ls[max(0, len(ls)-lineas):]
-	r := &Output{First: total - len(ls) + 1, Lines: total, Bytes: tam, Means: medias}
+	ls = ls[max(0, len(ls)-lines):]
+	r := &Output{First: total - len(ls) + 1, Lines: total, Bytes: sizeN, Means: halves}
 	for i, l := range ls {
-		ls[i] = cortar(Clean(l))
+		ls[i] = cut(Clean(l))
 	}
 	r.TextLine = strings.Join(ls, "\n")
 	return r, nil
 }
 
 // buscarSalida mira en toda la salida, sin distinguir mayúsculas.
-func buscarSalida(ctx context.Context, ruta, what string) (*Findings, error) {
-	f, err := os.Open(ruta)
+func findOutput(ctx context.Context, path, what string) (*Findings, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func buscarSalida(ctx context.Context, ruta, what string) (*Findings, error) {
 		var l []byte
 		for {
 			p, err := b.ReadSlice('\n')
-			if len(l) < maxCola {
+			if len(l) < maxQueue {
 				l = append(l, p...)
 			}
 			if err == nil {
@@ -167,22 +167,22 @@ func buscarSalida(ctx context.Context, ruta, what string) (*Findings, error) {
 			return nil, ctx.Err()
 		}
 		if t := Clean(strings.TrimSuffix(string(l), "\n")); strings.Contains(strings.ToLower(t), what) {
-			if r.Total++; len(r.Lines) < maxHallazgos {
-				r.Lines = append(r.Lines, Finding{n, cortar(t)})
+			if r.Total++; len(r.Lines) < maxFindings {
+				r.Lines = append(r.Lines, Finding{n, cut(t)})
 			}
 		}
 	}
 }
 
 // seguida lee un registro mientras crece, hasta que el trabajo termina.
-type seguida struct {
-	ctx   context.Context
-	f     *os.File
-	sigue func() bool
-	end   bool
+type streak struct {
+	ctx  context.Context
+	f    *os.File
+	goOn func() bool
+	end  bool
 }
 
-func (s *seguida) Read(b []byte) (int, error) {
+func (s *streak) Read(b []byte) (int, error) {
 	for {
 		n, err := s.f.Read(b)
 		if n > 0 {
@@ -194,7 +194,7 @@ func (s *seguida) Read(b []byte) (int, error) {
 		if s.end {
 			return 0, io.EOF
 		}
-		if !s.sigue() {
+		if !s.goOn() {
 			s.end = true // una vuelta más: lo último pudo escribirse justo antes
 			continue
 		}
@@ -212,16 +212,16 @@ func (s *seguida) Read(b []byte) (int, error) {
 	}
 }
 
-func (s *seguida) Close() error { return s.f.Close() }
+func (s *streak) Close() error { return s.f.Close() }
 
-func seguir(ctx context.Context, ruta string, desde int64, sigue func() bool) (io.ReadCloser, error) {
-	f, err := os.Open(ruta)
+func follow(ctx context.Context, path string, since int64, goOn func() bool) (io.ReadCloser, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := f.Seek(desde, io.SeekStart); err != nil {
+	if _, err := f.Seek(since, io.SeekStart); err != nil {
 		f.Close()
 		return nil, err
 	}
-	return &seguida{ctx: ctx, f: f, sigue: sigue}, nil
+	return &streak{ctx: ctx, f: f, goOn: goOn}, nil
 }

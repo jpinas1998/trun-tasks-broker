@@ -16,24 +16,24 @@ import (
 
 // Revisar devuelve el comando corregido si contiene algún segmento pesado que
 // no pasa por trun.
-func Review(cmd string, rs []perfil.Rule, cwd string) (corregido string, bloquear bool) {
-	var puntos []int
+func Review(cmd string, rs []profile.Rule, cwd string) (corrected string, block bool) {
+	var points []int
 	for _, s := range shell.Segments(cmd) {
-		_, w := perfil.Assignments(s.Words)
+		_, w := profile.Assignments(s.Words)
 		if len(w) == 0 || filepath.Base(w[0]) == "trun" {
 			continue
 		}
-		if perfil.Classify(rs, w, cwd).Heavy {
-			puntos = append(puntos, s.StartedAt)
+		if profile.Classify(rs, w, cwd).Heavy {
+			points = append(points, s.StartedAt)
 		}
 	}
-	if len(puntos) == 0 {
+	if len(points) == 0 {
 		return cmd, false
 	}
 	// Los segmentos anidados se registran antes que el que los contiene.
 	var b strings.Builder
 	for i := 0; i < len(cmd); i++ {
-		for _, p := range puntos {
+		for _, p := range points {
 			if p == i {
 				b.WriteString("trun ")
 			}
@@ -44,14 +44,14 @@ func Review(cmd string, rs []perfil.Rule, cwd string) (corregido string, bloquea
 }
 
 // conValor son las opciones de trun que llevan su valor en la palabra siguiente.
-var conValor = []string{"--cores", "--timeout", "--max-wait", "--host", "--reason"}
+var withValue = []string{"--cores", "--timeout", "--max-wait", "--host", "--reason"}
 
 // SinMotivo dice si el comando lanza algún trabajo con --local y no explica por qué (RF-08).
 func NoReason(cmd string) bool {
 	for _, s := range shell.Segments(cmd) {
-		_, w := perfil.Assignments(s.Words)
-		for _, k := range perfil.Wrappers(w) {
-			if k < len(w) && filepath.Base(w[k]) == "trun" && soloLocal(w[k+1:]) {
+		_, w := profile.Assignments(s.Words)
+		for _, k := range profile.Wrappers(w) {
+			if k < len(w) && filepath.Base(w[k]) == "trun" && onlyLocal(w[k+1:]) {
 				return true
 			}
 		}
@@ -59,11 +59,11 @@ func NoReason(cmd string) bool {
 	return false
 }
 
-func soloLocal(ops []string) bool {
+func onlyLocal(ops []string) bool {
 	local, reason := false, false
 	for i := 0; i < len(ops) && strings.HasPrefix(ops[i], "-") && ops[i] != "--"; i++ {
-		n, v, junto := strings.Cut(ops[i], "=")
-		if !junto && slices.Contains(conValor, n) && i+1 < len(ops) {
+		n, v, together := strings.Cut(ops[i], "=")
+		if !together && slices.Contains(withValue, n) && i+1 < len(ops) {
 			i++
 			v = ops[i]
 		}
@@ -73,14 +73,14 @@ func soloLocal(ops []string) bool {
 	return local && !reason
 }
 
-const mensajeLocal = `Bloqueado por trun: --local deja el trabajo en este equipo aunque otro esté libre.
+const localMessage = `Bloqueado por trun: --local deja el trabajo en este equipo aunque otro esté libre.
 Quítalo y trun elegirá el equipo; si algo no puede salir de aquí, ya se queda solo.
 Si necesita algo de este equipo, como un servidor en marcha, di qué:
 
     trun --local --reason "usa el servidor de localhost:3000" <comando>
 `
 
-func Msg(corregido string) string {
+func Msg(corrected string) string {
 	return fmt.Sprintf(`Bloqueado por trun: en esta máquina los tests, builds y scripts pesados se ejecutan
 a través del broker de CPU. Vuelve a lanzar el comando con el prefijo `+"`trun`"+`:
 
@@ -91,16 +91,16 @@ Puede tardar en empezar si hay otros trabajos en cola: usa un timeout amplio.
 No añadas --local ni --host: trun elige el equipo que tiene sitio. --local es solo para lo que
 necesita algo de este equipo, como un servidor en marcha. En tus scripts, pon `+"`trun`"+` delante de
 cada comando pesado, no del script entero.
-`, strings.ReplaceAll(corregido, "\n", "\n    "))
+`, strings.ReplaceAll(corrected, "\n", "\n    "))
 }
 
 // Ejecutar lee el evento por stdin y devuelve el exit code. Cualquier fallo
 // propio deja pasar el comando: trun nunca debe impedir trabajar (7.2). hayOtros dice si hay
 // más equipos vinculados: sin ellos, --local no quita nada.
-func Execute(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo int) {
+func Execute(input io.Reader, stderr io.Writer, hasOthers func() bool) (code int) {
 	defer func() {
 		if recover() != nil {
-			codigo = 0
+			code = 0
 		}
 	}()
 	var ev struct {
@@ -110,7 +110,7 @@ func Execute(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo 
 			Command string `json:"command"`
 		} `json:"tool_input"`
 	}
-	if json.NewDecoder(entrada).Decode(&ev) != nil || ev.Tool != "Bash" || ev.Input.Command == "" {
+	if json.NewDecoder(input).Decode(&ev) != nil || ev.Tool != "Bash" || ev.Input.Command == "" {
 		return 0
 	}
 	g, _ := config.Load()
@@ -118,17 +118,17 @@ func Execute(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo 
 	if ev.Cwd != "" {
 		p, _ = config.LoadProject(ev.Cwd)
 	}
-	c, si := Review(ev.Input.Command, perfil.Rules(g, p), ev.Cwd)
+	c, si := Review(ev.Input.Command, profile.Rules(g, p), ev.Cwd)
 	if si {
 		fmt.Fprint(stderr, Msg(c))
-		codigo = 2
+		code = 2
 	}
-	if NoReason(ev.Input.Command) && hayOtros() {
+	if NoReason(ev.Input.Command) && hasOthers() {
 		if si {
 			fmt.Fprintln(stderr)
 		}
-		fmt.Fprint(stderr, mensajeLocal)
-		codigo = 2
+		fmt.Fprint(stderr, localMessage)
+		code = 2
 	}
-	return codigo
+	return code
 }

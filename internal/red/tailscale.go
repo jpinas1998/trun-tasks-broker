@@ -1,7 +1,7 @@
 // Package red sabe qué equipos son de la misma cuenta, en qué direcciones está
 // cada uno y por qué red conviene hablar con ellos: la wifi si responde y Tailscale
 // solo si no (0002, R-18 a R-24).
-package red
+package network
 
 import (
 	"context"
@@ -32,10 +32,10 @@ type PeerNode struct {
 
 // Cuenta es lo que Tailscale dice de este equipo y de los demás tuyos.
 type Account struct {
-	Missing  string // el paso que falta, o vacío si está listo
-	Yo       PeerNode
-	Account1 int64
-	Peers    []PeerNode // de la misma cuenta, sin teléfonos ni equipos etiquetados
+	Missing string // el paso que falta, o vacío si está listo
+	Yo      PeerNode
+	OwnerID int64
+	Peers   []PeerNode // de la misma cuenta, sin teléfonos ni equipos etiquetados
 }
 
 const (
@@ -48,7 +48,7 @@ const (
 // envTailscale permite usar otro programa en las pruebas.
 const envTailscale = "TRUN_TAILSCALE"
 
-func programa() string {
+func program() string {
 	if p := os.Getenv(envTailscale); p != "" {
 		return p
 	}
@@ -64,8 +64,8 @@ func programa() string {
 	return ""
 }
 
-func pedir(ctx context.Context, args ...string) ([]byte, error) {
-	p := programa()
+func ask(ctx context.Context, args ...string) ([]byte, error) {
+	p := program()
 	if p == "" {
 		return nil, exec.ErrNotFound
 	}
@@ -78,7 +78,7 @@ func pedir(ctx context.Context, args ...string) ([]byte, error) {
 	return c.Output()
 }
 
-type nodoTS struct {
+type tsNode struct {
 	ID, HostName, DNSName, OS, CurAddr, Relay string
 	UserID                                    int64
 	TailscaleIPs, Tags                        []string
@@ -86,22 +86,22 @@ type nodoTS struct {
 	TrunPuerto                                int
 }
 
-func (n nodoTS) nodo() PeerNode {
-	nombre, _, _ := strings.Cut(n.DNSName, ".")
-	if nombre == "" {
-		nombre = strings.ToLower(n.HostName)
+func (n tsNode) peerNode() PeerNode {
+	name, _, _ := strings.Cut(n.DNSName, ".")
+	if name == "" {
+		name = strings.ToLower(n.HostName)
 	}
 	so := strings.ToLower(n.OS)
-	return PeerNode{ID: n.ID, Name: nombre, System: so, IPs: n.TailscaleIPs, OnlineState: n.Online, Direct: n.CurAddr, Repeated: n.Relay, Port: n.TrunPuerto}
+	return PeerNode{ID: n.ID, Name: name, System: so, IPs: n.TailscaleIPs, OnlineState: n.Online, Direct: n.CurAddr, Repeated: n.Relay, Port: n.TrunPuerto}
 }
 
 // MiCuenta pregunta a Tailscale qué equipos tienes.
 func MyAccount(ctx context.Context) Account {
-	b, err := pedir(ctx, "status", "--json")
+	b, err := ask(ctx, "status", "--json")
 	var s struct {
 		BackendState string
-		Self         *nodoTS
-		Peer         map[string]nodoTS
+		Self         *tsNode
+		Peer         map[string]tsNode
 	}
 	if json.Unmarshal(b, &s) != nil || s.BackendState == "" {
 		if errors.Is(err, exec.ErrNotFound) {
@@ -121,13 +121,13 @@ func MyAccount(ctx context.Context) Account {
 	if s.Self == nil || len(s.Self.TailscaleIPs) == 0 {
 		return Account{Missing: NeedsStart}
 	}
-	c := Account{Yo: s.Self.nodo(), Account1: s.Self.UserID}
-	propias(s.Self.TailscaleIPs)
+	c := Account{Yo: s.Self.peerNode(), OwnerID: s.Self.UserID}
+	ownOnes(s.Self.TailscaleIPs)
 	for _, p := range s.Peer {
 		if p.UserID != s.Self.UserID || len(p.Tags) > 0 || !slices.Contains([]string{"macos", "linux", "windows"}, strings.ToLower(p.OS)) {
 			continue
 		}
-		c.Peers = append(c.Peers, p.nodo())
+		c.Peers = append(c.Peers, p.peerNode())
 	}
 	slices.SortFunc(c.Peers, func(a, b PeerNode) int { return strings.Compare(a.Name, b.Name) })
 	return c
@@ -135,8 +135,8 @@ func MyAccount(ctx context.Context) Account {
 
 // Quien pregunta al Tailscale de este equipo de quién es una conexión que llega. Solo
 // contesta por los de su misma cuenta, sin etiquetas (R-7).
-func Who(ctx context.Context, remota string) (PeerNode, error) {
-	b, err := pedir(ctx, "whois", "--json", remota)
+func Who(ctx context.Context, remoteOne string) (PeerNode, error) {
+	b, err := ask(ctx, "whois", "--json", remoteOne)
 	if err != nil {
 		return PeerNode{}, errors.New("no se sabe de quién es la conexión: Tailscale no contesta por ella")
 	}
@@ -157,7 +157,7 @@ func Who(ctx context.Context, remota string) (PeerNode, error) {
 		return PeerNode{}, errors.New(c.Missing)
 	case len(w.Node.Tags) > 0:
 		return PeerNode{}, errors.New("es un equipo etiquetado, sin dueño")
-	case w.UserProfile.ID == 0 || w.UserProfile.ID != c.Account1:
+	case w.UserProfile.ID == 0 || w.UserProfile.ID != c.OwnerID:
 		return PeerNode{}, errors.New("es de otra cuenta de Tailscale")
 	}
 	n, _, _ := strings.Cut(w.Node.Name, ".")
@@ -175,7 +175,7 @@ func System() string {
 	return runtime.GOOS
 }
 
-func puertoDe(dir string) (host string, puerto int) {
+func portOf(dir string) (host string, port int) {
 	a, err := netip.ParseAddrPort(dir)
 	if err == nil {
 		return a.Addr().String(), int(a.Port())
@@ -190,10 +190,10 @@ func puertoDe(dir string) (host string, puerto int) {
 
 // LineaInstalar es lo que se pega en el terminal de otro equipo para ponerle trun (0002,
 // R-1). Vacía si Tailscale no está.
-func InstallLine(ctx context.Context, puerto int) string {
+func InstallLine(ctx context.Context, port int) string {
 	for _, ip := range MyAccount(ctx).Yo.IPs {
 		if strings.Contains(ip, ".") {
-			u := fmt.Sprintf("http://%s:%d/instalar", ip, puerto)
+			u := fmt.Sprintf("http://%s:%d/instalar", ip, port)
 			return "(curl -fsSL " + u + " || wget -qO- " + u + ") | sh"
 		}
 	}

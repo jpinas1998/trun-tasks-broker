@@ -1,6 +1,6 @@
 //go:build race
 
-package cliente
+package client
 
 // Con el detector de carreras, trund también dice dónde apunta lo que encuentra.
-func init() { deTrund = append(deTrund, "GORACE") }
+func init() { forTrund = append(forTrund, "GORACE") }

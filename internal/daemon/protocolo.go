@@ -20,13 +20,13 @@ type Msg struct {
 	T string `json:"t"`
 
 	// run y dry
-	Job     *historial.Job `json:"trabajo,omitempty"` // en done, lo que se sabe al acabar
-	Request *Request       `json:"pedido,omitempty"`  // también en again y hello
-	Host    string         `json:"host,omitempty"`    // hello: el nombre que se escribió
-	Adopt   bool           `json:"adoptar,omitempty"` // ya estaba en marcha cuando cayó el daemon
+	Job     *history.Job `json:"trabajo,omitempty"` // en done, lo que se sabe al acabar
+	Request *Request     `json:"pedido,omitempty"`  // también en again y hello
+	Host    string       `json:"host,omitempty"`    // hello: el nombre que se escribió
+	Adopt   bool         `json:"adoptar,omitempty"` // ya estaba en marcha cuando cayó el daemon
 
-	Relaunch *historial.Relaunch `json:"relanzar,omitempty"`
-	Card     string              `json:"ficha,omitempty"` // lo lanzó el panel, que espera saber su número
+	Relaunch *history.Relaunch `json:"relanzar,omitempty"`
+	Card     string            `json:"ficha,omitempty"` // lo lanzó el panel, que espera saber su número
 
 	// phase
 	Phase    string `json:"fase,omitempty"`
@@ -35,27 +35,27 @@ type Msg struct {
 	Log      string `json:"log,omitempty"`
 
 	// done
-	State string            `json:"estado,omitempty"`
-	Exit  int               `json:"exit,omitempty"`
-	Tests *resultado.Digest `json:"tests,omitempty"`
+	State string          `json:"estado,omitempty"`
+	Exit  int             `json:"exit,omitempty"`
+	Tests *outcome.Digest `json:"tests,omitempty"`
 
 	// queued, admit y none
-	ID       int            `json:"id,omitempty"`
-	Position int            `json:"posicion,omitempty"`
-	Reason   string         `json:"motivo,omitempty"`
-	Running  []string       `json:"en_curso,omitempty"`
-	CPU      float64        `json:"cpu,omitempty"`
-	Machine  string         `json:"maquina,omitempty"`
-	Key      string         `json:"clave,omitempty"` // del equipo; en cancel, de quien lo lanzó
-	Away     bool           `json:"fuera,omitempty"` // corre en otro equipo: hay que abrir el túnel
-	Network  string         `json:"red,omitempty"`
-	Cores    int            `json:"nucleos,omitempty"`
-	Limit    *sistema.Limit `json:"limite,omitempty"`
-	Notice   string         `json:"aviso,omitempty"`
-	Last     bool           `json:"ultimo,omitempty"` // aquí, porque ningún otro pudo (R-26)
-	Before   string         `json:"antes,omitempty"`  // por qué no fue al primero del orden
-	FirstRun *FirstRun      `json:"estreno,omitempty"`
-	NotHere  string         `json:"sin_aqui,omitempty"` // lo que falta donde se lanzó: no se podrá comprobar; también en hello
+	ID       int           `json:"id,omitempty"`
+	Position int           `json:"posicion,omitempty"`
+	Reason   string        `json:"motivo,omitempty"`
+	Running  []string      `json:"en_curso,omitempty"`
+	CPU      float64       `json:"cpu,omitempty"`
+	Machine  string        `json:"maquina,omitempty"`
+	Key      string        `json:"clave,omitempty"` // del equipo; en cancel, de quien lo lanzó
+	Away     bool          `json:"fuera,omitempty"` // corre en otro equipo: hay que abrir el túnel
+	Network  string        `json:"red,omitempty"`
+	Cores    int           `json:"nucleos,omitempty"`
+	Limit    *system.Limit `json:"limite,omitempty"`
+	Notice   string        `json:"aviso,omitempty"`
+	Last     bool          `json:"ultimo,omitempty"` // aquí, porque ningún otro pudo (R-26)
+	Before   string        `json:"antes,omitempty"`  // por qué no fue al primero del orden
+	FirstRun *FirstRun     `json:"estreno,omitempty"`
+	NotHere  string        `json:"sin_aqui,omitempty"` // lo que falta donde se lanzó: no se podrá comprobar; también en hello
 
 	// hello
 	Others int    `json:"otros,omitempty"` // cuántos equipos más hay
@@ -64,18 +64,18 @@ type Msg struct {
 	Learned *Learned `json:"apunte,omitempty"` // mark
 
 	// status y stats
-	Days int             `json:"dias,omitempty"`
-	All  *State          `json:"todo,omitempty"`
-	Rows []historial.Row `json:"filas,omitempty"`
+	Days int           `json:"dias,omitempty"`
+	All  *State        `json:"todo,omitempty"`
+	Rows []history.Row `json:"filas,omitempty"`
 
 	// equipos: lo que hacen la consola y el panel (equipos.go)
-	Action  string            `json:"accion,omitempty"`
-	Person  bool              `json:"persona,omitempty"` // lo pide una persona en un terminal
-	Body    json.RawMessage   `json:"cuerpo,omitempty"`
-	Notices []vincular.Notice `json:"avisos,omitempty"`
-	Step    *vincular.Step    `json:"paso,omitempty"`
-	Error   string            `json:"error,omitempty"`
-	Code    string            `json:"codigo,omitempty"` // el de 7.5, si lo tiene
+	Action  string          `json:"accion,omitempty"`
+	Person  bool            `json:"persona,omitempty"` // lo pide una persona en un terminal
+	Body    json.RawMessage `json:"cuerpo,omitempty"`
+	Notices []link.Notice   `json:"avisos,omitempty"`
+	Step    *link.Step      `json:"paso,omitempty"`
+	Error   string          `json:"error,omitempty"`
+	Code    string          `json:"codigo,omitempty"` // el de 7.5, si lo tiene
 }
 
 // Pedido es lo que hay que saber de un trabajo para elegirle equipo. Es lo mismo para el
@@ -105,11 +105,11 @@ type Request struct {
 
 func (p *Request) plan(id int) *plan.Job {
 	t := &plan.Job{ID: id, Requested: max(1, p.Cores), Runner: p.Runner, QueuedAt: time.Now()}
-	p.poner(t)
+	p.putInto(t)
 	return t
 }
 
-func (p *Request) poner(t *plan.Job) {
+func (p *Request) putInto(t *plan.Job) {
 	t.Project, t.Folder, t.Mode, t.Max = p.Project, p.Folder, p.Mode, p.Max
 	t.Host, t.Here, t.Forbid, t.Requires, t.Tools = p.Host, p.Here, p.Forbid, p.Requires, p.Tools
 	t.Lock, t.Toml, t.Avoid, t.Recheck, t.WasMissing = p.Lock, p.Toml, p.Avoid, p.Recheck, p.WasMissing
@@ -155,23 +155,23 @@ type RunningJob struct {
 
 // Estado es la foto completa del daemon: lo que enseñan status y top.
 type State struct {
-	Version  string            `json:"version"`
-	PID      int               `json:"pid"`
-	Paused   bool              `json:"pausada"`
-	Machines []MachineState    `json:"maquinas"`
-	Running  []historial.Job   `json:"en_curso"`
-	Queue    []InQueue         `json:"cola"`
-	Recent   []historial.Job   `json:"recientes"`
-	Mode     string            `json:"modo"`
-	Notices  []vincular.Notice `json:"avisos,omitempty"`
-	Config   string            `json:"config,omitempty"` // qué está mal en config.toml
-	Port     string            `json:"puerto,omitempty"` // por qué no se puede abrir el de los equipos
+	Version  string         `json:"version"`
+	PID      int            `json:"pid"`
+	Paused   bool           `json:"pausada"`
+	Machines []MachineState `json:"maquinas"`
+	Running  []history.Job  `json:"en_curso"`
+	Queue    []InQueue      `json:"cola"`
+	Recent   []history.Job  `json:"recientes"`
+	Mode     string         `json:"modo"`
+	Notices  []link.Notice  `json:"avisos,omitempty"`
+	Config   string         `json:"config,omitempty"` // qué está mal en config.toml
+	Port     string         `json:"puerto,omitempty"` // por qué no se puede abrir el de los equipos
 }
 
 // Vecinos es la respuesta a «qué equipos puedo vincular».
 type Neighbours struct {
-	Peers   []vincular.Neighbour `json:"equipos"`
-	Missing string               `json:"falta,omitempty"`
+	Peers   []link.Neighbour `json:"equipos"`
+	Missing string           `json:"falta,omitempty"`
 }
 
 // Eleccion son los equipos marcados, por su identidad en Tailscale.
@@ -266,7 +266,7 @@ type Claude struct {
 }
 
 type InQueue struct {
-	historial.Job
+	history.Job
 	Position int    `json:"posicion"`
 	Reason   string `json:"motivo"`
 }

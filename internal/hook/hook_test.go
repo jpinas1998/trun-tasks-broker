@@ -20,7 +20,7 @@ func TestMensaje(t *testing.T) {
 }
 
 // CA-09: "" en `a` significa que debe permitirse.
-var casos = []struct{ cmd, a string }{
+var cases = []struct{ cmd, a string }{
 	{"pytest", "trun pytest"},
 	{"cd x && npm test", "cd x && trun npm test"},
 	{"cd api && pytest -n auto tests/", "cd api && trun pytest -n auto tests/"},
@@ -65,14 +65,14 @@ var casos = []struct{ cmd, a string }{
 }
 
 func TestRevisar(t *testing.T) {
-	if len(casos) < 30 {
+	if len(cases) < 30 {
 		t.Fatal("CA-09 pide al menos 30 comandos")
 	}
-	rs := perfil.Rules(config.Default(), nil)
-	for _, c := range casos {
-		got, bloq := Review(c.cmd, rs, "/")
-		if bloq != (c.a != "") || bloq && got != c.a {
-			t.Errorf("%q\n  → bloquear=%v %q\n  esperado %q", c.cmd, bloq, got, c.a)
+	rs := profile.Rules(config.Default(), nil)
+	for _, c := range cases {
+		got, blocked := Review(c.cmd, rs, "/")
+		if blocked != (c.a != "") || blocked && got != c.a {
+			t.Errorf("%q\n  → bloquear=%v %q\n  esperado %q", c.cmd, blocked, got, c.a)
 		}
 	}
 }
@@ -80,8 +80,8 @@ func TestRevisar(t *testing.T) {
 func TestEjecutar(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range []struct {
-		in  string
-		cod int
+		in   string
+		code int
 	}{
 		{`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"cd api && pytest"}}`, 2},
 		{`{"tool_name":"Bash","tool_input":{"command":"ls"}}`, 0},
@@ -90,9 +90,9 @@ func TestEjecutar(t *testing.T) {
 		{``, 0},
 	} {
 		var e bytes.Buffer
-		if cod := Execute(strings.NewReader(c.in), &e, func() bool { return false }); cod != c.cod {
-			t.Errorf("%s → %d", c.in, cod)
-		} else if cod == 2 && !strings.Contains(e.String(), "\n    cd api && trun pytest\n") {
+		if code := Execute(strings.NewReader(c.in), &e, func() bool { return false }); code != c.code {
+			t.Errorf("%s → %d", c.in, code)
+		} else if code == 2 && !strings.Contains(e.String(), "\n    cd api && trun pytest\n") {
 			t.Errorf("mensaje sin el comando corregido:\n%s", e.String())
 		}
 	}
@@ -124,18 +124,18 @@ func TestSinMotivo(t *testing.T) {
 
 func TestEjecutarLocal(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	prueba := func(cmd string, others bool) (int, string) {
+	probe := func(cmd string, others bool) (int, string) {
 		var e bytes.Buffer
-		cod := Execute(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return others })
-		return cod, e.String()
+		code := Execute(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return others })
+		return code, e.String()
 	}
-	if cod, s := prueba("trun --local pytest", true); cod != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "con el prefijo") {
-		t.Errorf("%d\n%s", cod, s)
+	if code, s := probe("trun --local pytest", true); code != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "con el prefijo") {
+		t.Errorf("%d\n%s", code, s)
 	}
-	if cod, s := prueba("trun --local pytest", false); cod != 0 || s != "" {
-		t.Errorf("con un solo equipo no hay nada que decir: %d\n%s", cod, s)
+	if code, s := probe("trun --local pytest", false); code != 0 || s != "" {
+		t.Errorf("con un solo equipo no hay nada que decir: %d\n%s", code, s)
 	}
-	if cod, s := prueba("pytest && trun --local pytest", true); cod != 2 || !strings.Contains(s, "con el prefijo") || !strings.Contains(s, "--reason") {
-		t.Errorf("los dos avisos a la vez: %d\n%s", cod, s)
+	if code, s := probe("pytest && trun --local pytest", true); code != 2 || !strings.Contains(s, "con el prefijo") || !strings.Contains(s, "--reason") {
+		t.Errorf("los dos avisos a la vez: %d\n%s", code, s)
 	}
 }

@@ -22,55 +22,55 @@ import (
 // pytest.sh del proyecto, y así cada prueba decide qué pasa en cada equipo.
 
 // reparto vincula los equipos. El primero es el que lanza y va el último en el orden.
-func reparto(t *testing.T, nombres ...string) (*casa, *pc) {
+func sharing(t *testing.T, names ...string) (*homeDir, *pc) {
 	t.Helper()
-	c := nuevaCasa(t, nombres...)
+	c := freshHome(t, names...)
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("hace falta git")
 	}
 	for n, e := range c.eq {
-		bin, casa := filepath.Join(e.ts, "bin"), filepath.Join(e.ts, "casa")
+		bin, homeDir := filepath.Join(e.ts, "bin"), filepath.Join(e.ts, "casa")
 		for _, p := range []string{"pytest", "next", "tsc", "node"} {
-			e.programa(p, "exec sh ./"+p+`.sh "$@"`)
+			e.program(p, "exec sh ./"+p+`.sh "$@"`)
 		}
 		if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
 			t.Fatal(err)
 		}
-		ruta := bin + ":/usr/bin:/bin:/usr/sbin:/sbin"
+		path := bin + ":/usr/bin:/bin:/usr/sbin:/sbin"
 		for _, f := range []string{".profile", ".zshrc"} { // trund lee el shell de la cuenta, no $SHELL
-			e.escribir(filepath.Join(casa, f), "export EQUIPO="+n+" PATH="+ruta+"\n")
+			e.write(filepath.Join(homeDir, f), "export EQUIPO="+n+" PATH="+path+"\n")
 		}
-		e.env = append(e.env, "HOME="+casa, "EQUIPO="+n, "PATH="+ruta, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		e.env = append(e.env, "HOME="+homeDir, "EQUIPO="+n, "PATH="+path, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 		cfg, _ := os.ReadFile(filepath.Join(e.home, "config.toml"))
-		e.escribir(filepath.Join(e.home, "config.toml"), strings.Replace(string(cfg), "[admision]", "[limpieza]\nmin_free_gb = 0\n[admision]\nlocal_preference_s = 0", 1))
+		e.write(filepath.Join(e.home, "config.toml"), strings.Replace(string(cfg), "[admision]", "[limpieza]\nmin_free_gb = 0\n[admision]\nlocal_preference_s = 0", 1))
 	}
-	a := c.eq[nombres[0]]
-	c.vincula(nombres[0], nombres[1:]...)
-	a.orden(append(slices.Clone(nombres[1:]), nombres[0])...)
+	a := c.eq[names[0]]
+	c.linkTo(names[0], names[1:]...)
+	a.order(append(slices.Clone(names[1:]), names[0])...)
 	for _, e := range c.eq {
 		e.until("listos para recibir", 15*time.Second, func() bool { return !strings.Contains(a.trun("status").out, "no recibe") })
 	}
 	return c, a
 }
 
-func (e *pc) programa(n, guion string) {
-	e.escribir(filepath.Join(e.ts, "bin", n), "#!/bin/sh\n"+guion+"\n")
+func (e *pc) program(n, script string) {
+	e.write(filepath.Join(e.ts, "bin", n), "#!/bin/sh\n"+script+"\n")
 }
 
-func (e *pc) orden(ns ...string) {
+func (e *pc) order(ns ...string) {
 	e.t.Helper()
-	if r := e.trun(append([]string{"order"}, ns...)...); r.cod != 0 {
+	if r := e.trun(append([]string{"order"}, ns...)...); r.code != 0 {
 		e.t.Fatalf("order: %+v", r)
 	}
 }
 
 // proyecto crea un repositorio con un commit.
-func (e *pc) project(nombre string, ficheros map[string]string) string {
+func (e *pc) project(name string, files map[string]string) string {
 	e.t.Helper()
-	d := filepath.Join(e.dir, nombre)
-	for f, s := range ficheros {
-		e.escribir(filepath.Join(d, f), s)
+	d := filepath.Join(e.dir, name)
+	for f, s := range files {
+		e.write(filepath.Join(d, f), s)
 	}
 	e.git(d, "init", "-q", "-b", "main")
 	e.git(d, "config", "maintenance.auto", "false") // si no, git toca .git por detrás un rato después
@@ -91,20 +91,20 @@ func (e *pc) git(d string, args ...string) string {
 }
 
 // lanza trun en un proyecto de este equipo.
-func (e *pc) lanza(dir string, args ...string) salida { return correr(e.en(dir, args...)) }
+func (e *pc) launches(dir string, args ...string) output { return runCmd(e.en(dir, args...)) }
 
-func (e *pc) agente(dir string, args ...string) salida {
+func (e *pc) agent(dir string, args ...string) output {
 	c := e.en(dir, args...)
 	c.Env = append(c.Env, "CLAUDECODE=1")
-	return correr(c)
+	return runCmd(c)
 }
 
-func (r salida) es(t *testing.T, what string, cod int, partes ...string) {
+func (r output) es(t *testing.T, what string, code int, parts ...string) {
 	t.Helper()
-	if r.cod != cod {
-		t.Errorf("%s: sale %d y no %d\n--- out\n%s--- err\n%s", what, r.cod, cod, r.out, r.err)
+	if r.code != code {
+		t.Errorf("%s: sale %d y no %d\n--- out\n%s--- err\n%s", what, r.code, code, r.out, r.err)
 	}
-	for _, p := range partes {
+	for _, p := range parts {
 		no := strings.HasPrefix(p, "!")
 		if p = strings.TrimPrefix(p, "!"); strings.Contains(r.out+r.err, p) == no {
 			t.Errorf("%s: %q %s\n--- out\n%s--- err\n%s", what, p, map[bool]string{true: "sobra en", false: "falta en"}[no], r.out, r.err)
@@ -113,7 +113,7 @@ func (r salida) es(t *testing.T, what string, cod int, partes ...string) {
 }
 
 // huella de una carpeta entera, con fechas y permisos: para saber que no se ha tocado.
-func huella(t *testing.T, d string) string {
+func fingerprint(t *testing.T, d string) string {
 	t.Helper()
 	h := sha256.New()
 	err := filepath.WalkDir(d, func(r string, x fs.DirEntry, err error) error {
@@ -133,246 +133,246 @@ func huella(t *testing.T, d string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-const pasa = "echo '1 passed in 0.01s'\n"
+const passes = "echo '1 passed in 0.01s'\n"
 
 // CA-3, CA-5, CA-6, CA-15 y CA-31: allí ve lo mismo que aquí, y aquí se ve lo mismo que sin trun.
 func TestRemotoCopia(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b")
+	c, a := sharing(t, "a", "b")
 	d := a.project("uno", map[string]string{
 		".gitignore": ".env\n.env.test\n", "dato": "viejo\n", "sub/x": "x\n",
 		".trun.toml": "[copia]\nincluir = [\".env.test\"]\nvariables = [\"DATABASE_URL\"]\n",
 		"pytest.sh": `echo "soy $EQUIPO en $(pwd)"; cat dato nuevo; ls -A
 echo "clave=$CLAVE_API url=$DATABASE_URL suelta=$SUELTA"
 umask 2>&1; touch t; ls -l t | cut -c1-10; rm t
-` + pasa})
-	a.escribir(filepath.Join(d, "dato"), "cambiado\n")
-	a.escribir(filepath.Join(d, "nuevo"), "sin seguir\n")
-	a.escribir(filepath.Join(d, ".env"), "SECRETO=1\n")
-	a.escribir(filepath.Join(d, ".env.test"), "X=1\n")
-	before, estado := huella(t, filepath.Join(d, ".git")), a.git(d, "--no-optional-locks", "status", "--porcelain")
+` + passes})
+	a.write(filepath.Join(d, "dato"), "cambiado\n")
+	a.write(filepath.Join(d, "nuevo"), "sin seguir\n")
+	a.write(filepath.Join(d, ".env"), "SECRETO=1\n")
+	a.write(filepath.Join(d, ".env.test"), "X=1\n")
+	before, state := fingerprint(t, filepath.Join(d, ".git")), a.git(d, "--no-optional-locks", "status", "--porcelain")
 	x := a.en("uno", "SUELTA=si", "pytest", "sub")
 	x.Env = append(x.Env, "CLAVE_API=no-sale", "DATABASE_URL=postgres://aqui")
-	r := correr(x)
+	r := runCmd(x)
 	d, _ = filepath.EvalSymlinks(d)
 	r.es(t, "va a b", 0, "soy b en "+d+"\n", "cambiado", "sin seguir", ".env.test", "!\n.env\n", "clave= url=postgres://aqui suelta=si",
 		"b por wifi local", "!"+c.eq["b"].home)
-	if h := huella(t, filepath.Join(d, ".git")); h != before {
+	if h := fingerprint(t, filepath.Join(d, ".git")); h != before {
 		t.Error(".git ha cambiado")
 	}
-	if s := a.git(d, "status", "--porcelain"); s != estado {
-		t.Errorf("git status: %q y antes %q", s, estado)
+	if s := a.git(d, "status", "--porcelain"); s != state {
+		t.Errorf("git status: %q y antes %q", s, state)
 	}
-	mas := exec.Command("sh", "-c", "umask")
-	o, _ := mas.Output()
-	contiene(t, r.out, string(o))
+	more := exec.Command("sh", "-c", "umask")
+	o, _ := more.Output()
+	contains(t, r.out, string(o))
 
 	// CA-5: byte a byte, por separado y con el código.
-	guion := "printf '\\033[31mrojo\\033[0m %s %s %s' \"$FORCE_COLOR\" \"$TZ\" \"$LANG\"; printf 'mal\\r\\nsin fin' >&2; printf 'ñ\\0fin'\nexit 3\n"
-	a.project("dos", map[string]string{"pytest.sh": guion})
-	varias := []string{"FORCE_COLOR=1", "TZ=Asia/Tokyo", "LANG=es_ES.UTF-8"}
-	directo := exec.Command("sh", "pytest.sh")
-	directo.Dir, directo.Env = filepath.Join(a.dir, "dos"), append(slices.Clone(a.env), varias...)
+	script := "printf '\\033[31mrojo\\033[0m %s %s %s' \"$FORCE_COLOR\" \"$TZ\" \"$LANG\"; printf 'mal\\r\\nsin fin' >&2; printf 'ñ\\0fin'\nexit 3\n"
+	a.project("dos", map[string]string{"pytest.sh": script})
+	several := []string{"FORCE_COLOR=1", "TZ=Asia/Tokyo", "LANG=es_ES.UTF-8"}
+	direct := exec.Command("sh", "pytest.sh")
+	direct.Dir, direct.Env = filepath.Join(a.dir, "dos"), append(slices.Clone(a.env), several...)
 	x = a.en("dos", "--quiet", "--host", "b", "pytest")
-	x.Env = append(x.Env, varias...)
-	con, sin := correr(x), correr(directo)
-	if con.out != sin.out || con.err != sin.err || con.cod != 3 {
-		t.Errorf("no sale lo mismo:\n%q\n%q\n%q\n%q\n%d", con.out, sin.out, con.err, sin.err, con.cod)
+	x.Env = append(x.Env, several...)
+	con, without := runCmd(x), runCmd(direct)
+	if con.out != without.out || con.err != without.err || con.code != 3 {
+		t.Errorf("no sale lo mismo:\n%q\n%q\n%q\n%q\n%d", con.out, without.out, con.err, without.err, con.code)
 	}
 
 	// CA-6: las rutas del fallo son las de aquí, también en el resumen.
 	d = a.project("tres", map[string]string{"pytest.sh": `echo "$(pwd)/tests/test_a.py:4: AssertionError"
 echo "FAILED tests/test_a.py::test_uno - $(pwd)/x"; echo "1 failed in 0.01s"; exit 1` + "\n"})
 	d, _ = filepath.EvalSymlinks(d)
-	a.lanza("tres", "--host", "B", "pytest").es(t, "rutas", 1, d+"/tests/test_a.py:4", "test_uno", "sin comprobar", "trun --local pytest", "!/work/", "!"+c.eq["b"].home)
+	a.launches("tres", "--host", "B", "pytest").es(t, "rutas", 1, d+"/tests/test_a.py:4", "test_uno", "sin comprobar", "trun --local pytest", "!/work/", "!"+c.eq["b"].home)
 }
 
 // CA-9, CA-25, CA-27, CA-33 y CA-37: qué resultado vale cuando un equipo no se conoce.
 func TestRemotoComprobar(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b")
+	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
-		e.programa("vitest", `exec sh ./vitest.sh "$@"`)
-		e.programa("playwright", `exec sh ./playwright.sh "$@"`)
+		e.program("vitest", `exec sh ./vitest.sh "$@"`)
+		e.program("playwright", `exec sh ./playwright.sh "$@"`)
 	}
-	marcado := func() bool { return strings.Contains(a.trun("status").out, "no recibe pytest de") }
+	marked := func() bool { return strings.Contains(a.trun("status").out, "no recibe pytest de") }
 
 	// Los unitarios pasan en b; los de integración, solo aquí.
 	a.project("base", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"
 [ "$1" = unit ] || [ $EQUIPO = a ] || { echo "FAILED t.py::t_bd - sin base"; echo "1 failed in 0.01s"; exit 1; }
-` + pasa})
-	a.agente("base", "pytest", "unit").es(t, "unitarios", 0, "corre en b", "!corre en a")
-	r := a.agente("base", "pytest", "int")
+` + passes})
+	a.agent("base", "pytest", "unit").es(t, "unitarios", 0, "corre en b", "!corre en a")
+	r := a.agent("base", "pytest", "int")
 	r.es(t, "integración", 0, "corre en a", "!corre en b", "allí falla 1 test y aquí pasa", "deja de recibir pytest")
-	if !marcado() {
+	if !marked() {
 		t.Error("b tendría que estar marcado")
 	}
-	a.agente("base", "pytest", "unit").es(t, "marcado", 0, "corre en a", "!corre en b")
+	a.agent("base", "pytest", "unit").es(t, "marcado", 0, "corre en a", "!corre en b")
 
 	// RF-93: si allí no llega a cargar ningún test, solo deja de recibir ese comando.
 	a.project("carga", map[string]string{"vitest.sh": `echo "corre en $EQUIPO"
 [ "$2" != zz ] || [ $EQUIPO = a ] || { printf ' Test Files  1 failed (1)\n      Tests  no tests\n'; exit 1; }
 printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n'` + "\n"})
-	a.agente("carga", "vitest", "run", "zz").es(t, "no carga", 0, "corre en a", "!corre en b", "deja de recibir este comando")
-	a.agente("carga", "vitest", "run", "zz").es(t, "ese ya no va", 0, "corre en a", "!se repite")
-	a.agente("carga", "vitest", "run", "otro").es(t, "los demás sí", 0, "corre en b", "!corre en a")
+	a.agent("carga", "vitest", "run", "zz").es(t, "no carga", 0, "corre en a", "!corre en b", "deja de recibir este comando")
+	a.agent("carga", "vitest", "run", "zz").es(t, "ese ya no va", 0, "corre en a", "!se repite")
+	a.agent("carga", "vitest", "run", "otro").es(t, "los demás sí", 0, "corre en b", "!corre en a")
 	// Ni si el runner no llega a arrancar y no da resumen.
 	a.project("arranca", map[string]string{"vitest.sh": `echo "corre en $EQUIPO"
 [ "$2" != zz ] || [ $EQUIPO = a ] || { echo "Error [ERR_MODULE_NOT_FOUND]: no está /casa/de/a"; exit 1; }
 printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n'` + "\n"})
-	a.agente("arranca", "vitest", "run", "zz").es(t, "no arranca", 0, "corre en a", "!corre en b", "deja de recibir este comando")
-	a.agente("arranca", "vitest", "run", "otro").es(t, "los demás también", 0, "corre en b", "!corre en a")
+	a.agent("arranca", "vitest", "run", "zz").es(t, "no arranca", 0, "corre en a", "!corre en b", "deja de recibir este comando")
+	a.agent("arranca", "vitest", "run", "otro").es(t, "los demás también", 0, "corre en b", "!corre en a")
 	// Ni si falla una página de Playwright, aunque las demás de esa orden pasen.
 	a.project("paginas", map[string]string{"playwright.sh": `echo "corre en $EQUIPO"
 [ "$2" != letras ] || [ $EQUIPO = a ] || { echo "  1 failed"; echo "  9 passed (3s)"; exit 1; }
 echo "  9 passed (3s)"` + "\n"})
-	a.agente("paginas", "playwright", "test", "letras").es(t, "una página", 0, "corre en a", "!corre en b", "deja de recibir este comando")
-	a.agente("paginas", "playwright", "test", "letras").es(t, "esa ya no va", 0, "corre en a", "!se repite")
-	a.agente("paginas", "playwright", "test", "publicas").es(t, "las demás páginas", 0, "corre en b", "!corre en a")
+	a.agent("paginas", "playwright", "test", "letras").es(t, "una página", 0, "corre en a", "!corre en b", "deja de recibir este comando")
+	a.agent("paginas", "playwright", "test", "letras").es(t, "esa ya no va", 0, "corre en a", "!se repite")
+	a.agent("paginas", "playwright", "test", "publicas").es(t, "las demás páginas", 0, "corre en b", "!corre en a")
 	if s := a.trun("status").out; strings.Contains(s, "no recibe vitest de") || strings.Contains(s, "no recibe playwright de") {
 		t.Errorf("no es para todo el proyecto:\n%s", s)
 	}
 
 	// Un test roto de verdad: rojo, una sola salida, y b queda por bueno.
 	a.project("roto", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; echo "FAILED t.py::t_roto - no"; echo "1 failed in 0.01s"; exit 1` + "\n"})
-	a.agente("roto", "pytest").es(t, "roto", 1, "corre en a", "!corre en b", "sale lo mismo")
-	a.agente("roto", "pytest").es(t, "roto otra vez", 1, "corre en b", "!corre en a")
+	a.agent("roto", "pytest").es(t, "roto", 1, "corre en a", "!corre en b", "sale lo mismo")
+	a.agent("roto", "pytest").es(t, "roto otra vez", 1, "corre en b", "!corre en a")
 
 	// Con 200 fallos allí y uno aquí, el de aquí.
 	a.project("doscientos", map[string]string{"pytest.sh": `n=200; [ $EQUIPO = a ] && n=1; echo "$n failed in 0.01s"; exit 1` + "\n"})
-	a.agente("doscientos", "pytest").es(t, "200 y 1", 1, "aquí falla 1 test", "!200 failed", "deja de recibir pytest")
+	a.agent("doscientos", "pytest").es(t, "200 y 1", 1, "aquí falla 1 test", "!200 failed", "deja de recibir pytest")
 
 	// Un verde en el que no corrió nada.
 	a.project("nada", map[string]string{"pytest.sh": `if [ $EQUIPO = b ]; then echo "3 skipped in 0.01s"; else echo "3 passed in 0.01s"; fi` + "\n"})
-	a.agente("nada", "pytest").es(t, "todos omitidos", 0, "3 passed", "!3 skipped", "deja de recibir pytest")
+	a.agent("nada", "pytest").es(t, "todos omitidos", 0, "3 passed", "!3 skipped", "deja de recibir pytest")
 
 	// Omitidos: se comprueba una vez por número.
 	d := a.project("omite", map[string]string{"n": "33", "pytest.sh": `echo "corre en $EQUIPO"; n=$(cat n); [ -f no ] && [ $EQUIPO = a ] && { echo "50 passed in 0.01s"; exit; }
 echo "5 passed, $n skipped in 0.01s"` + "\n"})
-	a.agente("omite", "pytest").es(t, "33 la primera", 0, "corre en a", "sale lo mismo")
-	a.agente("omite", "pytest").es(t, "33 la segunda", 0, "corre en b", "!corre en a")
-	a.escribir(filepath.Join(d, "n"), "40")
-	a.agente("omite", "pytest").es(t, "40", 0, "corre en a", "sale lo mismo")
-	a.escribir(filepath.Join(d, "n"), "41")
-	a.escribir(filepath.Join(d, "no"), "")
-	a.agente("omite", "pytest").es(t, "aquí ninguno", 0, "en b se han omitido 41 tests", "50 passed", "deja de recibir pytest")
-	a.agente("omite", "pytest").es(t, "el siguiente", 0, "corre en a", "!corre en b")
+	a.agent("omite", "pytest").es(t, "33 la primera", 0, "corre en a", "sale lo mismo")
+	a.agent("omite", "pytest").es(t, "33 la segunda", 0, "corre en b", "!corre en a")
+	a.write(filepath.Join(d, "n"), "40")
+	a.agent("omite", "pytest").es(t, "40", 0, "corre en a", "sale lo mismo")
+	a.write(filepath.Join(d, "n"), "41")
+	a.write(filepath.Join(d, "no"), "")
+	a.agent("omite", "pytest").es(t, "aquí ninguno", 0, "en b se han omitido 41 tests", "50 passed", "deja de recibir pytest")
+	a.agent("omite", "pytest").es(t, "el siguiente", 0, "corre en a", "!corre en b")
 
 	// Si se corrige entre las dos, no se marca. Y una marca se va al cambiar .trun.toml.
 	d = filepath.Join(a.dir, "arregla")
 	a.project("arregla", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; [ -f arreglado ] || { echo si > ` + d + `/arreglado; echo "1 failed in 0.01s"; exit 1; }
-` + pasa})
-	a.agente("arregla", "pytest").es(t, "corregido a mitad", 0, "corre en a", "El código cambió", "!deja de recibir")
-	a.agente("arregla", "pytest").es(t, "sigue recibiendo", 0, "corre en b", "!corre en a")
-	a.escribir(filepath.Join(a.dir, "base", ".trun.toml"), "[proyecto]\nconcurrencia = 1\n")
-	a.agente("base", "pytest", "unit").es(t, "sin marca", 0, "corre en b", "!corre en a")
+` + passes})
+	a.agent("arregla", "pytest").es(t, "corregido a mitad", 0, "corre en a", "El código cambió", "!deja de recibir")
+	a.agent("arregla", "pytest").es(t, "sigue recibiendo", 0, "corre en b", "!corre en a")
+	a.write(filepath.Join(a.dir, "base", ".trun.toml"), "[proyecto]\nconcurrencia = 1\n")
+	a.agent("base", "pytest", "unit").es(t, "sin marca", 0, "corre en b", "!corre en a")
 
 	// Lo que no se comprueba: --host y prohibir.
 	a.project("manda", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; [ $EQUIPO = a ] || { echo "1 failed in 0.01s"; exit 1; }` + "\n"})
-	a.agente("manda", "--host", "b", "pytest").es(t, "--host", 1, "corre en b", "!corre en a", "sin comprobar")
+	a.agent("manda", "--host", "b", "pytest").es(t, "--host", 1, "corre en b", "!corre en a", "sin comprobar")
 	a.project("prohibe", map[string]string{".trun.toml": "[perfil.test]\nvuelta_a_local = \"prohibir\"\n", "pytest.sh": `echo "corre en $EQUIPO"; echo "1 failed in 0.01s"; exit 1` + "\n"})
-	a.agente("prohibe", "pytest").es(t, "prohibir", 1, "corre en b", "!corre en a", "sin comprobar")
+	a.agent("prohibe", "pytest").es(t, "prohibir", 1, "corre en b", "!corre en a", "sin comprobar")
 
 	// CA-34: con «Usar» apagado aquí, se comprueba igual.
-	if r := a.trun("drain", "a"); r.cod != 0 {
+	if r := a.trun("drain", "a"); r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
 	a.project("apagado", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; [ $EQUIPO = a ] || { echo "1 failed in 0.01s"; exit 1; }
-` + pasa})
-	a.agente("apagado", "pytest").es(t, "sin usar", 0, "corre en a", "!corre en b")
+` + passes})
+	a.agent("apagado", "pytest").es(t, "sin usar", 0, "corre en a", "!corre en b")
 }
 
 // RF-08: a un agente se le dice que `--local` lo deja aquí sin necesidad, y corre aquí igual.
 func TestRemotoLocalDeAgente(t *testing.T) {
 	t.Parallel()
-	_, a := reparto(t, "a", "b")
-	a.project("uno", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"` + "\n" + pasa, "Makefile": "build:\n\techo hecho en $$EQUIPO\n"})
-	a.agente("uno", "--local", "--quiet", "pytest").es(t, "agente", 0, "corre en a", "⚠ LOCAL_FORCED", "quita --local")
-	a.agente("uno", "pytest").es(t, "sin --local", 0, "corre en b", "!LOCAL_FORCED")
-	a.agente("uno", "--local", "--reason", "usa el servidor de aquí", "pytest").es(t, "con motivo", 0, "corre en a", "!LOCAL_FORCED", "con --local: usa el servidor de aquí")
-	a.lanza("uno", "--reason", "x", "pytest").es(t, "motivo sin --local", 2, "falta --local")
-	gancho := func(cmd string) *exec.Cmd {
+	_, a := sharing(t, "a", "b")
+	a.project("uno", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"` + "\n" + passes, "Makefile": "build:\n\techo hecho en $$EQUIPO\n"})
+	a.agent("uno", "--local", "--quiet", "pytest").es(t, "agente", 0, "corre en a", "⚠ LOCAL_FORCED", "quita --local")
+	a.agent("uno", "pytest").es(t, "sin --local", 0, "corre en b", "!LOCAL_FORCED")
+	a.agent("uno", "--local", "--reason", "usa el servidor de aquí", "pytest").es(t, "con motivo", 0, "corre en a", "!LOCAL_FORCED", "con --local: usa el servidor de aquí")
+	a.launches("uno", "--reason", "x", "pytest").es(t, "motivo sin --local", 2, "falta --local")
+	hookFile := func(cmd string) *exec.Cmd {
 		x := a.en("uno", "hook")
 		x.Stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"` + cmd + `"}}`)
 		return x
 	}
-	if r := correr(gancho("trun --local pytest")); r.cod != 2 || !strings.Contains(r.err, "--reason") {
+	if r := runCmd(hookFile("trun --local pytest")); r.code != 2 || !strings.Contains(r.err, "--reason") {
 		t.Errorf("el hook tendría que pedir el motivo: %+v", r)
 	}
-	if r := correr(gancho("trun --local --reason servidor pytest")); r.cod != 0 {
+	if r := runCmd(hookFile("trun --local --reason servidor pytest")); r.code != 0 {
 		t.Errorf("con motivo pasa: %+v", r)
 	}
-	a.lanza("uno", "--local", "pytest").es(t, "una persona", 0, "corre en a", "!LOCAL_FORCED")
-	a.agente("uno", "--local", "make", "build").es(t, "no podría salir", 0, "hecho en a", "!LOCAL_FORCED")
+	a.launches("uno", "--local", "pytest").es(t, "una persona", 0, "corre en a", "!LOCAL_FORCED")
+	a.agent("uno", "--local", "make", "build").es(t, "no podría salir", 0, "hecho en a", "!LOCAL_FORCED")
 }
 
 // CA-13, CA-24, CA-26, CA-32 y CA-36: los ficheros que deja un trabajo.
 func TestRemotoFicheros(t *testing.T) {
 	t.Parallel()
-	_, a := reparto(t, "a", "b")
-	lee := func(p ...string) string {
+	_, a := sharing(t, "a", "b")
+	reads := func(p ...string) string {
 		b, _ := os.ReadFile(filepath.Join(append([]string{a.dir}, p...)...))
 		return strings.TrimSpace(string(b))
 	}
 	web := map[string]string{".gitignore": ".next\nnext-env.d.ts\nfuera\n.env.local\n*.tsbuildinfo\n",
 		"next.sh": "mkdir -p .next/cache; echo $EQUIPO > .next/quien; echo x > next-env.d.ts; echo x > tsconfig.tsbuildinfo\n"}
 	a.project("web", web)
-	a.escribir(filepath.Join(a.dir, "web", ".next", "resto"), "de antes")
-	a.lanza("web", "next", "build").es(t, "build", 0, "b por wifi local", "!se repite", "!FILES_LEFT")
-	if lee("web", ".next", "quien") != "b" || lee("web", ".next", "resto") != "" {
-		t.Errorf("en .next hay %q y %q", lee("web", ".next", "quien"), lee("web", ".next", "resto"))
+	a.write(filepath.Join(a.dir, "web", ".next", "resto"), "de antes")
+	a.launches("web", "next", "build").es(t, "build", 0, "b por wifi local", "!se repite", "!FILES_LEFT")
+	if reads("web", ".next", "quien") != "b" || reads("web", ".next", "resto") != "" {
+		t.Errorf("en .next hay %q y %q", reads("web", ".next", "quien"), reads("web", ".next", "resto"))
 	}
 	// Con un .env sin declarar se queda, y lo dice.
-	a.escribir(filepath.Join(a.dir, "web", ".env.local"), "X=1")
-	a.lanza("web", "next", "build").es(t, "con .env", 0, "!por wifi", ".env.local", "incluir")
-	if lee("web", ".next", "quien") != "a" {
+	a.write(filepath.Join(a.dir, "web", ".env.local"), "X=1")
+	a.launches("web", "next", "build").es(t, "con .env", 0, "!por wifi", ".env.local", "incluir")
+	if reads("web", ".next", "quien") != "a" {
 		t.Error("tenía que correr aquí")
 	}
-	a.lanza("web", "--dry-run", "next", "build").es(t, "dry-run", 0, "motivo    hay un .env.local", "declara   `incluir")
-	a.escribir(filepath.Join(a.dir, "web", ".trun.toml"), "[copia]\nincluir = [\".env.local\"]\n")
-	a.lanza("web", "next", "build").es(t, "declarado", 0, "b por wifi local")
+	a.launches("web", "--dry-run", "next", "build").es(t, "dry-run", 0, "motivo    hay un .env.local", "declara   `incluir")
+	a.write(filepath.Join(a.dir, "web", ".trun.toml"), "[copia]\nincluir = [\".env.local\"]\n")
+	a.launches("web", "next", "build").es(t, "declarado", 0, "b por wifi local")
 
 	// Uno que trun no conoce.
 	a.project("raro", map[string]string{"Makefile": "build:\n\techo hecho en $$EQUIPO\n"})
-	a.lanza("raro", "make", "build").es(t, "sin conocer", 0, "hecho en a", "no sabe qué ficheros deja", "salidas")
+	a.launches("raro", "make", "build").es(t, "sin conocer", 0, "hecho en a", "no sabe qué ficheros deja", "salidas")
 
 	// Deja más de lo que trun conoce: se repite aquí y desde entonces se queda.
 	web["next.sh"] += "mkdir -p fuera; echo $EQUIPO > fuera/quien\n"
 	a.project("mas", web)
-	a.lanza("mas", "next", "build").es(t, "de más", 0, "se repite aquí", `salidas = [".next", "fuera"]`)
-	if lee("mas", ".next", "quien") != "a" || lee("mas", "fuera", "quien") != "a" {
+	a.launches("mas", "next", "build").es(t, "de más", 0, "se repite aquí", `salidas = [".next", "fuera"]`)
+	if reads("mas", ".next", "quien") != "a" || reads("mas", "fuera", "quien") != "a" {
 		t.Error("las dos carpetas tienen que ser de aquí")
 	}
-	a.lanza("mas", "next", "build").es(t, "después", 0, "!por wifi", "dejó más ficheros")
+	a.launches("mas", "next", "build").es(t, "después", 0, "!por wifi", "dejó más ficheros")
 
 	// tsc que falla allí por un tipo generado que git ignora.
 	a.project("tipos", map[string]string{".gitignore": "gen.d.ts\n", "tsc.sh": "[ -f gen.d.ts ] || { echo 'error TS2307'; exit 2; }\n"})
-	a.escribir(filepath.Join(a.dir, "tipos", "gen.d.ts"), "x")
-	a.lanza("tipos", "tsc", "--noEmit").es(t, "tsc", 0, "!TS2307", "deja de recibir tsc")
+	a.write(filepath.Join(a.dir, "tipos", "gen.d.ts"), "x")
+	a.launches("tipos", "tsc", "--noEmit").es(t, "tsc", 0, "!TS2307", "deja de recibir tsc")
 
 	// Un informe vuelve, pase o falle; un snapshot nuevo se nombra; lo que git sigue no se toca.
 	a.project("informe", map[string]string{"sigue.xml": "mío", "pytest.sh": `for x; do case $x in --junitxml=*) echo "$EQUIPO" > "${x#*=}";; esac; done
 mkdir -p snap; echo x > snap/nuevo; echo "1 failed in 0.01s"; exit 1` + "\n"})
-	a.lanza("informe", "--host", "b", "pytest", "--junitxml=r.xml").es(t, "informe", 1, "FILES_LEFT", "snap")
-	if lee("informe", "r.xml") != "b" {
-		t.Errorf("r.xml: %q", lee("informe", "r.xml"))
+	a.launches("informe", "--host", "b", "pytest", "--junitxml=r.xml").es(t, "informe", 1, "FILES_LEFT", "snap")
+	if reads("informe", "r.xml") != "b" {
+		t.Errorf("r.xml: %q", reads("informe", "r.xml"))
 	}
-	a.lanza("informe", "--host", "b", "pytest", "--junitxml=sigue.xml").es(t, "seguido", 1, "No se ha sobrescrito sigue.xml")
-	if lee("informe", "sigue.xml") != "mío" {
-		t.Errorf("sigue.xml: %q", lee("informe", "sigue.xml"))
+	a.launches("informe", "--host", "b", "pytest", "--junitxml=sigue.xml").es(t, "seguido", 1, "No se ha sobrescrito sigue.xml")
+	if reads("informe", "sigue.xml") != "mío" {
+		t.Errorf("sigue.xml: %q", reads("informe", "sigue.xml"))
 	}
 }
 
 // lento es un pytest que apunta sus procesos y espera; en los equipos que diga rápido, no.
-func lento(cuaderno, rapido string) string {
+func slow(notebook, fast string) string {
 	return `echo "corre en $EQUIPO"
-[ $EQUIPO = "` + rapido + `" ] && { echo '1 passed in 0.01s'; exit 0; }
-sleep 300 & echo $! >> ` + cuaderno + `/$EQUIPO; echo $$ >> ` + cuaderno + `/$EQUIPO; echo empezado; wait
+[ $EQUIPO = "` + fast + `" ] && { echo '1 passed in 0.01s'; exit 0; }
+sleep 300 & echo $! >> ` + notebook + `/$EQUIPO; echo $$ >> ` + notebook + `/$EQUIPO; echo empezado; wait
 `
 }
 
 // apuntados espera a que un equipo apunte sus dos procesos.
-func apuntados(b *banco, f string) (ps []int) {
+func notedOnes(b *bench, f string) (ps []int) {
 	b.t.Helper()
 	b.until("arranque en "+f, 15*time.Second, func() bool {
 		s, _ := os.ReadFile(f)
@@ -386,45 +386,45 @@ func apuntados(b *banco, f string) (ps []int) {
 	return ps
 }
 
-func muertos(b *banco, max time.Duration, ps []int) {
+func dead(b *bench, max time.Duration, ps []int) {
 	b.t.Helper()
-	b.until("no queda ningún proceso", max, func() bool { return !slices.ContainsFunc(ps, vivo) })
+	b.until("no queda ningún proceso", max, func() bool { return !slices.ContainsFunc(ps, alive) })
 }
 
 // CA-14: Ctrl-C, --timeout y cancelar desde otro equipo no dejan nada allí.
 func TestRemotoParar(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b", "c")
+	c, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
 	var w sync.WaitGroup
 	for _, n := range []string{"ctrl", "plazo", "cancela"} {
 		os.Mkdir(filepath.Join(q, n), 0o755)
-		a.project(n, map[string]string{"pytest.sh": lento(filepath.Join(q, n), "")})
+		a.project(n, map[string]string{"pytest.sh": slow(filepath.Join(q, n), "")})
 	}
 	x := a.en("ctrl", "--host", "b", "--cores", "1", "pytest")
 	x.Start()
 	w.Go(func() {
-		r := a.lanza("plazo", "--host", "b", "--cores", "1", "--timeout", "3", "pytest")
+		r := a.launches("plazo", "--host", "b", "--cores", "1", "--timeout", "3", "pytest")
 		r.es(t, "--timeout", 124, "timeout")
 	})
 	y := a.en("cancela", "--host", "b", "--cores", "1", "pytest")
 	var err strings.Builder
 	y.Stderr = &err
 	y.Start()
-	pc, pp, px := apuntados(a.banco, filepath.Join(q, "ctrl", "b")), apuntados(a.banco, filepath.Join(q, "plazo", "b")), apuntados(a.banco, filepath.Join(q, "cancela", "b"))
+	pc, pp, px := notedOnes(a.bench, filepath.Join(q, "ctrl", "b")), notedOnes(a.bench, filepath.Join(q, "plazo", "b")), notedOnes(a.bench, filepath.Join(q, "cancela", "b"))
 	if s := a.trun("status").out; !strings.Contains(s, "· b") {
 		t.Errorf("status no dice dónde corren:\n%s", s)
 	}
-	otro := c.eq["c"]
+	other := c.eq["c"]
 	var id string
-	otro.until("c lo ve", 5*time.Second, func() bool {
-		m := regexp.MustCompile(`a/\d+ .*cancela`).FindString(otro.trun("status").out)
+	other.until("c lo ve", 5*time.Second, func() bool {
+		m := regexp.MustCompile(`a/\d+ .*cancela`).FindString(other.trun("status").out)
 		id, _, _ = strings.Cut(m, " ")
 		return id != ""
 	})
-	otro.trun("cancel", id).es(t, "cancelar desde c", 0)
+	other.trun("cancel", id).es(t, "cancelar desde c", 0)
 	x.Process.Signal(syscall.SIGINT)
-	muertos(a.banco, 12*time.Second, slices.Concat(pc, pp, px))
+	dead(a.bench, 12*time.Second, slices.Concat(pc, pp, px))
 	x.Wait()
 	y.Wait()
 	w.Wait()
@@ -435,7 +435,7 @@ func TestRemotoParar(t *testing.T) {
 		t.Errorf("cancelar sale %d\n%s", n, err.String())
 	}
 	a.until("sin reservas", 5*time.Second, func() bool {
-		e := c.eq["b"].estado()
+		e := c.eq["b"].state()
 		return e.Machines[0].InUse+e.Machines[1].InUse+e.Machines[2].InUse == 0
 	})
 }
@@ -443,38 +443,38 @@ func TestRemotoParar(t *testing.T) {
 // CA-11 y CA-12: se corta a mitad.
 func TestRemotoCorte(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b", "c")
+	c, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
 	for _, n := range []string{"uno", "guion"} {
 		os.Mkdir(filepath.Join(q, n), 0o755)
 	}
-	a.project("test", map[string]string{"pytest.sh": lento(filepath.Join(q, "uno"), "a")})
-	a.project("guion", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": lento(filepath.Join(q, "guion"), "a")})
-	type hecho struct {
-		r salida
+	a.project("test", map[string]string{"pytest.sh": slow(filepath.Join(q, "uno"), "a")})
+	a.project("guion", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": slow(filepath.Join(q, "guion"), "a")})
+	type doneCh struct {
+		r output
 		t time.Time
 	}
-	test, guion := make(chan hecho, 1), make(chan hecho, 1)
-	go func() { r := a.lanza("test", "--cores", "1", "pytest"); test <- hecho{r, time.Now()} }()
-	go func() { r := a.lanza("guion", "--cores", "1", "sh", "x.sh"); guion <- hecho{r, time.Now()} }()
-	ps := append(apuntados(a.banco, filepath.Join(q, "uno", "b")), apuntados(a.banco, filepath.Join(q, "guion", "b"))...)
+	test, script := make(chan doneCh, 1), make(chan doneCh, 1)
+	go func() { r := a.launches("test", "--cores", "1", "pytest"); test <- doneCh{r, time.Now()} }()
+	go func() { r := a.launches("guion", "--cores", "1", "sh", "x.sh"); script <- doneCh{r, time.Now()} }()
+	ps := append(notedOnes(a.bench, filepath.Join(q, "uno", "b")), notedOnes(a.bench, filepath.Join(q, "guion", "b"))...)
 	t0 := time.Now()
-	c.eq["b"].wifi.congelar(true)
-	g := <-guion
+	c.eq["b"].wifi.freeze(true)
+	g := <-script
 	g.r.es(t, "script", 76, "LINK_LOST", "corre en b", "!corre en a", "!corre en c")
 	if d := g.t.Sub(t0); d > 20*time.Second {
 		t.Errorf("el script tarda %s en enterarse", d)
 	}
-	others := apuntados(a.banco, filepath.Join(q, "uno", "c"))
+	others := notedOnes(a.bench, filepath.Join(q, "uno", "c"))
 	if d := time.Since(t0); d > 20*time.Second {
 		t.Errorf("tarda %s en relanzarse", d)
 	}
-	muertos(a.banco, 20*time.Second-time.Since(t0)+2*time.Second, ps)
+	dead(a.bench, 20*time.Second-time.Since(t0)+2*time.Second, ps)
 	// El segundo corte, de golpe: termina aquí.
-	c.eq["c"].wifi.cortar()
+	c.eq["c"].wifi.cut()
 	h := <-test
 	h.r.es(t, "test", 0, "corre en a", "!corre en b", "!corre en c", "relanzado")
-	muertos(a.banco, 20*time.Second, others)
+	dead(a.bench, 20*time.Second, others)
 	if s, _ := os.ReadFile(filepath.Join(q, "guion", "c")); len(s) > 0 {
 		t.Error("el script se ha repetido")
 	}
@@ -483,84 +483,84 @@ func TestRemotoCorte(t *testing.T) {
 // CA-1, CA-4, CA-8, CA-18 y CA-20: a quién le toca.
 func TestRemotoOrden(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b", "c")
+	c, a := sharing(t, "a", "b", "c")
 	b, z := c.eq["b"], c.eq["c"]
 	q := t.TempDir()
-	waits := "echo \"corre en $EQUIPO\"; echo $EQUIPO >> " + q + "/$1; while [ ! -f " + q + "/sigue-$1 ]; do sleep 0.1; done; cat dato 2>/dev/null\n" + pasa
-	ficheros := map[string]string{"dato": "antes\n", "pytest.sh": waits}
+	waits := "echo \"corre en $EQUIPO\"; echo $EQUIPO >> " + q + "/$1; while [ ! -f " + q + "/sigue-$1 ]; do sleep 0.1; done; cat dato 2>/dev/null\n" + passes
+	files := map[string]string{"dato": "antes\n", "pytest.sh": waits}
 	for _, n := range []string{"p1", "p2", "p3", "p4"} {
-		a.project(n, ficheros)
+		a.project(n, files)
 	}
-	z.project("de-c", ficheros)
-	donde := func(n string) string {
+	z.project("de-c", files)
+	where := func(n string) string {
 		var s []byte
 		a.until("empieza "+n, 15*time.Second, func() bool { s, _ = os.ReadFile(filepath.Join(q, n)); return len(s) > 0 })
 		return strings.TrimSpace(string(s))
 	}
-	sigue := func(ns ...string) {
+	goOn := func(ns ...string) {
 		for _, n := range ns {
-			a.escribir(filepath.Join(q, "sigue-"+n), "")
+			a.write(filepath.Join(q, "sigue-"+n), "")
 		}
 	}
 	var w sync.WaitGroup
-	lanza := func(e *pc, dir, n string, op ...string) *salida {
-		r := &salida{}
-		w.Go(func() { *r = e.lanza(dir, append(op, "pytest", n)...) })
+	launches := func(e *pc, dir, n string, op ...string) *output {
+		r := &output{}
+		w.Go(func() { *r = e.launches(dir, append(op, "pytest", n)...) })
 		return r
 	}
 	// Caben los tres en b; después, uno en cada uno.
 	for i := range 3 {
-		lanza(a, fmt.Sprintf("p%d", i+1), fmt.Sprintf("j%d", i), "--cores", "1")
+		launches(a, fmt.Sprintf("p%d", i+1), fmt.Sprintf("j%d", i), "--cores", "1")
 	}
-	if s := donde("j0") + donde("j1") + donde("j2"); s != "bbb" {
+	if s := where("j0") + where("j1") + where("j2"); s != "bbb" {
 		t.Errorf("los tres que caben van a %s", s)
 	}
-	sigue("j0", "j1", "j2")
+	goOn("j0", "j1", "j2")
 	w.Wait()
-	var rs []*salida
+	var rs []*output
 	for i := range 3 {
-		rs = append(rs, lanza(a, fmt.Sprintf("p%d", i+1), fmt.Sprintf("k%d", i), "--cores", "3"))
-		donde(fmt.Sprintf("k%d", i))
+		rs = append(rs, launches(a, fmt.Sprintf("p%d", i+1), fmt.Sprintf("k%d", i), "--cores", "3"))
+		where(fmt.Sprintf("k%d", i))
 	}
-	if s := donde("k0") + donde("k1") + donde("k2"); s != "bca" {
+	if s := where("k0") + where("k1") + where("k2"); s != "bca" {
 		t.Errorf("de uno en uno van a %s", s)
 	}
-	sigue("k0", "k1", "k2")
+	goOn("k0", "k1", "k2")
 	w.Wait()
 	for _, r := range rs {
 		r.es(t, "k", 0, "1 passed")
 	}
 	// El orden cambiado desde otro equipo vale enseguida.
-	z.orden("c", "b", "a")
+	z.order("c", "b", "a")
 	a.until("llega el orden", 5*time.Second, func() bool { return a.ve() == "c b a" })
-	lanza(a, "p1", "l")
-	if s := donde("l"); s != "c" {
+	launches(a, "p1", "l")
+	if s := where("l"); s != "c" {
 		t.Errorf("con el orden nuevo va a %s", s)
 	}
 	// En cola por el mismo proyecto: corre con lo que haya en el disco al empezar.
-	r := lanza(a, "p1", "m", "--host", "c")
-	a.until("en cola", 5*time.Second, func() bool { return len(a.estado().Queue) == 1 })
-	contiene(t, a.estado().Queue[0].Reason, "otro trabajo del mismo proyecto en c")
-	a.escribir(filepath.Join(a.dir, "p1", "dato"), "despues\n")
-	sigue("l", "m")
+	r := launches(a, "p1", "m", "--host", "c")
+	a.until("en cola", 5*time.Second, func() bool { return len(a.state().Queue) == 1 })
+	contains(t, a.state().Queue[0].Reason, "otro trabajo del mismo proyecto en c")
+	a.write(filepath.Join(a.dir, "p1", "dato"), "despues\n")
+	goOn("l", "m")
 	w.Wait()
 	r.es(t, "edición en cola", 0, "corre en c", "despues", "!antes")
 	// Dos equipos piden a la vez los últimos núcleos de b.
-	a.orden("b", "c", "a")
+	a.order("b", "c", "a")
 	z.until("llega el orden", 5*time.Second, func() bool { return z.ve() == "b c a" })
-	lanza(a, "p4", "n1", "--cores", "3")
-	lanza(z, "de-c", "n2", "--cores", "3")
-	if s := donde("n1") + donde("n2"); s != "bc" && s != "cb" {
+	launches(a, "p4", "n1", "--cores", "3")
+	launches(z, "de-c", "n2", "--cores", "3")
+	if s := where("n1") + where("n2"); s != "bc" && s != "cb" {
 		t.Errorf("a la vez van a %s", s)
 	}
-	sigue("n1", "n2")
+	goOn("n1", "n2")
 	w.Wait()
 	// Con los demás apagados, aquí y sin esperar.
-	b.apagar()
-	z.apagar()
-	a.until("caen", 20*time.Second, func() bool { return a.otra("b").State == "caida" && a.otra("c").State == "caida" })
-	sigue("o")
-	s := a.lanza("p2", "pytest", "o")
+	b.shutDown()
+	z.shutDown()
+	a.until("caen", 20*time.Second, func() bool { return a.relaunched("b").State == "caida" && a.relaunched("c").State == "caida" })
+	goOn("o")
+	s := a.launches("p2", "pytest", "o")
 	s.es(t, "los demás apagados", 0, "corre en a")
 	if s.d > 3*time.Second {
 		t.Errorf("tarda %s", s.d)
@@ -570,21 +570,21 @@ func TestRemotoOrden(t *testing.T) {
 // CA-10 y CA-40: allí falta algo.
 func TestRemotoFalta(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b", "c")
+	c, a := sharing(t, "a", "b", "c")
 	// Un programa que falta se descubre al ejecutar: pasa al siguiente y queda marcado.
 	for _, n := range []string{"a", "c"} {
-		c.eq[n].programa("revisa", `echo "revisa en $EQUIPO"`)
+		c.eq[n].program("revisa", `echo "revisa en $EQUIPO"`)
 	}
 	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
-	a.lanza("lint", "revisa").es(t, "sin el programa", 0, "revisa en c", "REMOTE_PATH_MISSING")
-	contiene(t, a.trun("status").out, "no tiene revisa")
+	a.launches("lint", "revisa").es(t, "sin el programa", 0, "revisa en c", "REMOTE_PATH_MISSING")
+	contains(t, a.trun("status").out, "no tiene revisa")
 	// El único con flutter no puede instalar: salida y código de esa instalación.
-	c.eq["b"].programa("flutter", `[ "$1" = pub ] && { echo "pub no encuentra x" >&2; exit 69; }; echo no`)
+	c.eq["b"].program("flutter", `[ "$1" = pub ] && { echo "pub no encuentra x" >&2; exit 69; }; echo no`)
 	c.eq["b"].trun("config", "set", "limpieza.log_ttl_days", "15") // relee también el entorno
 	a.until("a sabe que b tiene flutter", 10*time.Second, func() bool { return strings.Contains(a.trun("status", "--json").out, `"flutter`) })
 	a.project("app", map[string]string{"pubspec.yaml": "name: app\n", "pubspec.lock": "x\n"})
 	for _, what := range []string{"la primera", "la segunda"} {
-		r := a.lanza("app", "flutter", "test")
+		r := a.launches("app", "flutter", "test")
 		r.es(t, what, 69, "pub no encuentra x", "DEPS_INSTALL_FAILED")
 		if r.d > 15*time.Second {
 			t.Errorf("%s tarda %s", what, r.d)
@@ -596,37 +596,37 @@ func TestRemotoFalta(t *testing.T) {
 // que parecía vacía y luego trae datos (R-8).
 func TestRemotoTerminal(t *testing.T) {
 	t.Parallel()
-	c, a := reparto(t, "a", "b")
+	c, a := sharing(t, "a", "b")
 	q := t.TempDir()
 	a.project("tty", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; [ -t 0 ] && [ -t 1 ] && echo "terminal de $(stty size)"
-printf 'dime: '; read x; echo "leo <$x>"; ` + pasa})
+printf 'dime: '; read x; echo "leo <$x>"; ` + passes})
 	en := func(dir string, args ...string) *terminal {
-		viejo := a.banco.dir
-		a.banco.dir = filepath.Join(viejo, dir)
-		defer func() { a.banco.dir = viejo }()
+		old := a.bench.dir
+		a.bench.dir = filepath.Join(old, dir)
+		defer func() { a.bench.dir = old }()
 		return a.terminal(args...)
 	}
-	cod, s := en("tty", "pytest").waits("dime: ", "hola\r").end()
-	if cod != 0 {
-		t.Errorf("sale %d", cod)
+	code, s := en("tty", "pytest").waits("dime: ", "hola\r").end()
+	if code != 0 {
+		t.Errorf("sale %d", code)
 	}
-	contiene(t, s, "corre en b", "terminal de 40 160", "leo <hola>", "b por wifi local")
-	a.project("corta", map[string]string{"pytest.sh": lento(q, "")})
+	contains(t, s, "corre en b", "terminal de 40 160", "leo <hola>", "b por wifi local")
+	a.project("corta", map[string]string{"pytest.sh": slow(q, "")})
 	x := en("corta", "--host", "b", "pytest").waits("empezado", "")
-	ps := apuntados(a.banco, filepath.Join(q, "b"))
+	ps := notedOnes(a.bench, filepath.Join(q, "b"))
 	x.p.Write([]byte{3})
-	if cod, s = x.end(); cod < 129 {
-		t.Errorf("Ctrl-C sale %d\n%s", cod, s)
+	if code, s = x.end(); code < 129 {
+		t.Errorf("Ctrl-C sale %d\n%s", code, s)
 	}
-	muertos(a.banco, 12*time.Second, ps)
+	dead(a.bench, 12*time.Second, ps)
 
-	a.project("tubo", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; cat; ` + pasa})
+	a.project("tubo", map[string]string{"pytest.sh": `echo "corre en $EQUIPO"; cat; ` + passes})
 	k := a.en("tubo", "pytest")
 	w, _ := k.StdinPipe()
 	go func() { time.Sleep(1500 * time.Millisecond); fmt.Fprint(w, "tarde\n"); w.Close() }()
-	correr(k).es(t, "datos tardíos", 0, "corre en a", "tarde", "!corre en b")
+	runCmd(k).es(t, "datos tardíos", 0, "corre en a", "tarde", "!corre en b")
 	k = a.en("tubo", "pytest")
 	k.Stdin = strings.NewReader("pronto\n")
-	correr(k).es(t, "datos", 0, "corre en a", "pronto", "!por wifi")
+	runCmd(k).es(t, "datos", 0, "corre en a", "pronto", "!por wifi")
 	_ = c
 }

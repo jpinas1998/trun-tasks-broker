@@ -1,6 +1,6 @@
 // Package texto da formato a lo que lee una persona (8.1) y oculta secretos
 // antes de guardar nada en disco (RNF-14).
-package texto
+package text
 
 import (
 	"fmt"
@@ -29,38 +29,38 @@ func Duration(d time.Duration) string {
 
 func Decimal(f float64) string { return strings.Replace(fmt.Sprintf("%.1f", f), ".", ",", 1) }
 
-func Plural(n int, uno, varios string) string {
+func Plural(n int, one, many string) string {
 	if n == 1 {
-		return "1 " + uno
+		return "1 " + one
 	}
-	return fmt.Sprintf("%d %s", n, varios)
+	return fmt.Sprintf("%d %s", n, many)
 }
 
-const oculto = "***"
+const hidden = "***"
 
 var (
-	nombreSecreto = regexp.MustCompile(`TOKEN|SECRET|KEY|PASSWORD`)
-	asignacion    = regexp.MustCompile(`([A-Za-z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD)[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)`)
+	secretName = regexp.MustCompile(`TOKEN|SECRET|KEY|PASSWORD`)
+	assignment = regexp.MustCompile(`([A-Za-z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD)[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)`)
 )
 
 // Censor sustituye los secretos del entorno por ***, por nombre y por valor.
 type Censor struct {
-	mu      sync.RWMutex
-	pares   []string
-	valores *strings.Replacer
+	mu     sync.RWMutex
+	pairs  []string
+	values *strings.Replacer
 }
 
-func NewCensor(entorno []string) *Censor {
+func NewCensor(environ []string) *Censor {
 	c := &Censor{}
-	c.AddSecrets(Secrets(entorno))
+	c.AddSecrets(Secrets(environ))
 	return c
 }
 
 // Secretos son los valores de un entorno que no se pueden guardar.
-func Secrets(entorno []string) (r []string) {
-	for _, e := range entorno {
+func Secrets(environ []string) (r []string) {
+	for _, e := range environ {
 		n, v, _ := strings.Cut(e, "=")
-		if len(v) >= 8 && nombreSecreto.MatchString(n) && !slices.Contains(r, v) {
+		if len(v) >= 8 && secretName.MatchString(n) && !slices.Contains(r, v) {
 			r = append(r, v)
 		}
 	}
@@ -68,63 +68,63 @@ func Secrets(entorno []string) (r []string) {
 }
 
 // Sumar añade secretos que no están en este entorno: los del equipo que ejecuta.
-func (c *Censor) AddSecrets(valores []string) {
+func (c *Censor) AddSecrets(values []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, v := range valores {
-		c.pares = append(c.pares, v, oculto)
+	for _, v := range values {
+		c.pairs = append(c.pairs, v, hidden)
 	}
-	c.valores = strings.NewReplacer(c.pares...)
+	c.values = strings.NewReplacer(c.pairs...)
 }
 
 func (c *Censor) Redact(s string) string {
 	c.mu.RLock()
-	s = c.valores.Replace(s)
+	s = c.values.Replace(s)
 	c.mu.RUnlock()
-	if nombreSecreto.MatchString(s) {
-		s = asignacion.ReplaceAllString(s, "$1="+oculto)
+	if secretName.MatchString(s) {
+		s = assignment.ReplaceAllString(s, "$1="+hidden)
 	}
 	return s
 }
 
 // Registro escribe línea a línea para que un secreto no se cuele partido entre
 // dos lecturas.
-type Log1 struct {
+type LogFile struct {
 	W       io.Writer
 	C       *Censor
-	resto   []byte
-	escrito int64
+	rest    []byte
+	written int64
 }
 
 const (
-	maxLinea    = 64 << 10
-	maxRegistro = 200 << 20 // un comando desbocado no debe llenar el disco
+	maxLine     = 64 << 10
+	maxRegistry = 200 << 20 // un comando desbocado no debe llenar el disco
 )
 
-func (r *Log1) Write(b []byte) (int, error) {
-	r.resto = append(r.resto, b...)
-	i := strings.LastIndexByte(string(r.resto), '\n') + 1
-	if i == 0 && len(r.resto) > maxLinea {
-		i = len(r.resto)
+func (r *LogFile) Write(b []byte) (int, error) {
+	r.rest = append(r.rest, b...)
+	i := strings.LastIndexByte(string(r.rest), '\n') + 1
+	if i == 0 && len(r.rest) > maxLine {
+		i = len(r.rest)
 	}
 	if i > 0 {
-		r.volcar(r.resto[:i])
-		r.resto = append(r.resto[:0], r.resto[i:]...)
+		r.dump(r.rest[:i])
+		r.rest = append(r.rest[:0], r.rest[i:]...)
 	}
 	return len(b), nil
 }
 
-func (r *Log1) volcar(b []byte) {
-	if r.escrito > maxRegistro {
+func (r *LogFile) dump(b []byte) {
+	if r.written > maxRegistry {
 		return
 	}
 	n, _ := io.WriteString(r.W, r.C.Redact(string(b)))
-	if r.escrito += int64(n); r.escrito > maxRegistro {
+	if r.written += int64(n); r.written > maxRegistry {
 		io.WriteString(r.W, "\n[trun] registro cortado: demasiada salida\n")
 	}
 }
 
-func (r *Log1) Shut() {
-	r.volcar(r.resto)
-	r.resto = nil
+func (r *LogFile) Shut() {
+	r.dump(r.rest)
+	r.rest = nil
 }

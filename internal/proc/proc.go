@@ -25,70 +25,70 @@ func StartedAt(pid int) int64 {
 
 // Arbol devuelve el proceso, sus descendientes y los miembros de los grupos que
 // estos lideran (así entran los nietos que ya quedaron huérfanos).
-func Tree(raiz int) []Proc {
+func Tree(root int) []Proc {
 	ps := List()
-	dentro := map[int]bool{raiz: true}
-	grupos := map[int]bool{}
-	if !slices.ContainsFunc(ps, func(p Proc) bool { return p.PID == raiz }) {
-		grupos[raiz] = true // la raíz ya murió: quedan los de su grupo, si lo tenía
+	inside := map[int]bool{root: true}
+	groups := map[int]bool{}
+	if !slices.ContainsFunc(ps, func(p Proc) bool { return p.PID == root }) {
+		groups[root] = true // la raíz ya murió: quedan los de su grupo, si lo tenía
 	}
-	for cambio := true; cambio; {
-		cambio = false
+	for changedCh := true; changedCh; {
+		changedCh = false
 		for _, p := range ps {
-			if p.PID == p.PGID && dentro[p.PID] {
-				grupos[p.PGID] = true
+			if p.PID == p.PGID && inside[p.PID] {
+				groups[p.PGID] = true
 			}
-			if !dentro[p.PID] && p.PID > 1 && (dentro[p.PPID] || grupos[p.PGID]) {
-				dentro[p.PID] = true
-				cambio = true
+			if !inside[p.PID] && p.PID > 1 && (inside[p.PPID] || groups[p.PGID]) {
+				inside[p.PID] = true
+				changedCh = true
 			}
 		}
 	}
-	return slices.DeleteFunc(ps, func(p Proc) bool { return !dentro[p.PID] || p.Zombie })
+	return slices.DeleteFunc(ps, func(p Proc) bool { return !inside[p.PID] || p.Zombie })
 }
 
 // Senal envía sig a todo el árbol.
-func Signal(raiz int, sig syscall.Signal) {
-	for _, p := range Tree(raiz) {
+func Signal(root int, sig syscall.Signal) {
+	for _, p := range Tree(root) {
 		_ = syscall.Kill(p.PID, sig)
 	}
 }
 
 // Terminar manda SIGTERM al árbol y SIGKILL a lo que siga vivo tras el margen.
 // Bloquea hasta que no quede ninguno.
-func Terminate(raiz int, margen time.Duration) {
-	vistos := map[int]Proc{}
-	mirar := func() (vivos []Proc) {
-		for _, p := range Tree(raiz) {
-			vistos[p.PID] = p
+func Terminate(root int, grace time.Duration) {
+	seenList := map[int]Proc{}
+	look := func() (aliveIDs []Proc) {
+		for _, p := range Tree(root) {
+			seenList[p.PID] = p
 		}
 		for _, p := range List() {
 			// Un proceso ya visto cuenta aunque su padre haya muerto; si creó un
 			// grupo propio, también lo hacen sus miembros.
-			if v, ok := vistos[p.PID]; ok && v.StartedAt == p.StartedAt && !p.Zombie {
-				vivos = append(vivos, p)
+			if v, ok := seenList[p.PID]; ok && v.StartedAt == p.StartedAt && !p.Zombie {
+				aliveIDs = append(aliveIDs, p)
 			}
 		}
-		return vivos
+		return aliveIDs
 	}
-	for _, p := range mirar() {
+	for _, p := range look() {
 		_ = syscall.Kill(p.PID, syscall.SIGTERM)
 	}
-	limite := time.Now().Add(margen)
-	pausa := 10 * time.Millisecond
-	for time.Now().Before(limite) {
-		if len(mirar()) == 0 {
+	limit := time.Now().Add(grace)
+	pause := 10 * time.Millisecond
+	for time.Now().Before(limit) {
+		if len(look()) == 0 {
 			return
 		}
-		time.Sleep(pausa)
-		pausa = min(pausa*2, 200*time.Millisecond)
+		time.Sleep(pause)
+		pause = min(pause*2, 200*time.Millisecond)
 	}
 	for range 50 {
-		vivos := mirar()
-		if len(vivos) == 0 {
+		aliveIDs := look()
+		if len(aliveIDs) == 0 {
 			return
 		}
-		for _, p := range vivos {
+		for _, p := range aliveIDs {
 			_ = syscall.Kill(p.PID, syscall.SIGKILL)
 		}
 		time.Sleep(20 * time.Millisecond)

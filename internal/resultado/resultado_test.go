@@ -1,4 +1,4 @@
-package resultado
+package outcome
 
 import (
 	"os"
@@ -13,10 +13,10 @@ func TestAnalizar(t *testing.T) {
 		{"tienda/pruebas/test_precio.py", 16, "Precio.test_falla", "AssertionError: 121 != 100"},
 		{"tienda/pruebas/test_precio.py", 19, "Precio.test_lista", "AssertionError: Lists differ: [1, 2] != [1, 3]"},
 		{"tienda/pruebas/test_precio.py", 24, "Precio.test_por_pais (pais='FR')", "AssertionError: 'FR' != 'ES'"}}
-	casos := []struct {
-		fich, runner string
-		ok, mal, om  int
-		fallos       []Failure
+	cases := []struct {
+		cardFile, runner string
+		ok, bad, om      int
+		failures         []Failure
 	}{
 		{"pytest_fallos", "pytest", 2, 2, 1, py},
 		{"pytest_q_xdist", "pytest", 2, 2, 1, py},
@@ -34,27 +34,27 @@ func TestAnalizar(t *testing.T) {
 		{"django_cero", "django", 0, 0, 0, nil},
 		{"django_sin_cargar", "django", 0, 1, 0, []Failure{{"tienda/pruebas/roto_test.py", 1, "", "ModuleNotFoundError: No module named 'no_existe'"}}},
 	}
-	for _, c := range casos {
-		b, err := os.ReadFile("testdata/" + c.fich + ".txt")
+	for _, c := range cases {
+		b, err := os.ReadFile("testdata/" + c.cardFile + ".txt")
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, runner := range []string{c.runner, ""} {
 			r := Parse(runner, string(b))
 			if r == nil {
-				t.Errorf("%s (%q): sin resumen", c.fich, runner)
+				t.Errorf("%s (%q): sin resumen", c.cardFile, runner)
 				continue
 			}
-			if r.Runner != c.runner || r.OK != c.ok || r.Failed != c.mal || r.Skipped != c.om {
-				t.Errorf("%s (%q): %+v", c.fich, runner, *r)
+			if r.Runner != c.runner || r.OK != c.ok || r.Failed != c.bad || r.Skipped != c.om {
+				t.Errorf("%s (%q): %+v", c.cardFile, runner, *r)
 			}
-			if r.Zero() != (c.ok+c.mal == 0) || len(r.Failures) != len(c.fallos) {
-				t.Errorf("%s (%q): cero=%v fallos=%+v", c.fich, runner, r.Zero(), r.Failures)
+			if r.Zero() != (c.ok+c.bad == 0) || len(r.Failures) != len(c.failures) {
+				t.Errorf("%s (%q): cero=%v fallos=%+v", c.cardFile, runner, r.Zero(), r.Failures)
 				continue
 			}
-			for i := range c.fallos {
-				if r.Failures[i] != c.fallos[i] {
-					t.Errorf("%s: fallo %d = %+v, esperado %+v", c.fich, i, r.Failures[i], c.fallos[i])
+			for i := range c.failures {
+				if r.Failures[i] != c.failures[i] {
+					t.Errorf("%s: fallo %d = %+v, esperado %+v", c.cardFile, i, r.Failures[i], c.failures[i])
 				}
 			}
 		}

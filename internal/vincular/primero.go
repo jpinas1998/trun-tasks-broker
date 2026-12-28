@@ -1,4 +1,4 @@
-package vincular
+package link
 
 import (
 	"context"
@@ -20,12 +20,12 @@ import (
 // Presentacion es lo que un equipo de tu cuenta dice de sí mismo en el primer
 // contacto, antes del «sí».
 type Introduction struct {
-	Protocol int        `json:"protocolo"`
-	Version  string     `json:"version"`
-	Name     string     `json:"nombre"`
-	Doc      *group.Doc `json:"doc"`
-	Local    red.Local  `json:"local"`
-	Closed   bool       `json:"cerrado,omitempty"`
+	Protocol int           `json:"protocolo"`
+	Version  string        `json:"version"`
+	Name     string        `json:"nombre"`
+	Doc      *group.Doc    `json:"doc"`
+	Local    network.Local `json:"local"`
+	Closed   bool          `json:"cerrado,omitempty"`
 }
 
 // Situación de un equipo de la cuenta (R-4).
@@ -42,15 +42,15 @@ const (
 
 // Vecino es un equipo de tu cuenta que se puede vincular.
 type Neighbour struct {
-	ID         string   `json:"id"` // en Tailscale
-	Name       string   `json:"nombre"`
-	System     string   `json:"sistema"`
-	State      string   `json:"estado"`
-	Key        string   `json:"clave,omitempty"`
-	Version    string   `json:"version,omitempty"`
-	WithNotice []string `json:"con,omitempty"` // los que ya tiene vinculados: entrarían también
-	pres       *Introduction
-	nodo       red.PeerNode
+	ID           string   `json:"id"` // en Tailscale
+	Name         string   `json:"nombre"`
+	System       string   `json:"sistema"`
+	State        string   `json:"estado"`
+	Key          string   `json:"clave,omitempty"`
+	Version      string   `json:"version,omitempty"`
+	WithNotice   []string `json:"con,omitempty"` // los que ya tiene vinculados: entrarían también
+	introduction *Introduction
+	peerNode     network.PeerNode
 }
 
 func (v Neighbour) CanBe() bool { return v.State == InWifi || v.State == InTailscale }
@@ -63,28 +63,28 @@ func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing strin
 		return nil, c.Missing
 	}
 	g.mu.Lock()
-	doc, nombres, aqui := g.m.Doc.Clone(), g.m.Doc.Names(g.yo), g.local
+	doc, names, here := g.m.Doc.Clone(), g.m.Doc.Names(g.yo), g.local
 	g.mu.Unlock()
 	vs = make([]Neighbour, len(c.Peers))
 	var w sync.WaitGroup
 	for i, n := range c.Peers {
-		vs[i] = Neighbour{ID: n.ID, Name: n.Name, System: n.System, State: Off, nodo: n}
+		vs[i] = Neighbour{ID: n.ID, Name: n.Name, System: n.System, State: Off, peerNode: n}
 		v := &vs[i]
 		for _, e := range doc.Members(g.yo) {
 			// Uno reinstalado contesta con otra clave: entonces se puede volver a vincular.
 			if n.ID != "" && e.Card.V.PeerNode == n.ID {
-				v.State, v.Key, v.Name = Linked, e.Key, nombres[e.Key]
+				v.State, v.Key, v.Name = Linked, e.Key, names[e.Key]
 			}
 		}
 		if !n.OnlineState {
 			continue
 		}
 		w.Go(func() {
-			p, key, err := g.mirar(ctx, g.dirDe(n))
+			p, key, err := g.look(ctx, g.dirOf(n))
 			switch {
 			case err != nil:
 				if v.State != Linked {
-					v.State = situacion(err)
+					v.State = situation(err)
 				}
 				return
 			case key == v.Key && p.Doc.Member(key, g.yo) != nil:
@@ -95,7 +95,7 @@ func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing strin
 			}
 			// O ya no lo tiene, y este equipo aún no se había enterado: también se puede
 			// volver a vincular.
-			v.Key, v.Version, v.pres = key, p.Version, p
+			v.Key, v.Version, v.introduction = key, p.Version, p
 			if v.State != Linked {
 				v.Name = p.Name
 			}
@@ -104,7 +104,7 @@ func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing strin
 				v.State = TooOld
 			case p.Closed:
 				v.State = Closed
-			case aqui.SameNetwork(p.Local) || n.Direct != "" && (aqui.Router == "" || p.Local.Router == "") && aqui.InLocalRange(n.Direct):
+			case here.SameNetwork(p.Local) || n.Direct != "" && (here.Router == "" || p.Local.Router == "") && here.InLocalRange(n.Direct):
 				v.State = InWifi
 			default:
 				v.State = InTailscale
@@ -121,34 +121,34 @@ func (g *Manager) Neighbours(ctx context.Context) (vs []Neighbour, missing strin
 	return vs, ""
 }
 
-func situacion(err error) string {
-	if errors.Is(err, canal.ErrRefused) {
+func situation(err error) string {
+	if errors.Is(err, channel.ErrRefused) {
 		return NoReply
 	}
-	var plazo net.Error
+	var deadline net.Error
 	switch {
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return NoTrun
-	case errors.As(err, &plazo) && plazo.Timeout():
+	case errors.As(err, &deadline) && deadline.Timeout():
 		return NoReply
 	}
 	return NoReply
 }
 
-func (g *Manager) dirDe(n red.PeerNode) string {
-	puerto := n.Port
-	if puerto == 0 {
-		puerto = g.puerto
+func (g *Manager) dirOf(n network.PeerNode) string {
+	port := n.Port
+	if port == 0 {
+		port = g.port
 	}
 	for _, ip := range n.IPs {
 		if strings.Contains(ip, ".") {
-			return net.JoinHostPort(ip, strconv.Itoa(puerto))
+			return net.JoinHostPort(ip, strconv.Itoa(port))
 		}
 	}
 	return ""
 }
 
-func (g *Manager) mirar(ctx context.Context, dir string) (*Introduction, string, error) {
+func (g *Manager) look(ctx context.Context, dir string) (*Introduction, string, error) {
 	ctx, end := context.WithTimeout(ctx, 5*time.Second)
 	defer end()
 	e, err := g.id.DialNew(ctx, dir)
@@ -173,7 +173,7 @@ func (g *Manager) mirar(ctx context.Context, dir string) (*Introduction, string,
 	return m.Present, e.Key, nil
 }
 
-func (g *Manager) presentarse() *Introduction {
+func (g *Manager) introduceItself() *Introduction {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return &Introduction{Protocol: Protocol, Version: g.Version, Name: g.m.Doc.Names(g.yo)[g.yo], Doc: g.m.Doc.Clone(), Local: g.local, Closed: g.m.Closed}
@@ -183,34 +183,34 @@ func (g *Manager) presentarse() *Introduction {
 // (R-9).
 func (g *Manager) Previous(vs []Neighbour) group.Previous {
 	d := g.Doc()
-	p, _ := g.previo(d, vs)
+	p, _ := g.previous(d, vs)
 	return p
 }
 
 // manda dice de quién quedarán el orden y los ajustes.
-func (g *Manager) manda(d *group.Doc, vs []Neighbour) string {
+func (g *Manager) leads(d *group.Doc, vs []Neighbour) string {
 	cs := []group.Candidate{{Key: g.yo, Doc: d}}
 	for _, v := range vs {
-		if v.pres != nil {
-			cs = append(cs, group.Candidate{Key: v.Key, Doc: v.pres.Doc})
+		if v.introduction != nil {
+			cs = append(cs, group.Candidate{Key: v.Key, Doc: v.introduction.Doc})
 		}
 	}
 	return group.Leads(cs, g.Factory)
 }
 
-func (g *Manager) previo(d *group.Doc, vs []Neighbour) (group.Previous, []string) {
-	quien, orden := g.manda(d, vs), []string(nil)
-	r := group.Previous{SettingsOf: d.Names(g.yo)[quien], Changes: map[string]string{}}
+func (g *Manager) previous(d *group.Doc, vs []Neighbour) (group.Previous, []string) {
+	who, order := g.leads(d, vs), []string(nil)
+	r := group.Previous{SettingsOf: d.Names(g.yo)[who], Changes: map[string]string{}}
 	for i, v := range vs {
-		if v.pres == nil || d.Member(g.yo, v.Key) != nil && v.pres.Doc.Member(v.Key, g.yo) != nil {
+		if v.introduction == nil || d.Member(g.yo, v.Key) != nil && v.introduction.Doc.Member(v.Key, g.yo) != nil {
 			continue
 		}
-		if v.Key == quien {
-			r.SettingsOf = v.pres.Name
+		if v.Key == who {
+			r.SettingsOf = v.introduction.Name
 		}
-		n, p := group.Join(d, v.pres.Doc, g.yo, v.Key, fmt.Sprint("previo", i), 0, quien)
+		n, p := group.Join(d, v.introduction.Doc, g.yo, v.Key, fmt.Sprint("previo", i), 0, who)
 		d = n
-		r.Peers, orden = p.Peers, p.Expected()
+		r.Peers, order = p.Peers, p.Expected()
 		r.Away = append(r.Away, p.Away...)
 		for a, b := range p.Changes {
 			r.Changes[a] = b
@@ -221,7 +221,7 @@ func (g *Manager) previo(d *group.Doc, vs []Neighbour) (group.Previous, []string
 			}
 		}
 	}
-	return r, orden
+	return r, order
 }
 
 // Fases por las que pasa cada equipo al vincularlo.
@@ -249,98 +249,98 @@ type Step struct {
 
 // Vincular une los equipos elegidos, cada uno por su cuenta (R-11). Vuelve cuando
 // todos han terminado; cancelar ctx deja los que ya lo hicieron.
-func (g *Manager) Link(ctx context.Context, vs []Neighbour, progreso func(Step)) []Step {
+func (g *Manager) Link(ctx context.Context, vs []Neighbour, progress func(Step)) []Step {
 	r := make([]Step, len(vs))
 	d := g.Doc()
-	dicho := eleccion{d, vs, g.manda(d, vs)}
-	_, orden := g.previo(d, vs)
+	said := choice{d, vs, g.leads(d, vs)}
+	_, order := g.previous(d, vs)
 	var w sync.WaitGroup
 	for i, v := range vs {
 		w.Go(func() {
 			p := Step{ID: v.ID, Name: v.Name, Key: v.Key}
-			err := g.vincularUno(ctx, v, dicho, &p, progreso)
+			err := g.linkOne(ctx, v, said, &p, progress)
 			if err != nil {
 				p.Phase, p.Detail = PhaseFailed, err.Error()
 			}
 			r[i] = p
-			progreso(p)
+			progress(p)
 		})
 	}
 	w.Wait()
-	if len(vs) > 1 && len(orden) > 0 {
-		g.cambiar(func(m *memoria) { m.Doc.Place(g.yo, orden) })
+	if len(vs) > 1 && len(order) > 0 {
+		g.replace(func(m *memory) { m.Doc.Place(g.yo, order) })
 	}
 	return r
 }
 
 // eleccion es lo que se confirmó con el «sí».
-type eleccion struct {
+type choice struct {
 	doc   *group.Doc
 	vs    []Neighbour
-	manda string
+	leads string
 }
 
-var errCancelado = errors.New("cancelado: no se ha vinculado")
+var errCancelled = errors.New("cancelado: no se ha vinculado")
 
-func explicar(ctx context.Context, err error, nombre string) error {
+func explain(ctx context.Context, err error, name string) error {
 	if ctx.Err() != nil {
-		return errCancelado
+		return errCancelled
 	}
-	if errors.Is(err, canal.ErrRefused) {
-		return fmt.Errorf("%s contesta, pero no acepta la conexión: comprueba que los dos equipos usan la misma cuenta de Tailscale y que trun está al día en ellos", nombre)
+	if errors.Is(err, channel.ErrRefused) {
+		return fmt.Errorf("%s contesta, pero no acepta la conexión: comprueba que los dos equipos usan la misma cuenta de Tailscale y que trun está al día en ellos", name)
 	}
-	switch situacion(err) {
+	switch situation(err) {
 	case NoTrun:
-		return fmt.Errorf("%s no tiene trun, o no está en marcha: instálalo allí con la línea de instalación", nombre)
+		return fmt.Errorf("%s no tiene trun, o no está en marcha: instálalo allí con la línea de instalación", name)
 	default:
-		return fmt.Errorf("%s no contesta: comprueba que está encendido y que su cortafuegos y las reglas de Tailscale dejan pasar el puerto de trun", nombre)
+		return fmt.Errorf("%s no contesta: comprueba que está encendido y que su cortafuegos y las reglas de Tailscale dejan pasar el puerto de trun", name)
 	}
 }
 
-func (g *Manager) vincularUno(ctx context.Context, v Neighbour, dicho eleccion, p *Step, progreso func(Step)) error {
-	fase := func(f string) { p.Phase = f; progreso(*p) }
-	fase(PhaseConnecting)
-	if !v.nodo.OnlineState {
+func (g *Manager) linkOne(ctx context.Context, v Neighbour, said choice, p *Step, progress func(Step)) error {
+	phase := func(f string) { p.Phase = f; progress(*p) }
+	phase(PhaseConnecting)
+	if !v.peerNode.OnlineState {
 		return fmt.Errorf("%s está apagado o sin red: enciéndelo y vuelve a intentarlo", v.Name)
 	}
-	e, err := g.id.DialNew(ctx, g.dirDe(v.nodo))
+	e, err := g.id.DialNew(ctx, g.dirOf(v.peerNode))
 	if err != nil {
-		return explicar(ctx, err, v.Name)
+		return explain(ctx, err, v.Name)
 	}
 	defer e.Close()
 	defer context.AfterFunc(ctx, func() { e.Close() })()
 	p.Key = e.Key
-	if g.juntos(ctx, e.Key, v) { // ya entró con otro de los marcados, o se repite para probar
-		return g.probar(ctx, e.Key, p, progreso)
+	if g.togetherOnes(ctx, e.Key, v) { // ya entró con otro de los marcados, o se repite para probar
+		return g.tryIt(ctx, e.Key, p, progress)
 	}
-	pr := g.presentarse()
+	pr := g.introduceItself()
 	if err := e.Send(Msj{T: "vincular", Present: pr}); err != nil {
-		return explicar(ctx, err, v.Name)
+		return explain(ctx, err, v.Name)
 	}
 	end := make(chan struct{})
 	defer close(end)
-	go seguir(e, end)
-	limite := time.Now().Add(g.Deadline + 10*time.Second)
+	go follow(e, end)
+	limit := time.Now().Add(g.Deadline + 10*time.Second)
 	var own *group.Doc
-	yaEsta := g.entraConOtro(e)
-	defer yaEsta()
+	isAlready := g.entersWithAnother(e)
+	defer isAlready()
 	for own == nil {
 		var m Msj
-		if err := e.Receive(&m, canal.Silence); err != nil || m.T == "no" {
-			if yaEsta() {
-				return g.probar(ctx, e.Key, p, progreso)
+		if err := e.Receive(&m, channel.Silence); err != nil || m.T == "no" {
+			if isAlready() {
+				return g.tryIt(ctx, e.Key, p, progress)
 			}
 			if err != nil {
-				return explicar(ctx, err, v.Name)
+				return explain(ctx, err, v.Name)
 			}
 		}
 		switch m.T {
 		case "sigo":
-			if time.Now().After(limite) {
+			if time.Now().After(limit) {
 				return fmt.Errorf("nadie lo ha aceptado en %s: vuelve a intentarlo y acéptalo allí", v.Name)
 			}
 		case "espera":
-			fase(PhaseWaiting)
+			phase(PhaseWaiting)
 		case "no":
 			return errors.New(m.Reason)
 		case "acepto":
@@ -351,60 +351,60 @@ func (g *Manager) vincularUno(ctx context.Context, v Neighbour, dicho eleccion, 
 				return fmt.Errorf("la versión de trun de %s es demasiado vieja: vuelve a instalarlo allí con la línea de instalación", v.Name)
 			}
 			own = m.Present.Doc.Clone()
-			if yaEsta() {
-				return g.probar(ctx, e.Key, p, progreso)
+			if isAlready() {
+				return g.tryIt(ctx, e.Key, p, progress)
 			}
 		}
 	}
 	if own.Peers[e.Key] == nil {
 		return errors.New("contesta algo que no se entiende")
 	}
-	if err := g.loDicho(v, dicho, own); err != nil {
+	if err := g.whatWasSaid(v, said, own); err != nil {
 		return err
 	}
-	fase(PhaseLinking)
+	phase(PhaseLinking)
 	select { // de una en una: cada una parte del grupo que dejó la anterior
-	case g.uno <- struct{}{}:
+	case g.one <- struct{}{}:
 	case <-ctx.Done():
-		return errCancelado
+		return errCancelled
 	}
-	release := sync.OnceFunc(func() { <-g.uno })
+	release := sync.OnceFunc(func() { <-g.one })
 	defer release()
 	if g.Doc().Member(g.yo, e.Key) == nil || own.Member(e.Key, g.yo) == nil {
-		id := azar(8)
-		var unido *group.Doc
+		id := random(8)
+		var joinedTo *group.Doc
 		g.mu.Lock()
-		unido, _ = group.Join(g.m.Doc, own, g.yo, e.Key, id, time.Now().UnixMilli(), dicho.manda)
-		g.adoptar(unido)
+		joinedTo, _ = group.Join(g.m.Doc, own, g.yo, e.Key, id, time.Now().UnixMilli(), said.leads)
+		g.adopt(joinedTo)
 		g.m.Closed = false // vincular desde aquí vuelve a abrirlo (R-10)
-		g.guardar()
+		g.save()
 		g.mu.Unlock()
 		var m Msj
-		err := e.Send(Msj{T: "hecho", Doc: unido})
+		err := e.Send(Msj{T: "hecho", Doc: joinedTo})
 		for err == nil && m.T != "ok" {
-			err = e.Receive(&m, canal.Silence)
+			err = e.Receive(&m, channel.Silence)
 		}
 		if err != nil {
 			// No se sabe si el otro llegó a guardarlo: se deshace, y si lo hizo se
 			// enterará al hablar (R-11: el que falla no deja nada a medias).
-			g.cambiar(func(m *memoria) { m.Doc.Undo(id) })
-			return explicar(ctx, err, v.Name)
+			g.replace(func(m *memory) { m.Doc.Undo(id) })
+			return explain(ctx, err, v.Name)
 		}
 		g.Log("vinculado con %s (%s)", v.Name, e.Key)
-		g.repartir(true)
+		g.share(true)
 	}
 	release()
-	return g.probar(ctx, e.Key, p, progreso)
+	return g.tryIt(ctx, e.Key, p, progress)
 }
 
 // juntos dice si los dos se tienen ya en su grupo. Si solo lo cree este, hay que volver
 // a vincularlo; antes se da un momento a que le llegue lo que se acaba de vincular.
-func (g *Manager) juntos(ctx context.Context, key string, v Neighbour) bool {
+func (g *Manager) togetherOnes(ctx context.Context, key string, v Neighbour) bool {
 	for i := 0; g.Doc().Member(g.yo, key) != nil; i++ {
 		if g.Situation(key).Connected {
 			return true
 		}
-		p, k, err := g.mirar(ctx, g.dirDe(v.nodo))
+		p, k, err := g.look(ctx, g.dirOf(v.peerNode))
 		if err != nil || k != key || p.Doc.Member(key, g.yo) != nil {
 			return true
 		}
@@ -419,10 +419,10 @@ func (g *Manager) juntos(ctx context.Context, key string, v Neighbour) bool {
 // entraConOtro vigila si el equipo al que se espera entra mientras tanto con otro de los
 // elegidos: entonces ya no hay que aceptarlo allí. La función que devuelve deja de
 // vigilar y dice si ha pasado.
-func (g *Manager) entraConOtro(e *canal.Conn) func() bool {
-	end, esta, acaba := make(chan struct{}), false, make(chan struct{})
+func (g *Manager) entersWithAnother(e *channel.Conn) func() bool {
+	end, this, ends := make(chan struct{}), false, make(chan struct{})
 	go func() {
-		defer close(acaba)
+		defer close(ends)
 		t := time.NewTicker(200 * time.Millisecond)
 		defer t.Stop()
 		for {
@@ -431,49 +431,49 @@ func (g *Manager) entraConOtro(e *canal.Conn) func() bool {
 				return
 			case <-t.C:
 				if g.Doc().Member(g.yo, e.Key) != nil && g.Situation(e.Key).Connected {
-					esta = true
+					this = true
 					e.Close() // al cortar, allí se retira la pregunta
 					return
 				}
 			}
 		}
 	}()
-	una := sync.OnceFunc(func() { close(end) })
-	return func() bool { una(); <-acaba; return esta }
+	once := sync.OnceFunc(func() { close(end) })
+	return func() bool { once(); <-ends; return this }
 }
 
 // loDicho comprueba que lo que va a entrar es lo que se enseñó antes del «sí» (R-9): el
 // otro pudo vincularse o cambiar mientras tanto.
-func (g *Manager) loDicho(v Neighbour, dicho eleccion, own *group.Doc) error {
-	if v.pres == nil {
+func (g *Manager) whatWasSaid(v Neighbour, said choice, own *group.Doc) error {
+	if v.introduction == nil {
 		return nil
 	}
 	if own.Peers[v.Key] == nil {
 		return fmt.Errorf("%s contesta con otra clave que hace un momento: vuelve a mirar la lista y repítelo", v.Name)
 	}
-	d, before := g.Doc(), v.pres.Doc
-	otra := fmt.Errorf("%s ha cambiado mientras tanto y entrarían otros equipos o quedarían otros ajustes: vuelve a mirar la lista y repítelo", v.Name)
+	d, before := g.Doc(), v.introduction.Doc
+	relaunched := fmt.Errorf("%s ha cambiado mientras tanto y entrarían otros equipos o quedarían otros ajustes: vuelve a mirar la lista y repítelo", v.Name)
 	for _, e := range own.Members(v.Key) {
 		if before.Member(v.Key, e.Key) == nil && d.Member(g.yo, e.Key) == nil {
-			return otra
+			return relaunched
 		}
 	}
-	vs := slices.Clone(dicho.vs)
+	vs := slices.Clone(said.vs)
 	for i := range vs {
 		if vs[i].ID == v.ID {
-			p := *v.pres
+			p := *v.introduction
 			p.Doc = own
-			vs[i].pres = &p
+			vs[i].introduction = &p
 		}
 	}
-	if g.manda(dicho.doc, vs) != dicho.manda {
-		return otra
+	if g.leads(said.doc, vs) != said.leads {
+		return relaunched
 	}
 	return nil
 }
 
-func seguir(e *canal.Conn, end chan struct{}) {
-	t := time.NewTicker(canal.Heartbeat)
+func follow(e *channel.Conn, end chan struct{}) {
+	t := time.NewTicker(channel.Heartbeat)
 	defer t.Stop()
 	for {
 		select {
@@ -488,18 +488,18 @@ func seguir(e *canal.Conn, end chan struct{}) {
 }
 
 // probar espera a la conexión de verdad, la del servicio, y dice por qué red va (R-12).
-func (g *Manager) probar(ctx context.Context, key string, p *Step, progreso func(Step)) error {
+func (g *Manager) tryIt(ctx context.Context, key string, p *Step, progress func(Step)) error {
 	p.Phase, p.Name = PhaseTrying, g.Doc().Names(g.yo)[key]
-	progreso(*p)
-	limite := time.Now().Add(12 * time.Second)
+	progress(*p)
+	limit := time.Now().Add(12 * time.Second)
 	for {
 		s := g.Situation(key)
 		// Si sale por Tailscale, se da un momento a que el otro lado abra por la wifi.
-		if s.Connected && s.Latency > 0 && (s.Network == red.Wifi || time.Until(limite) < 8*time.Second) {
+		if s.Connected && s.Latency > 0 && (s.Network == network.Wifi || time.Until(limit) < 8*time.Second) {
 			p.Phase, p.Network, p.MS, p.Notice, p.Different = PhaseDone, s.Network, max(1, s.Latency.Milliseconds()), TailscaleCause(s), s.Version != g.Version
 			return nil
 		}
-		if time.Now().After(limite) {
+		if time.Now().After(limit) {
 			p.Phase, p.Notice = PhaseDone, "Vinculado, pero todavía no contesta. trun lo seguirá intentando solo."
 			return nil
 		}
@@ -514,39 +514,39 @@ func (g *Manager) probar(ctx context.Context, key string, p *Step, progreso func
 
 // CausaTailscale explica por qué no se va por la wifi estando los dos en ella.
 func TailscaleCause(s Situation) string {
-	if s.Network != red.Tailscale || !s.SameWifi {
+	if s.Network != network.Tailscale || !s.SameWifi {
 		return ""
 	}
-	if red.System() == "macos" {
+	if network.System() == "macos" {
 		return "Los dos están en la misma wifi y aun así va por Tailscale. Mira si trun tiene permiso en Ajustes del Sistema › Privacidad y seguridad › Red local, el cortafuegos del otro equipo, o si la wifi aísla a sus equipos."
 	}
 	return "Los dos están en la misma wifi y aun así va por Tailscale. Mira el cortafuegos de los dos equipos, el permiso «Red local» si uno es un Mac, o si la wifi aísla a sus equipos."
 }
 
 // primero atiende el primer contacto de un equipo de la misma cuenta, por Tailscale.
-func (g *Manager) first(e *canal.Conn) {
+func (g *Manager) first(e *channel.Conn) {
 	defer e.Close()
 	var m Msj
-	if e.Receive(&m, canal.Silence) != nil {
+	if e.Receive(&m, channel.Silence) != nil {
 		return
 	}
 	switch {
 	case m.T == "mirar":
-		_ = e.Send(Msj{T: "soy", Present: g.presentarse()})
+		_ = e.Send(Msj{T: "soy", Present: g.introduceItself()})
 	case m.T == "vincular" && m.Present != nil && m.Present.Doc != nil:
-		g.recibirVinculo(e, m.Present)
+		g.receiveLink(e, m.Present)
 	}
 }
 
-func (g *Manager) recibirVinculo(e *canal.Conn, p *Introduction) {
+func (g *Manager) receiveLink(e *channel.Conn, p *Introduction) {
 	no := func(f string, a ...any) { _ = e.Send(Msj{T: "no", Reason: fmt.Sprintf(f, a...)}) }
 	g.mu.Lock()
 	yo := g.m.Doc.Names(g.yo)[g.yo]
-	directo := g.m.Installer != "" && e.Key == g.m.Installer && !g.m.Tried
-	cerrado := g.m.Closed
+	direct := g.m.Installer != "" && e.Key == g.m.Installer && !g.m.Tried
+	closed := g.m.Closed
 	g.mu.Unlock()
 	switch {
-	case cerrado:
+	case closed:
 		no("%s no acepta vinculaciones: alguien pulsó allí «No he sido yo». Vincúlalo desde ese equipo", yo)
 		return
 	case p.Protocol != Protocol:
@@ -555,29 +555,29 @@ func (g *Manager) recibirVinculo(e *canal.Conn, p *Introduction) {
 	}
 	end := make(chan struct{})
 	defer close(end)
-	go seguir(e, end)
-	nombre := e.PeerNode.Name // el de Tailscale: no se puede fingir
-	if nombre == "" {
-		nombre = p.Name
+	go follow(e, end)
+	name := e.PeerNode.Name // el de Tailscale: no se puede fingir
+	if name == "" {
+		name = p.Name
 	}
-	if !directo && !g.preguntar(e, nombre) {
+	if !direct && !g.query(e, name) {
 		no("no se ha aceptado en %s", yo)
 		return
 	}
 	select {
-	case g.uno <- struct{}{}:
+	case g.one <- struct{}{}:
 	case <-time.After(20 * time.Second):
 		no("%s está ocupado con otra vinculación: inténtalo otra vez", yo)
 		return
 	}
-	defer func() { <-g.uno }()
-	if e.Send(Msj{T: "acepto", Present: g.presentarse()}) != nil {
+	defer func() { <-g.one }()
+	if e.Send(Msj{T: "acepto", Present: g.introduceItself()}) != nil {
 		return
 	}
 	var m Msj
-	limite := time.Now().Add(30 * time.Second)
+	limit := time.Now().Add(30 * time.Second)
 	for m.T != "hecho" {
-		if e.Receive(&m, canal.Silence) != nil || time.Now().After(limite) {
+		if e.Receive(&m, channel.Silence) != nil || time.Now().After(limit) {
 			return
 		}
 	}
@@ -590,35 +590,35 @@ func (g *Manager) recibirVinculo(e *canal.Conn, p *Introduction) {
 		return
 	}
 	g.mu.Lock()
-	g.adoptar(d)
-	g.guardar()
+	g.adopt(d)
+	g.save()
 	g.mu.Unlock()
 	_ = e.Send(Msj{T: "ok"})
-	g.Log("vinculado por %s (%s)", nombre, e.Key)
-	g.repartir(true)
+	g.Log("vinculado por %s (%s)", name, e.Key)
+	g.share(true)
 }
 
 // preguntar espera a que una persona lo acepte en este equipo.
-func (g *Manager) preguntar(e *canal.Conn, nombre string) bool {
-	id, s := azar(6), &LinkRequest{Key: e.Key, Name: nombre, desde: time.Now(), respuesta: make(chan bool, 1)}
+func (g *Manager) query(e *channel.Conn, name string) bool {
+	id, s := random(6), &LinkRequest{Key: e.Key, Name: name, since: time.Now(), response: make(chan bool, 1)}
 	g.mu.Lock()
-	for k, v := range g.pedidas { // la misma, repetida: vale la última
+	for k, v := range g.askedOnes { // la misma, repetida: vale la última
 		if v.Key == e.Key {
-			delete(g.pedidas, k)
-			v.respuesta <- false
+			delete(g.askedOnes, k)
+			v.response <- false
 		}
 	}
-	g.pedidas[id] = s
+	g.askedOnes[id] = s
 	g.mu.Unlock()
-	g.Log("%s pide vincularse con este equipo", nombre)
-	quitar := func() {
+	g.Log("%s pide vincularse con este equipo", name)
+	takeOff := func() {
 		g.mu.Lock()
-		delete(g.pedidas, id)
+		delete(g.askedOnes, id)
 		g.mu.Unlock()
-		g.avisarCambio()
+		g.warnChange()
 	}
-	defer quitar()
-	g.avisarCambio()
+	defer takeOff()
+	g.warnChange()
 	if e.Send(Msj{T: "espera"}) != nil {
 		return false
 	}
@@ -629,15 +629,15 @@ func (g *Manager) preguntar(e *canal.Conn, nombre string) bool {
 		for {
 			var m Msj
 			g.mu.Lock()
-			sigue := g.pedidas[id] != nil
+			goOn := g.askedOnes[id] != nil
 			g.mu.Unlock()
-			if !sigue || e.Receive(&m, canal.Silence) != nil {
+			if !goOn || e.Receive(&m, channel.Silence) != nil {
 				return
 			}
 		}
 	}()
 	select {
-	case si := <-s.respuesta:
+	case si := <-s.response:
 		_ = e.SetReadDeadline(time.Now()) // que el lector suelte la conexión
 		<-se
 		_ = e.SetReadDeadline(time.Time{})
@@ -648,7 +648,7 @@ func (g *Manager) preguntar(e *canal.Conn, nombre string) bool {
 	return false
 }
 
-func (g *Manager) avisarCambio() {
+func (g *Manager) warnChange() {
 	if g.OnChange != nil {
 		g.OnChange()
 	}

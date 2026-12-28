@@ -23,54 +23,54 @@ import (
 // de ~/.trun/token, que no vale para lo que es de una persona.
 
 const (
-	duraCodigo = 30 * time.Second
-	duraSesion = 30 * 24 * time.Hour
-	maxSesion  = 20
+	codeTTL    = 30 * time.Second
+	sessionTTL = 30 * 24 * time.Hour
+	maxSession = 20
 
 	HeaderSession = "X-Trun-Sesion"
 	HeaderToken   = "X-Trun-Token"
 )
 
-type quien int
+type who int
 
 const (
-	nadie quien = iota
-	programa
-	persona
+	nobody who = iota
+	program
+	person
 )
 
 // llaves guarda las sesiones abiertas: en el disco, solo su huella.
-type llaves struct {
+type tokens struct {
 	mu       sync.Mutex
-	codigos  map[string]time.Time // huella → cuándo caduca
-	sesiones map[string]int64
+	codes    map[string]time.Time // huella → cuándo caduca
+	sessions map[string]int64
 	token    string
 	end      map[string][]chan struct{} // lo que hay que cortar al cerrar una sesión
 }
 
-func huella(s string) string {
+func fingerprint(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
 }
 
-func rutaSesiones() string { return config.Path("sesiones.json") }
-func rutaToken() string    { return config.Path("token") }
+func sessionsPath() string { return config.Path("sesiones.json") }
+func tokenPath() string    { return config.Path("token") }
 
-func abrirLlaves() (*llaves, error) {
-	l := &llaves{codigos: map[string]time.Time{}, sesiones: map[string]int64{}, end: map[string][]chan struct{}{}}
-	if b, err := os.ReadFile(rutaSesiones()); err == nil {
-		_ = json.Unmarshal(b, &l.sesiones)
+func openKeys() (*tokens, error) {
+	l := &tokens{codes: map[string]time.Time{}, sessions: map[string]int64{}, end: map[string][]chan struct{}{}}
+	if b, err := os.ReadFile(sessionsPath()); err == nil {
+		_ = json.Unmarshal(b, &l.sessions)
 	}
-	if l.sesiones == nil {
-		l.sesiones = map[string]int64{}
+	if l.sessions == nil {
+		l.sessions = map[string]int64{}
 	}
-	b, err := os.ReadFile(rutaToken())
+	b, err := os.ReadFile(tokenPath())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	if l.token = strings.TrimSpace(string(b)); len(l.token) < 20 {
 		l.token = rand.Text() + rand.Text()
-		if err := config.WriteAtomic(rutaToken(), []byte(l.token+"\n"), 0o600); err != nil {
+		if err := config.WriteAtomic(tokenPath(), []byte(l.token+"\n"), 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -78,65 +78,65 @@ func abrirLlaves() (*llaves, error) {
 }
 
 // codigo da uno nuevo, que vale una vez y durante medio minuto.
-func (l *llaves) codigo() string {
+func (l *tokens) code() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	maps.DeleteFunc(l.codigos, func(_ string, t time.Time) bool { return now.After(t) })
+	maps.DeleteFunc(l.codes, func(_ string, t time.Time) bool { return now.After(t) })
 	c := rand.Text()
-	l.codigos[huella(c)] = now.Add(duraCodigo)
+	l.codes[fingerprint(c)] = now.Add(codeTTL)
 	return c
 }
 
 // entrar cambia un código por una llave.
-func (l *llaves) entrar(codigo string) (llave string, vence time.Time, ok bool) {
+func (l *tokens) enter(code string) (token string, expires time.Time, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	h, now := huella(codigo), time.Now()
-	t, present := l.codigos[h]
-	delete(l.codigos, h)
+	h, now := fingerprint(code), time.Now()
+	t, present := l.codes[h]
+	delete(l.codes, h)
 	if !present || now.After(t) {
-		return "", vence, false
+		return "", expires, false
 	}
-	maps.DeleteFunc(l.sesiones, func(_ string, v int64) bool { return v < now.UnixMilli() })
-	for len(l.sesiones) >= maxSesion { // la más vieja deja sitio
-		vieja := ""
-		for k, v := range l.sesiones {
-			if vieja == "" || v < l.sesiones[vieja] {
-				vieja = k
+	maps.DeleteFunc(l.sessions, func(_ string, v int64) bool { return v < now.UnixMilli() })
+	for len(l.sessions) >= maxSession { // la más vieja deja sitio
+		oldOne := ""
+		for k, v := range l.sessions {
+			if oldOne == "" || v < l.sessions[oldOne] {
+				oldOne = k
 			}
 		}
-		l.quitar(vieja)
+		l.takeOff(oldOne)
 	}
-	llave, vence = rand.Text()+rand.Text(), now.Add(duraSesion)
-	l.sesiones[huella(llave)] = vence.UnixMilli()
-	return llave, vence, l.guardar() == nil
+	token, expires = rand.Text()+rand.Text(), now.Add(sessionTTL)
+	l.sessions[fingerprint(token)] = expires.UnixMilli()
+	return token, expires, l.save() == nil
 }
 
-func (l *llaves) guardar() error {
-	b, _ := json.Marshal(l.sesiones)
-	return config.WriteAtomic(rutaSesiones(), b, 0o600)
+func (l *tokens) save() error {
+	b, _ := json.Marshal(l.sessions)
+	return config.WriteAtomic(sessionsPath(), b, 0o600)
 }
 
 // quitar con l.mu tomado.
-func (l *llaves) quitar(h string) {
-	delete(l.sesiones, h)
+func (l *tokens) takeOff(h string) {
+	delete(l.sessions, h)
 	for _, c := range l.end[h] {
 		close(c)
 	}
 	delete(l.end, h)
 }
 
-func (l *llaves) salir(llave string) error {
+func (l *tokens) leave(token string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.quitar(huella(llave))
-	return l.guardar()
+	l.takeOff(fingerprint(token))
+	return l.save()
 }
 
 // alSalir da un canal que se cierra si esa sesión se cierra.
-func (l *llaves) alSalir(llave string) (c chan struct{}, olvidar func()) {
-	h := huella(llave)
+func (l *tokens) onLeave(token string) (c chan struct{}, forget func()) {
+	h := fingerprint(token)
 	c = make(chan struct{})
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -156,14 +156,14 @@ func (l *llaves) alSalir(llave string) (c chan struct{}, olvidar func()) {
 	}
 }
 
-func (l *llaves) de(r *http.Request) quien {
+func (l *tokens) de(r *http.Request) who {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if s := r.Header.Get(HeaderSession); s != "" && l.sesiones[huella(s)] > time.Now().UnixMilli() {
-		return persona
+	if s := r.Header.Get(HeaderSession); s != "" && l.sessions[fingerprint(s)] > time.Now().UnixMilli() {
+		return person
 	}
 	if t := r.Header.Get(HeaderToken); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(l.token)) == 1 {
-		return programa
+		return program
 	}
-	return nadie
+	return nobody
 }

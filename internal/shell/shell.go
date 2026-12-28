@@ -16,7 +16,7 @@ type heredoc struct {
 	tabs bool
 }
 
-type analizador struct {
+type lexer struct {
 	src  string
 	i    int
 	segs []Segment
@@ -25,9 +25,9 @@ type analizador struct {
 // Segmentos devuelve los comandos simples de la línea, incluidos los de
 // subshells y sustituciones de comandos.
 func Segments(src string) []Segment {
-	a := &analizador{src: src}
+	a := &lexer{src: src}
 	for a.i < len(a.src) {
-		a.lista(0)
+		a.list(0)
 	}
 	return a.segs
 }
@@ -64,58 +64,58 @@ func Join(args []string) string {
 	return strings.Join(q, " ")
 }
 
-var reservadas = map[string]bool{
+var reserved = map[string]bool{
 	"if": true, "then": true, "else": true, "elif": true, "do": true,
 	"while": true, "until": true, "!": true, "{": true,
 }
 
 // lista analiza hasta el terminador (')' o '`'; 0 = fin de texto).
-func (a *analizador) lista(end byte) {
+func (a *lexer) list(end byte) {
 	var (
-		palabra   strings.Builder
+		word      strings.Builder
 		present   bool // hay una palabra en curso
-		citada    bool // la palabra en curso lleva comillas
-		iniPal    int
+		quoted    bool // la palabra en curso lleva comillas
+		wordStart int
 		seg       Segment
-		saltar    bool // la siguiente palabra es el destino de una redirección
-		esperaDoc *heredoc
+		skip      bool // la siguiente palabra es el destino de una redirección
+		waitDoc   *heredoc
 		docs      []heredoc
 	)
 	seg.StartedAt = -1
-	abrir := func() {
+	open := func() {
 		if !present {
-			present, iniPal = true, a.i
+			present, wordStart = true, a.i
 		}
 	}
-	cerrar := func() {
+	shut := func() {
 		if !present {
 			return
 		}
-		p := palabra.String()
-		palabra.Reset()
-		eraCitada := citada
-		present, citada = false, false
-		if esperaDoc != nil {
-			esperaDoc.end = p
-			docs = append(docs, *esperaDoc)
-			esperaDoc = nil
+		p := word.String()
+		word.Reset()
+		wasQuoted := quoted
+		present, quoted = false, false
+		if waitDoc != nil {
+			waitDoc.end = p
+			docs = append(docs, *waitDoc)
+			waitDoc = nil
 			return
 		}
-		if saltar {
-			saltar = false
+		if skip {
+			skip = false
 			return
 		}
-		if len(seg.Words) == 0 && !eraCitada && reservadas[p] {
+		if len(seg.Words) == 0 && !wasQuoted && reserved[p] {
 			return
 		}
 		if len(seg.Words) == 0 {
-			seg.StartedAt = iniPal
+			seg.StartedAt = wordStart
 		}
 		seg.Words = append(seg.Words, p)
 	}
-	cortar := func() {
-		cerrar()
-		saltar = false
+	cut := func() {
+		shut()
+		skip = false
 		if len(seg.Words) > 0 {
 			a.segs = append(a.segs, seg)
 		}
@@ -125,7 +125,7 @@ func (a *analizador) lista(end byte) {
 	for a.i < len(a.src) {
 		c := a.src[a.i]
 		if end != 0 && c == end {
-			cortar()
+			cut()
 			a.i++
 			return
 		}
@@ -135,122 +135,122 @@ func (a *analizador) lista(end byte) {
 				a.i += 2
 				continue
 			}
-			abrir()
+			open()
 			if a.i+1 < len(a.src) {
-				palabra.WriteByte(a.src[a.i+1])
+				word.WriteByte(a.src[a.i+1])
 			}
 			a.i += 2
 		case c == '\'':
-			abrir()
-			citada = true
+			open()
+			quoted = true
 			f := strings.IndexByte(a.src[a.i+1:], '\'')
 			if f < 0 {
-				palabra.WriteString(a.src[a.i+1:])
+				word.WriteString(a.src[a.i+1:])
 				a.i = len(a.src)
 				continue
 			}
-			palabra.WriteString(a.src[a.i+1 : a.i+1+f])
+			word.WriteString(a.src[a.i+1 : a.i+1+f])
 			a.i += f + 2
 		case c == '"':
-			abrir()
-			citada = true
+			open()
+			quoted = true
 			a.i++
-			a.dobles(&palabra)
+			a.doubles(&word)
 		case c == '$' || c == '`':
-			abrir()
-			a.expansion(&palabra)
+			open()
+			a.expansion(&word)
 		case c == '#' && !present:
 			for a.i < len(a.src) && a.src[a.i] != '\n' {
 				a.i++
 			}
 		case c == ' ' || c == '\t' || c == '\r':
-			cerrar()
+			shut()
 			a.i++
 		case c == '\n':
-			cortar()
+			cut()
 			a.i++
 			for _, d := range docs {
-				a.saltarDoc(d)
+				a.skipDoc(d)
 			}
 			docs = nil
 		case c == ';':
-			cortar()
+			cut()
 			a.i++
 		case c == '|':
-			cortar()
+			cut()
 			a.i++
 			if a.i < len(a.src) && (a.src[a.i] == '|' || a.src[a.i] == '&') {
 				a.i++
 			}
 		case c == '&':
 			if a.i+1 < len(a.src) && a.src[a.i+1] == '>' { // &> y &>>
-				cerrar()
+				shut()
 				a.i += 2
 				if a.i < len(a.src) && a.src[a.i] == '>' {
 					a.i++
 				}
-				saltar = true
+				skip = true
 				continue
 			}
-			cortar()
+			cut()
 			a.i++
 			if a.i < len(a.src) && a.src[a.i] == '&' {
 				a.i++
 			}
 		case c == '<' || c == '>':
-			if present && !citada && soloDigitos(palabra.String()) { // 2>…
-				palabra.Reset()
+			if present && !quoted && onlyDigits(word.String()) { // 2>…
+				word.Reset()
 				present = false
 			}
-			cerrar()
+			shut()
 			if a.i+1 < len(a.src) && a.src[a.i+1] == '(' { // <(…) y >(…)
 				a.i += 2
-				a.lista(')')
+				a.list(')')
 				continue
 			}
-			resto := a.src[a.i:]
+			rest := a.src[a.i:]
 			switch {
-			case strings.HasPrefix(resto, "<<<"):
+			case strings.HasPrefix(rest, "<<<"):
 				a.i += 3
-				saltar = true
-			case strings.HasPrefix(resto, "<<-"):
+				skip = true
+			case strings.HasPrefix(rest, "<<-"):
 				a.i += 3
-				esperaDoc = &heredoc{tabs: true}
-			case strings.HasPrefix(resto, "<<"):
+				waitDoc = &heredoc{tabs: true}
+			case strings.HasPrefix(rest, "<<"):
 				a.i += 2
-				esperaDoc = &heredoc{}
+				waitDoc = &heredoc{}
 			default:
 				a.i++
 				if a.i < len(a.src) && strings.IndexByte("><&|", a.src[a.i]) >= 0 {
 					a.i++
 				}
-				saltar = true
+				skip = true
 			}
 		case c == '(':
-			if present && strings.HasSuffix(palabra.String(), "=") { // a=(…)
+			if present && strings.HasSuffix(word.String(), "=") { // a=(…)
 				n := len(a.segs)
 				a.i++
-				a.lista(')')
+				a.list(')')
 				a.segs = a.segs[:n]
 				continue
 			}
-			cortar()
+			cut()
 			a.i++
-			a.lista(')')
+			a.list(')')
 		case c == ')': // suelto: rama de un case
-			cortar()
+			cut()
 			a.i++
 		default:
-			abrir()
-			palabra.WriteByte(c)
+			open()
+			word.WriteByte(c)
 			a.i++
 		}
 	}
-	cortar()
+	cut()
 }
 
 // dobles consume hasta la comilla doble de cierre.
-func (a *analizador) dobles(w *strings.Builder) {
+func (a *lexer) doubles(w *strings.Builder) {
 	for a.i < len(a.src) {
 		switch c := a.src[a.i]; c {
 		case '"':
@@ -275,32 +275,32 @@ func (a *analizador) dobles(w *strings.Builder) {
 
 // expansion consume $x, ${x}, $((x)), $(cmd) o `cmd`. Los comandos de dentro se
 // añaden como segmentos propios.
-func (a *analizador) expansion(w *strings.Builder) {
+func (a *lexer) expansion(w *strings.Builder) {
 	if a.src[a.i] == '`' {
 		w.WriteString("$()")
 		a.i++
-		a.lista('`')
+		a.list('`')
 		return
 	}
-	resto := a.src[a.i:]
+	rest := a.src[a.i:]
 	switch {
-	case strings.HasPrefix(resto, "$(("):
-		if f := strings.Index(resto, "))"); f >= 0 {
-			w.WriteString(resto[:f+2])
+	case strings.HasPrefix(rest, "$(("):
+		if f := strings.Index(rest, "))"); f >= 0 {
+			w.WriteString(rest[:f+2])
 			a.i += f + 2
 			return
 		}
 		a.i = len(a.src)
-	case strings.HasPrefix(resto, "$("):
+	case strings.HasPrefix(rest, "$("):
 		w.WriteString("$()")
 		a.i += 2
-		a.lista(')')
-	case strings.HasPrefix(resto, "${"):
-		f := strings.IndexByte(resto, '}')
+		a.list(')')
+	case strings.HasPrefix(rest, "${"):
+		f := strings.IndexByte(rest, '}')
 		if f < 0 {
-			f = len(resto) - 1
+			f = len(rest) - 1
 		}
-		w.WriteString(resto[:f+1])
+		w.WriteString(rest[:f+1])
 		a.i += f + 1
 	default:
 		w.WriteByte('$')
@@ -308,26 +308,26 @@ func (a *analizador) expansion(w *strings.Builder) {
 	}
 }
 
-func (a *analizador) saltarDoc(d heredoc) {
+func (a *lexer) skipDoc(d heredoc) {
 	for a.i < len(a.src) {
-		linea := a.src[a.i:]
-		f := strings.IndexByte(linea, '\n')
+		line := a.src[a.i:]
+		f := strings.IndexByte(line, '\n')
 		if f >= 0 {
-			linea = linea[:f]
+			line = line[:f]
 			a.i += f + 1
 		} else {
 			a.i = len(a.src)
 		}
 		if d.tabs {
-			linea = strings.TrimLeft(linea, "\t")
+			line = strings.TrimLeft(line, "\t")
 		}
-		if linea == d.end {
+		if line == d.end {
 			return
 		}
 	}
 }
 
-func soloDigitos(s string) bool {
+func onlyDigits(s string) bool {
 	for _, r := range s {
 		if r < '0' || r > '9' {
 			return false

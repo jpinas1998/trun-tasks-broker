@@ -1,4 +1,4 @@
-package perfil
+package profile
 
 import (
 	"os"
@@ -16,11 +16,11 @@ func TestMapaDeCasos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tabla, _ := strings.Cut(string(b), "## 1. ")
-	tabla, _, _ = strings.Cut(tabla, "\n## ")
-	d := casa1(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","dev":"vite"}}`, "tsconfig.json": "{}"})
+	_, table, _ := strings.Cut(string(b), "## 1. ")
+	table, _, _ = strings.Cut(table, "\n## ")
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","dev":"vite"}}`, "tsconfig.json": "{}"})
 	n := 0
-	for l := range strings.Lines(tabla) {
+	for l := range strings.Lines(table) {
 		if !strings.HasPrefix(l, "| `") {
 			continue
 		}
@@ -29,15 +29,15 @@ func TestMapaDeCasos(t *testing.T) {
 		for i := range c {
 			c[i] = strings.ReplaceAll(strings.TrimSpace(c[i]), "`", "")
 		}
-		tipo, donde, vuelve := decide(shell.Segments(c[0])[0].Words, d)
-		reason, aqui := strings.CutPrefix(c[2], "aquí: ")
+		kind, where, comesBack := decide(shell.Segments(c[0])[0].Words, d)
+		reason, here := strings.CutPrefix(c[2], "aquí: ")
 		switch {
-		case tipo != c[1]:
-			t.Errorf("%s es %s, y el mapa dice %s", c[0], tipo, c[1])
-		case tipo == Interactive && !aqui, tipo != Interactive && aqui != (donde != ""), tipo != Interactive && aqui && !strings.HasPrefix(donde, reason):
-			t.Errorf("%s: %q, y el mapa dice %q", c[0], donde, c[2])
-		case vuelve != c[3]:
-			t.Errorf("de %s vuelve %s, y el mapa dice %s", c[0], vuelve, c[3])
+		case kind != c[1]:
+			t.Errorf("%s es %s, y el mapa dice %s", c[0], kind, c[1])
+		case kind == Interactive && !here, kind != Interactive && here != (where != ""), kind != Interactive && here && !strings.HasPrefix(where, reason):
+			t.Errorf("%s: %q, y el mapa dice %q", c[0], where, c[2])
+		case comesBack != c[3]:
+			t.Errorf("de %s vuelve %s, y el mapa dice %s", c[0], comesBack, c[3])
 		}
 	}
 	if n < 20 {
@@ -46,18 +46,18 @@ func TestMapaDeCasos(t *testing.T) {
 }
 
 // decide junta lo que mira el cliente antes de mandar un trabajo (internal/cliente/salir.go).
-func decide(argv []string, dir string) (tipo, reason, vuelve string) {
-	tipo = Classify(Rules(config.Default(), nil), argv, dir).Name
+func decide(argv []string, dir string) (kind, reason, comesBack string) {
+	kind = Classify(Rules(config.Default(), nil), argv, dir).Name
 	reason = StaysHere(argv, nil, dir, dir)
 	var fs []string
-	if reason == "" && tipo != Test {
-		sabe := false
-		if fs, sabe, _ = Leaves(argv, dir, dir); !sabe {
+	if reason == "" && kind != Test {
+		knowledge := false
+		if fs, knowledge, _ = Leaves(argv, dir, dir); !knowledge {
 			reason = "trun no sabe qué ficheros deja"
 		}
 	}
 	if fs = slices.Concat(fs, Reports(argv, dir, dir)); reason != "" || len(fs) == 0 {
-		return tipo, reason, "ninguno"
+		return kind, reason, "ninguno"
 	}
-	return tipo, reason, strings.Join(fs, ", ")
+	return kind, reason, strings.Join(fs, ", ")
 }

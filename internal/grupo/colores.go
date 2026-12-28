@@ -10,8 +10,8 @@ import (
 const Colours = 8
 
 const (
-	NoColour  = -1
-	refrescar = int64(3600_000) // el último uso se reparte como mucho una vez por hora
+	NoColour = -1
+	refresh  = int64(3600_000) // el último uso se reparte como mucho una vez por hora
 )
 
 // Colorear da el color de un proyecto que se está usando. Si no quedan libres, toma
@@ -19,32 +19,32 @@ const (
 func (d *Doc) Colour(yo, project string, now int64) (int, bool) {
 	x, ok := d.Colours[project]
 	if ok && x.V.C != NoColour {
-		if now-x.V.Usage < refrescar {
+		if now-x.V.Usage < refresh {
 			return x.V.C, false
 		}
-		x.poner(Color{x.V.C, now}, yo)
+		x.putInto(Color{x.V.C, now}, yo)
 		d.Colours[project] = x
 		return x.V.C, true
 	}
-	c := d.colorLibre()
+	c := d.freeColour()
 	if c == NoColour {
-		viejo := ""
+		old := ""
 		for _, p := range slices.Sorted(maps.Keys(d.Colours)) {
-			if v := d.Colours[p].V; v.C != NoColour && (viejo == "" || v.Usage < d.Colours[viejo].V.Usage) {
-				viejo = p
+			if v := d.Colours[p].V; v.C != NoColour && (old == "" || v.Usage < d.Colours[old].V.Usage) {
+				old = p
 			}
 		}
-		v := d.Colours[viejo]
+		v := d.Colours[old]
 		c = v.V.C
-		v.poner(Color{NoColour, v.V.Usage}, yo)
-		d.Colours[viejo] = v
+		v.putInto(Color{NoColour, v.V.Usage}, yo)
+		d.Colours[old] = v
 	}
-	x.poner(Color{c, now}, yo)
+	x.putInto(Color{c, now}, yo)
 	d.Colours[project] = x
 	return c, true
 }
 
-func (d *Doc) colorLibre() int {
+func (d *Doc) freeColour() int {
 	used := map[int]bool{}
 	for _, v := range d.Colours {
 		used[v.V.C] = true
@@ -59,13 +59,13 @@ func (d *Doc) colorLibre() int {
 
 // SepararColores deshace los repetidos que salen de repartirlos en dos equipos sin
 // conexión entre ellos. Todos los equipos llegan al mismo resultado.
-func (d *Doc) SplitColours(yo string) (cambio bool) {
-	return d.separar(yo, nil)
+func (d *Doc) SplitColours(yo string) (changedCh bool) {
+	return d.split(yo, nil)
 }
 
 // separar deja cada color a un proyecto: a uno de primero, si lo hay, y si no al
 // primero por nombre. Los demás toman uno libre.
-func (d *Doc) separar(yo string, first map[string]bool) (cambio bool) {
+func (d *Doc) split(yo string, first map[string]bool) (changedCh bool) {
 	ps := slices.Collect(maps.Keys(d.Colours))
 	slices.SortFunc(ps, func(a, b string) int {
 		if first[a] != first[b] {
@@ -83,27 +83,27 @@ func (d *Doc) separar(yo string, first map[string]bool) (cambio bool) {
 			continue
 		}
 		if used[v.V.C] {
-			v.poner(Color{d.colorLibre(), v.V.Usage}, yo)
+			v.putInto(Color{d.freeColour(), v.V.Usage}, yo)
 			d.Colours[p] = v
-			cambio = true
+			changedCh = true
 		}
 		if v.V.C != NoColour {
 			used[v.V.C] = true
 		}
 	}
-	return cambio
+	return changedCh
 }
 
-func unirColores(d, manda, entra *Doc, de string) {
-	suyos := map[string]bool{}
-	for p, v := range manda.Colours {
+func joinColours(d, leads, enters *Doc, de string) {
+	hisOnes := map[string]bool{}
+	for p, v := range leads.Colours {
 		if v.V.C == NoColour {
 			continue
 		}
-		suyos[p] = true
+		hisOnes[p] = true
 		x := d.Colours[p]
-		quedar(&x, v, entra.Colours[p], de)
+		remainAs(&x, v, enters.Colours[p], de)
 		d.Colours[p] = x
 	}
-	d.separar(de, suyos)
+	d.split(de, hisOnes)
 }

@@ -1,4 +1,4 @@
-package remoto
+package remote
 
 import (
 	"bytes"
@@ -11,14 +11,14 @@ import (
 
 // CA-6: da igual por dónde se parta la salida.
 func TestRutas(t *testing.T) {
-	const alli, aqui = "/home/yo/.trun/work/mac-1a/api@principal-9f", "/Users/yo/Documents/mi api"
-	entra := "FAILED " + alli + "/tests/a.py:3\n/home/yo/otra cosa\nfile://" + alli + "/x.ts:1:2 y " + alli + "\n/home/yo/.trun/work/mac-1a/ap"
-	want := strings.ReplaceAll(entra, alli, aqui)
+	const there, here = "/home/yo/.trun/work/mac-1a/api@principal-9f", "/Users/yo/Documents/mi api"
+	enters := "FAILED " + there + "/tests/a.py:3\n/home/yo/otra cosa\nfile://" + there + "/x.ts:1:2 y " + there + "\n/home/yo/.trun/work/mac-1a/ap"
+	want := strings.ReplaceAll(enters, there, here)
 	for seed := range 300 {
 		r := rand.New(rand.NewSource(int64(seed)))
 		var b bytes.Buffer
-		w := NewPaths(&b, aqui, alli, "/otra/forma")
-		for x := []byte(entra); len(x) > 0; {
+		w := NewPaths(&b, here, there, "/otra/forma")
+		for x := []byte(enters); len(x) > 0; {
 			n := 1 + r.Intn(min(len(x), 40))
 			if k, err := w.Write(x[:n]); k != n || err != nil {
 				t.Fatal(k, err)
@@ -32,7 +32,7 @@ func TestRutas(t *testing.T) {
 	}
 	// Lo retenido no espera al siguiente trozo: un «¿seguir? /» se ve enseguida.
 	var b bytes.Buffer
-	w := NewPaths(&b, aqui, alli)
+	w := NewPaths(&b, here, there)
 	_, _ = w.Write([]byte("¿seguir? /"))
 	for i := 0; i < 100; i++ {
 		time.Sleep(5 * time.Millisecond)
@@ -49,7 +49,7 @@ func TestRutas(t *testing.T) {
 func TestTraducir(t *testing.T) {
 	de := []string{"/p/web/a.ts", "--root=/p/web", "/p/web2/a", "X=/p/web:/p/web/b", "src/a"}
 	want := []string{"/c/x/a.ts", "--root=/c/x", "/p/web2/a", "X=/c/x:/c/x/b", "src/a"}
-	if r := traducir(de, "/p/web", "/c/x"); !slices.Equal(r, want) {
+	if r := translate(de, "/p/web", "/c/x"); !slices.Equal(r, want) {
 		t.Errorf("%q", r)
 	}
 }

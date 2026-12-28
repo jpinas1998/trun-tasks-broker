@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"context"
@@ -22,104 +22,104 @@ import (
 )
 
 const (
-	maxSinGit   = 500 << 20
-	soloConHost = plan.ByOrder
+	maxWithoutGit = 500 << 20
+	onlyWithHost  = plan.ByOrder
 )
 
 // Variables de tu terminal que viajan (R-13): ninguna lleva secretos.
-var viajan = []string{"LANG", "LC_ALL", "TZ", "CI", "TERM", "COLUMNS", "NO_COLOR", "FORCE_COLOR",
+var travel = []string{"LANG", "LC_ALL", "TZ", "CI", "TERM", "COLUMNS", "NO_COLOR", "FORCE_COLOR",
 	"CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CODEX_CI"}
 
 // quieto es por qué un trabajo no sale de este equipo.
-type quieto struct {
-	why  string
-	como string // qué declarar para que salga
-	duro bool   // ni con --host (R-8)
-	dilo bool   // el resumen lo cuenta aunque no haya nada que declarar
+type staying struct {
+	why   string
+	how   string // qué declarar para que salga
+	hard  bool   // ni con --host (R-8)
+	sayIt bool   // el resumen lo cuenta aunque no haya nada que declarar
 }
 
 // saludar pregunta a trund qué equipos hay y decide si el trabajo puede salir de este. cod
 // es distinto de cero si no se puede cumplir lo que se ha pedido.
-func (e *ejecucion) saludar() (cod int) {
-	e.ped = e.pedido()
-	e.ped.Requires = append(slices.Clone(e.ped.Requires), perfil.Needs(e.argv, e.cwd)...)
+func (e *execution) greet() (code int) {
+	e.ped = e.request()
+	e.ped.Requires = append(slices.Clone(e.ped.Requires), profile.Needs(e.argv, e.cwd)...)
 	r, err := Ask(daemon.Msg{T: "hello", Host: e.o.Host, Request: &e.ped})
 	if err != nil {
 		if r.Code != "" {
 			e.s.Error(r.Code, err.Error())
 			return ExitUsage
 		}
-		if e.o.Local || strings.EqualFold(e.o.Host, sistema.Name()) { // sin trund, este equipo sí se sabe cuál es
-			e.ped.Here = soloConHost
+		if e.o.Local || strings.EqualFold(e.o.Host, system.Name()) { // sin trund, este equipo sí se sabe cuál es
+			e.ped.Here = onlyWithHost
 		}
-		e.sinTrund = err
+		e.noTrund = err
 		return 0
 	}
 	e.others = r.Others
 	switch {
 	case e.o.Local:
-		e.ped.Here = soloConHost
+		e.ped.Here = onlyWithHost
 	case e.o.Host != "" && !r.Away:
-		e.ped.Here = soloConHost
+		e.ped.Here = onlyWithHost
 	case e.o.Host != "":
 		e.ped.Host = r.Key
 	case e.others == 0 && !e.ped.Forbid:
 		e.ped.Host = r.Key // uno que se vincule mientras espera no lo cambia
 	}
 	if e.o.Reason != "" {
-		e.nota("Solo en este equipo, con --local: %s", e.censor.Redact(e.o.Reason))
+		e.remark("Solo en este equipo, con --local: %s", e.censor.Redact(e.o.Reason))
 	}
 	if e.ped.Here != "" || e.others == 0 {
-		if e.o.Local && e.o.Reason == "" && e.agente && e.others > 0 { // RF-08
-			if e.seQueda(r.Stays).why == "" {
+		if e.o.Local && e.o.Reason == "" && e.agent && e.others > 0 { // RF-08
+			if e.staysHere(r.Stays).why == "" {
 				e.s.Notice("LOCAL_FORCED", "se queda en este equipo porque lleva --local, y podría ir a otro")
 			}
-			e.callada, e.salidas, e.conocidas = false, nil, false // corre aquí igual que sin preguntarlo
+			e.quiet, e.outputs, e.known = false, nil, false // corre aquí igual que sin preguntarlo
 		}
-		return e.faltaAqui()
+		return e.missingHere()
 	}
 	// Lo que este equipo no puede hacer sale aunque no se sepa qué deja, como con --host.
-	e.quieto = e.seQueda(r.Stays)
-	if e.quieto.why != "" && !e.quieto.duro && (e.o.Host != "" || r.NotHere != "") {
-		e.aCiegas = true
-	} else if e.quieto.why != "" {
+	e.staying = e.staysHere(r.Stays)
+	if e.staying.why != "" && !e.staying.hard && (e.o.Host != "" || r.NotHere != "") {
+		e.blindly = true
+	} else if e.staying.why != "" {
 		switch {
 		case e.o.Host != "":
-			fmt.Fprintf(os.Stderr, "trun: no puede ir a otro equipo: %s\n", e.quieto.why)
+			fmt.Fprintf(os.Stderr, "trun: no puede ir a otro equipo: %s\n", e.staying.why)
 			return ExitUsage
 		case e.ped.Forbid:
-			e.s.Error(plan.NoFallback, "no puede salir de aquí ("+e.quieto.why+"), y `vuelta_a_local = \"prohibir\"` no lo deja correr aquí")
+			e.s.Error(plan.NoFallback, "no puede salir de aquí ("+e.staying.why+"), y `vuelta_a_local = \"prohibir\"` no lo deja correr aquí")
 			return ExitRetry
 		}
-		e.ped.Here = e.quieto.why
-		return e.faltaAqui()
+		e.ped.Here = e.staying.why
+		return e.missingHere()
 	}
-	e.deps = e.dependencias()
-	e.ped.Tools = perfil.Tools(e.argv, e.cwd, e.deps)
-	if b := filepath.Base(e.argv[0]); !existe(e.argv[0], e.vars) && !slices.Contains(e.ped.Tools, b) {
-		if sistema.Announces(b) {
+	e.deps = e.dependencies()
+	e.ped.Tools = profile.Tools(e.argv, e.cwd, e.deps)
+	if b := filepath.Base(e.argv[0]); !exists(e.argv[0], e.vars) && !slices.Contains(e.ped.Tools, b) {
+		if system.Announces(b) {
 			e.ped.Tools = append(e.ped.Tools, b)
 		} else {
 			e.ped.NotHere = b
 		}
 	}
-	e.ped.Lock, e.ped.Toml = e.huellas()
-	e.alias = perfil.Alias(e.argv, e.vars, e.cwd, e.raiz)
-	e.informes = perfil.Reports(e.deVerdad(e.argv), e.cwd, e.raiz)
+	e.ped.Lock, e.ped.Toml = e.fingerprints()
+	e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
+	e.reports = profile.Reports(e.resolved(e.argv), e.cwd, e.root)
 	return 0
 }
 
 // deVerdad escribe las rutas del proyecto como son, sin los enlaces por los que se llegó.
-func (e *ejecucion) deVerdad(ps []string) []string {
+func (e *execution) resolved(ps []string) []string {
 	for _, a := range slices.Backward(slices.Sorted(maps.Keys(e.alias))) { // la más larga antes
-		ps = remoto.Translate(ps, a, e.alias[a])
+		ps = remote.Translate(ps, a, e.alias[a])
 	}
 	return ps
 }
 
 // faltaAqui: solo va a correr aquí, así que el programa tiene que estar.
-func (e *ejecucion) faltaAqui() int {
-	if existe(e.argv[0], e.vars) {
+func (e *execution) missingHere() int {
+	if exists(e.argv[0], e.vars) {
 		return 0
 	}
 	e.s.Error("COMMAND_NOT_FOUND", "no se encuentra el comando "+e.argv[0])
@@ -127,56 +127,56 @@ func (e *ejecucion) faltaAqui() int {
 }
 
 // seQueda aplica R-8 y R-9.
-func (e *ejecucion) seQueda(stays string) quieto {
+func (e *execution) staysHere(stays string) staying {
 	ctx := context.Background()
-	conHost := e.o.Host != ""
-	if !e.clase.Remote && !conHost {
-		return quieto{why: "su perfil tiene `remoto = false`"}
+	withHost := e.o.Host != ""
+	if !e.class.Remote && !withHost {
+		return staying{why: "su perfil tiene `remoto = false`"}
 	}
-	datos, callada := entrada()
-	if datos || callada && !e.repite {
-		return quieto{why: "recibe datos por la entrada estándar", duro: true}
+	data, quiet := input()
+	if data || quiet && !e.repeats {
+		return staying{why: "recibe datos por la entrada estándar", hard: true}
 	}
-	e.callada = callada
-	if v := usaDeAqui(e.cfg.Copy.StayHere, slices.Concat(e.vars, e.argv)); v != "" {
-		return quieto{why: "usa " + v + ", que es de este equipo (`se_quedan` en config.toml)", duro: true}
+	e.quiet = quiet
+	if v := usesFromHere(e.cfg.Copy.StayHere, slices.Concat(e.vars, e.argv)); v != "" {
+		return staying{why: "usa " + v + ", que es de este equipo (`se_quedan` en config.toml)", hard: true}
 	}
-	if p := perfil.StaysHere(e.argv, e.vars, e.cwd, e.raiz); p != "" {
-		return quieto{why: p, duro: true}
+	if p := profile.StaysHere(e.argv, e.vars, e.cwd, e.root); p != "" {
+		return staying{why: p, hard: true}
 	}
 	// Con git también: hay quien guarda así su configuración.
-	if h, err := os.UserHomeDir(); err == nil && (resuelta(h) == e.raiz || strings.HasPrefix(resuelta(h), strings.TrimSuffix(e.raiz, "/")+"/")) {
-		return quieto{why: "es tu carpeta personal, no un proyecto", duro: true}
+	if h, err := os.UserHomeDir(); err == nil && (resolvedDir(h) == e.root || strings.HasPrefix(resolvedDir(h), strings.TrimSuffix(e.root, "/")+"/")) {
+		return staying{why: "es tu carpeta personal, no un proyecto", hard: true}
 	}
-	if !e.repo.HasGit() && e.origen.Weighs(maxSinGit) > maxSinGit {
-		return quieto{why: "la carpeta no usa git y pasa de 500 MB", duro: true}
+	if !e.repo.HasGit() && e.origin.Weighs(maxWithoutGit) > maxWithoutGit {
+		return staying{why: "la carpeta no usa git y pasa de 500 MB", hard: true}
 	}
-	ajenos, _, err := e.origen.Inside(ctx)
+	guests, _, err := e.origin.Inside(ctx)
 	switch {
 	case err != nil:
-		return quieto{why: "no se puede leer el proyecto: " + err.Error(), duro: true}
-	case len(ajenos) > 0:
-		return quieto{why: "tiene otro repositorio dentro (" + ajenos[0] + ")", duro: true}
+		return staying{why: "no se puede leer el proyecto: " + err.Error(), hard: true}
+	case len(guests) > 0:
+		return staying{why: "tiene otro repositorio dentro (" + guests[0] + ")", hard: true}
 	}
-	return e.porSalidas(ctx, stays)
+	return e.perOutputs(ctx, stays)
 }
 
 // usaDeAqui dice cuál de esas variables lleva puesta el trabajo, vacía si ninguna (R-8). Lo
 // que dice el comando, también dentro de un `sh -c`, manda sobre el terminal.
-func usaDeAqui(nombres, comando []string) string {
-	puesta := func(v string) bool {
+func usesFromHere(names, command []string) string {
+	putOn := func(v string) bool {
 		return !slices.Contains([]string{"", "0", "false", "no", "off"}, strings.ToLower(v))
 	}
-	for _, n := range nombres {
-		valores := []string{os.Getenv(n)}
+	for _, n := range names {
+		values := []string{os.Getenv(n)}
 		re := regexp.MustCompile(`(?:^|\W)` + regexp.QuoteMeta(n) + `=["']?([^\s;&"']*)`)
-		if ms := re.FindAllStringSubmatch(strings.Join(comando, "\n"), -1); ms != nil {
-			valores = nil
+		if ms := re.FindAllStringSubmatch(strings.Join(command, "\n"), -1); ms != nil {
+			values = nil
 			for _, m := range ms {
-				valores = append(valores, m[1])
+				values = append(values, m[1])
 			}
 		}
-		if slices.ContainsFunc(valores, puesta) {
+		if slices.ContainsFunc(values, putOn) {
 			return n
 		}
 	}
@@ -184,69 +184,69 @@ func usaDeAqui(nombres, comando []string) string {
 }
 
 // porSalidas decide qué ficheros vuelven, y si por ellos el trabajo no puede salir.
-func (e *ejecucion) porSalidas(ctx context.Context, stays string) quieto {
-	declaradas := e.clase.Outputs != nil
-	if declaradas {
+func (e *execution) perOutputs(ctx context.Context, stays string) staying {
+	declaredOnes := e.class.Outputs != nil
+	if declaredOnes {
 		base := e.cwd
-		if e.proy != nil {
-			base = resuelta(e.proy.Root)
+		if e.projConfig != nil {
+			base = resolvedDir(e.projConfig.Root)
 		}
-		for _, s := range e.clase.Outputs {
-			if rel, err := filepath.Rel(e.raiz, filepath.Join(base, s)); err == nil && filepath.IsLocal(rel) && rel != "." {
-				e.salidas = append(e.salidas, filepath.ToSlash(rel))
+		for _, s := range e.class.Outputs {
+			if rel, err := filepath.Rel(e.root, filepath.Join(base, s)); err == nil && filepath.IsLocal(rel) && rel != "." {
+				e.outputs = append(e.outputs, filepath.ToSlash(rel))
 			}
 		}
 	}
-	if e.clase.Name == perfil.Test {
-		return quieto{}
+	if e.class.Name == profile.Test {
+		return staying{}
 	}
-	tipos := false
-	if !declaradas {
-		var sabe bool
-		if e.salidas, sabe, tipos = perfil.Leaves(e.argv, e.cwd, e.raiz); !sabe {
-			return quieto{why: "trun no sabe qué ficheros deja", como: e.declarar(`["dist"]`)}
+	kinds := false
+	if !declaredOnes {
+		var knowledge bool
+		if e.outputs, knowledge, kinds = profile.Leaves(e.argv, e.cwd, e.root); !knowledge {
+			return staying{why: "trun no sabe qué ficheros deja", how: e.declare(`["dist"]`)}
 		}
 		if stays != "" {
-			return quieto{why: "la otra vez dejó más ficheros de los que trun conoce", como: stays}
+			return staying{why: "la otra vez dejó más ficheros de los que trun conoce", how: stays}
 		}
-		e.conocidas = true
+		e.known = true
 	}
-	for _, s := range e.salidas {
-		if e.conocidas && e.origen.WithRepo(s) { // al sustituirla se perdería
-			return quieto{why: "hay un repositorio en " + s, duro: true}
+	for _, s := range e.outputs {
+		if e.known && e.origin.WithRepo(s) { // al sustituirla se perdería
+			return staying{why: "hay un repositorio en " + s, hard: true}
 		}
-		if ns, err := e.origen.Tracked(ctx, s); err != nil || len(ns) > 0 {
-			return quieto{why: "git sigue lo que deja (" + s + ")", dilo: true}
-		}
-	}
-	if !tipos {
-		if env := e.origen.Secrets(ctx); len(env) > 0 {
-			return quieto{why: "hay un " + env[0] + " que git ignora y no se copia", como: e.incluir(env)}
+		if ns, err := e.origin.Tracked(ctx, s); err != nil || len(ns) > 0 {
+			return staying{why: "git sigue lo que deja (" + s + ")", sayIt: true}
 		}
 	}
-	return quieto{}
+	if !kinds {
+		if env := e.origin.Secrets(ctx); len(env) > 0 {
+			return staying{why: "hay un " + env[0] + " que git ignora y no se copia", how: e.include(env)}
+		}
+	}
+	return staying{}
 }
 
 // declarar escribe la línea de .trun.toml que dice qué ficheros deja este trabajo.
-func (e *ejecucion) declarar(lista string) string {
-	donde := "[perfil." + e.clase.Name + "]"
-	if e.nombreTarea != "" {
-		donde = "[tarea." + e.nombreTarea + "]"
+func (e *execution) declare(list string) string {
+	where := "[perfil." + e.class.Name + "]"
+	if e.taskName != "" {
+		where = "[tarea." + e.taskName + "]"
 	}
-	return fmt.Sprintf("`salidas = %s` en %s de .trun.toml (o `[]` si no deja nada)", lista, donde)
+	return fmt.Sprintf("`salidas = %s` en %s de .trun.toml (o `[]` si no deja nada)", list, where)
 }
 
-func (e *ejecucion) incluir(fs []string) string {
-	return fmt.Sprintf("`incluir = %s` en [copia] de .trun.toml", e.enToml(fs[:min(len(fs), 3)]))
+func (e *execution) include(fs []string) string {
+	return fmt.Sprintf("`incluir = %s` en [copia] de .trun.toml", e.toToml(fs[:min(len(fs), 3)]))
 }
 
 // enToml escribe una lista de rutas del proyecto como van en .trun.toml: relativas a su
 // carpeta. Una cadena de JSON también lo es de TOML.
-func (e *ejecucion) enToml(fs []string) string {
+func (e *execution) toToml(fs []string) string {
 	var r []string
 	for _, f := range fs {
-		if e.proy != nil {
-			if rel, err := filepath.Rel(resuelta(e.proy.Root), filepath.Join(e.raiz, f)); err == nil {
+		if e.projConfig != nil {
+			if rel, err := filepath.Rel(resolvedDir(e.projConfig.Root), filepath.Join(e.root, f)); err == nil {
 				f = filepath.ToSlash(rel)
 			}
 		}
@@ -258,17 +258,17 @@ func (e *ejecucion) enToml(fs []string) string {
 
 // dependencias son las instalaciones que hacen falta allí: las del proyecto, si las
 // declara, o las que trun reconoce (R-14).
-func (e *ejecucion) dependencias() []perfil.Dependency {
-	ds := perfil.Dependencies(e.argv, e.cwd, e.raiz)
-	if e.proy == nil {
+func (e *execution) dependencies() []profile.Dependency {
+	ds := profile.Dependencies(e.argv, e.cwd, e.root)
+	if e.projConfig == nil {
 		return ds
 	}
-	x := e.proy.Dependencies
-	rel, err := filepath.Rel(e.raiz, e.proy.Root)
+	x := e.projConfig.Dependencies
+	rel, err := filepath.Rel(e.root, e.projConfig.Root)
 	if err != nil || x.Install == "" && len(x.Lockfiles) == 0 {
 		return ds
 	}
-	d := perfil.Dependency{Dir: filepath.ToSlash(rel), Lockfiles: x.Lockfiles, Install: []string{"/bin/sh", "-c", x.Install}}
+	d := profile.Dependency{Dir: filepath.ToSlash(rel), Lockfiles: x.Lockfiles, Install: []string{"/bin/sh", "-c", x.Install}}
 	for _, o := range ds {
 		if o.Dir != d.Dir {
 			continue
@@ -283,33 +283,33 @@ func (e *ejecucion) dependencias() []perfil.Dependency {
 	if d.Install[len(d.Install)-1] == "" {
 		return ds
 	}
-	return []perfil.Dependency{d}
+	return []profile.Dependency{d}
 }
 
 // huellas del lockfile y de .trun.toml: al cambiar, un equipo marcado vuelve a contar.
-func (e *ejecucion) huellas() (lock, toml string) {
+func (e *execution) fingerprints() (lock, toml string) {
 	var b []byte
 	for _, d := range e.deps {
 		for _, l := range d.Lockfiles {
-			c, _ := os.ReadFile(filepath.Join(e.raiz, d.Dir, l))
+			c, _ := os.ReadFile(filepath.Join(e.root, d.Dir, l))
 			b = append(append(b, l...), c...)
 		}
 	}
 	if len(b) > 0 {
-		lock = copia.Fingerprint(string(b))
+		lock = mirror.Fingerprint(string(b))
 	}
-	if e.proy != nil {
-		c, _ := os.ReadFile(filepath.Join(e.proy.Root, ".trun.toml"))
-		toml = copia.Fingerprint(string(c))
+	if e.projConfig != nil {
+		c, _ := os.ReadFile(filepath.Join(e.projConfig.Root, ".trun.toml"))
+		toml = mirror.Fingerprint(string(c))
 	}
 	return lock, toml
 }
 
 // queViaja son las variables que van con el trabajo.
-func (e *ejecucion) queViaja() (r []string) {
-	ns := slices.Concat(viajan, e.cfg.Copy.Travel)
-	if e.proy != nil {
-		ns = append(ns, e.proy.Copy.Variables...)
+func (e *execution) whatTravels() (r []string) {
+	ns := slices.Concat(travel, e.cfg.Copy.Travel)
+	if e.projConfig != nil {
+		ns = append(ns, e.projConfig.Copy.Variables...)
 	}
 	for _, n := range ns {
 		if v, ok := os.LookupEnv(n); ok {
@@ -319,38 +319,38 @@ func (e *ejecucion) queViaja() (r []string) {
 	return r
 }
 
-var noNombre = regexp.MustCompile(`[^\p{L}\p{N}._@-]+`)
+var notName = regexp.MustCompile(`[^\p{L}\p{N}._@-]+`)
 
 // copiaDe es el nombre de la carpeta en el otro equipo: se entiende al verlo, y la huella
 // evita que dos carpetas compartan copia (R-12).
-func (e *ejecucion) copiaDe() string {
-	return strings.TrimLeft(noNombre.ReplaceAllString(e.repo.Name+"@"+e.repo.Tree, "-"), ".-") + "-" + copia.Fingerprint(e.raiz)
+func (e *execution) mirrorOf() string {
+	return strings.TrimLeft(notName.ReplaceAllString(e.repo.Name+"@"+e.repo.Tree, "-"), ".-") + "-" + mirror.Fingerprint(e.root)
 }
 
-func mascara() int {
+func mask() int {
 	m := syscall.Umask(0)
 	syscall.Umask(m)
 	return m
 }
 
 // pedido es lo que trund necesita para elegir equipo.
-func (e *ejecucion) pedido() daemon.Request {
-	conc, nombre := e.cfg.Admission.Concurrency, ""
-	if e.proy != nil {
-		nombre = e.proy.Project.Name
-		if e.proy.Project.Concurrency != nil {
-			conc = e.proy.Project.Concurrency
+func (e *execution) request() daemon.Request {
+	conc, name := e.cfg.Admission.Concurrency, ""
+	if e.projConfig != nil {
+		name = e.projConfig.Project.Name
+		if e.projConfig.Project.Concurrency != nil {
+			conc = e.projConfig.Project.Concurrency
 		}
 	}
-	modo, n, _ := config.Concurrency(conc)
-	rel, _ := filepath.Rel(e.raiz, e.cwd)
-	return daemon.Request{Project: e.repo.Project(nombre), Folder: e.raiz, Mode: modo, Max: n, Cores: e.pedidos(), Runner: e.clase.Runner,
-		Loose: e.proy == nil && !e.repo.HasGit(), Forbid: e.clase.LocalFallback == "prohibir", Requires: e.requiere, OwnWait: e.o.MaxWait >= 0,
-		Fingerprint: copia.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
+	mode, n, _ := config.Concurrency(conc)
+	rel, _ := filepath.Rel(e.root, e.cwd)
+	return daemon.Request{Project: e.repo.Project(name), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Runner: e.class.Runner,
+		Loose: e.projConfig == nil && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "prohibir", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
+		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
 }
 
 // lista nombra unos cuantos ficheros y cuenta el resto.
-func lista(ns []string) string {
+func list(ns []string) string {
 	const n = 5
 	if len(ns) <= n {
 		return strings.Join(ns, ", ")

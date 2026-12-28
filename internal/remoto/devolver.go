@@ -1,4 +1,4 @@
-package remoto
+package remote
 
 import (
 	"archive/tar"
@@ -26,57 +26,57 @@ import (
 
 const TRoots = 'R' // ejecutor → quien lanza: qué carpetas y ficheros vuelven
 
-const maxInforme = 64 << 20
+const maxReport = 64 << 20
 
 // deNext es lo que `next build` conserva de su carpeta: su caché y lo del servidor de
 // desarrollo, que puede estar en marcha. Ni viene de allí ni se quita aquí.
-var deNext = []string{"cache", "dev", "lock"}
+var ofNext = []string{"cache", "dev", "lock"}
 
-func noVuelve(rel string) bool {
-	return path.Base(path.Dir("/"+rel)) == ".next" && slices.Contains(deNext, path.Base(rel))
+func doesNotReturn(rel string) bool {
+	return path.Base(path.Dir("/"+rel)) == ".next" && slices.Contains(ofNext, path.Base(rel))
 }
 
 // devolver manda las salidas y los informes que existan (R-18). De una carpeta que ha
 // declarado la persona va solo lo que el trabajo ha creado o cambiado: lo demás ya lo tiene.
-func (e *ejecutor) devolver(ctx context.Context) error {
-	var raices, informes []string
-	pon := func(patron string, esInforme bool) {
-		p := strings.TrimSuffix(patron, "/")
+func (e *executor) giveBack(ctx context.Context) error {
+	var roots, reports []string
+	add := func(pattern string, isReport bool) {
+		p := strings.TrimSuffix(pattern, "/")
 		if !filepath.IsLocal(p) {
 			return
 		}
-		present, _ := filepath.Glob(filepath.Join(literalGlob(e.carpeta), filepath.FromSlash(p)))
+		present, _ := filepath.Glob(filepath.Join(literalGlob(e.folder), filepath.FromSlash(p)))
 		if len(present) == 0 {
-			e.end.StillMissing = append(e.end.StillMissing, patron)
+			e.end.StillMissing = append(e.end.StillMissing, pattern)
 		}
 		for _, h := range present {
-			rel, err := filepath.Rel(e.carpeta, h)
+			rel, err := filepath.Rel(e.folder, h)
 			if rel = filepath.ToSlash(rel); err != nil || rel == "." {
 				continue
 			}
-			if raices = append(raices, rel); esInforme {
-				informes = append(informes, rel)
+			if roots = append(roots, rel); isReport {
+				reports = append(reports, rel)
 			}
 		}
 	}
 	for _, s := range e.o.ComesBack {
-		pon(s, false)
+		add(s, false)
 	}
 	for _, s := range e.o.Reports {
-		pon(s, true)
+		add(s, true)
 	}
 	// Un informe dentro de una carpeta que también vuelve iría dos veces.
-	all := slices.Compact(slices.Sorted(slices.Values(raices)))
-	raices = slices.DeleteFunc(slices.Clone(all), func(r string) bool {
-		return slices.ContainsFunc(all, func(o string) bool { return o != r && dentroDe(r, o) })
+	all := slices.Compact(slices.Sorted(slices.Values(roots)))
+	roots = slices.DeleteFunc(slices.Clone(all), func(r string) bool {
+		return slices.ContainsFunc(all, func(o string) bool { return o != r && insideOf(r, o) })
 	})
-	if len(raices) == 0 {
+	if len(roots) == 0 {
 		return nil
 	}
-	var igual map[string]bool
+	var equal map[string]bool
 	if !e.o.WholeOnes {
 		var err error
-		if igual, err = e.d.Untouched(ctx, raices, e.end.Changed); err != nil {
+		if equal, err = e.d.Untouched(ctx, roots, e.end.Changed); err != nil {
 			e.end.NoFallback = "no se pudo saber qué ha cambiado: " + err.Error()
 			return ctx.Err()
 		}
@@ -85,14 +85,14 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 	// de su salida, como `.next/standalone`, sí son resultado.
 	deps := map[string]bool{}
 	for _, n := range e.d.OfInstall() {
-		deps[n] = strings.HasSuffix(n, "/") && copia.IsCache(n)
+		deps[n] = strings.HasSuffix(n, "/") && mirror.IsCache(n)
 	}
-	if err := e.t.SendJSON(TRoots, raices); err != nil {
+	if err := e.t.SendJSON(TRoots, roots); err != nil {
 		return err
 	}
 	w := tar.NewWriter(e.t.Writer(TData))
-	for _, r := range raices {
-		if err := e.empaquetar(w, r, informes, igual, deps); err != nil {
+	for _, r := range roots {
+		if err := e.pack(w, r, reports, equal, deps); err != nil {
 			return err
 		}
 	}
@@ -102,32 +102,32 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 	return e.t.Send(TDataEnd, nil)
 }
 
-func dentroDe(ruta, carpeta string) bool {
-	return ruta == carpeta || strings.HasPrefix(ruta, carpeta+"/")
+func insideOf(path, folder string) bool {
+	return path == folder || strings.HasPrefix(path, folder+"/")
 }
 
 func literalGlob(n string) string {
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(n)
 }
 
-func (e *ejecutor) empaquetar(w *tar.Writer, raiz string, informes []string, igual, deps map[string]bool) error {
-	return filepath.WalkDir(filepath.Join(e.carpeta, filepath.FromSlash(raiz)), func(ruta string, d fs.DirEntry, err error) error {
+func (e *executor) pack(w *tar.Writer, root string, reports []string, equal, deps map[string]bool) error {
+	return filepath.WalkDir(filepath.Join(e.folder, filepath.FromSlash(root)), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // un fichero que desaparece mientras se empaqueta
 		}
-		rel, _ := filepath.Rel(e.carpeta, ruta)
+		rel, _ := filepath.Rel(e.folder, path)
 		rel = filepath.ToSlash(rel)
 		i, err := d.Info()
 		if err != nil {
 			return nil
 		}
-		if noVuelve(rel) || deps[rel+"/"] && rel != raiz {
+		if doesNotReturn(rel) || deps[rel+"/"] && rel != root {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if igual[rel] {
+		if equal[rel] {
 			return nil
 		}
 		h := &tar.Header{Name: rel, Mode: int64(i.Mode().Perm()), ModTime: i.ModTime(), Format: tar.FormatPAX}
@@ -136,21 +136,21 @@ func (e *ejecutor) empaquetar(w *tar.Writer, raiz string, informes []string, igu
 			h.Typeflag, h.Name = tar.TypeDir, rel+"/"
 			return w.WriteHeader(h)
 		case d.Type()&fs.ModeSymlink != 0:
-			l, err := os.Readlink(ruta)
+			l, err := os.Readlink(path)
 			if err != nil {
 				return nil
 			}
-			h.Typeflag, h.Linkname = tar.TypeSymlink, traducir([]string{l}, e.carpeta, e.o.Root)[0]
+			h.Typeflag, h.Linkname = tar.TypeSymlink, translate([]string{l}, e.folder, e.o.Root)[0]
 			return w.WriteHeader(h)
 		case !d.Type().IsRegular():
 			return nil
 		}
-		if i.Size() < maxInforme && slices.ContainsFunc(informes, func(x string) bool { return dentroDe(rel, x) }) {
-			b, err := os.ReadFile(ruta)
+		if i.Size() < maxReport && slices.ContainsFunc(reports, func(x string) bool { return insideOf(rel, x) }) {
+			b, err := os.ReadFile(path)
 			if err != nil {
 				return nil
 			}
-			b = e.conRutasDeAqui(ruta, b)
+			b = e.withPathsFromHere(path, b)
 			h.Size = int64(len(b))
 			if err := w.WriteHeader(h); err != nil {
 				return err
@@ -158,7 +158,7 @@ func (e *ejecutor) empaquetar(w *tar.Writer, raiz string, informes []string, igu
 			_, err = w.Write(b)
 			return err
 		}
-		f, err := os.Open(ruta)
+		f, err := os.Open(path)
 		if err != nil {
 			return nil
 		}
@@ -169,20 +169,20 @@ func (e *ejecutor) empaquetar(w *tar.Writer, raiz string, informes []string, igu
 		}
 		n, err := io.Copy(w, io.LimitReader(f, h.Size))
 		if err == nil && n < h.Size { // encogió mientras se leía
-			_, err = io.CopyN(w, ceros{}, h.Size-n)
+			_, err = io.CopyN(w, zeros{}, h.Size-n)
 		}
 		return err
 	})
 }
 
-type ceros struct{}
+type zeros struct{}
 
-func (ceros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+func (zeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
 
 // conRutasDeAqui cambia en un informe las rutas de la copia por las de quien lanza.
-func (e *ejecutor) conRutasDeAqui(ruta string, b []byte) []byte {
+func (e *executor) withPathsFromHere(path string, b []byte) []byte {
 	if bytes.HasPrefix(b, []byte("SQLite format 3\x00")) { // los datos de coverage.py
-		if n, err := e.enCoverage(b); err == nil {
+		if n, err := e.inCoverage(b); err == nil {
 			return n
 		}
 		return b
@@ -190,13 +190,13 @@ func (e *ejecutor) conRutasDeAqui(ruta string, b []byte) []byte {
 	if bytes.IndexByte(b, 0) >= 0 {
 		return b
 	}
-	for _, d := range []string{e.carpeta, e.d.Folder} {
+	for _, d := range []string{e.folder, e.d.Folder} {
 		b = bytes.ReplaceAll(b, []byte(d), []byte(e.o.Root))
 	}
 	return b
 }
 
-func (e *ejecutor) enCoverage(b []byte) ([]byte, error) {
+func (e *executor) inCoverage(b []byte) ([]byte, error) {
 	d, err := os.MkdirTemp("", "trun-coverage")
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (e *ejecutor) enCoverage(b []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = db.Exec(`UPDATE file SET path = replace(path, ?, ?)`, e.carpeta, e.o.Root)
+	_, err = db.Exec(`UPDATE file SET path = replace(path, ?, ?)`, e.folder, e.o.Root)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return nil, err
 	}
@@ -226,36 +226,36 @@ type Collected struct {
 	Guest     string   // un programa de otro sistema que ha venido
 	Error     error    // no se pudo escribir aquí
 
-	raiz    string
-	aparte  string // dentro del proyecto, para que ponerlo sea solo cambiarlo de sitio
-	enteras bool
-	before  Before
-	sigue   map[string]bool
+	root   string
+	apart  string // dentro del proyecto, para que ponerlo sea solo cambiarlo de sitio
+	whole  bool
+	before Before
+	goOn   map[string]bool
 }
 
 // Antes es cómo estaba aquí, al salir el trabajo, lo que puede volver.
 type Before map[string]string
 
-func comoEsta(i fs.FileInfo) string {
+func asIs(i fs.FileInfo) string {
 	return fmt.Sprint(i.ModTime().UnixNano(), i.Size(), i.Mode())
 }
 
 // Mirar apunta cómo está lo que hay en esas rutas.
-func Look(raiz string, patrones []string) Before {
+func Look(root string, patterns []string) Before {
 	a := Before{}
-	for _, p := range patrones {
+	for _, p := range patterns {
 		if !filepath.IsLocal(p) {
 			continue
 		}
-		present, _ := filepath.Glob(filepath.Join(literalGlob(raiz), filepath.FromSlash(strings.TrimSuffix(p, "/"))))
+		present, _ := filepath.Glob(filepath.Join(literalGlob(root), filepath.FromSlash(strings.TrimSuffix(p, "/"))))
 		for _, h := range present {
-			_ = filepath.WalkDir(h, func(ruta string, d fs.DirEntry, err error) error {
+			_ = filepath.WalkDir(h, func(path string, d fs.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
 					return nil
 				}
 				if i, err := d.Info(); err == nil {
-					rel, _ := filepath.Rel(raiz, ruta)
-					a[filepath.ToSlash(rel)] = comoEsta(i)
+					rel, _ := filepath.Rel(root, path)
+					a[filepath.ToSlash(rel)] = asIs(i)
 				}
 				return nil
 			})
@@ -265,62 +265,62 @@ func Look(raiz string, patrones []string) Before {
 }
 
 // recoger guarda aparte lo que vuelve. siguen dice qué ficheros sigue git: no se tocan.
-func recoger(raiz string, raices []string, enteras bool, before Before, siguen func([]string) ([]string, error), r io.Reader) (rec Collected, err error) {
-	rec = Collected{raiz: raiz, enteras: enteras, before: before, sigue: map[string]bool{}}
-	if siguen != nil {
-		ns, err := siguen(raices)
+func collect(root string, roots []string, whole bool, before Before, stillGoing func([]string) ([]string, error), r io.Reader) (collected Collected, err error) {
+	collected = Collected{root: root, whole: whole, before: before, goOn: map[string]bool{}}
+	if stillGoing != nil {
+		ns, err := stillGoing(roots)
 		if err != nil {
-			return rec, err
+			return collected, err
 		}
 		for _, n := range ns {
-			rec.sigue[n] = true
+			collected.goOn[n] = true
 		}
 	}
-	for _, x := range raices {
+	for _, x := range roots {
 		if !filepath.IsLocal(x) || slices.Contains(strings.Split(x, "/"), ".git") {
-			return rec, fmt.Errorf("ruta no válida: %q", x)
+			return collected, fmt.Errorf("ruta no válida: %q", x)
 		}
-		if enteras && rec.algoSigue(x) {
-			rec.LeftAlone = append(rec.LeftAlone, x)
+		if whole && collected.somethingLeft(x) {
+			collected.LeftAlone = append(collected.LeftAlone, x)
 		} else {
-			rec.Roots = append(rec.Roots, x)
+			collected.Roots = append(collected.Roots, x)
 		}
 	}
-	base, err := os.OpenRoot(raiz) // nada de lo que llegue puede escribir fuera
+	base, err := os.OpenRoot(root) // nada de lo que llegue puede escribir fuera
 	if err != nil {
-		return rec, err
+		return collected, err
 	}
 	defer base.Close()
-	restos, _ := filepath.Glob(filepath.Join(literalGlob(raiz), ".trun-[0-9]*"))
-	for _, x := range restos { // lo que dejara uno que murió a medias
+	remains, _ := filepath.Glob(filepath.Join(literalGlob(root), ".trun-[0-9]*"))
+	for _, x := range remains { // lo que dejara uno que murió a medias
 		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(x), ".trun-"))
 		if err == nil && (n == os.Getpid() || syscall.Kill(n, 0) == syscall.ESRCH) {
 			_ = base.RemoveAll(filepath.Base(x))
 		}
 	}
-	rec.aparte = fmt.Sprintf(".trun-%d", os.Getpid())
-	if err := base.Mkdir(rec.aparte, 0o700); err != nil {
-		return rec, err
+	collected.apart = fmt.Sprintf(".trun-%d", os.Getpid())
+	if err := base.Mkdir(collected.apart, 0o700); err != nil {
+		return collected, err
 	}
-	if err := base.WriteFile(rec.aparte+"/.gitignore", []byte("*\n"), 0o600); err != nil { // git no la ve
-		return rec, err
+	if err := base.WriteFile(collected.apart+"/.gitignore", []byte("*\n"), 0o600); err != nil { // git no la ve
+		return collected, err
 	}
 	t := tar.NewReader(r)
 	for {
 		h, err := t.Next()
 		if err == io.EOF {
-			return rec, nil
+			return collected, nil
 		}
 		if err != nil {
-			return rec, err
+			return collected, err
 		}
 		n := strings.TrimSuffix(h.Name, "/")
-		if !filepath.IsLocal(n) || !slices.ContainsFunc(rec.Roots, func(x string) bool { return dentroDe(n, x) }) {
+		if !filepath.IsLocal(n) || !slices.ContainsFunc(collected.Roots, func(x string) bool { return insideOf(n, x) }) {
 			continue
 		}
-		n = rec.aparte + "/v/" + n
+		n = collected.apart + "/v/" + n
 		if err := base.MkdirAll(path.Dir(n), 0o777); err != nil {
-			return rec, err
+			return collected, err
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
@@ -330,27 +330,27 @@ func recoger(raiz string, raices []string, enteras bool, before Before, siguen f
 		case tar.TypeReg:
 			var f *os.File
 			if f, err = base.OpenFile(n, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fs.FileMode(h.Mode)&0o777); err != nil {
-				return rec, err
+				return collected, err
 			}
-			c := &cabeza{w: f}
+			c := &headLine{w: f}
 			_, err = io.Copy(c, t)
 			err = errors.Join(err, f.Close())
 			if err == nil {
 				err = base.Chtimes(n, h.ModTime, h.ModTime)
 			}
-			if rec.Guest == "" && deOtroSistema(c.b) {
-				rec.Guest = h.Name
+			if collected.Guest == "" && fromOtherSystem(c.b) {
+				collected.Guest = h.Name
 			}
 		}
 		if err != nil {
-			return rec, err
+			return collected, err
 		}
 	}
 }
 
-func (r *Collected) algoSigue(x string) bool {
-	for n := range r.sigue {
-		if dentroDe(n, x) {
+func (r *Collected) somethingLeft(x string) bool {
+	for n := range r.goOn {
+		if insideOf(n, x) {
 			return true
 		}
 	}
@@ -359,30 +359,30 @@ func (r *Collected) algoSigue(x string) bool {
 
 // Tirar borra lo que ha venido, si no se ha puesto en su sitio.
 func (r *Collected) Discard() {
-	if r.aparte == "" {
+	if r.apart == "" {
 		return
 	}
-	if base, err := os.OpenRoot(r.raiz); err == nil {
-		_ = base.RemoveAll(r.aparte)
+	if base, err := os.OpenRoot(r.root); err == nil {
+		_ = base.RemoveAll(r.apart)
 		base.Close()
 	}
-	r.aparte = ""
+	r.apart = ""
 }
 
 // Poner deja en el proyecto lo que ha venido. Una carpeta que trun sabe que genera ese
 // comando sustituye entera a la que había; en una declarada solo cambia lo que el trabajo
 // creó o cambió, y nunca lo que se haya tocado aquí mientras tanto (R-18).
 func (r *Collected) Put() error {
-	if r.aparte == "" {
+	if r.apart == "" {
 		return nil
 	}
 	defer r.Discard()
-	base, err := os.OpenRoot(r.raiz)
+	base, err := os.OpenRoot(r.root)
 	if err != nil {
 		return err
 	}
 	defer base.Close()
-	v := r.aparte + "/v/"
+	v := r.apart + "/v/"
 	for _, x := range r.Roots {
 		if _, err := base.Lstat(v + x); err != nil {
 			continue
@@ -390,31 +390,31 @@ func (r *Collected) Put() error {
 		if err := base.MkdirAll(path.Dir(x), 0o777); err != nil {
 			return err
 		}
-		if r.enteras {
-			if err := cambiar(base, x, v+x); err != nil {
+		if r.whole {
+			if err := replace(base, x, v+x); err != nil {
 				return err
 			}
 			continue
 		}
-		err := fs.WalkDir(base.FS(), v+x, func(ruta string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(base.FS(), v+x, func(file string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			n := strings.TrimPrefix(ruta, v)
+			n := strings.TrimPrefix(file, v)
 			if d.IsDir() {
 				return base.MkdirAll(n, 0o777)
 			}
 			if i, err := base.Lstat(n); err == nil {
-				if i.IsDir() || r.before[n] != comoEsta(i) {
+				if i.IsDir() || r.before[n] != asIs(i) {
 					r.Touched = append(r.Touched, n)
 					return nil
 				}
-				if r.sigue[n] {
+				if r.goOn[n] {
 					r.LeftAlone = append(r.LeftAlone, n)
 					return nil
 				}
 			}
-			return base.Rename(ruta, n)
+			return base.Rename(file, n)
 		})
 		if err != nil {
 			return err
@@ -424,35 +424,35 @@ func (r *Collected) Put() error {
 }
 
 // cambiar pone la carpeta o el fichero nuevo en el sitio del viejo, con lo que se conserva.
-func cambiar(base *os.Root, x, newOne string) error {
+func replace(base *os.Root, x, newOne string) error {
 	if _, err := base.Lstat(x + "/.git"); err == nil { // apareció mientras corría
 		return fmt.Errorf("%s es un repositorio: no se sustituye", x)
 	}
-	viejo := newOne + "-viejo" // con lo que ha venido: se borra con ello
+	old := newOne + "-viejo" // con lo que ha venido: se borra con ello
 	if _, err := base.Lstat(x); err == nil {
-		if err := base.Rename(x, viejo); err != nil {
+		if err := base.Rename(x, old); err != nil {
 			return err
 		}
 	}
 	if err := base.Rename(newOne, x); err != nil {
-		_ = base.Rename(viejo, x)
+		_ = base.Rename(old, x)
 		return err
 	}
 	if path.Base(x) == ".next" {
-		for _, n := range deNext {
-			_ = base.Rename(viejo+"/"+n, x+"/"+n)
+		for _, n := range ofNext {
+			_ = base.Rename(old+"/"+n, x+"/"+n)
 		}
 	}
 	return nil
 }
 
 // cabeza recuerda los primeros bytes de lo que pasa.
-type cabeza struct {
+type headLine struct {
 	w io.Writer
 	b []byte
 }
 
-func (c *cabeza) Write(b []byte) (int, error) {
+func (c *headLine) Write(b []byte) (int, error) {
 	if len(c.b) < 4 {
 		c.b = append(c.b, b[:min(len(b), 4-len(c.b))]...)
 	}
@@ -460,7 +460,7 @@ func (c *cabeza) Write(b []byte) (int, error) {
 }
 
 // deOtroSistema reconoce un programa que aquí no se puede ejecutar.
-func deOtroSistema(b []byte) bool {
+func fromOtherSystem(b []byte) bool {
 	if len(b) < 4 {
 		return false
 	}

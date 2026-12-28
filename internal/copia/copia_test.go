@@ -1,4 +1,4 @@
-package copia
+package mirror
 
 import (
 	"bytes"
@@ -18,13 +18,13 @@ import (
 
 var ctx = context.Background()
 
-type prueba struct {
+type probe struct {
 	*testing.T
 	o Origin
 	d Target
 }
 
-func git1(t *testing.T, dir string, a ...string) string {
+func gitOne(t *testing.T, dir string, a ...string) string {
 	t.Helper()
 	c := exec.Command("git", append([]string{"-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"}, a...)...)
 	c.Dir = dir
@@ -35,10 +35,10 @@ func git1(t *testing.T, dir string, a ...string) string {
 	return string(b)
 }
 
-func escribe(t *testing.T, raiz string, fs map[string]string) {
+func writes(t *testing.T, root string, fs map[string]string) {
 	t.Helper()
 	for n, c := range fs {
-		f := filepath.Join(raiz, n)
+		f := filepath.Join(root, n)
 		_ = os.MkdirAll(filepath.Dir(f), 0o755)
 		if err := os.WriteFile(f, []byte(c), 0o644); err != nil {
 			t.Fatal(err)
@@ -46,20 +46,20 @@ func escribe(t *testing.T, raiz string, fs map[string]string) {
 	}
 }
 
-func nueva(t *testing.T, conGit bool) *prueba {
+func newer(t *testing.T, withGit bool) *probe {
 	d, _ := filepath.EvalSymlinks(t.TempDir())
-	p := &prueba{T: t, o: Origin{Root: filepath.Join(d, "aquí", "mi web"), Store: filepath.Join(d, "objetos", "a.git")},
+	p := &probe{T: t, o: Origin{Root: filepath.Join(d, "aquí", "mi web"), Store: filepath.Join(d, "objetos", "a.git")},
 		d: Target{Store: filepath.Join(d, "mirrors", "a.git"), Folder: filepath.Join(d, "allí", "web")}}
 	_ = os.MkdirAll(p.o.Root, 0o755)
-	if conGit {
-		git1(t, p.o.Root, "init", "-q", "-b", "main")
+	if withGit {
+		gitOne(t, p.o.Root, "init", "-q", "-b", "main")
 		p.o.Common = filepath.Join(p.o.Root, ".git")
 	}
 	return p
 }
 
 // lleva hace una copia completa y devuelve cuántos bytes han viajado.
-func (p *prueba) lleva() int {
+func (p *probe) carries() int {
 	p.Helper()
 	f, err := p.o.TakeSnapshot(ctx)
 	if err != nil {
@@ -90,20 +90,20 @@ func (p *prueba) lleva() int {
 }
 
 // arbol lee una carpeta entera, con nombres, contenido y permisos.
-func arbol(t *testing.T, raiz string) map[string]string {
+func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	r := map[string]string{}
-	err := filepath.WalkDir(raiz, func(ruta string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		n, _ := filepath.Rel(raiz, ruta)
+		n, _ := filepath.Rel(root, path)
 		if d.Type()&fs.ModeSymlink != 0 {
-			l, _ := os.Readlink(ruta)
+			l, _ := os.Readlink(path)
 			r[n] = "→ " + l
 			return nil
 		}
-		b, err := os.ReadFile(ruta)
+		b, err := os.ReadFile(path)
 		i, _ := d.Info()
 		r[n] = string(b) + map[bool]string{true: " [x]"}[i.Mode()&0o111 != 0]
 		return err
@@ -114,10 +114,10 @@ func arbol(t *testing.T, raiz string) map[string]string {
 	return r
 }
 
-func (p *prueba) present(want ...string) {
+func (p *probe) present(want ...string) {
 	p.Helper()
 	var ns []string
-	for n := range arbol(p.T, p.d.Folder) {
+	for n := range tree(p.T, p.d.Folder) {
 		ns = append(ns, n)
 	}
 	slices.Sort(ns)
@@ -129,48 +129,48 @@ func (p *prueba) present(want ...string) {
 
 // CA-3: cambios sin commitear y ficheros nuevos, sin tocar nada del repositorio.
 func TestTalComoEstaEnElDisco(t *testing.T) {
-	p := nueva(t, true)
+	p := newer(t, true)
 	r := p.o.Root
-	escribe(t, r, map[string]string{"a.txt": "uno\n", "b.txt": "dos\n", "dir/c.txt": "tres\n", "sobra.txt": "x"})
-	git1(t, r, "add", ".")
-	git1(t, r, "commit", "-qm", "x")
-	escribe(t, r, map[string]string{"a.txt": "stash\n"})
-	git1(t, r, "stash")
-	escribe(t, r, map[string]string{"a.txt": "cambiado\n", "nuevo ñ.txt": "nuevo\n", "b.txt": "en el índice\n", "guion.sh": "echo\n"})
-	git1(t, r, "add", "b.txt")
-	escribe(t, r, map[string]string{"b.txt": "y otra vez\n"})
+	writes(t, r, map[string]string{"a.txt": "uno\n", "b.txt": "dos\n", "dir/c.txt": "tres\n", "sobra.txt": "x"})
+	gitOne(t, r, "add", ".")
+	gitOne(t, r, "commit", "-qm", "x")
+	writes(t, r, map[string]string{"a.txt": "stash\n"})
+	gitOne(t, r, "stash")
+	writes(t, r, map[string]string{"a.txt": "cambiado\n", "nuevo ñ.txt": "nuevo\n", "b.txt": "en el índice\n", "guion.sh": "echo\n"})
+	gitOne(t, r, "add", "b.txt")
+	writes(t, r, map[string]string{"b.txt": "y otra vez\n"})
 	os.Remove(filepath.Join(r, "sobra.txt"))
 	os.Chmod(filepath.Join(r, "guion.sh"), 0o755)
 	os.Symlink("a.txt", filepath.Join(r, "enlace"))
 	// Un gancho que avisaría si alguien lo ejecutara, y ajustes que alterarían la copia.
-	escribe(t, r, map[string]string{".git/hooks/post-index-change": "#!/bin/sh\ntouch \"" + r + "/../gancho\"\n"})
+	writes(t, r, map[string]string{".git/hooks/post-index-change": "#!/bin/sh\ntouch \"" + r + "/../gancho\"\n"})
 	os.Chmod(filepath.Join(r, ".git/hooks/post-index-change"), 0o755)
-	git1(t, r, "config", "core.autocrlf", "true")
+	gitOne(t, r, "config", "core.autocrlf", "true")
 
-	before := arbol(t, filepath.Join(r, ".git"))
-	estado := git1(t, r, "--no-optional-locks", "status", "--porcelain") + git1(t, r, "stash", "list") + git1(t, r, "log", "--all", "--format=%H")
-	p.lleva()
-	if d := arbol(t, filepath.Join(r, ".git")); !igual(before, d) {
+	before := tree(t, filepath.Join(r, ".git"))
+	state := gitOne(t, r, "--no-optional-locks", "status", "--porcelain") + gitOne(t, r, "stash", "list") + gitOne(t, r, "log", "--all", "--format=%H")
+	p.carries()
+	if d := tree(t, filepath.Join(r, ".git")); !equal(before, d) {
 		t.Error("ha cambiado algo en .git")
 	}
-	if e := git1(t, r, "--no-optional-locks", "status", "--porcelain") + git1(t, r, "stash", "list") + git1(t, r, "log", "--all", "--format=%H"); e != estado {
-		t.Errorf("antes:\n%s\ndespués:\n%s", estado, e)
+	if e := gitOne(t, r, "--no-optional-locks", "status", "--porcelain") + gitOne(t, r, "stash", "list") + gitOne(t, r, "log", "--all", "--format=%H"); e != state {
+		t.Errorf("antes:\n%s\ndespués:\n%s", state, e)
 	}
 	if _, err := os.Stat(filepath.Join(r, "..", "gancho")); err == nil {
 		t.Error("se ha ejecutado un gancho")
 	}
-	aqui := arbol(t, r)
-	for n := range aqui {
+	here := tree(t, r)
+	for n := range here {
 		if strings.HasPrefix(n, ".git"+string(filepath.Separator)) {
-			delete(aqui, n)
+			delete(here, n)
 		}
 	}
-	if alli := arbol(t, p.d.Folder); !igual(aqui, alli) {
-		t.Errorf("aquí %q\nallí %q", aqui, alli)
+	if there := tree(t, p.d.Folder); !equal(here, there) {
+		t.Errorf("aquí %q\nallí %q", here, there)
 	}
 }
 
-func igual(a, b map[string]string) bool {
+func equal(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -184,74 +184,74 @@ func igual(a, b map[string]string) bool {
 
 // CA-23
 func TestByteAByte(t *testing.T) {
-	p := nueva(t, true)
+	p := newer(t, true)
 	r := p.o.Root
-	escribe(t, r, map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n*.txt text eol=lf\n*.id ident\n*.u16 working-tree-encoding=UTF-16\n",
+	writes(t, r, map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n*.txt text eol=lf\n*.id ident\n*.u16 working-tree-encoding=UTF-16\n",
 		"grande.bin": "contenido de verdad", "crlf.txt": "a\r\nb\r\n", "v.id": "$Id$\n", "t.u16": "h\x00o\x00", "ajuste.json": "{}", "Foo.ts": "1",
 		".gitignore": "*.log\n", "seguido.log": "lo sigue git"})
-	git1(t, r, "-c", "filter.lfs.clean=cat", "add", "-f", ".gitattributes", "ajuste.json", "Foo.ts", ".gitignore", "seguido.log", "v.id")
-	git1(t, r, "commit", "-qm", "x")
-	git1(t, r, "update-index", "--skip-worktree", "ajuste.json")
-	escribe(t, r, map[string]string{"ajuste.json": "{editado}", "otro.log": "no viaja"})
-	p.lleva()
-	alli := arbol(t, p.d.Folder)
+	gitOne(t, r, "-c", "filter.lfs.clean=cat", "add", "-f", ".gitattributes", "ajuste.json", "Foo.ts", ".gitignore", "seguido.log", "v.id")
+	gitOne(t, r, "commit", "-qm", "x")
+	gitOne(t, r, "update-index", "--skip-worktree", "ajuste.json")
+	writes(t, r, map[string]string{"ajuste.json": "{editado}", "otro.log": "no viaja"})
+	p.carries()
+	there := tree(t, p.d.Folder)
 	for n, c := range map[string]string{"grande.bin": "contenido de verdad", "crlf.txt": "a\r\nb\r\n", "v.id": "$Id$\n", "t.u16": "h\x00o\x00",
 		"ajuste.json": "{editado}", "seguido.log": "lo sigue git", "Foo.ts": "1"} {
-		if alli[n] != c {
-			t.Errorf("%s: %q, no %q", n, alli[n], c)
+		if there[n] != c {
+			t.Errorf("%s: %q, no %q", n, there[n], c)
 		}
 	}
-	if _, ok := alli["otro.log"]; ok {
+	if _, ok := there["otro.log"]; ok {
 		t.Error("ha viajado un fichero ignorado")
 	}
 	// Renombrado solo en mayúsculas entre dos copias.
 	if err := os.Rename(filepath.Join(r, "Foo.ts"), filepath.Join(r, "foo.ts")); err != nil {
 		t.Fatal(err)
 	}
-	p.lleva()
+	p.carries()
 	p.present(".gitattributes", ".gitignore", "ajuste.json", "crlf.txt", "foo.ts", "grande.bin", "seguido.log", "t.u16", "v.id")
 }
 
 // R-11: la segunda vez solo viaja lo que cambia, y nada si no cambia nada.
 func TestSoloLoQueCambia(t *testing.T) {
-	p := nueva(t, true)
-	grande := make([]byte, 400_000)
+	p := newer(t, true)
+	big := make([]byte, 400_000)
 	x := uint32(7)
-	for i := range grande {
+	for i := range big {
 		x = x*1664525 + 1013904223
-		grande[i] = byte(x >> 24)
+		big[i] = byte(x >> 24)
 	}
-	escribe(t, p.o.Root, map[string]string{"g.dat": string(grande), "a.txt": "1"})
-	if n := p.lleva(); n < 300_000 {
+	writes(t, p.o.Root, map[string]string{"g.dat": string(big), "a.txt": "1"})
+	if n := p.carries(); n < 300_000 {
 		t.Errorf("la primera copia lleva %d bytes", n)
 	}
-	if n := p.lleva(); n != 0 {
+	if n := p.carries(); n != 0 {
 		t.Errorf("sin cambios han viajado %d bytes", n)
 	}
-	grande[200_000]++
-	escribe(t, p.o.Root, map[string]string{"g.dat": string(grande), "a.txt": "2"})
-	if n := p.lleva(); n == 0 || n > 20_000 {
+	big[200_000]++
+	writes(t, p.o.Root, map[string]string{"g.dat": string(big), "a.txt": "2"})
+	if n := p.carries(); n == 0 || n > 20_000 {
 		t.Errorf("con un byte cambiado han viajado %d", n)
 	}
 	// CA-29: si allí se pierde algo, la siguiente va entera y llega bien.
 	if err := p.d.Forget(); err != nil {
 		t.Fatal(err)
 	}
-	if n := p.lleva(); n < 300_000 {
+	if n := p.carries(); n < 300_000 {
 		t.Errorf("la copia entera lleva %d bytes", n)
 	}
-	if arbol(t, p.d.Folder)["g.dat"] != string(grande) {
+	if tree(t, p.d.Folder)["g.dat"] != string(big) {
 		t.Error("no ha llegado bien")
 	}
 }
 
 // CA-29: un envío cortado a la mitad se nota, no deja la copia a medias.
 func TestEnvioCortado(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{"a.txt": "uno"})
-	p.lleva()
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{"a.txt": "uno"})
+	p.carries()
 	before := p.d.Latest(ctx)
-	escribe(t, p.o.Root, map[string]string{"a.txt": strings.Repeat("dos", 9000)})
+	writes(t, p.o.Root, map[string]string{"a.txt": strings.Repeat("dos", 9000)})
 	f, err := p.o.TakeSnapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -263,42 +263,42 @@ func TestEnvioCortado(t *testing.T) {
 	if err := p.d.Receive(ctx, bytes.NewReader(b.Bytes()[:b.Len()/2]), ""); err == nil {
 		t.Fatal("un envío a medias se ha dado por bueno")
 	}
-	if p.d.Latest(ctx) != before || arbol(t, p.d.Folder)["a.txt"] != "uno" {
+	if p.d.Latest(ctx) != before || tree(t, p.d.Folder)["a.txt"] != "uno" {
 		t.Error("la copia que había ha cambiado")
 	}
 }
 
 // CA-15: lo que git ignora no viaja, salvo lo declarado; y deja de viajar si se ignora después.
 func TestSecretos(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n", ".env": "CLAVE=1", ".env.test": "X=1", "local/a.json": "a", "local/b.txt": "b", "tarde.key": "s", "a": "a"})
-	p.lleva()
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n", ".env": "CLAVE=1", ".env.test": "X=1", "local/a.json": "a", "local/b.txt": "b", "tarde.key": "s", "a": "a"})
+	p.carries()
 	p.present(".gitignore", "a", "tarde.key")
 	p.o.Include = []string{".env.test", "local/*.json", "no-existe"}
-	p.lleva()
+	p.carries()
 	p.present(".gitignore", "a", "tarde.key", ".env.test", "local/a.json")
 	p.o.Include = []string{"local"}
-	escribe(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n*.key\n"})
-	p.lleva()
+	writes(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n*.key\n"})
+	p.carries()
 	p.present(".gitignore", "a", "local/a.json", "local/b.txt")
 	p.o.Include = nil
-	p.lleva()
+	p.carries()
 	p.present(".gitignore", "a")
 	p.o.Include = []string{"../*"} // de fuera del proyecto, nada
-	p.lleva()
+	p.carries()
 	p.present(".gitignore", "a")
 }
 
 // CA-8 y R-12: se conservan dependencias y cachés, y se quita lo que dejó el anterior.
 func TestDestinoLimpio(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{".gitignore": "node_modules\ndist\n.next\nsrc/generado\n*.tsbuildinfo\n", "src/a.ts": "a", "package.json": "{}", "viejo/x.ts": "x"})
-	p.lleva()
-	escribe(t, p.d.Folder, map[string]string{"node_modules/x/i.js": "1", "src/generado/cliente.ts": "g"})
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{".gitignore": "node_modules\ndist\n.next\nsrc/generado\n*.tsbuildinfo\n", "src/a.ts": "a", "package.json": "{}", "viejo/x.ts": "x"})
+	p.carries()
+	writes(t, p.d.Folder, map[string]string{"node_modules/x/i.js": "1", "src/generado/cliente.ts": "g"})
 	if _, err := p.d.Installed(ctx); err != nil {
 		t.Fatal(err)
 	}
-	escribe(t, p.d.Folder, map[string]string{"src/a.ts": "tocado allí", "dist/index.js": "d", ".next/BUILD_ID": "1", ".next/cache/w": "c", "tsconfig.tsbuildinfo": "{}",
+	writes(t, p.d.Folder, map[string]string{"src/a.ts": "tocado allí", "dist/index.js": "d", ".next/BUILD_ID": "1", ".next/cache/w": "c", "tsconfig.tsbuildinfo": "{}",
 		"nuevo.snap": "s", "src/generado/cliente.ts": "g", "informes/uno/r.xml": "r", "solo/__pycache__/a.pyc": "p"})
 	os.Chmod(filepath.Join(p.d.Folder, "informes", "uno"), 0o500)
 	d, err := p.d.Look(ctx)
@@ -309,9 +309,9 @@ func TestDestinoLimpio(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 	os.RemoveAll(filepath.Join(p.o.Root, "viejo"))
-	p.lleva()
+	p.carries()
 	p.present(".gitignore", "package.json", "src/a.ts", "node_modules/x/i.js", "src/generado/cliente.ts", ".next/cache/w", "tsconfig.tsbuildinfo", "solo/__pycache__/a.pyc")
-	if arbol(t, p.d.Folder)["src/a.ts"] != "a" {
+	if tree(t, p.d.Folder)["src/a.ts"] != "a" {
 		t.Error("lo que el trabajo anterior cambió sigue cambiado")
 	}
 	if d, err = p.d.Look(ctx); err != nil || len(d.Changed)+len(d.Added)+len(d.Ignored) > 0 {
@@ -321,18 +321,18 @@ func TestDestinoLimpio(t *testing.T) {
 	if err := p.d.Forget(); err != nil {
 		t.Fatal(err)
 	}
-	p.lleva()
-	if arbol(t, p.d.Folder)["src/generado/cliente.ts"] != "g" {
+	p.carries()
+	if tree(t, p.d.Folder)["src/generado/cliente.ts"] != "g" {
 		t.Error("se ha perdido lo que generó la instalación")
 	}
 }
 
 // RF-37: la copia es un git desechable: los mismos ficheros que aquí y ningún commit.
 func TestRepositorioDeLaCopia(t *testing.T) {
-	p := nueva(t, true)
-	pon := func() {
+	p := newer(t, true)
+	add := func() {
 		t.Helper()
-		p.lleva()
+		p.carries()
 		f, err := p.o.TakeSnapshot(ctx)
 		if err == nil {
 			err = p.d.Repository(f.Branch, f.Excludes)
@@ -341,86 +341,86 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lista := func(dir string) string {
-		ns := ceros([]byte(git1(t, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")))
+	list := func(dir string) string {
+		ns := zeros([]byte(gitOne(t, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")))
 		slices.Sort(ns)
 		return strings.Join(ns, "|")
 	}
-	falla := func(a ...string) {
+	fails := func(a ...string) {
 		t.Helper()
 		c := exec.Command("git", a...)
 		if c.Dir = p.d.Folder; c.Run() == nil {
 			t.Errorf("git %v tendría que fallar", a)
 		}
 	}
-	escribe(t, p.o.Root, map[string]string{".gitignore": "dist\n*.log\n", ".gitattributes": "* text=auto eol=crlf\n", "a.txt": "uno\r\ndos\r\n", "sigue.log": "s", "src/niño á.ts": "x"})
-	git1(t, p.o.Root, "add", "-f", ".")
-	git1(t, p.o.Root, "commit", "-qm", "uno")
-	git1(t, p.o.Root, "checkout", "-qb", "tema/uno")
-	escribe(t, p.o.Root, map[string]string{"a.txt": "tres\r\n", "nuevo.ts": "n", "dist/x.js": "d", "otro.log": "o", "mío": "m", ".git/info/exclude": "mío\n"})
-	pon()
-	if aqui, alli := lista(p.o.Root), lista(p.d.Folder); aqui != alli || !strings.Contains(aqui, "nuevo.ts") || !strings.Contains(aqui, "sigue.log") {
-		t.Errorf("aquí %q y allí %q", aqui, alli)
+	writes(t, p.o.Root, map[string]string{".gitignore": "dist\n*.log\n", ".gitattributes": "* text=auto eol=crlf\n", "a.txt": "uno\r\ndos\r\n", "sigue.log": "s", "src/niño á.ts": "x"})
+	gitOne(t, p.o.Root, "add", "-f", ".")
+	gitOne(t, p.o.Root, "commit", "-qm", "uno")
+	gitOne(t, p.o.Root, "checkout", "-qb", "tema/uno")
+	writes(t, p.o.Root, map[string]string{"a.txt": "tres\r\n", "nuevo.ts": "n", "dist/x.js": "d", "otro.log": "o", "mío": "m", ".git/info/exclude": "mío\n"})
+	add()
+	if here, there := list(p.o.Root), list(p.d.Folder); here != there || !strings.Contains(here, "nuevo.ts") || !strings.Contains(here, "sigue.log") {
+		t.Errorf("aquí %q y allí %q", here, there)
 	}
-	git1(t, p.d.Folder, "diff", "--exit-code")
-	if r := git1(t, p.d.Folder, "branch", "--show-current"); r != "tema/uno\n" {
+	gitOne(t, p.d.Folder, "diff", "--exit-code")
+	if r := gitOne(t, p.d.Folder, "branch", "--show-current"); r != "tema/uno\n" {
 		t.Errorf("rama %q", r)
 	}
-	falla("rev-parse", "--verify", "HEAD")
-	falla("log")
-	falla("describe", "--always")
+	fails("rev-parse", "--verify", "HEAD")
+	fails("log")
+	fails("describe", "--always")
 
 	// Lo que le haga el trabajo no engaña a trun ni llega al siguiente.
-	escribe(t, p.d.Folder, map[string]string{"a.txt": "tocado", "dist/y.js": "y"})
-	git1(t, p.d.Folder, "add", "-A")
-	git1(t, p.d.Folder, "commit", "-qm", "allí")
-	git1(t, p.d.Folder, "config", "core.bare", "true")
+	writes(t, p.d.Folder, map[string]string{"a.txt": "tocado", "dist/y.js": "y"})
+	gitOne(t, p.d.Folder, "add", "-A")
+	gitOne(t, p.d.Folder, "commit", "-qm", "allí")
+	gitOne(t, p.d.Folder, "config", "core.bare", "true")
 	if d, err := p.d.Look(ctx); err != nil || !slices.Equal(d.Changed, []string{"a.txt"}) || len(d.Added) > 0 || !slices.Equal(d.Ignored, []string{"dist/"}) {
 		t.Errorf("%+v %v", d, err)
 	}
-	pon()
-	git1(t, p.d.Folder, "diff", "--exit-code")
-	falla("log")
-	if arbol(t, p.d.Folder)["a.txt"] != "tres\r\n" || lista(p.o.Root) != lista(p.d.Folder) {
+	add()
+	gitOne(t, p.d.Folder, "diff", "--exit-code")
+	fails("log")
+	if tree(t, p.d.Folder)["a.txt"] != "tres\r\n" || list(p.o.Root) != list(p.d.Folder) {
 		t.Error("queda algo del trabajo anterior")
 	}
 
 	// Fuera de una rama, y sin git.
-	git1(t, p.o.Root, "stash", "-qu")
-	git1(t, p.o.Root, "checkout", "-q", "--detach")
-	pon()
-	falla("rev-parse", "--verify", "HEAD")
+	gitOne(t, p.o.Root, "stash", "-qu")
+	gitOne(t, p.o.Root, "checkout", "-q", "--detach")
+	add()
+	fails("rev-parse", "--verify", "HEAD")
 	if err := p.d.Repository("", ""); err != nil || lacks(p.d.Folder, ".git") {
 		t.Errorf("sin git allí tampoco lo hay: %v", err)
 	}
-	if f, err := nueva(t, false).o.TakeSnapshot(ctx); err != nil || f.Branch != "" {
+	if f, err := newer(t, false).o.TakeSnapshot(ctx); err != nil || f.Branch != "" {
 		t.Errorf("%+v %v", f, err)
 	}
 }
 
 // CA-39 y R-8: un worktree dentro no impide salir y no se copia; otro repositorio, sí.
 func TestRepositoriosDentro(t *testing.T) {
-	p := nueva(t, true)
+	p := newer(t, true)
 	r := p.o.Root
-	escribe(t, r, map[string]string{"a": "a"})
-	git1(t, r, "add", ".")
-	git1(t, r, "commit", "-qm", "x")
-	git1(t, r, "worktree", "add", "-q", ".claude/worktrees/una rama", "-b", "rama")
+	writes(t, r, map[string]string{"a": "a"})
+	gitOne(t, r, "add", ".")
+	gitOne(t, r, "commit", "-qm", "x")
+	gitOne(t, r, "worktree", "add", "-q", ".claude/worktrees/una rama", "-b", "rama")
 	aj, pr, err := p.o.Inside(ctx)
 	if err != nil || len(aj) != 0 || !slices.Equal(pr, []string{".claude/worktrees/una rama"}) {
 		t.Fatalf("%q %q %v", aj, pr, err)
 	}
-	p.lleva()
+	p.carries()
 	p.present("a")
 	// Desde el worktree: su propia copia, con el mismo .git común.
-	w := nueva(t, false)
+	w := newer(t, false)
 	w.o.Root, w.o.Common = filepath.Join(r, ".claude/worktrees/una rama"), p.o.Common
-	escribe(t, w.o.Root, map[string]string{"b": "b"})
-	w.lleva()
+	writes(t, w.o.Root, map[string]string{"b": "b"})
+	w.carries()
 	w.present("a", "b")
 
-	git1(t, r, "init", "-q", "libs/otra")
-	escribe(t, r, map[string]string{"libs/otra/x": "x"})
+	gitOne(t, r, "init", "-q", "libs/otra")
+	writes(t, r, map[string]string{"libs/otra/x": "x"})
 	if aj, _, err = p.o.Inside(ctx); err != nil || !slices.Equal(aj, []string{"libs/otra"}) {
 		t.Errorf("%q %v", aj, err)
 	}
@@ -431,9 +431,9 @@ func TestRepositoriosDentro(t *testing.T) {
 
 // R-8 y RF-44: una carpeta sin git se copia igual, sin dependencias ni .env.
 func TestSinGit(t *testing.T) {
-	p := nueva(t, false)
-	escribe(t, p.o.Root, map[string]string{"a.py": "a", "node_modules/x": "x", ".venv/bin/python": "p", ".env": "S=1", "sub/__pycache__/a.pyc": "c", "datos.csv": strings.Repeat("1,2\n", 1000)})
-	p.lleva()
+	p := newer(t, false)
+	writes(t, p.o.Root, map[string]string{"a.py": "a", "node_modules/x": "x", ".venv/bin/python": "p", ".env": "S=1", "sub/__pycache__/a.pyc": "c", "datos.csv": strings.Repeat("1,2\n", 1000)})
+	p.carries()
 	p.present("a.py", "datos.csv")
 	if n := p.o.Weighs(1 << 20); n < 4000 || n > 4100 {
 		t.Errorf("pesa %d", n)
@@ -442,18 +442,18 @@ func TestSinGit(t *testing.T) {
 		t.Errorf("no avisa de que se pasa: %d", n)
 	}
 	p.o.Include = []string{".env"}
-	p.lleva()
+	p.carries()
 	p.present("a.py", "datos.csv", ".env")
 	// Sin git no se sabe si vendor o target son dependencias: viajan, salvo el target de Cargo.
-	escribe(t, p.o.Root, map[string]string{"vendor/lib.php": "v", "target/x": "t"})
-	p.lleva()
+	writes(t, p.o.Root, map[string]string{"vendor/lib.php": "v", "target/x": "t"})
+	p.carries()
 	p.present("a.py", "datos.csv", ".env", "vendor/lib.php", "target/x")
-	escribe(t, p.o.Root, map[string]string{"Cargo.toml": ""})
-	p.lleva()
+	writes(t, p.o.Root, map[string]string{"Cargo.toml": ""})
+	p.carries()
 	if _, err := os.Stat(filepath.Join(p.d.Folder, "vendor/lib.php")); err != nil {
 		t.Error(err)
 	}
-	if ex := p.o.excluye(ctx); !strings.Contains(ex, "target\n") || strings.Contains(ex, "vendor") {
+	if ex := p.o.excludes(ctx); !strings.Contains(ex, "target\n") || strings.Contains(ex, "vendor") {
 		t.Errorf("%q", ex)
 	}
 }
@@ -463,40 +463,40 @@ func TestNombresDelDisco(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("solo en discos que no distinguen mayúsculas")
 	}
-	p := nueva(t, true)
+	p := newer(t, true)
 	r := p.o.Root
-	escribe(t, r, map[string]string{"Informe.LOG": "i", ".gitignore": "*.log\n*.LOG\n", "cafe\u0301.txt": "c", "Carpeta/x": "x"})
-	git1(t, r, "add", "-f", ".")
+	writes(t, r, map[string]string{"Informe.LOG": "i", ".gitignore": "*.log\n*.LOG\n", "cafe\u0301.txt": "c", "Carpeta/x": "x"})
+	gitOne(t, r, "add", "-f", ".")
 	os.Rename(filepath.Join(r, "Informe.LOG"), filepath.Join(r, "informe.log")) // en el índice sigue con el nombre viejo
-	p.lleva()
+	p.carries()
 	p.present(".gitignore", "informe.log", "cafe\u0301.txt", "Carpeta/x")
 	os.Rename(filepath.Join(r, "Carpeta"), filepath.Join(r, "carpeta"))
-	p.lleva()
+	p.carries()
 	p.present(".gitignore", "informe.log", "cafe\u0301.txt", "carpeta/x")
 }
 
 // Los .env que git ignora se nombran si nadie los ha declarado (R-9 y R-13).
 func TestSecretosSinDeclarar(t *testing.T) {
-	for _, conGit := range []bool{true, false} {
-		p := nueva(t, conGit)
-		escribe(t, p.o.Root, map[string]string{".gitignore": ".env*\n!.env.example\nnode_modules\n", ".env.local": "x", "apps/web/.env": "x", ".env.example": "x",
+	for _, withGit := range []bool{true, false} {
+		p := newer(t, withGit)
+		writes(t, p.o.Root, map[string]string{".gitignore": ".env*\n!.env.example\nnode_modules\n", ".env.local": "x", "apps/web/.env": "x", ".env.example": "x",
 			"node_modules/z/.env": "x", ".envrc": "x"})
 		r := p.o.Secrets(ctx)
 		slices.Sort(r)
 		if !slices.Equal(r, []string{".env.local", "apps/web/.env"}) {
-			t.Errorf("con git %v: %v", conGit, r)
+			t.Errorf("con git %v: %v", withGit, r)
 		}
 		p.o.Include = []string{"apps/web/.env", ".env.*"}
 		if r = p.o.Secrets(ctx); len(r) != 0 {
-			t.Errorf("con git %v, declarados: %v", conGit, r)
+			t.Errorf("con git %v, declarados: %v", withGit, r)
 		}
 	}
 }
 
 // También en una carpeta que git ignora entera, que él cuenta como una sola.
 func TestSecretosEscondidos(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{".gitignore": "config/local/\n.worktrees\n", "a": "a", "config/local/x/.env": "x", "config/local/y": "y", "config/local/node_modules/.env": "x",
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{".gitignore": "config/local/\n.worktrees\n", "a": "a", "config/local/x/.env": "x", "config/local/y": "y", "config/local/node_modules/.env": "x",
 		".worktrees/rama/.env": "x", ".worktrees/rama/.git": "gitdir: x",
 		"otra/.gitignore": "x\n", "otra/x": "x", "otra/.env": "viaja"})
 	if r := p.o.Secrets(ctx); !slices.Equal(r, []string{"config/local/x/.env"}) {
@@ -507,7 +507,7 @@ func TestSecretosEscondidos(t *testing.T) {
 // R-30: `build/` se abre si dentro está lo que se esperaba.
 func TestAbrir(t *testing.T) {
 	d := Target{Folder: t.TempDir()}
-	escribe(t, d.Folder, map[string]string{"build/client/a.js": "", "otra/x": "", "mezcla/dist/a": "", "mezcla/resto/b": "", "mezcla/node_modules/c": ""})
+	writes(t, d.Folder, map[string]string{"build/client/a.js": "", "otra/x": "", "mezcla/dist/a": "", "mezcla/resto/b": "", "mezcla/node_modules/c": ""})
 	if r := d.Open([]string{"build/", "otra/", "suelto"}, []string{"build/client"}); !slices.Equal(r, []string{"build/client/", "otra/", "suelto"}) {
 		t.Errorf("%q", r)
 	}
@@ -518,9 +518,9 @@ func TestAbrir(t *testing.T) {
 
 // La ficha recuerda dónde hay copias, para borrarlas cuando la carpeta ya no exista.
 func TestFichas(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{"a": "x"})
-	p.lleva()
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{"a": "x"})
+	p.carries()
 	for _, e := range []string{"k1", "k2", "k1"} {
 		if err := p.o.Note(ctx, e, "web-"+e); err != nil {
 			t.Fatal(err)
@@ -533,16 +533,16 @@ func TestFichas(t *testing.T) {
 	if err := Compact(ctx, p.o.Store); err != nil {
 		t.Error(err)
 	}
-	if n := p.lleva(); n != 0 {
+	if n := p.carries(); n != 0 {
 		t.Errorf("tras compactar viajan %d bytes", n)
 	}
 	// Una carpeta que no se puede leer no es una carpeta borrada.
-	padre := filepath.Dir(p.o.Root)
-	_ = os.Chmod(padre, 0)
+	parent := filepath.Dir(p.o.Root)
+	_ = os.Chmod(parent, 0)
 	if fs[0].Surplus() && os.Getuid() != 0 {
 		t.Error("no poder leerla no es que no exista")
 	}
-	_ = os.Chmod(padre, 0o700)
+	_ = os.Chmod(parent, 0o700)
 	if err := os.RemoveAll(p.o.Root); err != nil {
 		t.Fatal(err)
 	}
@@ -558,10 +558,10 @@ func TestFichas(t *testing.T) {
 // dentro hay tests, allí faltarían sin que nada fallara. Y sustituir una salida que lo es
 // perdería lo que no se haya subido.
 func TestRepositoriosQueNoSeVen(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{".gitignore": "/api/\n/dist/\nnode_modules\n", "a": "a", "dist/index.html": "h", "build/x": "x"})
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{".gitignore": "/api/\n/dist/\nnode_modules\n", "a": "a", "dist/index.html": "h", "build/x": "x"})
 	for _, n := range []string{"api", "node_modules/x"} {
-		git1(t, p.o.Root, "init", "-q", n)
+		gitOne(t, p.o.Root, "init", "-q", n)
 	}
 	aj, _, err := p.o.Inside(ctx)
 	if err != nil || !slices.Equal(aj, []string{"api"}) {
@@ -570,17 +570,17 @@ func TestRepositoriosQueNoSeVen(t *testing.T) {
 	if p.o.WithRepo("dist") || p.o.WithRepo("no-esta") {
 		t.Error("dist todavía no es un repositorio")
 	}
-	git1(t, p.o.Root, "init", "-q", "dist")
+	gitOne(t, p.o.Root, "init", "-q", "dist")
 	if !p.o.WithRepo("dist") || !p.o.WithRepo(".") || p.o.WithRepo("build") {
 		t.Error("no se ve el repositorio de dist")
 	}
 
-	q := nueva(t, false)
-	escribe(t, q.o.Root, map[string]string{"web/test_a.py": "a", "api/tests/test_b.py": "b"})
+	q := newer(t, false)
+	writes(t, q.o.Root, map[string]string{"web/test_a.py": "a", "api/tests/test_b.py": "b"})
 	if aj, _, err = q.o.Inside(ctx); err != nil || len(aj) != 0 {
 		t.Errorf("sin repositorios: %q %v", aj, err)
 	}
-	git1(t, q.o.Root, "init", "-q", "api")
+	gitOne(t, q.o.Root, "init", "-q", "api")
 	if aj, _, err = q.o.Inside(ctx); err != nil || !slices.Equal(aj, []string{"api"}) {
 		t.Errorf("sin git: %q %v", aj, err)
 	}
@@ -591,14 +591,14 @@ func TestRepositoriosQueNoSeVen(t *testing.T) {
 
 // Con miles de rutas no se pueden pasar todas a git de una vez.
 func TestMuchasRutas(t *testing.T) {
-	p := nueva(t, true)
-	escribe(t, p.o.Root, map[string]string{"datos/uno.json": "1", "datos/otro.json": "2", "dir/a/b": "3"})
-	git1(t, p.o.Root, "add", ".")
-	rutas := []string{"datos/uno.json", "dir/"}
+	p := newer(t, true)
+	writes(t, p.o.Root, map[string]string{"datos/uno.json": "1", "datos/otro.json": "2", "dir/a/b": "3"})
+	gitOne(t, p.o.Root, "add", ".")
+	paths := []string{"datos/uno.json", "dir/"}
 	for i := range 14000 {
-		rutas = append(rutas, fmt.Sprintf("datos/%s%d.json", strings.Repeat("n", 70), i))
+		paths = append(paths, fmt.Sprintf("datos/%s%d.json", strings.Repeat("n", 70), i))
 	}
-	for _, rs := range [][]string{rutas[:2], rutas} {
+	for _, rs := range [][]string{paths[:2], paths} {
 		if ns, err := p.o.Tracked(ctx, rs...); err != nil || !slices.Equal(ns, []string{"datos/uno.json", "dir/a/b"}) {
 			t.Errorf("con %d rutas: %q %v", len(rs), ns, err)
 		}
@@ -607,8 +607,8 @@ func TestMuchasRutas(t *testing.T) {
 
 // Ctrl-C mientras otro trun de la misma carpeta la está leyendo.
 func TestCerrojoAtiende(t *testing.T) {
-	p := nueva(t, true)
-	release, err := p.o.git().cerrojo(ctx)
+	p := newer(t, true)
+	release, err := p.o.git().lockFile(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

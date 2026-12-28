@@ -16,43 +16,43 @@ import (
 )
 
 // orden es `trun order [equipo…] [--free]` (0003, R-1).
-func orden(a []string, js bool) int {
-	libre := slices.Contains(a, "--free")
+func order(a []string, js bool) int {
+	freePort := slices.Contains(a, "--free")
 	ns := slices.DeleteFunc(slices.Clone(a), func(s string) bool { return s == "--free" })
 	for _, n := range ns {
 		if strings.HasPrefix(n, "-") {
-			return uso("se usa `trun order [equipo…] [--free]`")
+			return usage("se usa `trun order [equipo…] [--free]`")
 		}
 	}
 	if len(a) > 0 {
-		modo := group.InOrder
-		if libre {
-			modo = group.ToFreest
+		mode := group.InOrder
+		if freePort {
+			mode = group.ToFreest
 		}
-		var equipos []string // nil: solo cambia el modo
+		var peers []string // nil: solo cambia el modo
 		if len(ns) > 0 {
-			equipos = ns
+			peers = ns
 		}
-		if err := cliente.Action("orden", map[string]any{"equipos": equipos, "modo": modo}, nil); err != nil {
-			return fallo(err)
+		if err := client.Action("orden", map[string]any{"equipos": peers, "modo": mode}, nil); err != nil {
+			return failure(err)
 		}
 	}
-	e, err := foto()
+	e, err := snapshot()
 	if err != nil {
-		return fallo(err)
+		return failure(err)
 	}
 	if js {
 		var r []string
 		for _, m := range e.Machines {
 			r = append(r, m.Name)
 		}
-		return enJSON(map[string]any{"modo": e.Mode, "equipos": r})
+		return toJSON(map[string]any{"modo": e.Mode, "equipos": r})
 	}
-	fmt.Println(textoOrden(e))
+	fmt.Println(orderText(e))
 	return 0
 }
 
-func textoOrden(e *daemon.State) string {
+func orderText(e *daemon.State) string {
 	if len(e.Machines) < 2 {
 		return "Solo está este equipo. Vincula otro con `trun link` y aquí eliges el orden."
 	}
@@ -64,8 +64,8 @@ func textoOrden(e *daemon.State) string {
 	}
 	for i, m := range e.Machines {
 		b.WriteString(fmt.Sprintf("  %d. %s", i+1, m.Name))
-		if t := textoEstado(m); t != "" {
-			b.WriteString("  " + color(tenue, t))
+		if t := stateText(m); t != "" {
+			b.WriteString("  " + color(dim, t))
 		}
 		b.WriteString("\n")
 	}
@@ -73,13 +73,13 @@ func textoOrden(e *daemon.State) string {
 }
 
 // usar es `trun drain` y `trun undrain` (R-5).
-func usar(si bool) func([]string, bool) int {
+func use(si bool) func([]string, bool) int {
 	return func(a []string, _ bool) int {
 		if len(a) != 1 {
-			return uso("se usa `trun " + map[bool]string{true: "undrain", false: "drain"}[si] + " <equipo>`")
+			return usage("se usa `trun " + map[bool]string{true: "undrain", false: "drain"}[si] + " <equipo>`")
 		}
-		if err := cliente.Action("usar", map[string]any{"equipo": a[0], "si": si}, nil); err != nil {
-			return fallo(err)
+		if err := client.Action("usar", map[string]any{"equipo": a[0], "si": si}, nil); err != nil {
+			return failure(err)
 		}
 		if si {
 			fmt.Printf("«%s» vuelve a recibir trabajos.\n", a[0])
@@ -91,43 +91,43 @@ func usar(si bool) func([]string, bool) int {
 }
 
 // desatascar es `trun unlock <equipo>` (RF-56).
-func desatascar(a []string, _ bool) int {
+func unstick(a []string, _ bool) int {
 	if len(a) != 1 {
-		return uso("se usa `trun unlock <equipo>`")
+		return usage("se usa `trun unlock <equipo>`")
 	}
 	var n int
-	if err := cliente.Action("soltar", map[string]any{"equipo": a[0]}, &n); err != nil {
-		return fallo(err)
+	if err := client.Action("soltar", map[string]any{"equipo": a[0]}, &n); err != nil {
+		return failure(err)
 	}
 	if n == 0 {
 		fmt.Printf("No había nada atascado con «%s» en este equipo. Se le ha pedido que suelte lo que no reconozca.\n", a[0])
 	} else {
-		fmt.Printf("%s con «%s».\n", texto.Plural(n, "reserva liberada", "reservas liberadas"), a[0])
+		fmt.Printf("%s con «%s».\n", text.Plural(n, "reserva liberada", "reservas liberadas"), a[0])
 	}
 	return 0
 }
 
 // limpiar es `trun prune` (R-15). Borra, así que lo pide una persona.
-func limpiar([]string, bool) int {
-	if !cliente.Person() {
-		return soloPersona("prune")
+func clean([]string, bool) int {
+	if !client.Person() {
+		return onlyPerson("prune")
 	}
 	var r daemon.Cleaned
-	if err := cliente.Action("limpiar", nil, &r); err != nil {
-		return fallo(err)
+	if err := client.Action("limpiar", nil, &r); err != nil {
+		return failure(err)
 	}
-	fmt.Printf("%s en este equipo.", texto.Plural(r.Here, "copia borrada", "copias borradas"))
+	fmt.Printf("%s en este equipo.", text.Plural(r.Here, "copia borrada", "copias borradas"))
 	if len(r.Others) > 0 {
-		fmt.Printf(" Se ha pedido lo mismo a %s.", enumerar(r.Others))
+		fmt.Printf(" Se ha pedido lo mismo a %s.", enumerate(r.Others))
 	}
 	fmt.Println()
 	return 0
 }
 
 // cancelar acepta un trabajo de este equipo (12) o de otro (NucBox/12).
-func cancelar(a []string, _ bool) int {
+func cancelJob(a []string, _ bool) int {
 	if len(a) == 0 {
-		return uso("falta el número del trabajo")
+		return usage("falta el número del trabajo")
 	}
 	host, num, ok := strings.Cut(a[0], "/")
 	if !ok {
@@ -135,29 +135,29 @@ func cancelar(a []string, _ bool) int {
 	}
 	id, err := strconv.Atoi(strings.TrimPrefix(num, "#"))
 	if err != nil {
-		return uso(fmt.Sprintf("%q no es un número de trabajo", a[0]))
+		return usage(fmt.Sprintf("%q no es un número de trabajo", a[0]))
 	}
-	if _, err := cliente.Ask(daemon.Msg{T: "cancel", ID: id, Host: host}); err != nil {
-		return fallo(err)
+	if _, err := client.Ask(daemon.Msg{T: "cancel", ID: id, Host: host}); err != nil {
+		return failure(err)
 	}
 	fmt.Printf("#%d: cancelación enviada.\n", id)
 	return 0
 }
 
 // ejecutor es la orden interna con la que trund corre un trabajo de otro equipo.
-func ejecutor([]string, bool) int {
-	if err := remoto.Execute(os.Stdin, os.Stdout); err != nil {
+func executor([]string, bool) int {
+	if err := remote.Execute(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
 }
 
-func leerEntorno(a []string, _ bool) int {
+func readEnviron(a []string, _ bool) int {
 	if len(a) != 1 {
-		return cliente.ExitUsage
+		return client.ExitUsage
 	}
-	if err := entorno.WriteFile(a[0]); err != nil {
+	if err := environ.WriteFile(a[0]); err != nil {
 		return 1
 	}
 	return 0

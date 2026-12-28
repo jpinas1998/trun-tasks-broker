@@ -18,24 +18,24 @@ import (
 	"trun/internal/vincular"
 )
 
-func soloPersona(what string) int {
+func onlyPerson(what string) int {
 	fmt.Fprintf(os.Stderr, "trun: %s solo puede hacerlo una persona: ejecuta `trun %s` tú en un terminal, o hazlo en el panel.\n", what, what)
-	return cliente.ExitUsage
+	return client.ExitUsage
 }
 
-func situacion(v vincular.Neighbour) string {
+func situation(v link.Neighbour) string {
 	s := map[string]string{
-		vincular.InWifi: "en tu misma wifi", vincular.InTailscale: "por Tailscale", vincular.NoTrun: "todavía no tiene trun",
-		vincular.Off: "apagado", vincular.Linked: "ya vinculado", vincular.NoReply: "no contesta: mira su cortafuegos",
-		vincular.TooOld: "su trun es demasiado viejo: instálalo otra vez", vincular.Closed: "no acepta: hay que vincularlo desde él",
+		link.InWifi: "en tu misma wifi", link.InTailscale: "por Tailscale", link.NoTrun: "todavía no tiene trun",
+		link.Off: "apagado", link.Linked: "ya vinculado", link.NoReply: "no contesta: mira su cortafuegos",
+		link.TooOld: "su trun es demasiado viejo: instálalo otra vez", link.Closed: "no acepta: hay que vincularlo desde él",
 	}[v.State]
 	if len(v.WithNotice) > 0 && v.CanBe() {
-		s += ", con " + enumerar(v.WithNotice)
+		s += ", con " + enumerate(v.WithNotice)
 	}
 	return s
 }
 
-func enumerar(s []string) string {
+func enumerate(s []string) string {
 	if len(s) < 2 {
 		return strings.Join(s, "")
 	}
@@ -43,32 +43,32 @@ func enumerar(s []string) string {
 }
 
 // vincularEquipos es `trun link` (0002, R-4 a R-12).
-func vincularEquipos(a []string, _ bool) int {
+func linkPeers(a []string, _ bool) int {
 	if len(a) > 0 {
-		return uso("`trun link` no lleva argumentos: los equipos se eligen en la lista")
+		return usage("`trun link` no lleva argumentos: los equipos se eligen en la lista")
 	}
-	if !cliente.Person() {
-		return soloPersona("link")
+	if !client.Person() {
+		return onlyPerson("link")
 	}
-	fmt.Print(color(tenue, "Buscando tus equipos…"))
+	fmt.Print(color(dim, "Buscando tus equipos…"))
 	var vs daemon.Neighbours
-	err := cliente.Action("vecinos", nil, &vs)
+	err := client.Action("vecinos", nil, &vs)
 	fmt.Print("\r\x1b[K")
 	if err != nil {
-		return fallo(err)
+		return failure(err)
 	}
 	if vs.Missing != "" {
 		fmt.Println(vs.Missing + " Después repite `trun link`.")
 		return 1
 	}
-	if n := actualizarViejos(); n >= 0 {
+	if n := updateOld(); n >= 0 {
 		return n
 	}
 	if len(vs.Peers) == 0 {
 		fmt.Println("En tu cuenta de Tailscale solo está este equipo. Entra con la misma cuenta en el otro y repite `trun link`.")
 		return 1
 	}
-	ids, ok := elegirEquipos(vs.Peers)
+	ids, ok := choosePeers(vs.Peers)
 	if !ok {
 		fmt.Println("No se ha cambiado nada.")
 		return 0
@@ -77,101 +77,101 @@ func vincularEquipos(a []string, _ bool) int {
 		return 1
 	}
 	var p daemon.Previous
-	if err := cliente.Action("previo", daemon.Choice{IDs: ids}, &p); err != nil {
-		return fallo(err)
+	if err := client.Action("previo", daemon.Choice{IDs: ids}, &p); err != nil {
+		return failure(err)
 	}
-	fmt.Printf("\nQuedarán juntos %s.\n", enumerar(p.Peers))
+	fmt.Printf("\nQuedarán juntos %s.\n", enumerate(p.Peers))
 	if len(p.Changes) > 0 {
-		fmt.Println("Hay dos nombres iguales: " + cambiosDeNombre(p.Changes) + ".")
+		fmt.Println("Hay dos nombres iguales: " + renames(p.Changes) + ".")
 	}
 	if len(p.Away) > 0 {
-		fmt.Printf("%s no entra%s: se desvinculó desde otro de tus equipos. Para que vuelva, vincúlalo después.\n", enumerar(p.Away), map[bool]string{true: "n"}[len(p.Away) > 1])
+		fmt.Printf("%s no entra%s: se desvinculó desde otro de tus equipos. Para que vuelva, vincúlalo después.\n", enumerate(p.Away), map[bool]string{true: "n"}[len(p.Away) > 1])
 	}
 	fmt.Printf("El orden y los ajustes serán los de «%s».\n", p.SettingsOf)
-	fmt.Println(color(tenue, permisos))
-	if r, ok := preguntar("¿Los vinculo?", "s", "n"); !ok || r != "s" {
+	fmt.Println(color(dim, permissions))
+	if r, ok := query("¿Los vinculo?", "s", "n"); !ok || r != "s" {
 		fmt.Println("No se ha cambiado nada.")
 		return 0
 	}
 	fmt.Println()
 	ctx, end := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer end()
-	pasos := map[string]vincular.Step{}
-	var orden []string
-	nombres := map[string]string{}
+	steps := map[string]link.Step{}
+	var order []string
+	names := map[string]string{}
 	for _, v := range vs.Peers {
-		nombres[v.ID] = v.Name
+		names[v.ID] = v.Name
 	}
 	for _, id := range ids {
-		pasos[id] = vincular.Step{ID: id, Name: nombres[id], Phase: vincular.PhaseConnecting}
-		orden = append(orden, id)
+		steps[id] = link.Step{ID: id, Name: names[id], Phase: link.PhaseConnecting}
+		order = append(order, id)
 	}
-	var l lienzo
-	pintar := func() {
+	var l canvas
+	paint := func() {
 		var b strings.Builder
-		for _, id := range orden {
-			b.WriteString(lineaPaso(pasos[id]) + "\n")
+		for _, id := range order {
+			b.WriteString(stepLine(steps[id]) + "\n")
 		}
-		l.pintar(b.String())
+		l.paint(b.String())
 	}
-	pintar()
-	rs, err := cliente.Link(ctx, ids, func(p vincular.Step) { pasos[p.ID] = p; pintar() })
+	paint()
+	rs, err := client.Link(ctx, ids, func(p link.Step) { steps[p.ID] = p; paint() })
 	if errors.Is(err, context.Canceled) {
 		fmt.Println("Cancelado. Los que ya habían terminado se quedan vinculados.")
 		return 130
 	}
 	if err != nil {
-		return fallo(err)
+		return failure(err)
 	}
-	mal, distintas := 0, false
+	bad, different := 0, false
 	for _, r := range rs {
-		pasos[r.ID] = r
-		if r.Phase == vincular.PhaseFailed {
-			mal++
+		steps[r.ID] = r
+		if r.Phase == link.PhaseFailed {
+			bad++
 		}
-		distintas = distintas || r.Different
+		different = different || r.Different
 	}
-	pintar()
+	paint()
 	for _, r := range rs {
 		if r.Detail != "" {
-			fmt.Println(color(rojo, "× ") + mayuscula(r.Detail) + ".")
+			fmt.Println(color(red, "× ") + upperFirst(r.Detail) + ".")
 		}
 		if r.Notice != "" {
-			fmt.Println(color(ambar, "! ") + r.Name + ": " + r.Notice)
+			fmt.Println(color(amber, "! ") + r.Name + ": " + r.Notice)
 		}
 	}
-	if distintas {
-		fmt.Println(color(ambar, "! ") + "No llevan la misma versión de trun: repite `trun link` para actualizar el más viejo.")
+	if different {
+		fmt.Println(color(amber, "! ") + "No llevan la misma versión de trun: repite `trun link` para actualizar el más viejo.")
 	}
-	if mal == len(rs) {
+	if bad == len(rs) {
 		return 1
 	}
-	if e, err := foto(); err == nil {
+	if e, err := snapshot(); err == nil {
 		n := 0
 		for _, m := range e.Machines {
 			if m.State != daemon.Down {
 				n += m.Budget
 			}
 		}
-		fmt.Printf("\n%s%s\n", color(negrita, "Ya trabajan juntos. "), color(tenue, fmt.Sprintf("%d núcleos entre tus %d equipos.", n, len(e.Machines))))
+		fmt.Printf("\n%s%s\n", color(bold, "Ya trabajan juntos. "), color(dim, fmt.Sprintf("%d núcleos entre tus %d equipos.", n, len(e.Machines))))
 	}
-	var sin []string
+	var without []string
 	for _, v := range vs.Peers {
-		if v.State == vincular.NoTrun {
-			sin = append(sin, v.Name)
+		if v.State == link.NoTrun {
+			without = append(without, v.Name)
 		}
 	}
-	if len(sin) > 0 {
-		fmt.Printf("\n%s todavía no tiene%s trun. ", enumerar(sin), map[bool]string{true: "n"}[len(sin) > 1])
-		comoInstalar()
+	if len(without) > 0 {
+		fmt.Printf("\n%s todavía no tiene%s trun. ", enumerate(without), map[bool]string{true: "n"}[len(without) > 1])
+		howToInstall()
 	}
-	if mal > 0 {
+	if bad > 0 {
 		return 1
 	}
 	return 0
 }
 
-func mayuscula(s string) string {
+func upperFirst(s string) string {
 	r := []rune(s)
 	if len(r) > 0 {
 		r[0] = []rune(strings.ToUpper(string(r[0])))[0]
@@ -179,113 +179,113 @@ func mayuscula(s string) string {
 	return string(r)
 }
 
-func cambiosDeNombre(c map[string]string) string {
+func renames(c map[string]string) string {
 	var r []string
 	for de, a := range c {
 		r = append(r, fmt.Sprintf("«%s» pasa a llamarse «%s»", de, a))
 	}
 	slices.Sort(r)
-	return enumerar(r)
+	return enumerate(r)
 }
 
-func lineaPaso(p vincular.Step) string {
+func stepLine(p link.Step) string {
 	switch p.Phase {
-	case vincular.PhaseDone:
+	case link.PhaseDone:
 		what := "vinculado"
 		if p.Network != "" {
 			what = fmt.Sprintf("%s, %d ms", p.Network, p.MS)
 		}
-		return color(verde, "✓ ") + fmt.Sprintf("%-20s ", p.Name) + color(tenue, what)
-	case vincular.PhaseFailed:
-		return color(rojo, "× ") + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "no se ha vinculado")
-	case vincular.PhaseWaiting:
-		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(ambar, "Acéptalo en ese equipo: escribe allí `trun` o abre su panel")
-	case vincular.PhaseTrying:
-		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "probando la conexión…")
-	case vincular.PhaseLinking:
-		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "vinculando…")
+		return color(green, "✓ ") + fmt.Sprintf("%-20s ", p.Name) + color(dim, what)
+	case link.PhaseFailed:
+		return color(red, "× ") + fmt.Sprintf("%-20s ", p.Name) + color(dim, "no se ha vinculado")
+	case link.PhaseWaiting:
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(amber, "Acéptalo en ese equipo: escribe allí `trun` o abre su panel")
+	case link.PhaseTrying:
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "probando la conexión…")
+	case link.PhaseLinking:
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "vinculando…")
 	}
-	return "· " + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "conectando…")
+	return "· " + fmt.Sprintf("%-20s ", p.Name) + color(dim, "conectando…")
 }
 
 // elegirEquipos enseña la lista y deja marcar. ok es falso si se cancela; nil, si no hay
 // ninguno que se pueda vincular.
-func elegirEquipos(vs []vincular.Neighbour) (ids []string, ok bool) {
-	ancho := 0
+func choosePeers(vs []link.Neighbour) (ids []string, ok bool) {
+	width := 0
 	var free []int
 	for i, v := range vs {
-		ancho = max(ancho, len([]rune(v.Name)))
+		width = max(width, len([]rune(v.Name)))
 		if v.CanBe() {
 			free = append(free, i)
 		}
 	}
-	fila := func(mark string, v vincular.Neighbour) string {
-		return fmt.Sprintf("%s%-*s  ", mark, ancho, v.Name) + color(tenue, situacion(v))
+	row := func(mark string, v link.Neighbour) string {
+		return fmt.Sprintf("%s%-*s  ", mark, width, v.Name) + color(dim, situation(v))
 	}
-	sinTrun := slices.ContainsFunc(vs, func(v vincular.Neighbour) bool { return v.State == vincular.NoTrun })
+	noTrun := slices.ContainsFunc(vs, func(v link.Neighbour) bool { return v.State == link.NoTrun })
 	if len(free) == 0 {
 		for _, v := range vs {
-			fmt.Println(fila("  ", v))
+			fmt.Println(row("  ", v))
 		}
 		fmt.Println()
-		if sinTrun {
-			comoInstalar()
+		if noTrun {
+			howToInstall()
 		} else {
 			fmt.Println("Ahora no hay ninguno que se pueda vincular.")
 		}
 		return nil, true
 	}
-	t, err := abrirTeclado()
+	t, err := openKeyboard()
 	if err != nil {
-		fallo(err)
+		failure(err)
 		return nil, true
 	}
-	defer t.cerrar()
-	marcados := map[int]bool{}
+	defer t.shut()
+	markedOnes := map[int]bool{}
 	for _, i := range free {
-		marcados[i] = true
+		markedOnes[i] = true
 	}
-	var l lienzo
+	var l canvas
 	sel := 0
 	notice := ""
 	for {
 		var b strings.Builder
-		b.WriteString(color(negrita, "¿Qué equipos vinculamos?") + "\n")
+		b.WriteString(color(bold, "¿Qué equipos vinculamos?") + "\n")
 		for i, v := range vs {
 			if !v.CanBe() {
-				b.WriteString(color(apagadoC, fmt.Sprintf("    %-*s  %s", ancho, v.Name, situacion(v))) + "\n")
+				b.WriteString(color(offC, fmt.Sprintf("    %-*s  %s", width, v.Name, situation(v))) + "\n")
 				continue
 			}
 			m := "  "
 			if free[sel] == i {
 				m = "› "
 			}
-			if marcados[i] {
+			if markedOnes[i] {
 				m += "■ "
 			} else {
 				m += "□ "
 			}
-			b.WriteString(fila(m, v) + "\n")
+			b.WriteString(row(m, v) + "\n")
 		}
-		b.WriteString(color(tenue, "  Espacio para marcar, Intro para seguir, Esc para salir") + "\n")
+		b.WriteString(color(dim, "  Espacio para marcar, Intro para seguir, Esc para salir") + "\n")
 		if notice != "" {
-			b.WriteString(color(ambar, "  "+notice) + "\n")
+			b.WriteString(color(amber, "  "+notice) + "\n")
 		}
-		l.pintar(b.String())
-		k, _ := t.leer(0)
+		l.paint(b.String())
+		k, _ := t.read(0)
 		notice = ""
 		switch k {
-		case arriba:
+		case upKey:
 			sel = (sel + len(free) - 1) % len(free)
-		case abajo:
+		case downKey:
 			sel = (sel + 1) % len(free)
-		case espacio:
-			marcados[free[sel]] = !marcados[free[sel]]
-		case salir:
+		case space:
+			markedOnes[free[sel]] = !markedOnes[free[sel]]
+		case leave:
 			return nil, false
 		case intro:
 			for _, i := range free {
-				if marcados[i] {
+				if markedOnes[i] {
 					ids = append(ids, vs[i].ID)
 				}
 			}
@@ -298,25 +298,25 @@ func elegirEquipos(vs []vincular.Neighbour) (ids []string, ok bool) {
 }
 
 // comoInstalar da la línea que se pega en el otro equipo (R-1).
-func comoInstalar() {
-	l := lineaInstalar()
+func howToInstall() {
+	l := installLine()
 	if l == "" {
 		return
 	}
 	fmt.Printf("Para poner trun en otro equipo Mac o Linux, pega esto en su terminal y repite `trun link`:\n\n  %s\n\n", l)
 }
 
-func lineaInstalar() string {
+func installLine() string {
 	g, _ := config.Load()
-	return red.InstallLine(context.Background(), g.Network.Port)
+	return network.InstallLine(context.Background(), g.Network.Port)
 }
 
 // actualizarViejos: repetir `trun link` pone al día al equipo que lleve otra versión
 // (R-13). Devuelve -1 si no había nada que hacer.
-func actualizarViejos() int {
-	e, err := foto()
+func updateOld() int {
+	e, err := snapshot()
 	if err != nil {
-		return fallo(err)
+		return failure(err)
 	}
 	var ns []string
 	var ks []string
@@ -328,9 +328,9 @@ func actualizarViejos() int {
 	if len(ks) == 0 {
 		return -1
 	}
-	fmt.Printf("%s no lleva%s la misma versión de trun que este equipo.\n", enumerar(ns), map[bool]string{true: "n"}[len(ns) > 1])
-	fmt.Println(color(tenue, "Se pone al día el más viejo de cada pareja, cuando acabe lo que tenga en marcha."))
-	r, ok := preguntar("¿Sigo?", "s", "n")
+	fmt.Printf("%s no lleva%s la misma versión de trun que este equipo.\n", enumerate(ns), map[bool]string{true: "n"}[len(ns) > 1])
+	fmt.Println(color(dim, "Se pone al día el más viejo de cada pareja, cuando acabe lo que tenga en marcha."))
+	r, ok := query("¿Sigo?", "s", "n")
 	if !ok {
 		return 0
 	}
@@ -338,25 +338,25 @@ func actualizarViejos() int {
 		return -1
 	}
 	for _, k := range ks {
-		if err := cliente.Action("actualizar", map[string]any{"equipo": k}, nil); err != nil {
-			return fallo(err)
+		if err := client.Action("actualizar", map[string]any{"equipo": k}, nil); err != nil {
+			return failure(err)
 		}
 	}
 	fmt.Print("Actualizando…")
 	for t0 := time.Now(); time.Since(t0) < 3*time.Minute; time.Sleep(time.Second) {
-		if e, err = foto(); err != nil {
+		if e, err = snapshot(); err != nil {
 			continue
 		}
 		for _, m := range e.Machines {
 			if slices.Contains(ks, m.Key) && m.State == daemon.OtherVersion && strings.HasPrefix(m.Notice, "no se pudo") {
-				fmt.Printf("\r\x1b[K%s%s: %s.\n", color(rojo, "× "), m.Name, m.Notice)
+				fmt.Printf("\r\x1b[K%s%s: %s.\n", color(red, "× "), m.Name, m.Notice)
 				return 1
 			}
 		}
 		if !slices.ContainsFunc(e.Machines, func(m daemon.MachineState) bool {
 			return slices.Contains(ks, m.Key) && m.State != daemon.OnlineState && m.State != daemon.HeldBack && m.State != daemon.SwitchedOff
 		}) {
-			fmt.Println("\r\x1b[K" + color(verde, "✓ ") + "Todos llevan la misma versión.")
+			fmt.Println("\r\x1b[K" + color(green, "✓ ") + "Todos llevan la misma versión.")
 			return 0
 		}
 	}
@@ -365,16 +365,16 @@ func actualizarViejos() int {
 }
 
 // desvincular es `trun unlink <equipo>` (R-16).
-func desvincular(a []string, _ bool) int {
+func unlink(a []string, _ bool) int {
 	if len(a) != 1 || a[0] == "" {
-		return uso("se usa `trun unlink <equipo>`")
+		return usage("se usa `trun unlink <equipo>`")
 	}
-	if !cliente.Person() {
-		return soloPersona("unlink")
+	if !client.Person() {
+		return onlyPerson("unlink")
 	}
-	e, err := foto()
+	e, err := snapshot()
 	if err != nil {
-		return fallo(err)
+		return failure(err)
 	}
 	i := slices.IndexFunc(e.Machines, func(m daemon.MachineState) bool { return strings.EqualFold(m.Name, a[0]) })
 	if i < 0 {
@@ -382,7 +382,7 @@ func desvincular(a []string, _ bool) int {
 		for _, m := range e.Machines {
 			ns = append(ns, m.Name)
 		}
-		return fallo(fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", a[0], strings.Join(ns, ", ")))
+		return failure(fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", a[0], strings.Join(ns, ", ")))
 	}
 	if len(e.Machines) < 2 {
 		fmt.Println("Este equipo no está vinculado con ningún otro.")
@@ -404,22 +404,22 @@ func desvincular(a []string, _ bool) int {
 		}
 	}
 	if len(en) > 0 {
-		fmt.Printf("Tiene %s en marcha y se cortará%s: %s.\n", texto.Plural(len(en), "trabajo", "trabajos"), map[bool]string{true: "n"}[len(en) > 1], enumerar(en))
+		fmt.Printf("Tiene %s en marcha y se cortará%s: %s.\n", text.Plural(len(en), "trabajo", "trabajos"), map[bool]string{true: "n"}[len(en) > 1], enumerate(en))
 	}
-	borrar := false
+	erase := false
 	if !m.Yo {
-		r, ok := preguntar("¿Borro también las copias de tu código que tiene?", "s", "n")
+		r, ok := query("¿Borro también las copias de tu código que tiene?", "s", "n")
 		if !ok {
 			return 130
 		}
-		borrar = r == "s"
+		erase = r == "s"
 	}
-	if r, ok := preguntar("¿Sigo?", "s", "n"); !ok || r != "s" {
+	if r, ok := query("¿Sigo?", "s", "n"); !ok || r != "s" {
 		fmt.Println("No se ha cambiado nada.")
 		return 0
 	}
-	if err := cliente.Action("desvincular", map[string]any{"equipo": m.Key, "borrar": borrar}, nil); err != nil {
-		return fallo(err)
+	if err := client.Action("desvincular", map[string]any{"equipo": m.Key, "borrar": erase}, nil); err != nil {
+		return failure(err)
 	}
 	if m.Yo {
 		fmt.Println("Este equipo ya no está en el grupo.")

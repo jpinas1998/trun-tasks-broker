@@ -1,4 +1,4 @@
-package cliente
+package client
 
 import (
 	"bytes"
@@ -17,50 +17,53 @@ import (
 	"trun/internal/resultado"
 )
 
-func res(ok, mal, om int, fallos ...string) *resultado.Digest {
-	r := &resultado.Digest{OK: ok, Failed: mal, Skipped: om}
-	for _, f := range fallos {
-		r.Failures = append(r.Failures, resultado.Failure{File: "t.py", Test: f})
+func res(ok, bad, om int, failures ...string) *outcome.Digest {
+	r := &outcome.Digest{OK: ok, Failed: bad, Skipped: om}
+	for _, f := range failures {
+		r.Failures = append(r.Failures, outcome.Failure{File: "t.py", Test: f})
 	}
 	return r
 }
 
-func una(estado string, r *resultado.Digest) *pasada {
-	p := &pasada{estado: estado, res: r, adm: daemon.Msg{Machine: "nuc"}}
-	if estado == "fallido" {
-		p.cod = 1
+func once(state string, r *outcome.Digest) *round {
+	p := &round{state: state, res: r, adm: daemon.Msg{Machine: "nuc"}}
+	if state == "fallido" {
+		p.code = 1
 	}
 	return p
 }
 
 // R-20 y R-27: cuándo lo de aquí es mejor que lo de allí, y cuándo no se puede saber.
 func TestMejorAqui(t *testing.T) {
-	e := &ejecucion{clase: perfil.Class{Rule: perfil.Rule{Name: perfil.Test}}}
-	con := func(p *pasada, cod int, huella string) *pasada { p.cod, p.huella = cod, huella; return p }
+	e := &execution{class: profile.Class{Rule: profile.Rule{Name: profile.Test}}}
+	con := func(p *round, code int, fingerprint string) *round {
+		p.code, p.fingerprint = code, fingerprint
+		return p
+	}
 	for n, c := range map[string]struct {
-		alli, aqui *pasada
-		mejor      bool
-		sabe       bool
+		there, here *round
+		better      bool
+		knowledge   bool
 	}{
-		"allí falla y aquí pasa":            {una("fallido", res(1, 1, 0, "a")), una("ok", res(2, 0, 0)), true, true},
-		"fallan los mismos":                 {una("fallido", res(1, 2, 0, "a", "b")), una("fallido", res(1, 2, 0, "b", "a")), false, true},
-		"tantos, pero otros":                {una("fallido", res(1, 1, 0, "a")), una("fallido", res(1, 1, 0, "b")), true, true},
-		"allí uno más":                      {una("fallido", res(1, 2, 0, "a", "b")), una("fallido", res(2, 1, 0, "b")), true, true},
-		"aquí uno más":                      {una("fallido", res(1, 1, 0, "a")), una("fallido", res(1, 2, 0, "a", "b")), false, true},
-		"sin nombres, por número":           {una("fallido", res(0, 200, 0)), una("fallido", res(199, 1, 0)), true, true},
-		"allí no cargan y aquí falla uno":   {una("fallido", nil), una("fallido", res(4, 1, 0, "a")), true, true},
-		"allí falla uno y aquí no cargan":   {una("fallido", res(4, 1, 0, "a")), una("fallido", nil), false, false},
-		"sin analizador, lo mismo":          {con(una("fallido", nil), 1, "x"), con(una("fallido", nil), 1, "x"), false, true},
-		"sin analizador, otra salida":       {con(una("fallido", nil), 1, "x"), con(una("fallido", nil), 1, "y"), false, false},
-		"sin analizador, otro código":       {con(una("fallido", nil), 2, "x"), con(una("fallido", nil), 1, "x"), false, false},
-		"verde en los dos, mismos omitidos": {una("ok", res(5, 0, 33)), una("ok", res(5, 0, 33)), false, true},
-		"aquí se omiten menos":              {una("ok", res(5, 0, 33)), una("ok", res(38, 0, 0)), true, true},
-		"aquí se omiten más":                {una("ok", res(5, 0, 3)), una("ok", res(4, 0, 4)), false, true},
-		"allí ninguno, aquí ninguno":        {una("ok", res(0, 0, 0)), una("ok", res(0, 0, 0)), false, true},
-		"allí ninguno, aquí sí":             {una("ok", res(0, 0, 0)), una("ok", res(3, 0, 0)), true, true},
-		"verde allí y rojo aquí":            {una("ok", res(5, 0, 1)), una("fallido", res(5, 1, 0, "a")), true, true},
+		"allí falla y aquí pasa":            {once("fallido", res(1, 1, 0, "a")), once("ok", res(2, 0, 0)), true, true},
+		"fallan los mismos":                 {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(1, 2, 0, "b", "a")), false, true},
+		"tantos, pero otros":                {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 1, 0, "b")), true, true},
+		"allí uno más":                      {once("fallido", res(1, 2, 0, "a", "b")), once("fallido", res(2, 1, 0, "b")), true, true},
+		"aquí uno más":                      {once("fallido", res(1, 1, 0, "a")), once("fallido", res(1, 2, 0, "a", "b")), false, true},
+		"sin nombres, por número":           {once("fallido", res(0, 200, 0)), once("fallido", res(199, 1, 0)), true, true},
+		"allí no cargan y aquí falla uno":   {once("fallido", nil), once("fallido", res(4, 1, 0, "a")), true, true},
+		"allí falla uno y aquí no cargan":   {once("fallido", res(4, 1, 0, "a")), once("fallido", nil), false, false},
+		"sin analizador, lo mismo":          {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "x"), false, true},
+		"sin analizador, otra salida":       {con(once("fallido", nil), 1, "x"), con(once("fallido", nil), 1, "y"), false, false},
+		"sin analizador, otro código":       {con(once("fallido", nil), 2, "x"), con(once("fallido", nil), 1, "x"), false, false},
+		"verde en los dos, mismos omitidos": {once("ok", res(5, 0, 33)), once("ok", res(5, 0, 33)), false, true},
+		"aquí se omiten menos":              {once("ok", res(5, 0, 33)), once("ok", res(38, 0, 0)), true, true},
+		"aquí se omiten más":                {once("ok", res(5, 0, 3)), once("ok", res(4, 0, 4)), false, true},
+		"allí ninguno, aquí ninguno":        {once("ok", res(0, 0, 0)), once("ok", res(0, 0, 0)), false, true},
+		"allí ninguno, aquí sí":             {once("ok", res(0, 0, 0)), once("ok", res(3, 0, 0)), true, true},
+		"verde allí y rojo aquí":            {once("ok", res(5, 0, 1)), once("fallido", res(5, 1, 0, "a")), true, true},
 	} {
-		if m, s, q := e.mejorAqui(c.alli, c.aqui); m != c.mejor || s != c.sabe || q != "" {
+		if m, s, q := e.betterHere(c.there, c.here); m != c.better || s != c.knowledge || q != "" {
 			t.Errorf("%s: mejor %v, sabe %v, queda %q", n, m, s, q)
 		}
 	}
@@ -70,13 +73,13 @@ func TestMejorAqui(t *testing.T) {
 func TestSoloEse(t *testing.T) {
 	for _, c := range []struct {
 		runner string
-		r      *resultado.Digest
+		r      *outcome.Digest
 		only   bool
 	}{
 		{"playwright", nil, true}, {"vitest", nil, true}, {"django", nil, true}, {"vitest", res(0, 0, 0), true},
 		{"vitest", res(5, 1, 0, "a"), false}, {"django", res(5, 1, 0, "a"), false}, {"flutter", nil, false}, {"next", nil, false},
 	} {
-		if s := soloEse(c.runner, c.r); s != c.only {
+		if s := onlyThatOne(c.runner, c.r); s != c.only {
 			t.Errorf("%s %+v: %v", c.runner, c.r, s)
 		}
 	}
@@ -85,33 +88,33 @@ func TestSoloEse(t *testing.T) {
 // R-8: con una variable de `se_quedan`, en el comando o en el terminal, no sale.
 func TestUsaDeAqui(t *testing.T) {
 	for _, c := range []struct {
-		terminal, comando string
-		usa               bool
+		terminal, command string
+		uses              bool
 	}{
 		{"", "manage.py test", false}, {"1", "manage.py test", true}, {"0", "manage.py test", false}, {"False", "manage.py test", false},
 		{"", "CON_BASE=1 manage.py test", true}, {"", "env CON_BASE=1 manage.py test", true}, {"1", "CON_BASE=0 manage.py test", false}, {"1", "CON_BASE= manage.py test", false},
 		{"", "NO_CON_BASE=1 manage.py test", false}, {"", "manage.py test con_base CON_BASE", false},
 	} {
 		t.Setenv("CON_BASE", c.terminal)
-		if v := usaDeAqui([]string{"OTRA", "CON_BASE"}, strings.Fields(c.comando)); (v == "CON_BASE") != c.usa {
+		if v := usesFromHere([]string{"OTRA", "CON_BASE"}, strings.Fields(c.command)); (v == "CON_BASE") != c.uses {
 			t.Errorf("%+v: %q", c, v)
 		}
 	}
 	t.Setenv("CON_BASE", "")
-	if usaDeAqui([]string{"CON_BASE"}, []string{"bash", "-c", "cd x; export CON_BASE='1'; manage.py test"}) == "" {
+	if usesFromHere([]string{"CON_BASE"}, []string{"bash", "-c", "cd x; export CON_BASE='1'; manage.py test"}) == "" {
 		t.Error("dentro de un sh -c")
 	}
 }
 
 // La línea que se propone se puede pegar tal cual en .trun.toml, esté donde esté.
 func TestLineaPropuesta(t *testing.T) {
-	raiz := t.TempDir()
-	_ = os.Mkdir(filepath.Join(raiz, "web"), 0o755)
-	e := &ejecucion{raiz: resuelta(raiz), proy: &config.Project{Root: filepath.Join(raiz, "web")}}
+	root := t.TempDir()
+	_ = os.Mkdir(filepath.Join(root, "web"), 0o755)
+	e := &execution{root: resolvedDir(root), projConfig: &config.Project{Root: filepath.Join(root, "web")}}
 	var v struct {
 		Include []string `toml:"incluir"`
 	}
-	l := e.enToml([]string{"web/.env.test", `web/con "comillas"`, ".env"})
+	l := e.toToml([]string{"web/.env.test", `web/con "comillas"`, ".env"})
 	if _, err := toml.Decode("incluir = "+l, &v); err != nil || !slices.Equal(v.Include, []string{".env.test", `con "comillas"`, "../.env"}) {
 		t.Errorf("%s: %q %v", l, v.Include, err)
 	}
@@ -119,30 +122,33 @@ func TestLineaPropuesta(t *testing.T) {
 
 // Qué basta para no fiarse de lo que salió allí.
 func TestDuda(t *testing.T) {
-	prueba := func(nombre string, repite, conocidas bool) *ejecucion {
-		return &ejecucion{repite: repite, conocidas: conocidas, salidas: []string{".next"}, clase: perfil.Class{Rule: perfil.Rule{Name: nombre}}}
+	probe := func(name string, repeats, known bool) *execution {
+		return &execution{repeats: repeats, known: known, outputs: []string{".next"}, class: profile.Class{Rule: profile.Rule{Name: name}}}
 	}
-	con := func(p *pasada, est daemon.FirstRun, f remoto.End) *pasada { p.adm.FirstRun, p.rem = &est, f; return p }
-	estrenado := daemon.FirstRun{Past: true, Skipped: 3}
+	con := func(p *round, firstRun daemon.FirstRun, f remote.End) *round {
+		p.adm.FirstRun, p.rem = &firstRun, f
+		return p
+	}
+	tried := daemon.FirstRun{Past: true, Skipped: 3}
 	for n, c := range map[string]struct {
-		e    *ejecucion
-		p    *pasada
-		duda bool
+		e     *execution
+		p     *round
+		doubt bool
 	}{
-		"falla sin estrenar":       {prueba("test", true, false), con(una("fallido", res(0, 1, 0)), daemon.FirstRun{}, remoto.End{}), true},
-		"falla estrenado":          {prueba("test", true, false), con(una("fallido", res(0, 1, 0)), estrenado, remoto.End{}), false},
-		"pasa sin estrenar":        {prueba("test", true, false), con(una("ok", res(1, 0, 0)), daemon.FirstRun{}, remoto.End{}), false},
-		"los omitidos de siempre":  {prueba("test", true, false), con(una("ok", res(1, 0, 3)), estrenado, remoto.End{}), false},
-		"uno más":                  {prueba("test", true, false), con(una("ok", res(1, 0, 4)), estrenado, remoto.End{}), true},
-		"ninguno":                  {prueba("test", true, false), con(una("ok", res(0, 0, 0)), estrenado, remoto.End{}), true},
-		"un script no se repite":   {prueba("script", false, false), con(una("fallido", nil), daemon.FirstRun{}, remoto.End{}), false},
-		"build bien":               {prueba("build", true, true), con(una("ok", nil), daemon.FirstRun{}, remoto.End{Ignored: []string{".next/"}}), false},
-		"build sin su carpeta":     {prueba("build", true, true), con(una("ok", nil), estrenado, remoto.End{StillMissing: []string{".next"}}), true},
-		"build con otra carpeta":   {prueba("build", true, true), con(una("ok", nil), estrenado, remoto.End{Ignored: []string{"fuera/"}}), true},
-		"build con lo que declara": {prueba("build", true, false), con(una("ok", nil), estrenado, remoto.End{Ignored: []string{"fuera/"}}), false},
+		"falla sin estrenar":       {probe("test", true, false), con(once("fallido", res(0, 1, 0)), daemon.FirstRun{}, remote.End{}), true},
+		"falla estrenado":          {probe("test", true, false), con(once("fallido", res(0, 1, 0)), tried, remote.End{}), false},
+		"pasa sin estrenar":        {probe("test", true, false), con(once("ok", res(1, 0, 0)), daemon.FirstRun{}, remote.End{}), false},
+		"los omitidos de siempre":  {probe("test", true, false), con(once("ok", res(1, 0, 3)), tried, remote.End{}), false},
+		"uno más":                  {probe("test", true, false), con(once("ok", res(1, 0, 4)), tried, remote.End{}), true},
+		"ninguno":                  {probe("test", true, false), con(once("ok", res(0, 0, 0)), tried, remote.End{}), true},
+		"un script no se repite":   {probe("script", false, false), con(once("fallido", nil), daemon.FirstRun{}, remote.End{}), false},
+		"build bien":               {probe("build", true, true), con(once("ok", nil), daemon.FirstRun{}, remote.End{Ignored: []string{".next/"}}), false},
+		"build sin su carpeta":     {probe("build", true, true), con(once("ok", nil), tried, remote.End{StillMissing: []string{".next"}}), true},
+		"build con otra carpeta":   {probe("build", true, true), con(once("ok", nil), tried, remote.End{Ignored: []string{"fuera/"}}), true},
+		"build con lo que declara": {probe("build", true, false), con(once("ok", nil), tried, remote.End{Ignored: []string{"fuera/"}}), false},
 	} {
 		c.e.s = NewOutput(false, true)
-		if d := c.e.duda(c.p); (d != "") != c.duda {
+		if d := c.e.doubt(c.p); (d != "") != c.doubt {
 			t.Errorf("%s: %q", n, d)
 		}
 	}
@@ -150,52 +156,52 @@ func TestDuda(t *testing.T) {
 
 // R-31: la salida guardada sale en orden y por su canal; si es enorme, en directo.
 func TestSalidaGuardada(t *testing.T) {
-	var todo, o, e bytes.Buffer
-	g := &guardada{}
-	sal, mal := g.canal(&dos{&o, &todo}), g.canal(&dos{&e, &todo})
+	var everything, o, e bytes.Buffer
+	g := &heldRun{}
+	stdout, bad := g.channel(&two{&o, &everything}), g.channel(&two{&e, &everything})
 	for _, x := range []string{"1", "2", "3"} {
-		sal.Write([]byte("o" + x))
-		mal.Write([]byte("e" + x))
+		stdout.Write([]byte("o" + x))
+		bad.Write([]byte("e" + x))
 	}
-	if todo.Len() != 0 {
+	if everything.Len() != 0 {
 		t.Fatal("se ha visto antes de tiempo")
 	}
-	g.ver()
-	sal.Write([]byte("fin"))
-	if todo.String() != "o1e1o2e2o3e3fin" || o.String() != "o1o2o3fin" || e.String() != "e1e2e3" {
-		t.Errorf("%q %q %q", todo.String(), o.String(), e.String())
+	g.show()
+	stdout.Write([]byte("fin"))
+	if everything.String() != "o1e1o2e2o3e3fin" || o.String() != "o1o2o3fin" || e.String() != "e1e2e3" {
+		t.Errorf("%q %q %q", everything.String(), o.String(), e.String())
 	}
-	g.ver()
-	(*guardada)(nil).ver()
-	todo.Reset()
-	g = &guardada{}
-	sal = g.canal(&todo)
+	g.show()
+	(*heldRun)(nil).show()
+	everything.Reset()
+	g = &heldRun{}
+	stdout = g.channel(&everything)
 	mega := []byte(strings.Repeat("x", 1<<20))
-	avisos := 0
-	g.alLlenar = func() { avisos++ }
+	notices := 0
+	g.onFull = func() { notices++ }
 	for range 40 {
-		sal.Write(mega)
+		stdout.Write(mega)
 	}
-	if avisos != 1 {
-		t.Errorf("se dice una vez que se suelta: %d", avisos)
+	if notices != 1 {
+		t.Errorf("se dice una vez que se suelta: %d", notices)
 	}
-	if todo.Len() != 40<<20 {
-		t.Errorf("con más de %d MB hay que soltarla: %d", maxGuardada>>20, todo.Len()>>20)
+	if everything.Len() != 40<<20 {
+		t.Errorf("con más de %d MB hay que soltarla: %d", maxHeld>>20, everything.Len()>>20)
 	}
 }
 
-type dos struct{ a, b *bytes.Buffer }
+type two struct{ a, b *bytes.Buffer }
 
-func (d *dos) Write(b []byte) (int, error) { d.a.Write(b); return d.b.Write(b) }
+func (d *two) Write(b []byte) (int, error) { d.a.Write(b); return d.b.Write(b) }
 
 // R-18: lo que vuelve no se nombra como ausente.
 func TestQuedaron(t *testing.T) {
-	e := &ejecucion{salidas: []string{".next", "out/*.js"}, informes: []string{"r.xml", "coverage/"}}
-	p := &pasada{rem: remoto.End{Changed: []string{"src/a.ts"}, Added: []string{"r.xml", "snap/", "coverage/x"}, Ignored: []string{".next/", "out/a.js", "fuera/"}}}
-	if r := p.quedaron(e, false); !slices.Equal(r, []string{"src/a.ts", "snap"}) {
+	e := &execution{outputs: []string{".next", "out/*.js"}, reports: []string{"r.xml", "coverage/"}}
+	p := &round{rem: remote.End{Changed: []string{"src/a.ts"}, Added: []string{"r.xml", "snap/", "coverage/x"}, Ignored: []string{".next/", "out/a.js", "fuera/"}}}
+	if r := p.leftBehind(e, false); !slices.Equal(r, []string{"src/a.ts", "snap"}) {
 		t.Error(r)
 	}
-	if r := p.quedaron(e, true); !slices.Equal(r, []string{"src/a.ts", "snap", "fuera"}) {
+	if r := p.leftBehind(e, true); !slices.Equal(r, []string{"src/a.ts", "snap", "fuera"}) {
 		t.Error(r)
 	}
 }

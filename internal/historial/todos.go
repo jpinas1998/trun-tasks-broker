@@ -1,4 +1,4 @@
-package historial
+package history
 
 import (
 	"cmp"
@@ -12,14 +12,14 @@ import (
 
 // maxComando es lo que se cuenta a los demás de un comando: un agente puede lanzar uno de
 // miles de líneas.
-const maxComando = 400
+const maxCommand = 400
 
 // Resumen es lo que se cuenta de un trabajo a los demás equipos: ni la salida, ni los
 // mensajes de los fallos, ni dónde está el registro.
 func (t Job) Digest() Job {
 	t.Log, t.Cwd, t.Fingerprint, t.SnapshotID, t.OSLimit, t.CmdFinal, t.Relaunch = "", "", "", "", "", "", nil
-	if r := []rune(t.CmdOriginal); len(r) > maxComando {
-		t.CmdOriginal = string(r[:maxComando]) + "…"
+	if r := []rune(t.CmdOriginal); len(r) > maxCommand {
+		t.CmdOriginal = string(r[:maxCommand]) + "…"
 	}
 	if t.Tests != nil {
 		x := *t.Tests
@@ -31,8 +31,8 @@ func (t Job) Digest() Job {
 
 // Cerrados son los que terminaron después de un turno, en orden. Los anteriores a desde no
 // se cuentan.
-func (d *DB) ClosedSince(turno int64, desde time.Time, n int) ([]Job, error) {
-	ts, err := d.leer(`WHERE t_fin IS NOT NULL AND t_inicio IS NOT NULL AND COALESCE(cierre,t_fin) > ? AND t_fin >= ? ORDER BY COALESCE(cierre,t_fin) LIMIT ?`, turno, desde.UnixMilli(), n)
+func (d *DB) ClosedSince(turn int64, since time.Time, n int) ([]Job, error) {
+	ts, err := d.read(`WHERE t_fin IS NOT NULL AND t_inicio IS NOT NULL AND COALESCE(cierre,t_fin) > ? AND t_fin >= ? ORDER BY COALESCE(cierre,t_fin) LIMIT ?`, turn, since.UnixMilli(), n)
 	for i := range ts {
 		ts[i] = ts[i].Digest()
 	}
@@ -80,15 +80,15 @@ func (d *DB) Forget(de string) error {
 
 // Ajeno es el resumen de un trabajo de otro equipo.
 func (d *DB) Guest(de string, id int) (*Job, error) {
-	ts, err := d.leerAjenos(`WHERE de=? AND id=?`, de, id)
+	ts, err := d.readPeers(`WHERE de=? AND id=?`, de, id)
 	if err != nil || len(ts) == 0 {
 		return nil, err
 	}
 	return &ts[0], nil
 }
 
-func (d *DB) leerAjenos(donde string, args ...any) ([]Job, error) {
-	f, err := d.db.Query(`SELECT trabajo FROM resumenes `+donde, args...)
+func (d *DB) readPeers(where string, args ...any) ([]Job, error) {
+	f, err := d.db.Query(`SELECT trabajo FROM resumenes `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -123,23 +123,23 @@ func (t *Job) Bad() bool {
 // Terminados de todos los equipos, del más nuevo al más viejo. Lo que no llegó a empezar
 // no está.
 func (d *DB) Finished(x Filter) ([]Job, error) {
-	donde, args := `WHERE t_fin >= ?`, []any{max(0, x.Since.UnixMilli())}
+	where, args := `WHERE t_fin >= ?`, []any{max(0, x.Since.UnixMilli())}
 	if !x.Before.IsZero() {
-		donde, args = donde+` AND t_fin <= ?`, append(args, x.Before.UnixMilli())
+		where, args = where+` AND t_fin <= ?`, append(args, x.Before.UnixMilli())
 	}
 	end := ` ORDER BY t_fin DESC, id DESC`
 	if x.N > 0 && !x.Failures {
 		end += ` LIMIT ` + strconv.Itoa(x.N)
 	}
-	mios, err := d.leer(donde+` AND t_inicio IS NOT NULL`+end, args...)
+	myOnes, err := d.read(where+` AND t_inicio IS NOT NULL`+end, args...)
 	if err != nil {
 		return nil, err
 	}
-	suyos, err := d.leerAjenos(donde+end, args...)
+	hisOnes, err := d.readPeers(where+end, args...)
 	if err != nil {
 		return nil, err
 	}
-	ts := append(mios, suyos...)
+	ts := append(myOnes, hisOnes...)
 	if x.Failures {
 		ts = slices.DeleteFunc(ts, func(t Job) bool { return !t.Bad() })
 	}
@@ -165,8 +165,8 @@ type Row struct {
 
 // Estadisticas de los trabajos de todos los equipos, de más a menos CPU. Cada uno cuenta
 // una vez.
-func (d *DB) Stats(desde time.Time) ([]Row, error) {
-	ts, err := d.Finished(Filter{Since: desde})
+func (d *DB) Stats(since time.Time) ([]Row, error) {
+	ts, err := d.Finished(Filter{Since: since})
 	if err != nil {
 		return nil, err
 	}
@@ -179,22 +179,22 @@ func (d *DB) Stats(desde time.Time) ([]Row, error) {
 			f = &Row{Project: t.Project, Repo: t.Repo, Runner: t.Runner}
 			por[k], r = f, append(r, f)
 		}
-		dura := t.End.Sub(t.StartedAt).Seconds()
+		lasts := t.End.Sub(t.StartedAt).Seconds()
 		f.Runs++
-		f.MeanS += dura
-		f.MaxS = max(f.MaxS, dura)
-		f.ReservedHours += dura * float64(t.CoresGranted) / 3600
+		f.MeanS += lasts
+		f.MaxS = max(f.MaxS, lasts)
+		f.ReservedHours += lasts * float64(t.CoresGranted) / 3600
 		f.WaitS += max(0, t.StartedAt.Sub(t.QueuedAt).Seconds())
 		if t.Bad() {
 			f.FailuresPct++
 		}
 	}
 	slices.SortStableFunc(r, func(a, b *Row) int { return cmp.Compare(b.ReservedHours, a.ReservedHours) })
-	filas := make([]Row, 0, len(r))
+	rows := make([]Row, 0, len(r))
 	for _, f := range r {
 		n := float64(f.Runs)
 		f.MeanS, f.WaitS, f.FailuresPct = f.MeanS/n, f.WaitS/n, 100*f.FailuresPct/n
-		filas = append(filas, *f)
+		rows = append(rows, *f)
 	}
-	return filas, nil
+	return rows, nil
 }

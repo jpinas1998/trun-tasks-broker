@@ -12,24 +12,24 @@ import (
 )
 
 // adoptar hace lo que Gestor.adoptar.
-func adoptar(mio, own *Doc) *Doc { d := own.Clone(); d.Merge(mio); return d }
+func adopt(myOne, own *Doc) *Doc { d := own.Clone(); d.Merge(myOne); return d }
 
 type eq struct {
-	d       *Doc
-	before  map[string]Before
-	desp    map[string]bool
-	last    *Doc
-	apagado bool
+	d        *Doc
+	before   map[string]Before
+	farewell map[string]bool
+	last     *Doc
+	off      bool
 }
 
-type mundo struct {
-	limpia limpia
+type world struct {
+	cleans cleans
 	e      map[string]*eq
 	n      int
 	log    []string
 }
 
-func (m *mundo) recuperar(k string) {
+func (m *world) recover(k string) {
 	e := m.e[k]
 	for _, u := range e.d.Unions {
 		if a, ok := e.before[u.ID]; ok && u.Undone {
@@ -39,28 +39,28 @@ func (m *mundo) recuperar(k string) {
 	}
 }
 
-func (m *mundo) adopta(k string, own *Doc) {
+func (m *world) adopts(k string, own *Doc) {
 	e := m.e[k]
 	for id, u := range own.Unions {
 		if e.d.Unions[id] == nil && !u.Undone && slices.Contains(u.Joining, k) {
 			e.before[u.ID] = e.d.Snapshot()
 		}
 	}
-	e.d = adoptar(e.d, own)
+	e.d = adopt(e.d, own)
 	for _, x := range e.d.Members(k) {
-		delete(e.desp, x.Key)
+		delete(e.farewell, x.Key)
 	}
 }
 
-func (m *mundo) only(k string, baja int64) {
+func (m *world) only(k string, removal int64) {
 	e := m.e[k]
 	e.d = e.d.Drain(k)
 	x := e.d.Peers[k]
-	x.Removal = max(x.Joined, baja)
+	x.Removal = max(x.Joined, removal)
 	e.before = map[string]Before{}
 }
 
-func (m *mundo) quitado(k, por string, r Rejection) {
+func (m *world) removed(k, por string, r Rejection) {
 	e := m.e[k]
 	if e.d.Member(k, por) == nil || r.Removal < e.d.Peers[k].Joined {
 		return
@@ -69,38 +69,38 @@ func (m *mundo) quitado(k, por string, r Rejection) {
 }
 
 // adios: b le dice a k que ha salido del grupo, y lo que sabía de él.
-func (m *mundo) adios(k, b string) {
+func (m *world) bye(k, b string) {
 	e := m.e[k]
 	if e.d.Member(k, b) == nil {
 		return
 	}
 	if u := m.e[b].last; u != nil && u.Member(k, b) != nil {
-		m.adopta(k, u.Clone())
+		m.adopts(k, u.Clone())
 	}
 	e.d.Remove(b, Output, false)
-	m.recuperar(k)
+	m.recover(k)
 }
 
-func (m *mundo) recibe(k, por string, own *Doc) {
-	if mio := own.Peers[k]; mio != nil && !mio.Is() && mio.Removal >= m.e[k].d.Peers[k].Joined {
-		m.quitado(k, por, Rejection{Removal: mio.Removal})
+func (m *world) receives(k, por string, own *Doc) {
+	if myOne := own.Peers[k]; myOne != nil && !myOne.Is() && myOne.Removal >= m.e[k].d.Peers[k].Joined {
+		m.removed(k, por, Rejection{Removal: myOne.Removal})
 		return
 	}
 	if m.e[k].d.Same(own) {
 		return
 	}
-	m.adopta(k, own)
+	m.adopts(k, own)
 	m.e[k].d.SplitColours(k)
-	m.recuperar(k)
+	m.recover(k)
 }
 
-func (m *mundo) rechaza(a, b string) bool { // a llama a b, que ya no lo tiene
+func (m *world) rejects(a, b string) bool { // a llama a b, que ya no lo tiene
 	eb := m.e[b]
 	var r Rejection
 	ok := false
-	if eb.desp[a] {
+	if eb.farewell[a] {
 		r, ok = Rejection{Reason: Output}, true
-		delete(eb.desp, a)
+		delete(eb.farewell, a)
 	} else {
 		r, ok = eb.d.Why(b, a)
 	}
@@ -110,47 +110,47 @@ func (m *mundo) rechaza(a, b string) bool { // a llama a b, que ya no lo tiene
 	ea := m.e[a]
 	switch r.Reason {
 	case Output:
-		m.adios(a, b)
+		m.bye(a, b)
 	case Undone:
 		for _, u := range r.Unions {
 			ea.d.Undo(u)
 		}
 	default:
-		m.quitado(a, b, r)
+		m.removed(a, b, r)
 	}
-	m.recuperar(a)
+	m.recover(a)
 	return true
 }
 
-func (m *mundo) llama(a, b string) {
+func (m *world) calls(a, b string) {
 	ea, eb := m.e[a], m.e[b]
-	if ea.apagado || eb.apagado || ea.d.Member(a, b) == nil && !ea.desp[b] {
+	if ea.off || eb.off || ea.d.Member(a, b) == nil && !ea.farewell[b] {
 		return
 	}
-	if ea.desp[b] && ea.d.Member(a, b) == nil {
-		m.adios(b, a)
-		delete(ea.desp, b)
+	if ea.farewell[b] && ea.d.Member(a, b) == nil {
+		m.bye(b, a)
+		delete(ea.farewell, b)
 		return
 	}
 	if eb.d.Member(b, a) == nil {
-		m.rechaza(a, b)
+		m.rejects(a, b)
 		return
 	}
 	// Los dos mandan su documento al conectar, a la vez.
 	da, db := ea.d.Clone(), eb.d.Clone()
-	m.recibe(a, b, db)
-	m.recibe(b, a, da)
+	m.receives(a, b, db)
+	m.receives(b, a, da)
 }
 
-func (m *mundo) foto() string {
+func (m *world) snapshot() string {
 	var b strings.Builder
-	for _, k := range m.claves() {
-		fmt.Fprintf(&b, "%s: %v apagado=%v cpu=%v orden=%v\n", k, claves(m.e[k].d.Members(k)), m.e[k].apagado, m.e[k].d.Settings["admision.cpu"], m.e[k].d.Order)
+	for _, k := range m.keys() {
+		fmt.Fprintf(&b, "%s: %v apagado=%v cpu=%v orden=%v\n", k, keys(m.e[k].d.Members(k)), m.e[k].off, m.e[k].d.Settings["admision.cpu"], m.e[k].d.Order)
 	}
 	return b.String()
 }
 
-func (m *mundo) claves() []string {
+func (m *world) keys() []string {
 	var ks []string
 	for k := range m.e {
 		ks = append(ks, k)
@@ -161,44 +161,44 @@ func (m *mundo) claves() []string {
 
 // limpia comprueba que nadie borre por una bajada que no se confirmó para él: lleva la
 // cuenta, en la ficha, de cada vez que un equipo empieza de nuevo, y de lo que ve quien confirma.
-type limpia struct {
-	n      int64
-	vistos []visto
+type cleans struct {
+	n        int64
+	seenList []seenOne
 }
 
-type visto struct {
-	dato  Datum[string]
-	vidas map[string]string
+type seenOne struct {
+	datum Datum[string]
+	lives map[string]string
 }
 
-func (l *limpia) empieza(d *Doc, k string) {
+func (l *cleans) begins(d *Doc, k string) {
 	l.n++
 	e := d.Peers[k]
 	e.Card.V.System, e.Card.M = fmt.Sprint(l.n), Mark{l.n, k}
 }
 
-func (l *limpia) confirma(d *Doc, yo string) {
-	v := visto{d.Settings["dias"], map[string]string{}}
+func (l *cleans) confirms(d *Doc, yo string) {
+	v := seenOne{d.Settings["dias"], map[string]string{}}
 	for _, x := range d.Members(yo) {
-		v.vidas[x.Key] = x.Card.V.System
+		v.lives[x.Key] = x.Card.V.System
 	}
-	l.vistos = append(l.vistos, v)
-	d.Confirm(yo, map[string]string{"dias": v.dato.V})
+	l.seenList = append(l.seenList, v)
+	d.Confirm(yo, map[string]string{"dias": v.datum.V})
 }
 
-func (l *limpia) mal(d *Doc, k string) bool {
-	return d.Confirmed(k, "dias") != "" && !slices.ContainsFunc(l.vistos, func(v visto) bool {
-		return v.dato == d.Settings["dias"] && v.vidas[k] == d.Peers[k].Card.V.System
+func (l *cleans) bad(d *Doc, k string) bool {
+	return d.Confirmed(k, "dias") != "" && !slices.ContainsFunc(l.seenList, func(v seenOne) bool {
+		return v.datum == d.Settings["dias"] && v.lives[k] == d.Peers[k].Card.V.System
 	})
 }
 
 // pierde: a k se le estropea grupo.json y empieza otra vez, con otros días.
-func (m *mundo) pierde(k, dias string) {
+func (m *world) loses(k, days string) {
 	d := only(k)
-	m.limpia.empieza(d, k)
-	d.Peers[k].Born = m.limpia.n
-	d.Settings["dias"] = Datum[string]{V: dias}
-	m.e[k] = &eq{d: d, before: map[string]Before{}, desp: map[string]bool{}, apagado: m.e[k].apagado}
+	m.cleans.begins(d, k)
+	d.Peers[k].Born = m.cleans.n
+	d.Settings["dias"] = Datum[string]{V: days}
+	m.e[k] = &eq{d: d, before: map[string]Before{}, farewell: map[string]bool{}, off: m.e[k].off}
 }
 
 // Historias al azar en las que se bajan días, se confirma, y hay quien sale, vuelve o pierde
@@ -208,13 +208,13 @@ func TestAzarLimpieza(t *testing.T) {
 	if s := os.Getenv("TRUN_AZAR"); s != "" {
 		n, _ = strconv.ParseInt(s, 10, 64)
 	}
-	valen := 0
+	valids := 0
 	for s := range n {
 		r := rand.New(rand.NewSource(s))
-		m, ks, dias := &mundo{e: map[string]*eq{}}, []string{"a", "b", "c", "d"}, []string{"3", "7", "90"}
+		m, ks, days := &world{e: map[string]*eq{}}, []string{"a", "b", "c", "d"}, []string{"3", "7", "90"}
 		for _, k := range ks {
 			m.e[k] = &eq{}
-			m.pierde(k, "7")
+			m.loses(k, "7")
 		}
 		for range 30 {
 			a, b := ks[r.Intn(4)], ks[r.Intn(4)]
@@ -222,32 +222,32 @@ func TestAzarLimpieza(t *testing.T) {
 			what := ""
 			switch r.Intn(12) {
 			case 0, 1, 2:
-				if a == b || ea.apagado || eb.apagado || ea.d.Member(a, b) != nil {
+				if a == b || ea.off || eb.off || ea.d.Member(a, b) != nil {
 					continue
 				}
 				m.n++
 				what = "vincula " + a + "→" + b
 				id := fmt.Sprintf("u%d", m.n)
-				u, _ := Join(ea.d, eb.d, a, b, id, int64(m.n), Leads([]Candidate{{a, ea.d}, {b, eb.d}}, fab))
+				u, _ := Join(ea.d, eb.d, a, b, id, int64(m.n), Leads([]Candidate{{a, ea.d}, {b, eb.d}}, factory))
 				if es := u.Unions[id+"/0"].Joining; len(es) == 1 { // entra ahora, aunque estuviera antes
-					m.limpia.empieza(u, es[0])
+					m.cleans.begins(u, es[0])
 				}
-				m.adopta(a, u)
-				m.adopta(b, u)
+				m.adopts(a, u)
+				m.adopts(b, u)
 			case 3:
-				ea.apagado = !ea.apagado
-				what = fmt.Sprintf("%s apagado=%v", a, ea.apagado)
+				ea.off = !ea.off
+				what = fmt.Sprintf("%s apagado=%v", a, ea.off)
 			case 4:
-				v := dias[r.Intn(3)]
+				v := days[r.Intn(3)]
 				what = a + " pone " + v
 				ea.d.Adjust(a, "dias", v)
 			case 5, 6:
 				what = a + " confirma " + ea.d.Settings["dias"].V
-				m.limpia.confirma(ea.d, a)
+				m.cleans.confirms(ea.d, a)
 			case 7:
-				v := dias[r.Intn(3)]
+				v := days[r.Intn(3)]
 				what = a + " pierde su grupo y guarda " + v
-				m.pierde(a, v)
+				m.loses(a, v)
 			case 8:
 				if a == b || ea.d.Member(a, b) == nil {
 					continue
@@ -259,72 +259,72 @@ func TestAzarLimpieza(t *testing.T) {
 					if m.n > 0 && !u.Undone && slices.Contains(u.Side, a) && u.When == int64(m.n) {
 						what = a + " deshace " + id
 						ea.d.Undo(id)
-						m.recuperar(a)
+						m.recover(a)
 						break
 					}
 				}
 			default:
 				if a != b {
 					what = a + " habla con " + b
-					m.llama(a, b)
+					m.calls(a, b)
 				}
 			}
 			m.log = append(m.log, what)
 			for _, k := range ks {
-				if d := m.e[k].d; m.limpia.mal(d, k) {
+				if d := m.e[k].d; m.cleans.bad(d, k) {
 					t.Fatalf("semilla %d: %s borraría con %s días sin que se confirmara para él\n%s", s, k, d.Settings["dias"].V, strings.Join(m.log, "\n"))
 				} else if d.Confirmed(k, "dias") != "" {
-					valen++
+					valids++
 				}
 			}
 		}
 	}
-	if valen == 0 {
+	if valids == 0 {
 		t.Error("nunca valió ninguna confirmación: no se ha probado nada")
 	}
 }
 
-func correr(seed int64, distintos bool) (string, []string) {
+func runCmd(seed int64, differentOnes bool) (string, []string) {
 	r := rand.New(rand.NewSource(seed))
-	m := &mundo{e: map[string]*eq{}}
+	m := &world{e: map[string]*eq{}}
 	ks := []string{"a", "b", "c", "d", "e"}
 	for i, k := range ks {
 		d := only(k)
-		if distintos && i%2 == 0 {
+		if differentOnes && i%2 == 0 {
 			d.Settings["admision.cpu"] = Datum[string]{V: "[" + fmt.Sprint(50+i) + ",40]"}
 		}
-		m.e[k] = &eq{d: d, before: map[string]Before{}, desp: map[string]bool{}}
+		m.e[k] = &eq{d: d, before: map[string]Before{}, farewell: map[string]bool{}}
 	}
-	fuera := map[string]bool{} // echados y no vueltos a vincular desde entonces
+	away := map[string]bool{} // echados y no vueltos a vincular desde entonces
 	for range 4 + r.Intn(14) {
 		a, b := ks[r.Intn(5)], ks[r.Intn(5)]
 		ea, eb := m.e[a], m.e[b]
 		switch r.Intn(9) {
 		case 0, 1:
-			if a == b || ea.apagado || eb.apagado || ea.d.Member(a, b) != nil {
+			if a == b || ea.off || eb.off || ea.d.Member(a, b) != nil {
 				continue
 			}
 			m.n++
 			id := fmt.Sprintf("u%d", m.n)
 			m.log = append(m.log, "vincula "+a+"→"+b+" "+id)
-			for _, x := range append(claves(ea.d.Members(a)), claves(eb.d.Members(b))...) {
-				delete(fuera, x)
+			for _, x := range append(keys(ea.d.Members(a)), keys(eb.d.Members(b))...) {
+				delete(away, x)
 			}
-			u, _ := Join(ea.d, eb.d, a, b, id, int64(m.n), Leads([]Candidate{{a, ea.d}, {b, eb.d}}, fab))
-			m.adopta(a, u)
-			m.adopta(b, u)
+			u, _ := Join(ea.d, eb.d, a, b, id, int64(m.n), Leads([]Candidate{{a, ea.d}, {b, eb.d}}, factory))
+			m.adopts(a, u)
+			m.adopts(b, u)
 		case 2:
-			if a == b || ea.d.Member(a, b) == nil || ea.apagado {
+			if a == b || ea.d.Member(a, b) == nil || ea.off {
 				continue
 			}
 			m.log = append(m.log, a+" quita "+b)
 			ea.d.Remove(b, Unlinked, false)
-			fuera[b] = true
+			away[b] = true
 		case 3:
-			ea.apagado = !ea.apagado
-			m.log = append(m.log, fmt.Sprintf("%s apagado=%v", a, ea.apagado))
+			ea.off = !ea.off
+			m.log = append(m.log, fmt.Sprintf("%s apagado=%v", a, ea.off))
 		case 4:
-			if ms := claves(ea.d.Members(a)); len(ms) > 1 {
+			if ms := keys(ea.d.Members(a)); len(ms) > 1 {
 				r.Shuffle(len(ms), func(i, j int) { ms[i], ms[j] = ms[j], ms[i] })
 				m.log = append(m.log, a+" ordena")
 				ea.d.Sort(a, ms)
@@ -334,7 +334,7 @@ func correr(seed int64, distintos bool) (string, []string) {
 				m.log = append(m.log, a+" sale")
 				for _, x := range ea.d.Members(a) {
 					if x.Key != a {
-						ea.desp[x.Key] = true
+						ea.farewell[x.Key] = true
 					}
 				}
 				ea.last = ea.d.Clone()
@@ -350,28 +350,28 @@ func correr(seed int64, distintos bool) (string, []string) {
 			}) {
 				m.log = append(m.log, a+" deshace "+id)
 				ea.d.Undo(id)
-				m.recuperar(a)
+				m.recover(a)
 				break
 			}
 		default:
 			for range 1 + r.Intn(3) {
 				x, y := ks[r.Intn(5)], ks[r.Intn(5)]
 				if x != y {
-					m.llama(x, y)
+					m.calls(x, y)
 				}
 			}
 			m.log = append(m.log, "hablan algunos")
 		}
 	}
 	for _, e := range m.e {
-		e.apagado = false
+		e.off = false
 	}
-	m.log = append(m.log, "-- todos encendidos\n"+m.foto())
+	m.log = append(m.log, "-- todos encendidos\n"+m.snapshot())
 	for range 40 {
 		for _, a := range ks {
 			for _, b := range ks {
 				if a != b {
-					m.llama(a, b)
+					m.calls(a, b)
 				}
 			}
 		}
@@ -384,11 +384,11 @@ func correr(seed int64, distintos bool) (string, []string) {
 			}
 			if m.e[b].d.Member(b, a) == nil {
 				q, ok := m.e[b].d.Why(b, a)
-				tipo := "desconocida"
+				kind := "desconocida"
 				if ok {
-					tipo = fmt.Sprintf("rechazada-%s", q.Reason)
+					kind = fmt.Sprintf("rechazada-%s", q.Reason)
 				}
-				return fmt.Sprintf("asim-%s: %s ve a %s y no al revés %+v alta de %s en sí mismo %d\n%s", tipo, a, b, q, a, m.e[a].d.Peers[a].Joined, m.foto()), m.log
+				return fmt.Sprintf("asim-%s: %s ve a %s y no al revés %+v alta de %s en sí mismo %d\n%s", kind, a, b, q, a, m.e[a].d.Peers[a].Joined, m.snapshot()), m.log
 			}
 			if !m.e[a].d.Same(m.e[b].d) {
 				ja, _ := json.Marshal(m.e[a].d)
@@ -410,10 +410,10 @@ func correr(seed int64, distintos bool) (string, []string) {
 						what = "orden"
 					}
 				}
-				return fmt.Sprintf("noconv-%s: %s y %s\n%s\n%s\n%s", what, a, b, ja[de:min(len(ja), i+200)], jb[de:min(len(jb), i+200)], m.foto()), m.log
+				return fmt.Sprintf("noconv-%s: %s y %s\n%s\n%s\n%s", what, a, b, ja[de:min(len(ja), i+200)], jb[de:min(len(jb), i+200)], m.snapshot()), m.log
 			}
-			if fuera[b] && fuera[a] == false {
-				return fmt.Sprintf("%s, echado, sigue con %s\n%s", b, a, m.foto()), m.log
+			if away[b] && away[a] == false {
+				return fmt.Sprintf("%s, echado, sigue con %s\n%s", b, a, m.snapshot()), m.log
 			}
 		}
 	}
@@ -428,11 +428,11 @@ func TestAzar(t *testing.T) {
 	if s := os.Getenv("TRUN_AZAR"); s != "" {
 		n, _ = strconv.ParseInt(s, 10, 64)
 	}
-	for _, distintos := range []bool{false, true} {
-		t.Run(fmt.Sprint("ajustes distintos ", distintos), func(t *testing.T) {
+	for _, differentOnes := range []bool{false, true} {
+		t.Run(fmt.Sprint("ajustes distintos ", differentOnes), func(t *testing.T) {
 			t.Parallel()
 			for s := range n {
-				f, log := correr(s, distintos)
+				f, log := runCmd(s, differentOnes)
 				if strings.HasPrefix(f, "noconv") || strings.HasPrefix(f, "asim") && !strings.HasPrefix(f, "asim-desconocida") && !strings.HasPrefix(f, "asim-rechazada-deshecha") {
 					t.Fatalf("semilla %d: %s\n%s", s, f, strings.Join(log, "\n"))
 				}

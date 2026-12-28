@@ -1,4 +1,4 @@
-package canal
+package channel
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"trun/internal/red"
 )
 
-func identidad(t *testing.T) *Identity {
+func identity(t *testing.T) *Identity {
 	t.Helper()
 	id, err := Identify(filepath.Join(t.TempDir(), "clave"))
 	if err != nil {
@@ -25,36 +25,38 @@ func identidad(t *testing.T) *Identity {
 	return id
 }
 
-type banco struct {
+type bench struct {
 	s      *Server
 	dir    string
-	llegan chan *Conn
+	arrive chan *Conn
 }
 
 // abrir arranca un servidor. Tailscale es 127.0.0.1 y la wifi, [::1].
-func abrir(t *testing.T, tratos map[string]Treatment, quien error) banco {
+func open(t *testing.T, treatments map[string]Treatment, who error) bench {
 	t.Helper()
 	ts := filepath.Join(t.TempDir(), "tailscale")
 	os.WriteFile(ts, []byte(`#!/bin/sh
 echo '{"BackendState":"Running","Self":{"ID":"yo","UserID":1,"TailscaleIPs":["127.0.0.1"]}}'`), 0o755)
 	t.Setenv("TRUN_TAILSCALE", ts)
-	red.MyAccount(context.Background())
-	b := banco{llegan: make(chan *Conn, 4)}
-	b.s = &Server{ID: identidad(t), Recognizes: func(k string) Treatment { return tratos[k] }, Serve: func(e *Conn) { b.llegan <- e },
-		Who:     func(context.Context, string) (red.PeerNode, error) { return red.PeerNode{ID: "n", Name: "mesa"}, quien },
+	network.MyAccount(context.Background())
+	b := bench{arrive: make(chan *Conn, 4)}
+	b.s = &Server{ID: identity(t), Recognizes: func(k string) Treatment { return treatments[k] }, Serve: func(e *Conn) { b.arrive <- e },
+		Who: func(context.Context, string) (network.PeerNode, error) {
+			return network.PeerNode{ID: "n", Name: "mesa"}, who
+		},
 		Install: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "guion") })}
 	l, err := net.Listen("tcp", ":0") // las dos redes, como con equipos vinculados
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go b.s.aceptar(l)
+	go b.s.accept(l)
 	_, b.dir, _ = net.SplitHostPort(l.Addr().String())
 	return b
 }
 
-func (b banco) ts() string   { return "127.0.0.1:" + b.dir }
-func (b banco) wifi() string { return "[::1]:" + b.dir }
+func (b bench) ts() string   { return "127.0.0.1:" + b.dir }
+func (b bench) wifi() string { return "[::1]:" + b.dir }
 
 func TestIdentidad(t *testing.T) {
 	r := filepath.Join(t.TempDir(), "x", "clave")
@@ -72,18 +74,18 @@ func TestIdentidad(t *testing.T) {
 }
 
 func TestVinculadosHablan(t *testing.T) {
-	yo := identidad(t)
-	b := abrir(t, map[string]Treatment{yo.Key: Member}, nil)
+	yo := identity(t)
+	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
 	e, err := yo.MarkIt(context.Background(), []string{b.ts(), b.wifi()}, b.s.ID.Key)
-	if err != nil || e.Network != red.Wifi {
+	if err != nil || e.Network != network.Wifi {
 		t.Fatalf("%+v %v", e, err)
 	}
 	defer e.Close()
-	o := <-b.llegan
-	if o.Network != red.Wifi { // se probaron las dos a la vez: la que no se usa también llega, y se cierra
-		o = <-b.llegan
+	o := <-b.arrive
+	if o.Network != network.Wifi { // se probaron las dos a la vez: la que no se usa también llega, y se cierra
+		o = <-b.arrive
 	}
-	if o.Key != yo.Key || o.Treatment != Member || o.Network != red.Wifi {
+	if o.Key != yo.Key || o.Treatment != Member || o.Network != network.Wifi {
 		t.Errorf("%+v", o)
 	}
 	e.Send(map[string]string{"t": strings.Repeat("x", 200_000)})
@@ -95,13 +97,13 @@ func TestVinculadosHablan(t *testing.T) {
 
 // CA-4: un impostor con otra clave no recibe nada.
 func TestImpostor(t *testing.T) {
-	yo, otro := identidad(t), identidad(t)
-	b := abrir(t, map[string]Treatment{yo.Key: Member}, nil)
-	if _, err := yo.MarkIt(context.Background(), []string{b.wifi()}, otro.Key); err == nil || !strings.Contains(err.Error(), "otra clave") {
+	yo, other := identity(t), identity(t)
+	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
+	if _, err := yo.MarkIt(context.Background(), []string{b.wifi()}, other.Key); err == nil || !strings.Contains(err.Error(), "otra clave") {
 		t.Errorf("%v", err)
 	}
 	select {
-	case e := <-b.llegan:
+	case e := <-b.arrive:
 		if n, err := e.Read(make([]byte, 8)); n > 0 || err == nil {
 			t.Error("el impostor recibió algo")
 		}
@@ -111,8 +113,8 @@ func TestImpostor(t *testing.T) {
 
 // CA-4 y CA-5: un desconocido no entra, no llega al programa y no aprende nada.
 func TestDesconocido(t *testing.T) {
-	yo := identidad(t)
-	b := abrir(t, nil, nil)
+	yo := identity(t)
+	b := open(t, nil, nil)
 	e, err := yo.MarkIt(context.Background(), []string{b.wifi()}, b.s.ID.Key)
 	if err == nil {
 		if err = e.Receive(&struct{}{}, time.Second); err == nil {
@@ -120,7 +122,7 @@ func TestDesconocido(t *testing.T) {
 		}
 	}
 	// Ni preguntando como primer contacto por la wifi, ni sin decir a qué viene.
-	for _, protos := range [][]string{{protoNuevo}, nil, {"h2"}} {
+	for _, protos := range [][]string{{newProto}, nil, {"h2"}} {
 		c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: protos})
 		if err == nil {
 			t.Errorf("%v: le enseñó su certificado", protos)
@@ -128,51 +130,51 @@ func TestDesconocido(t *testing.T) {
 		}
 	}
 	// El certificado no lleva nada escrito.
-	c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{protocolo}, Certificates: []tls.Certificate{yo.cert}})
+	c, err := tls.Dial("tcp", b.wifi(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{protocol}, Certificates: []tls.Certificate{yo.cert}})
 	if err == nil {
 		if x := c.ConnectionState().PeerCertificates[0]; x.Subject.String() != "" || len(x.DNSNames) > 0 {
 			t.Errorf("certificado con nombre: %v", x.Subject)
 		}
 		c.Close()
 	}
-	if len(b.llegan) > 0 {
+	if len(b.arrive) > 0 {
 		t.Error("llegó al programa")
 	}
 }
 
 // Primer contacto: por Tailscale y de la misma cuenta sí; de otra, no.
 func TestPrimerContacto(t *testing.T) {
-	yo := identidad(t)
-	b := abrir(t, nil, nil)
+	yo := identity(t)
+	b := open(t, nil, nil)
 	e, err := yo.DialNew(context.Background(), b.ts())
 	if err != nil || e.Key != b.s.ID.Key {
 		t.Fatalf("%v", err)
 	}
-	if o := <-b.llegan; !o.New || o.Key != yo.Key || o.PeerNode.Name != "mesa" {
+	if o := <-b.arrive; !o.New || o.Key != yo.Key || o.PeerNode.Name != "mesa" {
 		t.Errorf("%+v", o)
 	}
 	if _, err := yo.DialNew(context.Background(), b.wifi()); err == nil {
 		t.Error("por la wifi")
 	}
-	b = abrir(t, nil, errors.New("es de otra cuenta"))
+	b = open(t, nil, errors.New("es de otra cuenta"))
 	if _, err := yo.DialNew(context.Background(), b.ts()); err == nil {
 		t.Error("de otra cuenta")
 	}
-	if len(b.llegan) > 0 {
+	if len(b.arrive) > 0 {
 		t.Error("llegó al programa")
 	}
 }
 
 // CA-14: el que se dio de baja puede saludar, solo para enterarse.
 func TestDeBaja(t *testing.T) {
-	yo := identidad(t)
-	tratos := map[string]Treatment{yo.Key: Member}
-	b := abrir(t, tratos, nil)
-	tratos[yo.Key] = OfRemoval
+	yo := identity(t)
+	treatments := map[string]Treatment{yo.Key: Member}
+	b := open(t, treatments, nil)
+	treatments[yo.Key] = OfRemoval
 	if _, err := yo.MarkIt(context.Background(), []string{b.wifi()}, b.s.ID.Key); err != nil {
 		t.Fatal(err)
 	}
-	if o := <-b.llegan; o.Treatment != OfRemoval {
+	if o := <-b.arrive; o.Treatment != OfRemoval {
 		t.Errorf("%+v", o)
 	}
 	if !b.s.ID.config().SessionTicketsDisabled {
@@ -182,8 +184,8 @@ func TestDeBaja(t *testing.T) {
 
 // CA-16: el instalador solo por Tailscale y a la misma cuenta.
 func TestInstalador(t *testing.T) {
-	b := abrir(t, nil, nil)
-	leer := func(d string) string {
+	b := open(t, nil, nil)
+	read := func(d string) string {
 		c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 		r, err := c.Get("http://" + d + "/instalar")
 		if err != nil {
@@ -193,34 +195,34 @@ func TestInstalador(t *testing.T) {
 		s, _ := io.ReadAll(r.Body)
 		return string(s)
 	}
-	if s := leer(b.ts()); s != "guion" {
+	if s := read(b.ts()); s != "guion" {
 		t.Errorf("por Tailscale: %q", s)
 	}
-	if s := leer(b.wifi()); s != "" {
+	if s := read(b.wifi()); s != "" {
 		t.Errorf("por la wifi: %q", s)
 	}
-	b = abrir(t, nil, errors.New("otra cuenta"))
-	if s := leer(b.ts()); s != "" {
+	b = open(t, nil, errors.New("otra cuenta"))
+	if s := read(b.ts()); s != "" {
 		t.Errorf("otra cuenta: %q", s)
 	}
 }
 
 func TestVivo(t *testing.T) {
-	yo := identidad(t)
-	b := abrir(t, map[string]Treatment{yo.Key: Member}, nil)
+	yo := identity(t)
+	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
 	e, err := yo.MarkIt(context.Background(), []string{b.wifi()}, b.s.ID.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, z := e.Live(), (<-b.llegan).Live()
-	largo := strings.Repeat("0123456789", 50_000)
+	a, z := e.Live(), (<-b.arrive).Live()
+	long := strings.Repeat("0123456789", 50_000)
 	go func() {
-		a.tramo(tramoLatido, nil)
-		io.WriteString(a, largo)
+		a.stretch(frameHeartbeat, nil)
+		io.WriteString(a, long)
 		a.EndWrite()
 	}()
 	s, err := io.ReadAll(z)
-	if err != nil || string(s) != largo {
+	if err != nil || string(s) != long {
 		t.Errorf("%d bytes, %v", len(s), err)
 	}
 	io.WriteString(z, "vuelta")
@@ -233,7 +235,7 @@ func TestVivo(t *testing.T) {
 
 // CA-18 y CA-24: solo donde se le dice, y avisa si el puerto está ocupado.
 func TestEscuchar(t *testing.T) {
-	b := abrir(t, nil, nil)
+	b := open(t, nil, nil)
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	d := l.Addr().String()
 	if err := b.s.Listen([]string{d}); err == nil {

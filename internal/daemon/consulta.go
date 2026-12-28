@@ -34,7 +34,7 @@ type Query struct {
 	Who      string `json:"quien,omitempty"` // el equipo desde el que se pide
 }
 
-type contesta struct {
+type answers struct {
 	Error  string          `json:"error,omitempty"`
 	Code   string          `json:"codigo,omitempty"`
 	Body   json.RawMessage `json:"cuerpo,omitempty"`
@@ -52,16 +52,16 @@ const (
 	Deleted     = "borrada"
 )
 
-const plazoConsulta = 10 * time.Second
+const queryDeadline = 10 * time.Second
 
 // preguntar hace una consulta al equipo de esa clave, que puede ser este. Si la respuesta
 // son bytes, vienen en el segundo valor y hay que cerrarlos.
-func (d *Daemon) preguntar(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
-	if key == d.local.Key || d.red == nil {
+func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
+	if key == d.local.Key || d.network == nil {
 		d.mu.Lock()
 		c.Who = d.local.Name
 		d.mu.Unlock()
-		v, f, err := d.contestar(ctx, c)
+		v, f, err := d.answer(ctx, c)
 		if err != nil || f != nil {
 			return nil, f, err
 		}
@@ -69,25 +69,25 @@ func (d *Daemon) preguntar(ctx context.Context, key string, c Query) (json.RawMe
 		return b, nil, err
 	}
 	d.mu.Lock()
-	nombre := d.nombre(key)
+	name := d.name(key)
 	d.mu.Unlock()
-	if d.red.Doc().Member(d.red.Yo(), key) == nil {
+	if d.network.Doc().Member(d.network.Yo(), key) == nil {
 		return nil, nil, &Failure{NotThere, "ese equipo ya no está vinculado"}
 	}
-	if !d.red.Situation(key).Connected {
-		return nil, nil, &Failure{SinConexion, "no hay conexión con " + nombre}
+	if !d.network.Situation(key).Connected {
+		return nil, nil, &Failure{SinConexion, "no hay conexión con " + name}
 	}
 	b, _ := json.Marshal(c)
-	ax, end := context.WithTimeout(ctx, plazoConsulta)
+	ax, end := context.WithTimeout(ctx, queryDeadline)
 	defer end()
-	e, err := d.red.Open(ax, key, vincular.Header{Kind: "consulta", Body: b})
+	e, err := d.network.Open(ax, key, link.Header{Kind: "consulta", Body: b})
 	if err != nil {
-		return nil, nil, &Failure{SinConexion, nombre + " no contesta"}
+		return nil, nil, &Failure{SinConexion, name + " no contesta"}
 	}
-	var r contesta
-	if err := e.Receive(&r, plazoConsulta); err != nil {
+	var r answers
+	if err := e.Receive(&r, queryDeadline); err != nil {
 		e.Close()
-		return nil, nil, &Failure{SinConexion, nombre + " no contesta"}
+		return nil, nil, &Failure{SinConexion, name + " no contesta"}
 	}
 	if r.Error != "" {
 		e.Close()
@@ -103,19 +103,19 @@ func (d *Daemon) preguntar(ctx context.Context, key string, c Query) (json.RawMe
 }
 
 // recibirConsulta contesta a otro equipo del grupo.
-func (d *Daemon) recibirConsulta(e *canal.Conn, cab vincular.Header) {
+func (d *Daemon) receiveQuery(e *channel.Conn, head link.Header) {
 	defer e.Close()
 	var c Query
-	if json.Unmarshal(cab.Body, &c) != nil {
+	if json.Unmarshal(head.Body, &c) != nil {
 		return
 	}
 	d.mu.Lock()
-	c.Who = d.nombre(e.Key)
+	c.Who = d.name(e.Key)
 	d.mu.Unlock()
 	ctx, end := context.WithCancel(context.Background())
 	defer end()
-	v, f, err := d.contestar(ctx, c)
-	var r contesta
+	v, f, err := d.answer(ctx, c)
+	var r answers
 	var x *Failure
 	switch {
 	case errors.As(err, &x):
@@ -147,71 +147,71 @@ func (d *Daemon) recibirConsulta(e *canal.Conn, cab vincular.Header) {
 }
 
 // contestar responde a una consulta en este equipo.
-func (d *Daemon) contestar(ctx context.Context, c Query) (any, io.ReadCloser, error) {
+func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error) {
 	switch c.What {
 	case "detalle":
-		x, err := d.detalle(c.ID)
+		x, err := d.detail(c.ID)
 		return x, nil, err
 	case "salida":
-		ruta, err := d.salidaDe(c.ID)
+		path, err := d.outputOf(c.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		s, err := leerSalida(ruta, c.N)
+		s, err := readOutput(path, c.N)
 		return s, nil, err
 	case "buscar":
-		ruta, err := d.salidaDe(c.ID)
+		path, err := d.outputOf(c.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		h, err := buscarSalida(ctx, ruta, c.TextLine)
+		h, err := findOutput(ctx, path, c.TextLine)
 		return h, nil, err
 	case "bajar":
-		ruta, err := d.salidaDe(c.ID)
+		path, err := d.outputOf(c.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		f, err := os.Open(ruta)
+		f, err := os.Open(path)
 		return nil, f, err
 	case "seguir":
-		f, err := seguir(ctx, rutaSalida(c.ID), c.Since, func() bool { return d.sigueVivo(c.ID) })
+		f, err := follow(ctx, outputPath(c.ID), c.Since, func() bool { return d.stillAlive(c.ID) })
 		return nil, f, err
 	case "relanzar":
-		id, err := d.relanzar(ctx, c.ID)
+		id, err := d.relaunchJob(ctx, c.ID)
 		return id, nil, err
 	case "cancelar":
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		return nil, nil, d.cancelar(c.ID, c.Who)
+		return nil, nil, d.cancelJob(c.ID, c.Who)
 	case "subir":
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if !d.plan.Bump(c.ID) {
 			return nil, nil, fmt.Errorf("#%d no está en la cola", c.ID)
 		}
-		d.evaluar()
-		d.contar()
+		d.evaluate()
+		d.tellOthers()
 		return nil, nil, nil
 	case "nucleos":
-		return nil, nil, d.ponerNucleos(c.N)
+		return nil, nil, d.setCores(c.N)
 	case "sobran":
 		d.mu.Lock()
-		usa := d.dias
+		uses := d.days
 		d.mu.Unlock()
-		s, k := sobran(usa, c.Days)
+		s, k := surplusOnes(uses, c.Days)
 		return [2]int{s, k}, nil, nil
 	case "aviso": // el de Claude Code (R-16)
 		if PutNotice == nil {
 			return nil, nil, errors.New("no se puede poner el aviso")
 		}
 		d.mu.Lock()
-		env := d.entorno
+		env := d.environ
 		d.mu.Unlock()
 		if env == nil {
 			env = os.Environ()
 		}
 		err := PutNotice(env, c.Si)
-		d.mirarInstalacion()
+		d.lookInstallation()
 		return nil, nil, err
 	}
 	return nil, nil, fmt.Errorf("petición desconocida: %s", c.What)
@@ -221,45 +221,45 @@ func (d *Daemon) contestar(ctx context.Context, c Query) (any, io.ReadCloser, er
 var (
 	// Instalacion dice cómo arranca trun, qué falta para que siga sin sesión y dónde está
 	// el aviso de Claude Code.
-	Installation func(env []string) (arranque, sinSesion string, c Claude)
+	Installation func(env []string) (startup, noSession string, c Claude)
 	PutNotice    func(env []string, si bool) error
 )
 
-func (d *Daemon) mirarInstalacion() {
+func (d *Daemon) lookInstallation() {
 	if Installation == nil {
 		return
 	}
 	d.mu.Lock()
-	env := d.entorno
+	env := d.environ
 	d.mu.Unlock()
 	if env == nil {
 		return
 	}
 	a, s, c := Installation(env)
 	d.mu.Lock()
-	cambia := d.arranca != a || d.sinSesion != s || d.claude != c
-	d.arranca, d.sinSesion, d.claude = a, s, c
+	changes := d.starts != a || d.noSession != s || d.claude != c
+	d.starts, d.noSession, d.claude = a, s, c
 	d.mu.Unlock()
-	if cambia {
-		d.contar()
+	if changes {
+		d.tellOthers()
 	}
 }
 
 // ponerNucleos cambia los que este equipo deja para trun.
-func (d *Daemon) ponerNucleos(n int) error {
+func (d *Daemon) setCores(n int) error {
 	if n < 1 || n > config.Logical() {
 		return fmt.Errorf("pueden ser de 1 a %d núcleos", config.Logical())
 	}
 	if err := config.Set("admision.presupuesto", itoa(n)); err != nil {
 		return err
 	}
-	d.recargar()
+	d.reload()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.errorConfig != "" {
-		return errors.New(d.errorConfig)
+	if d.configError != "" {
+		return errors.New(d.configError)
 	}
-	d.contar()
+	d.tellOthers()
 	return nil
 }
 
@@ -267,7 +267,7 @@ func itoa(n int) string { return fmt.Sprint(n) }
 
 // Detalle es todo lo que se enseña de un trabajo.
 type Detail struct {
-	historial.Job
+	history.Job
 	Position   int    `json:"posicion,omitempty"`
 	Reason     string `json:"motivo,omitempty"`
 	NoOutput   string `json:"sin_salida,omitempty"`   // borrada, o nunca hubo
@@ -277,7 +277,7 @@ type Detail struct {
 }
 
 // maximo busca `--timeout` entre las opciones, que van antes del comando.
-func maximo(r *historial.Relaunch) string {
+func maximum(r *history.Relaunch) string {
 	if r != nil {
 		for i, a := range r.Args {
 			if a == "--timeout" && i+1 < len(r.Args) {
@@ -291,7 +291,7 @@ func maximo(r *historial.Relaunch) string {
 	return ""
 }
 
-func (d *Daemon) detalle(id int) (*Detail, error) {
+func (d *Daemon) detail(id int) (*Detail, error) {
 	x := &Detail{}
 	d.mu.Lock()
 	if t := d.jobs[id]; t != nil {
@@ -317,34 +317,34 @@ func (d *Daemon) detalle(id int) (*Detail, error) {
 		x.Job = *t
 		x.Live = t.End.IsZero() // trund acaba de arrancar y aún no se sabe si sigue
 	}
-	if _, err := os.Stat(rutaSalida(id)); err != nil {
+	if _, err := os.Stat(outputPath(id)); err != nil {
 		x.NoOutput = Deleted
 		if x.StartedAt.IsZero() || x.ExitCode != nil && *x.ExitCode == 127 && x.CmdFinal == "" {
 			x.NoOutput = "nunca hubo"
 		}
 	}
 	if !x.Live {
-		x.NoRelaunch = sinRelanzar(x.Relaunch)
+		x.NoRelaunch = noRelaunch(x.Relaunch)
 	}
-	x.De, x.Maximum = d.local.Key, maximo(x.Relaunch)
+	x.De, x.Maximum = d.local.Key, maximum(x.Relaunch)
 	return x, nil
 }
 
 // sigueVivo dice si un trabajo de aquí no ha acabado. Al arrancar trund, los que había en
 // marcha tardan un segundo en volver: mientras, no tienen final en el historial.
-func (d *Daemon) sigueVivo(id int) bool {
+func (d *Daemon) stillAlive(id int) bool {
 	d.mu.Lock()
-	esta := d.jobs[id] != nil
+	this := d.jobs[id] != nil
 	d.mu.Unlock()
-	if esta || d.hist == nil {
-		return esta
+	if this || d.hist == nil {
+		return this
 	}
 	t, err := d.hist.Uno(id)
 	return err == nil && t != nil && t.End.IsZero()
 }
 
 // sinRelanzar dice por qué un trabajo no se puede lanzar otra vez; vacío si se puede (R-9).
-func sinRelanzar(r *historial.Relaunch) string {
+func noRelaunch(r *history.Relaunch) string {
 	switch {
 	case r == nil:
 		return "Se lanzó con una versión anterior de trun, que no guardaba cómo repetirlo."
@@ -367,8 +367,8 @@ func sinRelanzar(r *historial.Relaunch) string {
 	return ""
 }
 
-func (d *Daemon) salidaDe(id int) (string, error) {
-	r := rutaSalida(id)
+func (d *Daemon) outputOf(id int) (string, error) {
+	r := outputPath(id)
 	if _, err := os.Stat(r); err != nil {
 		return "", &Failure{Deleted, "la salida ya no está"}
 	}
@@ -377,8 +377,8 @@ func (d *Daemon) salidaDe(id int) (string, error) {
 
 // relanzar lanza un trabajo otra vez, en su carpeta y con el entorno del terminal de la
 // persona (R-9). Devuelve el número del nuevo.
-func (d *Daemon) relanzar(ctx context.Context, id int) (int, error) {
-	x, err := d.detalle(id)
+func (d *Daemon) relaunchJob(ctx context.Context, id int) (int, error) {
+	x, err := d.detail(id)
 	if err != nil {
 		return 0, err
 	}
@@ -392,14 +392,14 @@ func (d *Daemon) relanzar(ctx context.Context, id int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	ficha, ch := azar(), make(chan int, 1)
+	card, ch := random(), make(chan int, 1)
 	d.mu.Lock()
-	env := d.entorno
-	d.fichas[ficha] = ch
+	env := d.environ
+	d.cards[card] = ch
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
-		delete(d.fichas, ficha)
+		delete(d.cards, card)
 		d.mu.Unlock()
 	}()
 	if env == nil {
@@ -407,29 +407,29 @@ func (d *Daemon) relanzar(ctx context.Context, id int) (int, error) {
 	}
 	c := exec.Command(exe, x.Relaunch.Args...)
 	c.Dir = x.Relaunch.Cwd
-	c.Env = append(env[:len(env):len(env)], "TRUN_HOME="+config.Dir(), "TRUN_FICHA="+ficha, "TRUN_ORIGEN=panel", "PWD="+x.Relaunch.Cwd)
+	c.Env = append(env[:len(env):len(env)], "TRUN_HOME="+config.Dir(), "TRUN_FICHA="+card, "TRUN_ORIGEN=panel", "PWD="+x.Relaunch.Cwd)
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // sigue si trund se reinicia
-	var dice strings.Builder
-	c.Stderr = &primeras{w: &dice}
+	var says strings.Builder
+	c.Stderr = &firstOnes{w: &says}
 	if err := c.Start(); err != nil {
 		return 0, err
 	}
-	acaba := make(chan error, 1)
-	go func() { acaba <- c.Wait() }()
+	ends := make(chan error, 1)
+	go func() { ends <- c.Wait() }()
 	select {
 	case n := <-ch:
 		d.reg.Printf("#%d se relanza como #%d", id, n)
 		return n, nil
-	case <-acaba:
+	case <-ends:
 		select {
 		case n := <-ch:
 			return n, nil
 		default:
 		}
-		return 0, fmt.Errorf("no se pudo relanzar: %s", strings.TrimSpace(dice.String()))
+		return 0, fmt.Errorf("no se pudo relanzar: %s", strings.TrimSpace(says.String()))
 	case <-ctx.Done():
 		return 0, ctx.Err()
-	case <-time.After(plazoConsulta - time.Second):
+	case <-time.After(queryDeadline - time.Second):
 		return 0, errors.New("se ha lanzado, pero aún no ha llegado a la cola")
 	}
 }
