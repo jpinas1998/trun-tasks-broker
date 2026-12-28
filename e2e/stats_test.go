@@ -247,7 +247,7 @@ func TestStatsCauses(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	full()
 	x.Wait()
-	near(t, "with room", share(a.summary().Now.WithRoom, "can only run here: uses localhost:3000").S, 3, 1)
+	near(t, "with room", share(a.summary().Now.WithRoom, "can only run where it was launched: uses localhost:3000").S, 3, 1)
 
 	// Both of them full: nothing is wasted.
 	full, there := a.holds("q", "--local", "--cores", "3"), c.eq["b"].holds("r", "--local", "--cores", "3")
@@ -258,7 +258,7 @@ func TestStatsCauses(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	full()
 	x.Wait()
-	near(t, "with nothing free", share(a.summary().Now.WithRoom, "can only run here: nothing free").S, 0, 0.5)
+	near(t, "with nothing free", share(a.summary().Now.WithRoom, "can only run where it was launched: nothing free").S, 0, 0.5)
 
 	// It waits for one that uses the same, with free cores here.
 	same = a.holds("p", "--local", "--cores", "1")
@@ -284,6 +284,7 @@ func TestStatsRepeated(t *testing.T) {
 	full := a.holds("q", "--local", "--cores", "3")
 	r := make(chan output, 1)
 	go func() { r <- a.agent("one", "pytest") }()
+	a.until("it runs on b", 10*time.Second, func() bool { return len(a.state().Running) == 2 }) // it is also queued before that
 	a.queued(1)
 	time.Sleep(3 * time.Second)
 	full()
