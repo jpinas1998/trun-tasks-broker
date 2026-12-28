@@ -122,7 +122,7 @@ What is shown:
   times queued afterwards. A job counts in the period in which it ended or left; one still in the queue, in the
   current one, with what it has waited so far. The ones from before this version have no causes and do not go into
   them or into the targets: the summary says since when it is measured.
-- **R-10** `trun stats --json` still gives today's list: the same keys, and new keys in each row. `cpu_hours` is still
+- **R-10** `trun stats --json` still gives today's list: the same keys, in English (D-15), and new ones in each row. `cpu_hours` is still
   what was reserved, and the help says so; what was used is `cpu_used_h`. Only `mean_wait_s` changes, which in the new
   jobs is that of R-4. The summary comes out with `trun stats --summary --json`.
 - **R-11** The History of the panel shows that summary in a block, "How the split is going", with the targets.
@@ -188,7 +188,7 @@ Not getting worse:
   one core, cancelled after 20 s, between 15 and 22 s of CPU. Given one of 1 s, its memory comes out as "not
   measured".
 - **CA-9** Given a history from the earlier version, then `trun stats` shows it, the CPU used comes out as "not
-  measured" and `--json` gives the same keys with the same values. And on going back to the earlier version with jobs
+  measured" and `--json` gives the same figures, with the names of D-15. And on going back to the earlier version with jobs
   that did not start, its figures are the usual ones.
 - **CA-10** Given a machine that receives jobs from the others with the earlier version and is then updated, then it
   ends up with the same measures and the same targets as the others.
@@ -244,7 +244,7 @@ Not getting worse:
 | CA | Test |
 |---|---|
 | CA-1 | `internal/history/measures_test.go::TestMeasuresOfOthers` and `e2e/stats_test.go::TestStatsLeft` |
-| CA-2 | `e2e/stats_test.go::TestStatsRestart`; and manual, 50 times each, with `TRUN_RESTARTS=100` |
+| CA-2 | `internal/daemon/measures_test.go`, `e2e/stats_test.go::TestStatsRestart`; and manual, 50 times each, with `TRUN_RESTARTS=100` |
 | CA-3 | `e2e/stats_test.go::TestStatsQueueRestart` and `internal/history/measures_test.go::TestOrphans` |
 | CA-4 | `internal/plan/plan_test.go` and `e2e/stats_test.go::TestStatsCauses` |
 | CA-5 | `e2e/stats_test.go::TestStatsRepeated` |
@@ -253,8 +253,8 @@ Not getting worse:
 | CA-8 | `e2e/stats_test.go::TestStatsUse`, `internal/proc/use_test.go`; and manual: on the Ubuntu, with `scripts/test-on.sh` |
 | CA-9 | `e2e/stats_test.go::TestStatsEarlier`, with the program of the earlier version; and manual: go back to it |
 | CA-10 | `internal/history/measures_test.go::TestMeasuresOfOthers`, with the messages of the earlier version |
-| CA-11 | `internal/history/measures_test.go::TestSummary` and `TestUsage` |
-| CA-12 | `internal/history/measures_test.go::TestGoals`; the panel, `e2e/browser_test.go`, with its block |
+| CA-11 | `internal/history/measures_test.go::TestSummary` and `TestUsage`, `internal/daemon/measures_test.go::TestNoteUsage` and `internal/cli/stats_test.go` |
+| CA-12 | `internal/history/measures_test.go::TestGoals` and `internal/cli/stats_test.go`; the panel, `e2e/browser_test.go`, with its block |
 | CA-13 | `internal/history/measures_test.go::TestGoals` and `internal/plan/plan_test.go` |
 | CA-14 | `internal/simulate/simulate_test.go::TestTheWaitDoesNotGetWorse` and `TestCompare` |
 | CA-15 | `internal/simulate/simulate_test.go::TestAnonymous` |
@@ -334,6 +334,15 @@ None.
 - **D-18** (al programar) Up to how many days are compared with the ones before? → 15: what is measured is kept for 30.
   - Por qué: keeping it longer would make what the machines tell each other grow, and the targets look at 7.
   - Otras opciones: B) keep it for 60 days.
+- **D-19** (al programar) And the CPU of a run whose connection is cut off? → It is not known, and it does not count in "CPU used".
+  - Por qué: the other machine sends it with the end, which does not arrive. Its reserved cores do count, because each machine adds up its own.
+  - Otras opciones: B) send it every few seconds while it runs.
+- **D-20** (al programar) Which settings does the test of 50 jobs use (R-16)? → The default pause, and a fixed machine: 4 cores and a CPU that never holds back.
+  - Por qué: with those of each machine, and with whatever else it was doing, it would fail or pass by chance.
+  - Otras opciones: B) the real ones of whoever runs it.
+- **D-21** (al programar) How do the e2e run in the quality gate? → In groups at once, as in `make test`, with 180 s for each group.
+  - Por qué: they ran in one go with a limit of 120 s, and the test of 50 jobs alone takes more than a minute and a half.
+  - Otras opciones: B) leave that test out of the gate.
 
 ## Solución
 
@@ -353,7 +362,14 @@ None.
 
 ## Resultado
 
-_Pendiente: written on closing._
+Programmed and reviewed, not closed: the block of the panel (R-11) waits for its mock-up to be approved.
+
+- **CA-2**, by hand: 50 stops and 50 `kill -9` right after starting a job. The other machine knew how the 100 ended.
+- **CA-9**, by hand: with jobs that did not start, the version before measuring gave its usual figures, and the new one
+  went on afterwards with no errors.
+- **CA-18**: with 6 jobs for 60 s, 0.20 % of a core before and 0.38 % now.
+- **Coverage**, with the e2e: planner 95 %, hook 98 %, `shell` 89 %, profiles 97 %, `outcome` 96 % and `daemon` 80 %.
+- **Not checked:** CA-17, which needs a pull request, and CA-8 on the Ubuntu, which needs its permission.
 
 ## Registro del ciclo
 
@@ -365,3 +381,5 @@ _Pendiente: written on closing._
 | 2026-12-28 | ronda 2 | 2 serious, 7 important and 1 minor, all accepted: the usage of each machine asked for data that was not stored, the targets could fail with no wait or pass with the queue jammed, and a machine that was not updated lost the measures for ever. 17 rules and 18 criteria stay |
 | 2026-12-28 | ronda 3 | The second one brought serious ones. 1 serious, 5 important and 1 minor, all accepted: the wait for the pause came out almost entirely as `turn` and made the second target fail; the data of other machines could be deleted on rewriting their digest; and the fixed test let what was gained be lost. The memory per job is not removed, as it proposed: it is the figure that is missing to share jobs out by memory on the Mac. 17 rules and 18 criteria stay. No other reviewer has read what was corrected in this round |
 | 2026-12-28 | aprobación | Joaquín, after seeing the report: "go ahead, improve everything". New branch and nothing pushed to GitHub. The block of the panel (R-11) waits for its mock-up |
+| 2026-12-28 | desarrollo | Causes, use, summary, simulation and tests, in English. The panel block, not started |
+| 2026-12-28 | revisión 1 | Two reviewers without context. 2 serious and 9 important, all real and corrected: a day spent suspended came out as data that had not arrived; the panel still said "CPU" of what is reserved cores; reasons with paths did not add up; and several tests would have passed with the rule broken. Known and left: a project whose jobs all left without starting is only in the summary |

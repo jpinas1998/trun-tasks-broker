@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.5 (proposed) · 28/12/2026 · Joaquín
+Version 1.5 · 28/12/2026 · Joaquín (0006 and 0007, proposed)
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -462,8 +462,8 @@ local_fallback = "forbid"
 | os\_limit | text | For example `nice 10`, `taskpolicy -b`, `CPUQuota=400%`. |
 | state | enum | `queued`, `copying`, `installing`, `running`, `ok`, `failed`, `cancelled`, `timeout`, `cut_off`, `abandoned`. |
 | t\_queued, t\_start, t\_end | timestamp | For the wait, the synchronisation and the duration. |
-| t\_sync\_ms, t\_deps\_ms, cpu\_ms, ram\_mb | integer |  |
-| wait\_causes, wait\_with\_room, local\_reason, repeated\_for | JSON and text | Why it waited and was repeated (0005). |
+| t\_sync\_ms, t\_deps\_ms, cpu\_ms, cpu\_invalid\_ms, ram\_mb | integer |  |
+| wait\_causes, wait\_with\_room, wait\_exhausted, seen, local\_reason, repeated\_for | JSON and text | Why it waited and was repeated (0005). |
 | exit\_code | integer |  |
 | tests\_ok, tests\_failed, tests\_skipped | integer | Null if the runner is not parsed. |
 | failures | JSON | List of `{file, line, message}` with local paths. |
@@ -621,7 +621,7 @@ The approved design is the ["For approval" page](https://claude.ai/artifact/RwNq
 | P-05 | A machine | Cores for trun, network in use, which projects it can do, state, name and unlink. | RF-76, RF-87, RF-93 |
 | P-06 | Link | Choose machines, a single "yes", the progress and what to do if one fails. Install trun on another. | RF-86, RF-90 |
 | P-07 | Machines | The order, "In my order" or "To the most idle one", and "Use". | RF-47, RF-80, RF-96 |
-| P-08 | History | The timeline, the finished jobs, what uses the most CPU and how much each machine has done. | RF-72, RF-74 |
+| P-08 | History | The timeline, the finished jobs, what reserves the most cores and how much each machine has done. | RF-72, RF-74 |
 
 The processes outside trun (RF-69 and RF-70) are added to P-01 and P-04 in H3, with their mock-up approved beforehand.
 
@@ -733,7 +733,7 @@ Any change of scope, requirement or screen is added to this table before it is i
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
-| 28/12/2026 | 1.5 (proposed, not approved) | Jobs wait as long as they run, because of "one per project" and missing environments: lock by resource, ready environments, configurable clean-up and measuring the wait. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 28/12/2026 | 1.5 (only 0005 approved) | Jobs wait as long as they run, because of "one per project" and missing environments: lock by resource, ready environments, configurable clean-up and measuring the wait. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes because of a test that did not even start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
 | 25/12/2026 | 1.4.6 | A test that asks git for the list of files failed on the other machines, because the copy did not carry git. | RF-37 |
