@@ -59,17 +59,6 @@ func (a *around) names() string {
 	return strings.Join(r, "")
 }
 
-// kinds are the runners it overlapped with.
-func (a *around) kinds() string {
-	var r []string
-	for _, m := range a.with {
-		if !slices.Contains(r, m.Kind) {
-			r = append(r, m.Kind)
-		}
-	}
-	return strings.Join(r, ", ")
-}
-
 // mayRepeatAlone says whether this job, as it is, can be run twice where it is (R-11).
 func (e *execution) mayRepeatAlone() bool {
 	return (e.usage.Repeatable || e.class.Repeat) && !e.usage.Types && !e.o.Alone
