@@ -362,7 +362,8 @@ None.
 
 ## Resultado
 
-Programmed and reviewed, not closed: the block of the panel (R-11) waits for its mock-up to be approved.
+Programmed, not closed: the block of the panel (R-11) waits for its mock-up to be approved, and the harness does not
+recognise the tests in Go (told in 0002).
 
 - **CA-2**, by hand: 50 stops and 50 `kill -9` right after starting a job. The other machine knew how the 100 ended.
 - **CA-9**, by hand: with jobs that did not start, the version before measuring gave its usual figures, and the new one
@@ -383,3 +384,4 @@ Programmed and reviewed, not closed: the block of the panel (R-11) waits for its
 | 2026-12-28 | aprobación | Joaquín, after seeing the report: "go ahead, improve everything". New branch and nothing pushed to GitHub. The block of the panel (R-11) waits for its mock-up |
 | 2026-12-28 | desarrollo | Causes, use, summary, simulation and tests, in English. The panel block, not started |
 | 2026-12-28 | revisión 1 | Two reviewers without context. 2 serious and 9 important, all real and corrected: a day spent suspended came out as data that had not arrived; the panel still said "CPU" of what is reserved cores; reasons with paths did not add up; and several tests would have passed with the rule broken. Known and left: a project whose jobs all left without starting is only in the summary |
+| 2026-12-28 | puerta | `harness gate feature`: the 16 checks in green |
