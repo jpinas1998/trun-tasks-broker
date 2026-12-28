@@ -15,3 +15,6 @@ Estados: `borrador` → `aprobada` → `en desarrollo` → `en revisión` → `i
 | [0002](0002-vincular-equipos.md) | Vincular tus equipos con tu cuenta y conectarlos por la wifi antes que por Tailscale | en desarrollo |
 | [0003](0003-trabajos-en-otros-equipos.md) | Ejecutar los trabajos en cualquiera de tus equipos, en el orden que elijas | en desarrollo |
 | [0004](0004-panel.md) | El panel: ver y manejar todos tus equipos desde el navegador | en desarrollo |
+| [0005](0005-medir-el-reparto.md) | Medir el reparto: cuánto se espera, por qué y si va a mejor | en desarrollo |
+| [0006](0006-candado-por-recurso.md) | Que varios trabajos del mismo proyecto corran a la vez si no se estorban | borrador |
+| [0007](0007-entornos-preparados.md) | Entornos preparados en los demás equipos | borrador |

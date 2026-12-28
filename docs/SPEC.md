@@ -1,6 +1,6 @@
 # trun — Especificación funcional y técnica v1
 
-Versión 1.4.8 · 26/12/2026 · Joaquín
+Versión 1.5 (propuesta) · 28/12/2026 · Joaquín
 
 > Este fichero es el original desde la 1.3. La 1.2 está en https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -8,13 +8,11 @@ Versión 1.4.8 · 26/12/2026 · Joaquín
 
 trun es un broker local de trabajos pesados: todo test, build o script que consuma mucha CPU pasa por un único punto que decide cuándo y en cuál de tus equipos se ejecuta, para que la CPU de cada uno se mantenga por debajo del 90 % y los agentes no se pisen entre sí.
 
-Este documento es la referencia única para desarrollar y validar la versión 1. Todo requisito tiene un identificador (RF-xx, RNF-xx, P-xx) y un criterio de aceptación; un cambio de alcance solo es válido si se registra en el control de cambios (sección 10).
+Este documento es la referencia única de la versión 1. Todo requisito tiene un identificador (RF-xx, RNF-xx, P-xx) y un criterio de aceptación; un cambio de alcance solo vale si se registra en 10.6.
 
 ### 1.1 Problema
 
-- Varios agentes de código (Claude Code, Codex) trabajan en paralelo en un equipo y lanzan baterías de tests a la vez.
-- Cada runner usa por defecto todos los núcleos (pytest -n auto, Jest, Vitest, flutter test, next build), así que N agentes × N núcleos saturan la CPU.
-- La RAM dejó de ser el cuello de botella; ahora lo es la CPU, y el equipo se vuelve inutilizable para otras tareas.
+- Varios agentes de código (Claude Code, Codex) lanzan baterías de tests a la vez en un equipo, y cada runner usa por defecto todos los núcleos: la CPU se satura y el equipo no sirve para otra cosa.
 - Hay otros equipos encendidos, con cualquier sistema, cuya capacidad no se aprovecha.
 
 ### 1.2 Objetivos
@@ -31,7 +29,7 @@ Este documento es la referencia única para desarrollar y validar la versión 1.
 De cara a la persona, todos los equipos son iguales. Por dentro:
 
 - macOS 14 o posterior en Apple Silicon, y Ubuntu 22.04 o posterior: en la v1, los dos mandan y reciben trabajos.
-- Windows: en la v1, justo después de los anteriores (hito H2b), cuando haya un equipo donde probarlo. La conexión, el panel y la configuración ya lo contemplan.
+- Windows: en la v1, justo después de los anteriores (hito H2b), cuando haya un equipo donde probarlo.
 
 ### 1.4 Principios innegociables
 
@@ -48,31 +46,32 @@ De cara a la persona, todos los equipos son iguales. Por dentro:
 | Término | Definición |
 | --- | --- |
 | Trabajo | Una ejecución de un comando pesado que pasa por trun (un test, un build, un script). Tiene id, perfil, núcleos pedidos y concedidos, máquina, estado y resultado. |
-| Trabajo compuesto | Un trabajo partido en trozos (shards) que se ejecutan en paralelo, en una o varias máquinas, y devuelven un resultado agregado (v2). |
-| Perfil | Regla que reconoce un tipo de comando y fija sus núcleos por defecto, si puede ir a remoto, sus salidas y su política de vuelta a local. Perfiles base: test, build, script, docker, interactivo. |
+| Trabajo compuesto | Un trabajo partido en trozos (shards) con un resultado común (v2, 4.12). |
+| Perfil | Regla que reconoce un tipo de comando y fija sus núcleos por defecto, si puede ir a remoto, sus salidas y su política de vuelta a local. Los base, en 6.3. |
 | Runner | La herramienta que ejecuta el trabajo: pytest, Vitest, Jest, Playwright, flutter test, dart test, next build, tsc. |
 | Equipo (máquina, nodo) | Un ordenador con trun instalado, con cualquier sistema. |
 | Grupo | Los equipos vinculados entre sí. Comparten el orden, los nombres y los ajustes. |
-| Orden | La lista que ordena la persona: con «En mi orden», cada trabajo va al primero que puede con él; con «Al más libre», al que más núcleos libres tiene. |
+| Orden | La lista de equipos que ordena la persona (RF-47). |
 | Canal | La conexión propia y cifrada entre dos equipos vinculados, por la wifi o por Tailscale. |
-| Coordinador | El `trund` de la máquina donde nace un trabajo. Decide dónde se ejecuta. Cualquier nodo puede serlo. |
-| Worker | Nodo que ejecuta trabajos de otros. Todos tienen `trund`. |
-| trun | El comando (cliente). Pide turno, lanza el trabajo y devuelve salida y exit code. |
-| trund | El servicio (daemon). Uno por máquina: admisión, cola, medición de CPU, API, panel y comunicación con otros nodos. |
+| Coordinador | El `trund` de la máquina donde nace un trabajo. Decide dónde se ejecuta. |
+| Worker | Nodo que ejecuta trabajos de otros. |
+| trun | El comando (cliente). |
+| trund | El servicio (daemon). Uno por máquina (3.1). |
 | Admisión | La decisión de dejar arrancar un trabajo de la cola. |
-| Presupuesto de núcleos | Núcleos que cada máquina reserva para trabajos de trun (por defecto el 75 %). |
-| Histéresis | Regla de dos umbrales: por encima de 85 % de CPU se dejan de admitir trabajos; se vuelve a admitir por debajo de 70 %. |
-| Concesión (lease) | Reserva de núcleos para un trabajo. Dura lo que la conexión de quien lo lanza, también entre máquinas: si se pierde, se libera. |
-| Instantánea | Copia del árbol de trabajo (incluidos cambios sin commitear) como objeto git en un almacén propio de trun, sin escribir en el repo del usuario. |
-| Directorio de trabajo remoto | Copia persistente de un repo en el worker, una por equipo de origen y carpeta: `~/.trun/work/<equipo>-<huella>/<repo>@<worktree>-<huella>`. La del equipo sale de su clave, y la otra, de la ruta. |
-| Vuelta a local (fallback) | Ejecutar un trabajo donde se lanzó, porque ningún otro equipo puede con él o se cortó dos veces. |
-| Hook | Script `PreToolUse` de Claude Code que bloquea comandos pesados lanzados sin trun. |
-| Vigilante | Función de `trund` que detecta procesos pesados que no pasaron por trun, les baja la prioridad y propone una regla. |
+| Presupuesto de núcleos | Núcleos de cada máquina para trabajos de trun (RF-13). |
+| Histéresis | Regla de dos umbrales de CPU para dejar de admitir trabajos y volver a hacerlo (RF-15). |
+| Concesión (lease) | Reserva de núcleos para un trabajo. Dura lo que la conexión de quien lo lanza. |
+| Instantánea | Copia del árbol de trabajo como objeto git en un almacén propio de trun (RF-35). |
+| Directorio de trabajo remoto | Copia persistente de un repo en el worker, una por equipo de origen y carpeta: `~/.trun/work/<equipo>-<huella>/<repo>@<worktree>-<huella>`. |
+| Vuelta a local (fallback) | Ejecutar un trabajo donde se lanzó (RF-52, RF-53). |
+| Receta | Lo que necesita un proyecto para correr en otro equipo: versiones, pasos, variables y comprobación (RF-39). |
+| Hook | `PreToolUse` de Claude Code (RF-58). |
+| Vigilante | Función de `trund` que detecta procesos pesados que no pasaron por trun (RF-69). |
 | Capacidades | Lo que una máquina anuncia que tiene: SO, arquitectura y herramientas (python, node, flutter, docker, ios…). |
 
 ## 3. Arquitectura
 
-Cada máquina ejecuta el mismo paquete: el comando `trun` y el servicio `trund`. El `trund` de la máquina donde nace un trabajo lo coordina, y cualquier otro equipo vinculado puede ejecutarlo.
+Cada máquina ejecuta el mismo paquete: el comando `trun` y el servicio `trund`.
 
 ### 3.1 Componentes y despliegue
 
@@ -89,13 +88,13 @@ flowchart LR
   D1 -. "canal cifrado :7879" .- D2
 ```
 
-La línea discontinua es la única conexión entre equipos: el canal propio de trun (7.4), por el que viajan los latidos, las reservas de núcleos, la instantánea del código y la salida del trabajo. Cualquiera de los dos puede abrirlo.
+La línea discontinua es la única conexión entre equipos: el canal propio de trun (7.4). Cualquiera de los dos puede abrirlo.
 
 | Componente | Responsabilidad | Requisitos |
 | --- | --- | --- |
 | Hook de agentes | Bloquea comandos pesados sin trun y propone el comando corregido. | RF-58 a RF-62 |
-| `trun` (comando) | Clasifica el comando, pide turno, ajusta workers, aplica el límite del SO, lee el proyecto para copiarlo, escribe sus salidas, lanza y devuelve salida, exit code y resumen. | RF-01 a RF-33, RF-63 a RF-68 |
-| `trund` (servicio) | Admisión y cola, medición de CPU, concesiones, selección de máquina, transporte de la copia, vigilante, historial, API y panel. | RF-13 a RF-23, RF-35 a RF-57, RF-69 a RF-76 |
+| `trun` (comando) | Clasifica el comando, pide turno, lee el proyecto para copiarlo, lanza, escribe sus salidas y devuelve salida, exit code y resumen. | RF-01 a RF-33, RF-63 a RF-68 |
+| `trund` (servicio) | Admisión, cola, selección de máquina, transporte de la copia, entornos, vigilante, historial, API y panel. | RF-13 a RF-23, RF-35 a RF-57, RF-69 a RF-76 |
 | Canal entre equipos | Dentro de `trund`: comprueba la clave del otro, recibe trabajos y devuelve la salida. | RF-36, RF-41, 7.4 |
 | Panel web | Interfaz gráfica servida por `trund` en `127.0.0.1:7878`. | Sección 8 |
 | Icono de la barra | Resumen en la barra de menús de macOS (SwiftBar o xbar en la v1). | P-03 |
@@ -113,28 +112,28 @@ flowchart TD
   S --> RES
 ```
 
-La admisión es el corazón del sistema. Si un equipo se corta a mitad de un trabajo, este se relanza una vez en el siguiente y, si vuelve a cortarse, donde se lanzó (RF-53).
+Si un equipo se corta a mitad de un trabajo, vale RF-53.
 
 ### 3.3 Regla de admisión
 
 El coordinador la evalúa cada 0,5 s y cada vez que llega o termina un trabajo, para el primer trabajo de la cola que se pueda mover:
 
 1. Descarta los equipos sin conexión, con «Usar» apagado, con otra versión de trun, sin las capacidades que exige el trabajo o marcados para ese proyecto (RF-93).
-2. Descarta las que ya ejecutan un trabajo del mismo repo (o del mismo worktree, si el proyecto lo configura así). Dos trabajos del mismo repo sí pueden correr a la vez en máquinas distintas.
-3. Descarta las que tienen la CPU frenada (por encima de `cpu_high` y aún sin bajar de `cpu_low`), salvo que no ejecuten nada: entonces admiten uno con 1 núcleo.
+2. Descarta las que ya ejecutan un trabajo del mismo proyecto que usa lo mismo (RF-18), y las que no tienen su entorno (RF-102). En máquinas distintas no se esperan.
+3. Descarta las que tienen la CPU frenada (por encima de `cpu_high` y aún sin bajar de `cpu_low`), salvo que no ejecuten nada: entonces admiten uno con 1 núcleo. Con poca memoria, igual, sin bajar los núcleos (RF-101).
 4. Descarta las que no tienen al menos 1 núcleo libre en su presupuesto. Si la elegida ha admitido algo hace menos de `admit_spacing_s`, se la espera; no se salta a otra.
 5. Elige según RF-47 y pide al elegido `min(pedidos, libres)` núcleos. Cada equipo decide sobre sí mismo: si dice que no, se pasa al siguiente.
 6. Si no queda ninguno, el trabajo sigue en cola con su motivo visible, sin retener a los de detrás que caben en equipos que a él no le sirven.
 
 ## 4. Requisitos funcionales
 
-Hay 98 requisitos: 87 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están retirados. Cada uno es verificable con los criterios de la sección 9. "Debe" significa obligatorio en la versión indicada.
+Hay 102 requisitos: 91 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están retirados. Cada uno es verificable con los criterios de la sección 9. "Debe" significa obligatorio en la versión indicada.
 
 ### 4.1 Cliente y ejecución
 
 | ID | Requisito | Versión |
 | --- | --- | --- |
-| RF-01 | `trun [opciones] [VAR=valor…] <comando>` debe ejecutar el comando en el directorio actual y devolver su salida estándar y de error en directo, sin alterarla. | v1 |
+| RF-01 | `trun [opciones] [VAR=valor…] <comando>` debe ejecutar el comando en el directorio actual y devolver su salida estándar y de error en directo, sin alterarla; la de un test o un build sin terminal, al acabar (0006). | v1 |
 | RF-02 | El exit code de trun debe ser el del comando. Si el comando muere por una señal N, debe devolver 128+N. | v1 |
 | RF-03 | Mientras espera turno, trun debe imprimir en stderr su posición en la cola, los trabajos en ejecución, la CPU y el motivo de la espera, como máximo una vez cada 15 s o al cambiar la posición. | v1 |
 | RF-04 | Al empezar, trun debe imprimir una línea `[trun] ▶` con perfil, máquina, núcleos, límite del SO, tiempo de espera y comando final si difiere del original. | v1 |
@@ -156,7 +155,7 @@ Hay 98 requisitos: 87 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están 
 | RF-15 | La admisión debe usar histéresis sobre la CPU total: no admitir por encima de `cpu_high` (85 %) y volver a admitir por debajo de `cpu_low` (70 %). | v1 |
 | RF-16 | Entre dos admisiones en la misma máquina deben pasar al menos `admit_spacing_s` segundos (1,5 s), para que la medida de CPU refleje el trabajo anterior. | v1 |
 | RF-17 | Si la CPU está por encima del umbral pero no hay ningún trabajo en ejecución, debe admitirse uno con 1 núcleo, para que la cola no se detenga del todo. | v1 |
-| RF-18 | Por defecto debe ejecutarse un solo trabajo a la vez por proyecto en cada equipo, aunque venga de worktrees o equipos distintos, para evitar choques de base de datos y puertos. Son el mismo proyecto si comparten `[proyecto] nombre` o, sin él, `origin`. Debe poder configurarse por proyecto a "por worktree" o a N. | v1 |
+| RF-18 | En un equipo, dos trabajos del mismo proyecto no deben correr a la vez si usan lo mismo: Vitest, Jest, pytest, Flutter y `tsc` no usan nada en común; Django, Playwright, los builds, los scripts y lo desconocido van de uno en uno. Debe poder cambiarse por proyecto, con `usa` o a uno, "por worktree" o N. Son el mismo proyecto si comparten `[proyecto] nombre` o, sin él, `origin`. Detalle en `docs/specs/0006-candado-por-recurso.md`. | v1 |
 | RF-19 | La cola de cada equipo debe ser FIFO. Un trabajo que espera no debe impedir que avancen otros que caben en equipos que a él no le sirven, ni los de otros proyectos. | v1 |
 | RF-20 | Si un cliente desaparece (proceso muerto, conexión cerrada), su concesión debe liberarse en menos de 2 s en local. | v1 |
 | RF-99 | Al reiniciarse `trund`, los trabajos en marcha siguen y se vuelven a contar. Hasta que vuelven todos, o pasan 5 s, no se admite ninguno nuevo, tampoco de otro equipo. | v1 |
@@ -193,11 +192,11 @@ Hay 98 requisitos: 87 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están 
 | RF-36 | La instantánea debe enviarse por el canal a un repo espejo del otro equipo, solo con las diferencias y sin el historial de commits. Nunca debe enviarse a GitHub ni a ningún remoto del usuario. | v1 |
 | RF-37 | El otro equipo debe mantener un directorio de trabajo persistente por equipo de origen y carpeta, y dejar en él la instantánea, sin restos del trabajo anterior. Si el proyecto usa git, allí debe ser un repositorio propio y desechable, con los mismos ficheros y sin ningún commit. | v1 |
 | RF-38 | El worker debe conservar los directorios que solo existen en él (`.venv`, `node_modules`, `.dart_tool`, cachés). | v1 |
-| RF-39 | Si cambia el hash de un lockfile (`uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements*.txt`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `pubspec.lock`; sin ninguno, `package.json` o `pubspec.yaml`), el worker debe ejecutar antes el comando de instalación del proyecto (detectado o definido en `.trun.toml`). npm, en la versión exacta que fije `package.json`. | v1 |
+| RF-39 | El entorno de un proyecto en otro equipo debe salir de la receta del que lanza: sus lockfiles o requisitos, comparados con lo que funciona en él, y lo declarado. Si cambia, se instala antes. npm, en la versión exacta que fije `package.json`; Python, en la misma que aquí. Detalle en `docs/specs/0007-entornos-preparados.md`. | v1 |
 | RF-40 | Los directorios de dos orígenes distintos (equipo, ruta o worktree) nunca deben coincidir ni mezclarse. | v1 |
-| RF-41 | La salida del trabajo remoto debe llegar por el canal, con stdout y stderr separados y en directo, salvo mientras se comprueba un equipo por primera vez (RF-93), y el exit code debe ser el del comando. | v1 |
+| RF-41 | La salida del trabajo remoto debe llegar por el canal, con stdout y stderr separados y en directo, salvo lo que dice RF-01, y el exit code debe ser el del comando. | v1 |
 | RF-42 | En la salida, las rutas absolutas del directorio remoto deben reescribirse a las locales equivalentes; en el comando, las del proyecto, a las remotas. | v1 |
-| RF-43 | `trun prune` y una limpieza automática deben borrar los directorios remotos de worktrees eliminados o sin uso en `work_ttl_days` (30). | v1 |
+| RF-43 | `trun prune` y una limpieza cada `cada_dias` días (1) deben borrar las copias de worktrees eliminados o sin uso en `work_ttl_days` (30) y, por encima de `deps_max_gb` (10), las dependencias menos usadas. Nunca lo que esté en uso. | v1 |
 | RF-44 | Una carpeta que no es un repo git debe copiarse con el mismo mecanismo, con su índice fuera de ella y exclusiones por defecto (`node_modules`, `.venv`, cachés y los `.env*` menos `.env.example`). La carpeta personal y las de más de 500 MB no se copian. | v1 |
 | RF-45 | Al terminar, pase o falle, deben volver los ficheros de `salidas` y los que el comando nombra (`--junitxml`, cobertura), sin sobrescribir lo que git sigue ni lo que cambie aquí mientras tanto; los demás que cambien se nombran. De lo declarado vuelve lo creado o cambiado, sin borrar nada; lo conocido sustituye la carpeta entera. Un build o un script sin salidas conocidas, o un build con un `.env` ignorado y sin declarar, no debe ir a otro equipo. | v1 |
 
@@ -253,7 +252,7 @@ Hay 98 requisitos: 87 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están 
 | --- | --- | --- |
 | RF-72 | Cada trabajo terminado debe guardarse en un historial SQLite con: id, origen (agente, terminal, panel, vigilante), repo, worktree, perfil, runner, comando original y final, máquina, núcleos, tiempos de cola, sincronización y ejecución, exit code, resultados de tests y si hubo vuelta a local. | v1 |
 | RF-73 | La salida completa de cada trabajo debe guardarse en `~/.trun/logs/` durante `log_ttl_days` (7) y poder consultarse desde la CLI y el panel. | v1 |
-| RF-74 | `trun status [--json]`, `trun stats` y `trun logs <id>` deben mostrar el estado, las estadísticas y la salida de un trabajo. | v1 |
+| RF-74 | `trun status [--json]`, `trun stats` y `trun logs <id>` deben mostrar el estado, las estadísticas (RF-100) y la salida de un trabajo. | v1 |
 | RF-75 | `trun top` debe mostrar en la terminal una vista en vivo de máquinas, ejecución y cola. | v1 |
 | RF-76 | Métricas de RAM, disco y red por máquina en la API y en el panel; GPU cuando exista. | v1 (RAM y disco), v2 (red y GPU) |
 
@@ -274,12 +273,15 @@ Hay 98 requisitos: 87 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están 
 | RF-90 | Un equipo con trun debe dar una línea para instalarlo en otro, solo por Tailscale y a equipos de la misma cuenta. | v1 |
 | RF-91 | `trun` sin argumentos debe abrir un menú si lo ejecuta una persona en un terminal; con un agente o sin terminal, la ayuda y exit 2. | v1 |
 | RF-92 | Con versiones distintas de trun no deben mandarse trabajos; una persona debe poder poner al día el más viejo desde el más nuevo. | v1 |
-| RF-93 | La primera vez que un test o un build falla en un equipo donde ese comando nunca ha pasado, trun debe repetirlo donde se lanzó. Vale ese resultado y, si es mejor, el equipo no recibe ese runner de ese proyecto durante 24 horas o hasta «Volver a probar»; si es Playwright, o si allí no llegó a cargar ningún test o a dar su resumen, deja de recibir solo ese comando. Un verde sin tests, o con más omitidos que la última vez comprobada, se comprueba igual. Detalle en `docs/specs/0003-trabajos-en-otros-equipos.md`. | v1 |
+| RF-93 | La primera vez que un test o un build falla en un equipo donde ese comando nunca ha pasado, trun debe repetirlo donde se lanzó. Vale ese resultado y, si es mejor, el equipo no recibe durante 24 horas, o hasta «Volver a probar», ese comando. Un verde sin tests, o con más omitidos que la última vez comprobada, se comprueba igual. Detalle en 0003 y 0007. | v1 |
 | RF-94 | Lo que en otro equipo saldría mal debe quedarse donde se lanza: datos por la entrada estándar, rutas de fuera del proyecto, órdenes que reescriben ficheros o miran el historial de git, proyectos con submódulos, la carpeta personal y lo que use una variable de `se_quedan`. | v1 |
 | RF-95 | Lo que git ignora y las variables de entorno no deben viajar, salvo lo declarado en `[copia]` (de `.trun.toml`; las variables, también en `config.toml`, para todos los proyectos) y una lista fija sin secretos (idioma, zona horaria, colores). | v1 |
 | RF-96 | El orden, el modo, «Usar», la pausa y los ajustes deben valer para todo el grupo, se cambien donde se cambien. | v1 |
 | RF-97 | El panel debe enseñar y manejar lo de todos los equipos conectados, se abra en el que se abra. Detalle en `docs/specs/0004-panel.md`. | v1 |
 | RF-98 | El panel debe poder poner el hook en los equipos conectados, en cada carpeta de Claude Code que usen, y quitarlo, al pedirlo una persona. | v1 |
+| RF-100 | trun debe guardar cuánto y por qué espera cada trabajo, aunque no llegue a empezar, y la CPU y la memoria que usa, y decir si se cumplen los objetivos. Detalle en `docs/specs/0005-medir-el-reparto.md`. | v1 |
+| RF-101 | Si lo que dio un test o un build pudo ser por coincidir con otro de su proyecto, trun debe repetirlo a solas y, si chocan, separarlos. Con menos del 15 % de memoria disponible, un equipo con algo en marcha no admite más (0006). | v1 |
+| RF-102 | trun debe preparar y comprobar en segundo plano los entornos de los demás equipos, y no mandarles trabajos si están rotos o a medias. Uno roto dice su causa una vez (0007). | v1 |
 
 ### 4.12 Trabajos compuestos
 
@@ -291,7 +293,7 @@ Hay 98 requisitos: 87 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están 
 
 ## 5. Requisitos no funcionales
 
-La métrica principal es RNF-01: con 4 agentes lanzando tests a la vez, la CPU de ningún equipo debe pasar del 90 % más de 5 s seguidos.
+La métrica principal es RNF-01.
 
 | ID | Área | Requisito | Medida |
 | --- | --- | --- | --- |
@@ -319,10 +321,11 @@ La métrica principal es RNF-01: con 4 agentes lanzando tests a la vez, la CPU d
 | RNF-22 | Mantenibilidad | Cobertura de tests del propio trun de al menos el 80 % en planificador, parser del hook, reescritura de flags y analizadores de salida. | Informe de cobertura en CI. |
 | RNF-23 | Escalabilidad | Hasta 8 máquinas y 50 trabajos simultáneos sin cambios de diseño. | Prueba de carga con trabajos simulados. |
 | RNF-24 | Observabilidad | `trund` escribe un registro rotado con cada decisión de admisión y su motivo. | Máximo 10 MB × 5 ficheros. |
+| RNF-25 | Rendimiento | Un cambio no puede empeorar el reparto. | Con un historial real, la espera no sube más de un 5 % (0005). |
 
 ## 6. Configuración, perfiles y modelo de datos
 
-Hay dos niveles de configuración: la global de cada máquina en `~/.trun/config.toml` (no se versiona) y la de cada repo en `.trun.toml` (se versiona). La del repo sobrescribe a la global.
+Hay dos niveles de configuración: la global de cada máquina en `~/.trun/config.toml` (no se versiona) y la de cada repo en `.trun.toml` (se versiona). La del repo sobrescribe a la global, que puede llevar lo mismo para un proyecto en `[proyecto."dueño/repo"]`.
 
 ### 6.1 Ficheros en disco
 
@@ -345,6 +348,7 @@ Hay dos niveles de configuración: la global de cada máquina en `~/.trun/config
 | `~/.trun/grupo.antes.json`, `~/.trun/grupo.roto.json` | Orden y ajustes de antes de entrar en el grupo, y el grupo que no se pudo leer. |
 | `~/.trun/AGENTS.md` | El texto para otros agentes. |
 | `~/.trun/mirrors/`, `~/.trun/work/` | Espejos y directorios de trabajo, por equipo de origen y carpeta. |
+| `~/.trun/recetas.json` | La última receta buena de cada proyecto (0007). |
 | `~/.trun/daemon.log` | Registro rotado del daemon. |
 | `<repo>/.trun.toml` | Perfiles, tareas, instalación de dependencias y políticas del proyecto. |
 
@@ -356,7 +360,8 @@ presupuesto = 0.75            # fracción de núcleos, o un entero
 cpu_high = 85                 # % CPU total: deja de admitir
 cpu_low = 70                  # % CPU total: vuelve a admitir
 admit_spacing_s = 1.5
-concurrencia = "repo"         # repo | worktree | N
+concurrencia = "recurso"      # recurso | repo | worktree | N
+ram_libre_pct = 15            # con menos, y algo en marcha, no admite más
 local_preference_s = 20
 espera_equipo_s = 600         # al único equipo que puede, si ahora no recibe trabajos
 
@@ -371,6 +376,8 @@ hilos_blas_a_uno = true
 work_ttl_days = 30
 log_ttl_days = 7
 min_free_gb = 5               # con menos disco libre, no recibe trabajos de otros
+cada_dias = 1
+deps_max_gb = 10
 
 [vigilante]
 activo = true
@@ -404,7 +411,7 @@ se_quedan = ["USE_POSTGRES"]  # con una de estas, el trabajo no sale de aquí
 ```toml
 [proyecto]
 nombre = "api-core"
-concurrencia = "repo"         # repo | worktree | N
+concurrencia = "recurso"      # recurso | repo | worktree | N
 requiere = ["python>=3.12", "uv"]
 
 [dependencias]
@@ -414,9 +421,13 @@ instalar = "uv sync --frozen"
 [copia]
 incluir = [".env.test"]       # ignorados por git que sí se copian
 variables = ["DATABASE_URL"]  # variables de entorno que sí viajan
+valores = { SECRET_KEY = "solo-pruebas" }
 
 [perfil.build]
 salidas = ["dist"]            # vuelven al terminar
+
+[usa]
+django = []                   # nada en común con otros trabajos
 
 [perfil.test]
 nucleos = 4
@@ -451,7 +462,8 @@ vuelta_a_local = "prohibir"
 | limite\_so | texto | Por ejemplo `nice 10`, `taskpolicy -b`, `CPUQuota=400%`. |
 | estado | enum | `en_cola`, `copiando`, `instalando`, `ejecutando`, `ok`, `fallido`, `cancelado`, `timeout`, `cortado`, `abandonado`. |
 | t\_encolado, t\_inicio, t\_fin | marca de tiempo | Para la espera, la sincronización y la duración. |
-| t\_sync\_ms, t\_deps\_ms | entero |  |
+| t\_sync\_ms, t\_deps\_ms, cpu\_ms, ram\_mb | entero |  |
+| espera\_causas, espera\_con\_sitio, local\_motivo, repetido\_por | JSON y texto | Por qué esperó y se repitió (0005). |
 | exit\_code | entero |  |
 | tests\_ok, tests\_fallidos, tests\_omitidos | entero | Nulos si el runner no se analiza. |
 | fallos | JSON | Lista de `{fichero, linea, mensaje}` con rutas locales. |
@@ -464,7 +476,7 @@ vuelta_a_local = "prohibir"
 | repetible, relanzar | booleano, JSON | Si se puede relanzar sin preguntar, y con qué (RF-78). |
 | proyecto, huella, maquina\_clave, suelto | texto y booleano | De qué proyecto es, en qué equipo corrió y si no es de ninguno. |
 
-Lo terminado en los demás equipos se guarda aparte, en la tabla `resumenes`: el mismo trabajo, sin su salida.
+Lo terminado en los demás equipos se guarda aparte, en la tabla `resumenes`: el mismo trabajo, sin su salida. Lo que se mide de ellos, en `medidas`; y el uso diario de cada equipo, en `uso`.
 
 **Máquina** (estado en memoria y anunciado por latido): nombre, clave pública, direcciones, red en uso, latencia, versión de trun, núcleos lógicos, presupuesto, núcleos en uso, CPU, RAM, disco libre, estado (`en_linea`, `frenada`, `caida`, `sin_usar`, `otra_version`) y por qué no recibe, si es el caso, capacidades, proyectos que puede hacer y último latido.
 
@@ -472,18 +484,18 @@ Lo terminado en los demás equipos se guarda aparte, en la tabla `resumenes`: el
 
 ## 7. Interfaces
 
-Todo el estado sale de la API de `trund`. La CLI, el panel, `trun top` y el icono de la barra son clientes de esa API.
+La CLI, el panel, `trun top` y el icono de la barra son clientes de la API de `trund`.
 
 ### 7.1 Línea de comandos
 
 | Comando | Hace | RF |
 | --- | --- | --- |
-| `trun [opts] [VAR=v…] <cmd>` | Ejecuta un trabajo. Opciones: `--cores N`, `--timeout S`, `--max-wait S`, `--local`, `--reason "motivo"`, `--host H`, `--no-rewrite`, `--dry-run`, `--json`, `--quiet`. | RF-01 a RF-12 |
+| `trun [opts] [VAR=v…] <cmd>` | Ejecuta un trabajo. Opciones: `--cores N`, `--timeout S`, `--max-wait S`, `--local`, `--reason "motivo"`, `--host H`, `--alone`, `--no-rewrite`, `--dry-run`, `--json`, `--quiet`. | RF-01 a RF-12 |
 | `trun <tarea> [args] [-- flags]` | Ejecuta una tarea de `.trun.toml`. | RF-33 |
 | `trun tasks` | Lista las tareas del repo. | RF-33 |
 | `trun status [--json]` | Estado: máquinas, ejecución, cola. | RF-74 |
 | `trun top` | Vista en vivo en la terminal. | RF-75 |
-| `trun stats [--days N] [--json]` | Estadísticas por repo y runner. | RF-74 |
+| `trun stats [--days N] [--summary] [--json]` | Estadísticas por repo y runner. | RF-74 |
 | `trun logs <id> [-f]` | Salida de un trabajo, con seguimiento. | RF-73 |
 | `trun cancel [<equipo>/]<id>` / `trun bump <id>` | Cancela o sube un trabajo; con el equipo, uno lanzado desde otro. | RF-22 |
 | `trun pause` / `trun resume` | Pausa o reanuda la cola. | RF-21 |
@@ -493,7 +505,8 @@ Todo el estado sale de la API de `trund`. La CLI, el panel, `trun top` y el icon
 | `trun` | Menú, para una persona en un terminal. | RF-91 |
 | `trun drain <máquina>` / `trun undrain` | Saca o devuelve una máquina al servicio. | RF-80 |
 | `trun unlock <máquina>` | Libera reservas atascadas. | RF-56 |
-| `trun prune` | Borra ya las copias de proyectos sin uso, en todos los equipos conectados. Solo una persona. | RF-43 |
+| `trun prune [--dry-run]` | Borra ya las copias y las dependencias sin uso, en todos los equipos conectados. Solo una persona; `--dry-run`, cualquiera. | RF-43 |
+| `trun recipe [prepare]` | La receta de esta carpeta y su estado en cada equipo; o lo prepara ya. | RF-102 |
 | `trun doctor` | Diagnóstico. | RF-79 |
 | `trun config [get\|set]` | Ver o cambiar la configuración en caliente. | RF-23 |
 | `trun hook` | Hook PreToolUse (lee JSON por stdin). | RF-58 |
@@ -573,7 +586,7 @@ Los clientes locales (`trun`) usan el socket Unix con mensajes JSON por línea: 
 | `VERSION_MISMATCH` | El otro equipo lleva otra versión de trun. Lo dice `trun doctor`. | Actualizarlo desde el panel o con `trun link`. |
 | `LINK_LOST` | Se cortó un trabajo que no se puede repetir. | Comprobar en el otro equipo si terminó. |
 | `REMOTE_PATH_MISSING` | Falta un comando en el PATH remoto. | Instalarlo en ese equipo; mientras tanto, el trabajo va a otro. |
-| `SYNC_FAILED` | Aviso: no se pudo copiar el proyecto a un equipo, tras intentarlo dos veces, o escribir aquí lo que vuelve. | El trabajo va a otro equipo. |
+| `SYNC_FAILED` | Aviso: no se pudo copiar el proyecto a un equipo, en dos intentos, o escribir aquí lo que vuelve. | El trabajo va a otro equipo. |
 | `DEPS_INSTALL_FAILED` | Falló la instalación de dependencias en el otro equipo. | Ver el log; el trabajo va a otro. |
 | `FILES_LEFT` | Aviso: el trabajo creó o cambió ficheros en el otro equipo. | Declararlos en `salidas` o repetir con `--local`. |
 | `FOREIGN_BINARIES` | Aviso: lo que ha vuelto lleva programas de otro sistema. | Repetir con `--local` si se va a ejecutar aquí. |
@@ -614,7 +627,7 @@ Los procesos fuera de trun (RF-69 y RF-70) se añaden a P-01 y P-04 en H3, con s
 
 ## 9. Fases y criterios de aceptación
 
-La v1 se entrega en tres hitos. Cada hito se cierra solo cuando pasan todos sus criterios de aceptación (CA). Ninguno se cierra con criterios pendientes.
+La v1 se entrega en hitos. Cada uno se cierra solo cuando pasan todos sus criterios de aceptación (CA).
 
 ### 9.1 Hitos
 
@@ -622,6 +635,7 @@ La v1 se entrega en tres hitos. Cada hito se cierra solo cuando pasan todos sus 
 | --- | --- | --- |
 | H1 · Núcleo local en el Mac | Cliente y ejecución, admisión y cola, límites del SO, ajuste de runners, perfiles y tareas, hook y `AGENTS.md`, salida para agentes, historial y CLI de consulta, `trun setup` y `trun doctor`. RF-01 a RF-33, RF-58 a RF-61, RF-63 a RF-67, RF-72 a RF-75, RF-77, RF-79, RF-99. | CA-01 a CA-10, CA-17, CA-18, CA-23 |
 | H2 · Varios equipos y panel | Vincular equipos y elegir la red (`0002`); orden, copia del código, ejecución en otros equipos y qué pasa si algo falla (`0003`); panel P-01, P-02 y P-04 a P-08 (`0004`), en Mac y Linux. RF-35 a RF-56, RF-76, RF-80, RF-86 a RF-98. | CA-11 a CA-16, CA-21, CA-22, CA-24 y los de las specs 0002, 0003 y 0004 |
+| H2c · Rendimiento | Medir el reparto (`0005`), qué corre a la vez (`0006`) y entornos preparados (`0007`). RF-100 a RF-102, RNF-25. | Los de esas tres specs |
 | H2b · Windows | Lo mismo que H1 y H2 en Windows 11: servicio, límites, terminar procesos e instalador. Necesita un equipo donde probarlo. | Los criterios de H1 y H2, en Windows |
 | H3 · Vigilante y barra de menús | Procesos fuera de trun en P-01 y P-04, y el icono de la barra (P-03). RF-69, RF-70. | CA-19, CA-20 |
 | v2 | Docker, plugin de Claude Code, más analizadores, regla en un clic, provision, update, trabajos compuestos. | Se especificará en una revisión de este documento. |
@@ -634,7 +648,7 @@ Entorno de prueba: un Mac, un Linux de escritorio y tres repos de referencia, un
 | --- | --- | --- | --- |
 | CA-01 | `trun python -c "import sys; print('x'); sys.exit(3)"` | Imprime `x`, la salida es idéntica a la del comando sin trun y el exit code es 3. | RF-01, RF-02 |
 | CA-02 | Lanzar a la vez en el Mac, sin el Linux, 4 suites con `pytest -n auto` y `vitest run` durante 30 min, midiendo la CPU cada segundo. | CPU por encima del 90 % como mucho 5 s seguidos; media por debajo del 80 %; todos los trabajos terminan con su exit code correcto. | RNF-01, RF-13 a RF-17, RF-24, RF-26 |
-| CA-03 | En la misma máquina y a la vez, dos trabajos del mismo repo lanzados desde worktrees distintos y uno de otro repo. | Los del mismo repo se ejecutan uno tras otro; el del otro repo no espera por ellos. | RF-18, RF-19 |
+| CA-03 | En la misma máquina y a la vez, desde worktrees distintos del mismo repo, dos trabajos de Django y uno de Vitest, y uno de otro repo. | Los de Django, uno tras otro; los demás no esperan por ellos. | RF-18, RF-19 |
 | CA-04 | `kill -9` a un trun en cola y a otro en ejecución. | Núcleos liberados en menos de 2 s; ningún proceso hijo vivo. | RF-20, RNF-07, RNF-08 |
 | CA-05 | `trun --timeout 5 sleep 60` | Exit 124 en menos de 16 s; ningún proceso vivo. | RF-05 |
 | CA-06 | Con la cola llena, `trun --max-wait 3 pytest` | Exit 75 a los 3–4 s, con el mensaje de reintentar. | RF-06 |
@@ -667,17 +681,16 @@ Entorno de prueba: un Mac, un Linux de escritorio y tres repos de referencia, un
 
 ### 10.1 Supuestos
 
-- Todos los equipos tienen Tailscale con la misma cuenta. En la misma red se hablan por ella; fuera, por Tailscale.
-- Los repos de los agentes son repos git (o worktrees de git). Las carpetas que no lo son se copian igual (RF-44).
+- Todos los equipos tienen Tailscale con la misma cuenta.
 - Las herramientas de cada stack (uv, Node y pnpm, Flutter) están instaladas en cada equipo. trun las detecta y, si faltan, pasa al siguiente; en la v1 no las instala.
 - Los tests se pueden repetir sin efectos secundarios, por eso el relanzado de RF-53 y la repetición de RF-93 son seguros. Los scripts no, y no se repiten.
 - Los agentes respetan el bloqueo del hook y reintentan con el comando propuesto.
 
 ### 10.2 Fuera de alcance de la v1
 
-- Mover un proceso que ya está en marcha a otra máquina (no es posible). El vigilante solo baja la prioridad y propone reglas.
+- Mover un proceso que ya está en marcha a otra máquina (no es posible).
 - Ejecutar en remoto servidores de desarrollo, modos watch o simuladores (perfil interactivo).
-- Caché de resultados de tests entre ejecuciones (al estilo de Nx o Turborepo).
+- Caché de resultados de tests entre ejecuciones.
 - Máquinas en la nube creadas bajo demanda.
 - Multiusuario: cada instalación es de una persona.
 
@@ -685,29 +698,30 @@ Entorno de prueba: un Mac, un Linux de escritorio y tres repos de referencia, un
 
 | Riesgo | Efecto | Mitigación |
 | --- | --- | --- |
-| Diferencias entre macOS y Linux (rutas, mayúsculas en nombres de fichero, binarios nativos) | Un test pasa en una máquina y falla en otra. | Repetición la primera vez (RF-93); el resultado indica dónde se ejecutó; capacidad `macos` para fijar tests; política de vuelta a local `avisar`. |
-| Tests que necesitan servicios (base de datos, Docker) | Fallan en otro equipo si el servicio no existe, y el agente intenta arreglar un fallo que no lo es. | Repetición la primera vez (RF-93); capacidad `docker`, `requiere` por tarea y `se_quedan` (RF-94). |
+| Diferencias entre macOS y Linux (rutas, mayúsculas en nombres de fichero, binarios nativos) | Un test pasa en una y falla en otra. | Repetición la primera vez (RF-93); el resultado indica dónde se ejecutó; capacidad `macos` para fijar tests; política de vuelta a local `avisar`. |
+| Tests que necesitan servicios (base de datos, Docker), o que chocan al coincidir | Fallan en otro equipo si el servicio no existe. | Repetición la primera vez (RF-93); capacidad `docker`, `requiere` por tarea y `se_quedan` (RF-94); a solas si chocan (RF-101). |
 | Timeouts de Bash de los agentes | El agente corta un trabajo que solo estaba en cola. | `trun setup --timeouts`; mensaje de cola periódico; `--max-wait` con exit 75. |
 | Tests que modifican ficheros (`jest -u`, generadores) | Los cambios se quedan en el otro equipo. | Esas órdenes se quedan donde se lanzan (RF-94); `salidas` (RF-45). |
 | El servicio no encuentra las herramientas de tu terminal | `command not found` en el otro equipo. | Se lee el PATH de su shell interactivo (RF-49); `trun doctor` lo detecta. |
 | Un programa malicioso en un equipo de tu cuenta | Podría vincularse con otro que tenga trun. | Solo por Tailscale y de tu cuenta; fuera del que lo instaló hace falta aceptarlo allí; aviso con «No he sido yo» (RF-87). |
 | `taskpolicy -b` hace los trabajos mucho más lentos | Más espera para los agentes. | Política `auto`: E-cores solo con la CPU por encima del 60 %. |
 | La medida de CPU llega con retraso | Se admiten trabajos de más en un pico. | Separación entre admisiones (RF-16) y presupuesto fijo de núcleos como techo. |
-| Primera sincronización e instalación lentas en repos grandes | El primer trabajo remoto tarda minutos. | Se muestra el progreso; los cortos se quedan donde se lanzan (RF-47). |
+| Primera sincronización e instalación lentas en repos grandes | El primer trabajo remoto tarda minutos. | Se prepara antes (RF-102) y se muestra el progreso. |
 
 ### 10.4 Decisiones tomadas
 
 | Decisión | Alternativa descartada | Motivo |
 | --- | --- | --- |
-| Implementación en Go: un solo binario (`trun`, que también actúa como `trund` y `trun hook`) con el panel embebido | Python con la biblioteca estándar | Se instala copiando un fichero en cada máquina, sin intérprete ni entornos; arranque rápido para el hook y el cliente (RNF-02); compilación cruzada para Mac y Linux. |
+| Implementación en Go: un solo binario (`trun`, `trund` y `trun hook`) con el panel embebido | Python con la biblioteca estándar | Se instala copiando un fichero, arranca rápido (RNF-02) y se compila para todos los sistemas. |
 | Reparto por presupuesto de núcleos con histéresis de CPU | Una ejecución por máquina (modelo de rr) | Una máquina de 16 núcleos debe poder llevar varios trabajos a la vez. |
-| Sincronización por instantánea git, en un almacén propio | Hacer commit y push; rsync | No ensucia el historial ni toca GitHub, incluye cambios sin commitear, transfiere solo diferencias y funciona igual en todos los sistemas. |
-| Un `trund` en cada máquina, simétrico | Workers sin daemon como única opción | Cada máquina protege su propia CPU y puede enviar trabajos. |
+| Sincronización por instantánea git, en un almacén propio | Hacer commit y push; rsync | No toca el repositorio ni GitHub, incluye lo no commiteado y transfiere solo diferencias. |
+| Un `trund` en cada máquina, simétrico | Workers sin daemon como única opción | Cada una protege su CPU y puede enviar trabajos. |
 | Canal propio entre equipos, con la cuenta de Tailscale como prueba | SSH, que era el plan hasta la 1.3 | Igual en todos los sistemas, sin contraseñas ni claves que pegar. |
 | El orden lo pone la persona | Preferencia por el equipo propio o por un sistema | Todos los equipos son iguales; quien los usa sabe cuál prefiere. |
+| Candado por recurso (1.5) | Uno por proyecto, de la 1.1 | La mayoría no comparte nada, y era casi toda la espera. |
 | Hook que bloquea | Solo instrucciones en `CLAUDE.md` | Las instrucciones no garantizan el uso; el bloqueo sí. |
 | Panel web servido por trund | App de escritorio nativa | Funciona igual en todos los sistemas y sin compilar. |
-| Inspirarse en rr (Road Runner) sin usarlo | Adoptar rr | rr no reparte por CPU, no protege la máquina local, no obliga a los agentes y no tiene panel web. Se toman ideas suyas, como reescribir rutas y `--dry-run`. |
+| Inspirarse en rr (Road Runner) sin usarlo | Adoptar rr | No reparte por CPU, no protege la máquina local, no obliga a los agentes ni tiene panel. |
 
 ### 10.5 Preguntas abiertas
 
@@ -719,15 +733,16 @@ Cualquier cambio de alcance, requisito o pantalla se añade a esta tabla antes d
 
 | Fecha | Versión del documento | Cambio | IDs afectados |
 | --- | --- | --- | --- |
+| 28/12/2026 | 1.5 (propuesta, sin aprobar) | Se espera tanto como se ejecuta, por «uno por proyecto» y por entornos que faltan: candado por recurso, entornos preparados, limpieza configurable y medir la espera. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 a RF-102, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Los tests de Django (`manage.py test`) no salían, y un fallo de Playwright vetaba todo el del proyecto. | RF-26, RF-27, RF-30, RF-64, RF-93 a RF-95, 6.2 |
-| 26/12/2026 | 1.4.7 | Solo salían 21 de 714 trabajos: por `--local`, por un npm distinto del que fija el proyecto y porque un test que ni arrancaba vetaba su runner un día. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
+| 26/12/2026 | 1.4.7 | Solo salían 21 de 714 trabajos: `--local`, otra versión de npm y vetos de un día por un test que ni arrancaba. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
 | 25/12/2026 | 1.4.6 | Un test que pide a git la lista de ficheros fallaba en los demás equipos, porque la copia no llevaba git. | RF-37 |
 | 25/12/2026 | 1.4.5 | Un test temporal con una ruta de su equipo dejaba a otro un día sin tests del proyecto. | RF-93 |
-| 25/12/2026 | 1.4.4 | Los agentes añadían `--local` por su cuenta y nada salía: el hook, la ayuda y un aviso les dicen que el equipo lo elige trun. Y al reiniciarse `trund` podía entrar un trabajo de un proyecto con otro en marcha. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | Al programar el panel: rutas que faltaban en la API, la salida en directo por la conexión de los cambios y la descarga con un código de un solo uso. Y lo que no coincidía con el programa: mensajes, estados, concesión, códigos 75 y 76 y permisos. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 a 7.5, 8.1, 8.2 |
+| 25/12/2026 | 1.4.4 | El hook, la ayuda y un aviso dicen a los agentes que el equipo lo elige trun. Al reiniciarse `trund` podían coincidir dos trabajos de un proyecto. | RF-08, RF-58, RF-99, 7.2, 7.5 |
+| 25/12/2026 | 1.4.3 | Al programar el panel: rutas de la API, salida en directo, descarga con un código de un solo uso, y lo que no coincidía con el programa. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 a 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | Lo que vuelve de otro equipo no borra ni pisa nada de la persona, y los secretos de ese equipo se tapan en el historial. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | El sitio que da otro equipo dura lo que su conexión, y el disco mínimo se puede cambiar. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Varios equipos iguales, con cualquier sistema y en el orden que elige la persona; los trabajos corren de verdad en ellos; canal propio en lugar de SSH; Windows entra en la v1 como H2b; diseño nuevo del panel. Pedido y aprobado por Joaquín el 25/12/2026. | 1.1 a 1.4, 2, 3, RF-18, RF-19, RF-34 a RF-37, RF-40 a RF-42, RF-44 a RF-49, RF-52 a RF-55, RF-57, RF-78 a RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 a RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 a RNF-17, RNF-21, 6, 7, 8, 9, 10 |
+| 25/12/2026 | 1.4 | Varios equipos iguales, en el orden que elige la persona; canal propio en lugar de SSH; Windows, como H2b; diseño nuevo del panel. Aprobado por Joaquín el 25/12/2026. | 1.1 a 1.4, 2, 3, RF-18, RF-19, RF-34 a RF-37, RF-40 a RF-42, RF-44 a RF-49, RF-52 a RF-55, RF-57, RF-78 a RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 a RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 a RNF-17, RNF-21, 6, 7, 8, 9, 10 |
 | 25/12/2026 | 1.3 | Vincular equipos con la cuenta de Tailscale, red local antes que Tailscale, menú en la consola, y el panel pasa de H3 a H2. | RF-48, RF-49, RF-78, RF-79, RF-86 a RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
 | 15/11/2026 | 1.2 | Se decide implementar trun en Go, como un solo binario con el panel embebido. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | La concurrencia por defecto pasa de "por worktree" a "por repo" en cada máquina, porque los repos comparten base de datos y puertos entre worktrees. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
