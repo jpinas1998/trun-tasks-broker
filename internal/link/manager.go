@@ -542,6 +542,11 @@ func (g *Manager) Adjust(settings map[string]string) {
 	})
 }
 
+// Move changes a setting by itself, without counting as a person's.
+func (g *Manager) Move(setting, from, to string) {
+	g.replace(func(m *memory) { m.Doc.Move(setting, from, to) })
+}
+
 func (g *Manager) Colour(project string) {
 	g.mu.Lock()
 	_, changes := g.m.Doc.Clone().Colour(g.self, project, time.Now().UnixMilli())

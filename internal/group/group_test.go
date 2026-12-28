@@ -435,3 +435,37 @@ func TestConfirmOffline(t *testing.T) {
 		}
 	}
 }
+
+// 0006, R-16: a setting nobody has changed goes on being so after linking and undoing the link, and
+// a person's change wins over one trun makes by itself.
+func TestAutomatic(t *testing.T) {
+	d := New("a", "a", Card{})
+	d.Settings["at_once"], d.Settings["cpu"] = Datum[string]{V: "repo"}, Datum[string]{V: "[85,70]"}
+	d.Adjust("a", "cpu", "[60,50]")
+	was := d.Snapshot()
+	d.Adjust("b", "at_once", "2") // what the link brought
+	d.Recover("a", was)
+	if x := d.Settings["at_once"]; x.V != "repo" || !x.M.Automatic() {
+		t.Errorf("nobody had changed it: %+v", x)
+	}
+	if x := d.Settings["cpu"]; x.V != "[60,50]" || x.M.Automatic() {
+		t.Errorf("somebody had: %+v", x)
+	}
+	d.Move("at_once", "worktree", "resource")
+	if x := d.Settings["at_once"]; x.V != "repo" {
+		t.Errorf("it had another value: %+v", x)
+	}
+	o := d.Clone()
+	d.Move("at_once", "repo", "resource")
+	o.Adjust("b", "at_once", "3")
+	for _, x := range [][2]*Doc{{d.Clone(), o}, {o.Clone(), d}} {
+		if x[0].Merge(x[1]); x[0].Settings["at_once"].V != "3" {
+			t.Errorf("the person's wins: %+v", x[0].Settings["at_once"])
+		}
+	}
+	x := Datum[string]{}
+	remainAs(&x, Datum[string]{V: "repo"}, Datum[string]{V: "resource"}, "a")
+	if x.V != "repo" || !x.M.Automatic() {
+		t.Errorf("nobody had chosen either: %+v", x)
+	}
+}

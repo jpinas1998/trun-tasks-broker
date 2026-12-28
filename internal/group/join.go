@@ -265,6 +265,9 @@ func keys(es []*Peer) []string {
 // its own group.
 func remainAs[T any](d *Datum[T], leads, enters Datum[T], from string) {
 	*d = leads
+	if leads.M.Automatic() && enters.M.Automatic() {
+		from = "" // nobody had chosen either of the two
+	}
 	if enters.M.wins(leads.M) || enters.M == leads.M && text(enters.V) != text(leads.V) {
 		d.M = Mark{enters.M.N + 1, from}
 	}

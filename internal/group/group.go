@@ -18,6 +18,9 @@ type Mark struct {
 	From string `json:"from,omitempty"`
 }
 
+// Automatic: no person has given it that value (0006, R-16).
+func (a Mark) Automatic() bool { return a.From == "" }
+
 func (a Mark) wins(b Mark) bool { return a.N > b.N || a.N == b.N && a.From > b.From }
 
 // text compares two values with the same mark: it happens with what each machine had set before
@@ -409,6 +412,14 @@ func (d *Doc) Use(self, key string, yes bool) {
 	}
 }
 
+// Move changes a setting without a person, if it still has the value it moves from.
+func (d *Doc) Move(key, from, to string) {
+	if a := d.Settings[key]; a.V == from {
+		a.putInto(to, "")
+		d.Settings[key] = a
+	}
+}
+
 func (d *Doc) Adjust(self, key, value string) {
 	a := d.Settings[key]
 	a.putInto(value, self)
@@ -487,6 +498,8 @@ type Before struct {
 	Mode     string            `json:"mode"`
 	Pause    bool              `json:"pause"`
 	Settings map[string]string `json:"settings"`
+
+	Untouched []string `json:"untouched,omitempty"` // settings nobody had changed
 }
 
 func (d *Doc) Snapshot() Before {
@@ -494,8 +507,11 @@ func (d *Doc) Snapshot() Before {
 	// a change of theirs.
 	a := Before{Order: slices.Clone(d.Order.V), Mode: d.Mode.V, Pause: d.Pause.V, Settings: map[string]string{}}
 	for k, v := range d.Settings {
-		a.Settings[k] = v.V
+		if a.Settings[k] = v.V; v.M.Automatic() {
+			a.Untouched = append(a.Untouched, k)
+		}
 	}
+	slices.Sort(a.Untouched)
 	return a
 }
 
@@ -504,6 +520,10 @@ func (d *Doc) Recover(self string, a Before) {
 	d.SetMode(self, a.Mode)
 	d.PauseAll(self, a.Pause)
 	for k, v := range a.Settings {
-		d.Adjust(self, k, v)
+		if slices.Contains(a.Untouched, k) {
+			d.Move(k, d.Settings[k].V, v) // giving it back is not changing it
+		} else {
+			d.Adjust(self, k, v)
+		}
 	}
 }
