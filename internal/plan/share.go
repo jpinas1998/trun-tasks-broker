@@ -185,10 +185,12 @@ func (t *Job) Name() string {
 type Turn struct {
 	*Job
 	Since, last time.Time
+	unlisted    time.Time // since when its machine does not say that it has it in the queue
 }
 
 const (
 	turnLasts  = 10 * time.Second // without asking again: it got in somewhere else, or it is gone
+	justAsked  = time.Second      // what its machine says may be from before it asked
 	aloneHolds = 5 * time.Minute  // how long the one that has to run alone holds back the others of its project (R-8)
 )
 
@@ -203,7 +205,7 @@ func (p *Plan) turn(t *Job, now time.Time) *Turn {
 		p.Turns = append(p.Turns, &Turn{Since: now})
 	}
 	u := p.Turns[i]
-	u.Job, u.last = t, now
+	u.Job, u.last, u.unlisted = t, now, time.Time{}
 	return u
 }
 
@@ -213,10 +215,23 @@ func (p *Plan) DropTurn(c Key) {
 }
 
 // KeepTurns lets go of the turns of a machine that says which jobs it has in the queue. One that
-// has just asked may not be in what it said.
+// has just asked may not be in what it said: it goes a moment later, unless it asks or is named.
 func (p *Plan) KeepTurns(origin string, queued []int, now time.Time) {
+	for _, u := range p.Turns {
+		switch {
+		case u.Origin != origin:
+		case slices.Contains(queued, u.ID):
+			u.unlisted = time.Time{}
+		case u.unlisted.IsZero():
+			u.unlisted = now
+		}
+	}
+	p.dropTurns(now)
+}
+
+func (p *Plan) dropTurns(now time.Time) {
 	p.Turns = slices.DeleteFunc(p.Turns, func(u *Turn) bool {
-		return u.Origin == origin && !slices.Contains(queued, u.ID) && now.Sub(u.last) > time.Second
+		return now.Sub(u.last) > turnLasts || !u.unlisted.IsZero() && now.Sub(u.last) > justAsked
 	})
 }
 
@@ -231,11 +246,12 @@ type ahead struct {
 	room map[string]*Job   // it waits for any room there: nobody goes in before
 	own  map[string][]*Job // it only stops the ones that get in its way
 	kept map[string]int    // cores a turn is about to take
+	who  map[string]*Job   // the first one that is about to take them
 	now  time.Time
 }
 
 func newAhead(now time.Time) *ahead {
-	return &ahead{map[string]*Job{}, map[string][]*Job{}, map[string]int{}, now}
+	return &ahead{map[string]*Job{}, map[string][]*Job{}, map[string]int{}, map[string]*Job{}, now}
 }
 
 // waits notes down what a queued job is waiting for.
@@ -254,13 +270,19 @@ func (a *ahead) waits(t *Job) {
 }
 
 // keeps notes down the turn of a job from another machine: with room for it, it will take it as
-// soon as it asks again.
+// soon as it asks again. If it goes behind another one, those cores are still for anybody.
 func (a *ahead) keeps(p *Plan, u *Turn) {
 	here := p.self()
 	switch h := p.roomFor(here, u.Job); {
 	case h.why == "":
-		a.own[here.Key] = append(a.own[here.Key], u.Job)
+		o, _ := a.before(here, u.Job, &h)
+		if a.own[here.Key] = append(a.own[here.Key], u.Job); o != nil {
+			return
+		}
 		a.kept[here.Key] += min(u.Requested, h.free)
+		if a.who[here.Key] == nil {
+			a.who[here.Key] = u.Job
+		}
 	case h.own && !u.holds(u.Since, a.now):
 	case h.own:
 		a.own[here.Key] = append(a.own[here.Key], u.Job)
@@ -286,7 +308,7 @@ func (a *ahead) before(m *Machine, t *Job, h *room) (o *Job, any bool) {
 		}
 	}
 	if h.free -= a.kept[m.Key]; h.free < 1 {
-		return a.own[m.Key][0], true
+		return a.who[m.Key], true
 	}
 	return nil, false
 }
@@ -294,11 +316,11 @@ func (a *ahead) before(m *Machine, t *Job, h *room) (o *Job, any bool) {
 // line goes through the ones waiting for this machine in the order they arrived: its own queue
 // and, between them, the turns of the others.
 func (p *Plan) line(now time.Time, own func(*Job) bool, turn func(*Turn) bool) {
-	p.Turns = slices.DeleteFunc(p.Turns, func(u *Turn) bool { return now.Sub(u.last) > turnLasts })
+	p.dropTurns(now)
 	us := slices.Clone(p.Turns)
 	slices.SortStableFunc(us, func(a, b *Turn) int { return a.Since.Compare(b.Since) })
 	for _, t := range slices.Clone(p.Queue) {
-		for len(us) > 0 && us[0].Since.Before(t.QueuedAt) && !t.bumped {
+		for len(us) > 0 && us[0].Since.Before(t.QueuedAt) && !t.first {
 			if !turn(us[0]) {
 				return
 			}

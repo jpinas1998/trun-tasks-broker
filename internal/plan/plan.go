@@ -78,7 +78,7 @@ type Job struct {
 	waitsFor       map[string]bool // machines whose room it is waiting for
 	inTurn         map[string]bool // machines where it only waits for the ones that get in its way
 	knocks         bool            // it asks for room where there seems to be none, to keep its turn
-	bumped         bool            // a person put it first
+	first          bool            // a person put it first, or it had already left the queue
 	aloneSince     time.Time       // when it began to wait to run alone
 }
 
@@ -89,7 +89,7 @@ type refusal struct {
 	until  time.Time
 	reason string
 	cause  Wait
-	seen   bool // it already seemed busy when it was asked: as soon as it does not, it is asked again
+	seen   bool // it already seemed taken when it was asked: as soon as it does not, it is asked again
 }
 
 func (t *Job) key() Key { return Key{t.Origin, t.ID} }
@@ -247,7 +247,7 @@ func (p *Plan) Enqueue(t *Job) {
 func (p *Plan) Requeue(t *Job) {
 	p.release(t.key())
 	t.Reserving, t.Granted, t.Machine, t.noMachineSince, t.since = false, 0, "", time.Time{}, time.Time{}
-	t.waitsFor, t.inTurn, t.knocks, t.aloneSince = nil, nil, false, time.Time{}
+	t.waitsFor, t.inTurn, t.knocks, t.first, t.aloneSince = nil, nil, false, true, time.Time{}
 	p.Queue = slices.Insert(p.Queue, 0, t)
 }
 
@@ -283,7 +283,7 @@ func (p *Plan) Bump(id int) bool {
 		return false
 	}
 	t := p.Queue[i]
-	t.bumped = true
+	t.first = true
 	p.Queue = slices.Insert(slices.Delete(p.Queue, i, i+1), 0, t)
 	return true
 }
@@ -387,18 +387,22 @@ func (p *Plan) next(now time.Time) *Job {
 // look decides on one job of the queue. It returns it if it leaves it, or if another machine has
 // to be asked for room.
 func (p *Plan) look(t *Job, a *ahead, now time.Time) *Job {
-	if t.Reserving {
-		if t.knocks { // meanwhile it still waits for the others
-			a.waits(t)
-		} else {
-			t.Cause = Wait{Cause: CauseReply}
-		}
+	if t.Reserving && !t.knocks {
+		t.Cause = Wait{Cause: CauseReply}
 		return nil
 	}
 	if t.Alone && t.aloneSince.IsZero() {
 		t.aloneSince = now
 	}
 	d := p.decide(t, a, now)
+	if t.Reserving { // it only asked to keep its turn there: meanwhile it may get in here
+		if d.m == nil || !d.m.Self {
+			a.waits(t)
+			return nil
+		}
+		t.answered(now, nil)
+		t.Reserving, t.knocks = false, false
+	}
 	t.Reason, t.Notice, t.Last, t.Before, t.waitsFor, t.inTurn = d.reason, d.notice, d.last, d.before, nil, nil
 	switch {
 	case d.end != "":
@@ -647,10 +651,15 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 	var ops []option
 	for _, m := range takers {
 		h := p.roomFor(m, t)
-		if r, ok := t.refusals[m.Key]; ok && now.Before(r.until) && !(r.seen && h.why == "") {
+		var o *Job // the one it goes behind, if there is room
+		any := false
+		if h.why == "" {
+			o, any = a.before(m, t, &h)
+		}
+		if r, ok := t.refusals[m.Key]; ok && now.Before(r.until) && !(r.seen && h.why == "" && o == nil) {
 			d.reason = r.reason
 			d.setCause(r.cause)
-			if h.own || r.cause.Cause == CauseResource || r.cause.Cause == CauseFolder {
+			if h.own || o != nil && !any || r.cause.Cause == CauseResource || r.cause.Cause == CauseFolder {
 				d.turns = append(d.turns, m)
 			} else {
 				d.waits = append(d.waits, m)
@@ -671,7 +680,7 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 			}
 			continue
 		}
-		if o, any := a.before(m, t, &h); o != nil {
+		if o != nil {
 			d.reason = "it waits behind " + o.Name()
 			if any {
 				d.waits = append(d.waits, m)

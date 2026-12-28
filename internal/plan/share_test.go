@@ -318,3 +318,139 @@ func TestKnock(t *testing.T) {
 		t.Errorf("%+v", x)
 	}
 }
+
+// One that goes behind another on a machine asks for its turn there, and not again before its time.
+func TestKnockBehind(t *testing.T) {
+	p, n, c, m := group(4, 4, 4)
+	c.NotTaking, m.SwitchedOff = "offline", true
+	n.Guests = []*Job{{ID: 9, Origin: "x", Project: "z", Folder: "x", Granted: 1}}
+	first := shares(1, "z", "a", 1)
+	first.Alone, first.Host = true, "nuc"
+	x := shares(2, "z", "b", 1)
+	p.Enqueue(first)
+	p.Enqueue(x)
+	no := func(j *Job) {
+		p.Refuse(j, Refusal{Reason: "nuc cannot now", Cause: Wait{Cause: CauseTurn}, Until: t0.Add(askAgain)}, t0)
+	}
+	for _, j := range p.Evaluate(t0) {
+		no(j)
+	}
+	if e := p.Evaluate(t0); len(e) != 0 {
+		t.Fatalf("#%d asks again at once: %+v", e[0].ID, e[0])
+	}
+	other := shares(3, "w", "c", 1) // of another project: it does not stop
+	p.Enqueue(other)
+	if e := p.Evaluate(t0.Add(time.Second)); len(e) != 1 || e[0] != other || other.Knocks() {
+		t.Fatalf("%v %+v", ids(e), other)
+	}
+}
+
+// While it asks for its turn somewhere else, it gets in here as soon as there is room.
+func TestKnockMeanwhile(t *testing.T) {
+	p, n, c, mac := group(4, 4, 4)
+	c.NotTaking = "offline"
+	n.Guests = []*Job{{ID: 9, Origin: "x", Project: "x", Folder: "x", Granted: 4}}
+	mac.Guests = []*Job{{ID: 7, Origin: "x", Project: "w", Folder: "w", Granted: 4}}
+	x := shares(1, "a", "a", 2)
+	p.Enqueue(x)
+	if e := p.Evaluate(t0); len(e) != 1 || !x.Knocks() {
+		t.Fatalf("%+v", x)
+	}
+	if e := p.Evaluate(t0.Add(time.Second)); len(e) != 0 || !x.Reserving {
+		t.Fatalf("%v %+v", ids(e), x)
+	}
+	mac.Guests = nil
+	if e := p.Evaluate(t0.Add(2 * time.Second)); len(e) != 1 || x.Machine != "mac" || x.Reserving || x.Knocks() || len(p.Queue) != 0 {
+		t.Fatalf("%+v", x)
+	}
+}
+
+// A turn that goes behind another job does not keep cores that nobody would use.
+func TestTurnBehind(t *testing.T) {
+	p, m := newOne(6)
+	m.Key = "nuc"
+	p.Enqueue(shares(1, "z", "a", 1))
+	p.Evaluate(t0)
+	alone := shares(2, "z", "b", 1)
+	alone.Alone, alone.QueuedAt = true, t0
+	p.Enqueue(alone)
+	p.Evaluate(t0)
+	u := shares(1, "z", "mac:/z", 5)
+	u.Origin = "mac"
+	if c := p.Cede(u, t0.Add(time.Second)); c.Cores != 0 || c.Cause.ID != 2 {
+		t.Fatalf("%+v", c)
+	}
+	other := shares(3, "w", "c", 5)
+	other.QueuedAt = t0.Add(2 * time.Second)
+	p.Enqueue(other)
+	if e := p.Evaluate(t0.Add(2 * time.Second)); len(e) != 1 || other.Granted != 5 {
+		t.Fatalf("%v: %q", ids(e), other.Reason)
+	}
+}
+
+// The one that keeps the cores is the one named.
+func TestWhoKeeps(t *testing.T) {
+	p, m := newOne(4)
+	m.Key = "nuc"
+	p.Enqueue(shares(1, "z", "a", 3, Common))
+	p.Evaluate(t0)
+	waits := shares(2, "z", "b", 1, Common)
+	waits.QueuedAt = t0
+	p.Enqueue(waits)
+	p.Evaluate(t0)
+	u := shares(5, "w", "mac:/w", 4)
+	u.Origin, u.Kind = "mac", "jest"
+	m.lastAt = t0.Add(time.Second)
+	p.U.Spacing = time.Minute // it has room, and only the pause is missing
+	if c := p.Cede(u, t0.Add(time.Second)); !c.Retry {
+		t.Fatalf("%+v", c)
+	}
+	x := shares(3, "y", "c", 1)
+	x.QueuedAt = t0.Add(2 * time.Second)
+	p.Enqueue(x)
+	if p.Evaluate(t0.Add(2 * time.Second)); x.Reason != "it waits behind another job (jest)" {
+		t.Errorf("%q", x.Reason)
+	}
+}
+
+// One that is cancelled right after asking does not keep its turn.
+func TestTurnUnlisted(t *testing.T) {
+	p, _ := newOne(4)
+	p.Enqueue(shares(1, "a", "a", 4))
+	p.Evaluate(t0)
+	u := shares(1, "z", "mac:/z", 1)
+	u.Origin = "mac"
+	at := func(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
+	p.Cede(u, at(0))
+	p.KeepTurns("mac", nil, at(100)) // said before it asked, or after it was cancelled
+	if len(p.Turns) != 1 {
+		t.Fatal("it lost its turn at once")
+	}
+	p.KeepTurns("mac", []int{1}, at(200))
+	p.Evaluate(at(2000))
+	if len(p.Turns) != 1 {
+		t.Fatal("it is in the queue there, and it lost its turn")
+	}
+	p.Cede(u, at(3000))
+	p.KeepTurns("mac", nil, at(3100))
+	if p.Evaluate(at(4200)); len(p.Turns) != 0 {
+		t.Error("the turn is still there")
+	}
+}
+
+// What goes back to the queue goes first, also before the turns of others.
+func TestRequeuedBeforeTurns(t *testing.T) {
+	p, _ := newOne(4)
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	x := shares(1, "a", "a", 4)
+	x.QueuedAt = at(10)
+	p.Enqueue(x)
+	p.Evaluate(at(10))
+	u := shares(1, "z", "mac:/z", 4)
+	u.Origin = "mac"
+	p.Cede(u, at(7))
+	p.Requeue(x)
+	if e := p.Evaluate(at(11)); len(e) != 1 || e[0] != x || x.Granted != 4 {
+		t.Errorf("%v %+v", ids(e), x)
+	}
+}

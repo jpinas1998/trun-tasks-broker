@@ -574,7 +574,11 @@ func TestInvariants(t *testing.T) {
 			if id <= 60 {
 				arrived[id] = now
 			}
-			for _, s := range p.Evaluate(now) {
+			for rounds, out := 0, p.Evaluate(now); len(out) > 0; rounds, out = rounds+1, append(out[1:], p.Evaluate(now)...) {
+				if rounds > 500 {
+					t.Fatalf("seed %d: #%d asks without end", seed, out[0].ID)
+				}
+				s := out[0]
 				switch {
 				case s.knocks:
 					p.Refuse(s, Refusal{Reason: s.Reason, Cause: s.Cause, Until: now.Add(askAgain)}, now)
