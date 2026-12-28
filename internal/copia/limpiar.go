@@ -13,27 +13,27 @@ import (
 )
 
 // Siguen son los ficheros que git sigue en esas rutas: no se sobrescriben.
-func (o Origen) Siguen(ctx context.Context, rutas ...string) ([]string, error) {
+func (o Origin) Siguen(ctx context.Context, rutas ...string) ([]string, error) {
 	if o.Comun == "" || len(rutas) == 0 {
 		return nil, nil
 	}
-	return deRutas(rutas, func(args ...string) ([]byte, error) { return o.suyo(ctx, args...) })
+	return deRutas(rutas, func(args ...string) ([]byte, error) { return o.own(ctx, args...) })
 }
 
 const maxMira = 20000 // de una carpeta ignorada entera no se miran más ficheros
 
 // Secretos son los .env del proyecto que no viajan: git los ignora y nadie los ha
 // declarado (R-9 y R-13).
-func (o Origen) Secretos(ctx context.Context) (r []string) {
+func (o Origin) Secretos(ctx context.Context) (r []string) {
 	mira := func(n string) {
 		if b := path.Base(n); (b == ".env" || strings.HasPrefix(b, ".env.")) && b != ".env.example" && !o.incluye(n) {
 			r = append(r, n)
 		}
 	}
 	dentro := func(dir string) {
-		quedan := maxMira
+		remain := maxMira
 		_ = filepath.WalkDir(dir, func(ruta string, d fs.DirEntry, err error) error {
-			if quedan--; quedan < 0 {
+			if remain--; remain < 0 {
 				return fs.SkipAll
 			}
 			switch {
@@ -43,7 +43,7 @@ func (o Origen) Secretos(ctx context.Context) (r []string) {
 				if rel, err := filepath.Rel(o.Raiz, ruta); err == nil {
 					mira(filepath.ToSlash(rel))
 				}
-			case ruta != o.Raiz && (EsCache(filepath.ToSlash(ruta)) || tiene(ruta, ".git")): // otro worktree tiene los suyos
+			case ruta != o.Raiz && (EsCache(filepath.ToSlash(ruta)) || lacks(ruta, ".git")): // otro worktree tiene los suyos
 				return fs.SkipDir
 			}
 			return nil
@@ -53,7 +53,7 @@ func (o Origen) Secretos(ctx context.Context) (r []string) {
 		dentro(o.Raiz)
 		return r
 	}
-	b, _ := o.suyo(ctx, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z")
+	b, _ := o.own(ctx, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z")
 	for _, n := range ceros(b) {
 		if !strings.HasSuffix(n, "/") {
 			mira(n)
@@ -69,7 +69,7 @@ func (o Origen) Secretos(ctx context.Context) (r []string) {
 	return slices.Compact(slices.Sorted(slices.Values(ceros(b))))
 }
 
-func (o Origen) incluye(n string) bool {
+func (o Origin) incluye(n string) bool {
 	for _, i := range o.Incluir {
 		i = strings.TrimSuffix(strings.TrimPrefix(i, "./"), "/")
 		if ok, _ := path.Match(i, n); ok || strings.HasPrefix(n, i+"/") {
@@ -87,15 +87,15 @@ type Ficha struct {
 	Almacen string            `json:"-"`
 }
 
-func (o Origen) ficha() string { return strings.TrimSuffix(o.Almacen, ".git") + ".json" }
+func (o Origin) ficha() string { return strings.TrimSuffix(o.Almacen, ".git") + ".json" }
 
 // Apuntar recuerda que ese equipo tiene una copia de esta carpeta.
-func (o Origen) Apuntar(ctx context.Context, equipo, nombre string) error {
-	soltar, err := o.git().cerrojo(ctx)
+func (o Origin) Apuntar(ctx context.Context, equipo, nombre string) error {
+	release, err := o.git().cerrojo(ctx)
 	if err != nil {
 		return err
 	}
-	defer soltar()
+	defer release()
 	f := leerFicha(o.ficha())
 	f.Raiz, f.Usada = o.Raiz, time.Now()
 	f.Copias[equipo] = nombre
@@ -142,7 +142,7 @@ func (f Ficha) Sobra() bool {
 
 // Olvidar borra el almacén y su ficha. Los ficheros de la persona no se tocan.
 func (f Ficha) Olvidar() error {
-	if err := Quitar(f.Almacen); err != nil {
+	if err := Remove(f.Almacen); err != nil {
 		return err
 	}
 	_ = os.Remove(f.Almacen + ".lock")
@@ -156,7 +156,7 @@ func Compactar(ctx context.Context, almacen string) error {
 }
 
 // Quitar borra una carpeta entera, aunque tenga dentro otras de solo lectura.
-func Quitar(dir string) error {
+func Remove(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil
 	}

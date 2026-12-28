@@ -84,7 +84,7 @@ func (d *Daemon) quitarCopia(carpeta string) bool {
 		return false
 	}
 	almacen := config.Ruta("mirrors", filepath.Base(filepath.Dir(carpeta)), filepath.Base(carpeta)+".git")
-	err := errors.Join(copia.Quitar(almacen), copia.Quitar(carpeta))
+	err := errors.Join(copia.Remove(almacen), copia.Remove(carpeta))
 	_ = os.Remove(almacen + ".lock")
 	if err != nil {
 		d.reg.Printf("limpieza: %v", err)
@@ -98,25 +98,25 @@ func (d *Daemon) avisarSobra(f copia.Ficha) bool {
 	if d.red == nil {
 		return false
 	}
-	todos := true
-	for clave, nombre := range f.Copias {
-		if d.red.Doc().Miembro(d.red.Yo(), clave) == nil {
+	every := true
+	for key, nombre := range f.Copias {
+		if d.red.Doc().Miembro(d.red.Yo(), key) == nil {
 			continue // ya no es del grupo: allí caduca
 		}
-		if d.red.Enviar(clave, "sobra", nombre) != nil {
-			todos = false
+		if d.red.Enviar(key, "sobra", nombre) != nil {
+			every = false
 		}
 	}
-	return todos
+	return every
 }
 
 // sobra: otro equipo dice que una de sus copias ya no hace falta.
-func (d *Daemon) sobra(clave, nombre string) {
+func (d *Daemon) sobra(key, nombre string) {
 	if nombre == "" || !filepath.IsLocal(nombre) || nombre != filepath.Base(nombre) {
 		return
 	}
 	d.mu.Lock()
-	suya := carpetaDe(d.nombre(clave), clave)
+	suya := carpetaDe(d.nombre(key), key)
 	d.mu.Unlock()
 	d.limpiando.Lock()
 	defer d.limpiando.Unlock()

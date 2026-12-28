@@ -21,7 +21,7 @@ type Rutas struct {
 	err   error
 }
 
-const espera = 40 * time.Millisecond
+const waits = 40 * time.Millisecond
 
 // NuevasRutas traduce cada una de las rutas de a la ruta a.
 func NuevasRutas(w io.Writer, a string, de ...string) *Rutas {
@@ -54,7 +54,7 @@ func (r *Rutas) Write(b []byte) (int, error) {
 	r.escribir(x[:len(x)-n])
 	r.resto = bytes.Clone(x[len(x)-n:])
 	if n > 0 {
-		r.reloj = time.AfterFunc(espera, r.Vaciar)
+		r.reloj = time.AfterFunc(waits, r.Vaciar)
 	}
 	return len(b), r.err
 }
@@ -96,13 +96,13 @@ func traducir(ps []string, de, a string) []string {
 				break
 			}
 			k += j
-			fin := k + len(de)
+			end := k + len(de)
 			// /proyecto2 no es /proyecto
-			if fin == len(p) || !esDeNombre(p[fin]) {
-				p = p[:k] + a + p[fin:]
+			if end == len(p) || !esDeNombre(p[end]) {
+				p = p[:k] + a + p[end:]
 				j = k + len(a)
 			} else {
-				j = fin
+				j = end
 			}
 		}
 		r[i] = p

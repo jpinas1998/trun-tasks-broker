@@ -41,7 +41,7 @@ echo '{"BackendState":"Running","Self":{"ID":"yo","UserID":1,"TailscaleIPs":["12
 	red.MiCuenta(context.Background())
 	b := banco{llegan: make(chan *Enlace, 4)}
 	b.s = &Servidor{ID: identidad(t), Reconoce: func(k string) Trato { return tratos[k] }, Atender: func(e *Enlace) { b.llegan <- e },
-		Quien:    func(context.Context, string) (red.Nodo, error) { return red.Nodo{ID: "n", Nombre: "mesa"}, quien },
+		Quien:    func(context.Context, string) (red.Nodo, error) { return red.Nodo{ID: "n", Name: "mesa"}, quien },
 		Instalar: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "guion") })}
 	l, err := net.Listen("tcp", ":0") // las dos redes, como con equipos vinculados
 	if err != nil {
@@ -63,8 +63,8 @@ func TestIdentidad(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := Identificar(r)
-	if err != nil || a.Clave != b.Clave || len(a.Clave) != 43 {
-		t.Errorf("%v %v %v", a.Clave, b, err)
+	if err != nil || a.Key != b.Key || len(a.Key) != 43 {
+		t.Errorf("%v %v %v", a.Key, b, err)
 	}
 	if st, _ := os.Stat(r); st.Mode().Perm() != 0o600 {
 		t.Errorf("permisos %v", st.Mode())
@@ -73,8 +73,8 @@ func TestIdentidad(t *testing.T) {
 
 func TestVinculadosHablan(t *testing.T) {
 	yo := identidad(t)
-	b := abrir(t, map[string]Trato{yo.Clave: Miembro}, nil)
-	e, err := yo.Marcar(context.Background(), []string{b.ts(), b.wifi()}, b.s.ID.Clave)
+	b := abrir(t, map[string]Trato{yo.Key: Miembro}, nil)
+	e, err := yo.Marcar(context.Background(), []string{b.ts(), b.wifi()}, b.s.ID.Key)
 	if err != nil || e.Red != red.Wifi {
 		t.Fatalf("%+v %v", e, err)
 	}
@@ -83,7 +83,7 @@ func TestVinculadosHablan(t *testing.T) {
 	if o.Red != red.Wifi { // se probaron las dos a la vez: la que no se usa también llega, y se cierra
 		o = <-b.llegan
 	}
-	if o.Clave != yo.Clave || o.Trato != Miembro || o.Red != red.Wifi {
+	if o.Key != yo.Key || o.Trato != Miembro || o.Red != red.Wifi {
 		t.Errorf("%+v", o)
 	}
 	e.Enviar(map[string]string{"t": strings.Repeat("x", 200_000)})
@@ -96,8 +96,8 @@ func TestVinculadosHablan(t *testing.T) {
 // CA-4: un impostor con otra clave no recibe nada.
 func TestImpostor(t *testing.T) {
 	yo, otro := identidad(t), identidad(t)
-	b := abrir(t, map[string]Trato{yo.Clave: Miembro}, nil)
-	if _, err := yo.Marcar(context.Background(), []string{b.wifi()}, otro.Clave); err == nil || !strings.Contains(err.Error(), "otra clave") {
+	b := abrir(t, map[string]Trato{yo.Key: Miembro}, nil)
+	if _, err := yo.Marcar(context.Background(), []string{b.wifi()}, otro.Key); err == nil || !strings.Contains(err.Error(), "otra clave") {
 		t.Errorf("%v", err)
 	}
 	select {
@@ -113,7 +113,7 @@ func TestImpostor(t *testing.T) {
 func TestDesconocido(t *testing.T) {
 	yo := identidad(t)
 	b := abrir(t, nil, nil)
-	e, err := yo.Marcar(context.Background(), []string{b.wifi()}, b.s.ID.Clave)
+	e, err := yo.Marcar(context.Background(), []string{b.wifi()}, b.s.ID.Key)
 	if err == nil {
 		if err = e.Recibir(&struct{}{}, time.Second); err == nil {
 			t.Error("le contestó")
@@ -145,10 +145,10 @@ func TestPrimerContacto(t *testing.T) {
 	yo := identidad(t)
 	b := abrir(t, nil, nil)
 	e, err := yo.MarcarNuevo(context.Background(), b.ts())
-	if err != nil || e.Clave != b.s.ID.Clave {
+	if err != nil || e.Key != b.s.ID.Key {
 		t.Fatalf("%v", err)
 	}
-	if o := <-b.llegan; !o.Nuevo || o.Clave != yo.Clave || o.Nodo.Nombre != "mesa" {
+	if o := <-b.llegan; !o.Nuevo || o.Key != yo.Key || o.Nodo.Name != "mesa" {
 		t.Errorf("%+v", o)
 	}
 	if _, err := yo.MarcarNuevo(context.Background(), b.wifi()); err == nil {
@@ -166,10 +166,10 @@ func TestPrimerContacto(t *testing.T) {
 // CA-14: el que se dio de baja puede saludar, solo para enterarse.
 func TestDeBaja(t *testing.T) {
 	yo := identidad(t)
-	tratos := map[string]Trato{yo.Clave: Miembro}
+	tratos := map[string]Trato{yo.Key: Miembro}
 	b := abrir(t, tratos, nil)
-	tratos[yo.Clave] = DeBaja
-	if _, err := yo.Marcar(context.Background(), []string{b.wifi()}, b.s.ID.Clave); err != nil {
+	tratos[yo.Key] = DeBaja
+	if _, err := yo.Marcar(context.Background(), []string{b.wifi()}, b.s.ID.Key); err != nil {
 		t.Fatal(err)
 	}
 	if o := <-b.llegan; o.Trato != DeBaja {
@@ -207,8 +207,8 @@ func TestInstalador(t *testing.T) {
 
 func TestVivo(t *testing.T) {
 	yo := identidad(t)
-	b := abrir(t, map[string]Trato{yo.Clave: Miembro}, nil)
-	e, err := yo.Marcar(context.Background(), []string{b.wifi()}, b.s.ID.Clave)
+	b := abrir(t, map[string]Trato{yo.Key: Miembro}, nil)
+	e, err := yo.Marcar(context.Background(), []string{b.wifi()}, b.s.ID.Key)
 	if err != nil {
 		t.Fatal(err)
 	}

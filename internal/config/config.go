@@ -18,7 +18,7 @@ import (
 )
 
 type Admision struct {
-	Presupuesto     any     `toml:"presupuesto"` // fracción (0.75) o número entero de núcleos
+	Budget          any     `toml:"presupuesto"` // fracción (0.75) o número entero de núcleos
 	CPUHigh         float64 `toml:"cpu_high"`
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
@@ -62,7 +62,7 @@ type Perfil struct {
 	Patrones    []string `toml:"patrones"`
 	Nucleos     *int     `toml:"nucleos"`
 	Remoto      *bool    `toml:"remoto"`
-	Requiere    []string `toml:"requiere"`
+	Requires    []string `toml:"requiere"`
 	VueltaLocal string   `toml:"vuelta_a_local"`
 	Salidas     []string `toml:"salidas"` // nil: no lo dice; vacío: ninguna
 	Repetir     *bool    `toml:"repetir"` // un script que se puede lanzar dos veces
@@ -71,7 +71,7 @@ type Perfil struct {
 type Tarea struct {
 	Run         string   `toml:"run"`
 	Descripcion string   `toml:"descripcion"`
-	Requiere    []string `toml:"requiere"`
+	Requires    []string `toml:"requiere"`
 	VueltaLocal string   `toml:"vuelta_a_local"`
 	Perfil      string   `toml:"perfil"`
 	Nucleos     *int     `toml:"nucleos"`
@@ -96,12 +96,12 @@ type Variables struct {
 	SeQuedan []string `toml:"se_quedan"` // con una de estas, el trabajo no sale de aquí
 }
 
-type Proyecto struct {
-	Raiz     string `toml:"-"` // directorio del .trun.toml
-	Proyecto struct {
-		Nombre       string   `toml:"nombre"`
+type Project struct {
+	Raiz    string `toml:"-"` // directorio del .trun.toml
+	Project struct {
+		Name         string   `toml:"nombre"`
 		Concurrencia any      `toml:"concurrencia"`
-		Requiere     []string `toml:"requiere"`
+		Requires     []string `toml:"requiere"`
 	} `toml:"proyecto"`
 	Dependencias struct {
 		Lockfiles []string `toml:"lockfiles"`
@@ -128,7 +128,7 @@ func Ruta(partes ...string) string { return filepath.Join(append([]string{Dir()}
 
 func PorDefecto() Global {
 	return Global{
-		Admision: Admision{Presupuesto: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrencia: "repo", LocalPreference: 20, EsperaEquipoS: 600},
+		Admision: Admision{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrencia: "repo", LocalPreference: 20, EsperaEquipoS: 600},
 		SO:       SO{MacPolitica: "auto", MacBackgroundAbove: 60, LinuxPolitica: "auto", Nice: 10, HilosBlasAUno: true},
 		Limpieza: Limpieza{WorkTTLDays: 30, LogTTLDays: 7, MinFreeGB: 5},
 		Vigilante: Vigilante{Activo: true, WatchCPUPct: 200, WatchSeconds: 60,
@@ -148,19 +148,19 @@ const (
 // borrado, devuelve la última que valió junto con el error: ni trun deja de ejecutar
 // (RNF-06) ni una errata cambia nada (0004, R-24).
 func Cargar() (Global, error) {
-	antes, habia := ultimaValida()
+	before, habia := ultimaValida()
 	b, err := os.ReadFile(Ruta(fichero))
 	switch {
 	case os.IsNotExist(err) && !habia:
-		return antes, nil
+		return before, nil
 	case os.IsNotExist(err):
-		return antes, fmt.Errorf("falta %s: siguen los ajustes que había", Ruta(fichero))
+		return before, fmt.Errorf("falta %s: siguen los ajustes que había", Ruta(fichero))
 	case err != nil:
-		return antes, err
+		return before, err
 	case strings.TrimSpace(string(b)) == "" && habia:
-		return antes, fmt.Errorf("config.toml está vacío: siguen los ajustes que había")
+		return before, fmt.Errorf("config.toml está vacío: siguen los ajustes que había")
 	}
-	return interpretar(string(b), antes)
+	return interpretar(string(b), before)
 }
 
 func ultimaValida() (Global, bool) {
@@ -215,23 +215,23 @@ func enClaro(err error, texto string) error {
 	for n > 1 && strings.TrimSpace(ls[n-1]) == "" { // el error es de la última con algo
 		n--
 	}
-	que, _, valor := strings.Cut(strings.TrimSpace(ls[n-1]), "=")
-	if que = strings.TrimSpace(que); que == "" {
+	what, _, valor := strings.Cut(strings.TrimSpace(ls[n-1]), "=")
+	if what = strings.TrimSpace(what); what == "" {
 		return fmt.Errorf("la línea %d no se entiende", n)
 	}
-	if r := []rune(que); len(r) > 40 {
-		que = string(r[:40]) + "…"
+	if r := []rune(what); len(r) > 40 {
+		what = string(r[:40]) + "…"
 	}
 	if valor {
-		return fmt.Errorf("línea %d: el valor de %s no vale", n, que)
+		return fmt.Errorf("línea %d: el valor de %s no vale", n, what)
 	}
-	return fmt.Errorf("línea %d: no se entiende %q", n, que)
+	return fmt.Errorf("línea %d: no se entiende %q", n, what)
 }
 
 func (g Global) validar() error {
 	a := g.Admision
 	switch {
-	case !presupuestoValido(a.Presupuesto):
+	case !presupuestoValido(a.Budget):
 		return fmt.Errorf("admision.presupuesto debe ser una fracción entre 0 y 1 (0.75) o un número entero de núcleos")
 	case a.CPUHigh <= 0 || a.CPUHigh > 100 || a.CPULow <= 0 || a.CPULow > a.CPUHigh:
 		return fmt.Errorf("admision: debe cumplirse 0 < cpu_low ≤ cpu_high ≤ 100")
@@ -312,7 +312,7 @@ func Concurrencia(v any) (modo string, n int, err error) {
 // todos.
 func (g Global) NucleosPresupuesto(logicos int) int {
 	n := 1
-	switch p := g.Admision.Presupuesto.(type) {
+	switch p := g.Admision.Budget.(type) {
 	case int64:
 		n = int(p)
 	case float64:
@@ -334,16 +334,16 @@ func presupuestoValido(v any) bool {
 func Logicos() int { return runtime.NumCPU() }
 
 // CargarProyecto busca .trun.toml desde dir hacia arriba, sin salir del repo.
-func CargarProyecto(dir string) (*Proyecto, error) {
+func CargarProyecto(dir string) (*Project, error) {
 	for d := dir; ; {
 		f := filepath.Join(d, ".trun.toml")
 		if b, err := os.ReadFile(f); err == nil {
-			p := &Proyecto{Raiz: d}
+			p := &Project{Raiz: d}
 			if _, err := toml.Decode(string(b), p); err != nil {
 				return nil, fmt.Errorf("%s: %w", f, enClaro(err, string(b)))
 			}
-			if p.Proyecto.Concurrencia != nil {
-				if _, _, err := Concurrencia(p.Proyecto.Concurrencia); err != nil {
+			if p.Project.Concurrencia != nil {
+				if _, _, err := Concurrencia(p.Project.Concurrencia); err != nil {
 					return nil, fmt.Errorf("%s: %w", f, err)
 				}
 			}
@@ -446,8 +446,8 @@ func DePartida() []byte {
 
 // Fijar cambia una clave de config.toml conservando el resto del fichero y sus
 // comentarios (RF-23). valor es un literal TOML o un texto suelto.
-func Fijar(clave, valor string) error {
-	return FijarVarios([][2]string{{clave, valor}})
+func Fijar(key, valor string) error {
+	return FijarVarios([][2]string{{key, valor}})
 }
 
 // FijarVarios cambia varias claves a la vez: valen todas o ninguna.
@@ -460,19 +460,19 @@ func FijarVarios(cambios [][2]string) error {
 		return err
 	}
 	base, _ := ultimaValida()
-	nuevo := string(b)
+	newOne := string(b)
 	for _, c := range cambios {
 		i := strings.LastIndex(c[0], ".")
 		if i <= 0 || i == len(c[0])-1 {
 			return fmt.Errorf("la clave debe ser sección.clave, por ejemplo admision.cpu_high")
 		}
-		nuevo = fijarEn(nuevo, c[0][:i], c[0][i+1:], literal(c[1]))
+		newOne = fijarEn(newOne, c[0][:i], c[0][i+1:], literal(c[1]))
 	}
 	g := base
 	g.Perfiles = nil
-	md, err := toml.Decode(nuevo, &g)
+	md, err := toml.Decode(newOne, &g)
 	if err != nil {
-		return enClaro(err, nuevo)
+		return enClaro(err, newOne)
 	}
 	for _, u := range md.Undecoded() {
 		for _, c := range cambios {
@@ -487,18 +487,18 @@ func FijarVarios(cambios [][2]string) error {
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		return err
 	}
-	return EscribirAtomico(Ruta(fichero), []byte(nuevo), 0o600)
+	return EscribirAtomico(Ruta(fichero), []byte(newOne), 0o600)
 }
 
 // aSolas hace esperar a otro trun que esté cambiando config.toml: se lee, se cambia y se
 // escribe entero, y a la vez uno de los dos cambios se perdería. Si no puede, sigue.
-func aSolas() (soltar func()) {
+func aSolas() (release func()) {
 	_ = os.MkdirAll(Dir(), 0o700)
 	f, err := os.Open(Dir())
 	if err != nil {
 		return func() {}
 	}
-	for hasta := time.Now().Add(2 * time.Second); time.Now().Before(hasta); time.Sleep(5 * time.Millisecond) {
+	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
 		if e := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != syscall.EWOULDBLOCK && e != syscall.EINTR {
 			break
 		}
@@ -516,14 +516,14 @@ func literal(valor string) string {
 
 func fijarEn(texto, sec, k, valor string) string {
 	lineas := strings.Split(strings.TrimRight(texto, "\n"), "\n")
-	raiz, dentro, fin := true, false, -1
+	raiz, dentro, end := true, false, -1
 	suelta := -1 // la última «sección.clave» de antes de las secciones: también vale así
 	for i, l := range lineas {
 		t := strings.TrimSpace(l)
 		if strings.HasPrefix(t, "[") {
 			raiz, dentro = false, strings.HasPrefix(t, "["+sec+"]")
 			if dentro {
-				fin = i
+				end = i
 			}
 			continue
 		}
@@ -532,7 +532,7 @@ func fijarEn(texto, sec, k, valor string) string {
 		case raiz && strings.HasPrefix(t, sec+"."):
 			c, suelta = sec+"."+k, i
 		case dentro && t != "":
-			fin = i
+			end = i
 		default:
 			continue
 		}
@@ -548,29 +548,29 @@ func fijarEn(texto, sec, k, valor string) string {
 		return strings.Join(lineas, "\n") + "\n"
 	}
 	nueva := k + " = " + valor
-	if fin < 0 && suelta >= 0 {
-		fin, nueva = suelta, sec+"."+nueva
+	if end < 0 && suelta >= 0 {
+		end, nueva = suelta, sec+"."+nueva
 	}
-	if fin < 0 {
+	if end < 0 {
 		lineas = append(lineas, "", "["+sec+"]", nueva)
 	} else {
-		lineas = append(lineas[:fin+1], append([]string{nueva}, lineas[fin+1:]...)...)
+		lineas = append(lineas[:end+1], append([]string{nueva}, lineas[end+1:]...)...)
 	}
 	return strings.Join(lineas, "\n") + "\n"
 }
 
 // Valor devuelve una clave de la configuración efectiva, por ejemplo
 // admision.cpu_high.
-func Valor(clave string) (any, error) {
+func Valor(key string) (any, error) {
 	g, err := Cargar()
 	if err != nil {
 		return nil, err
 	}
 	// De los ajustes comunes, el que se usa: el del grupo, si trun no lo pudo escribir aquí.
-	if uso, hay := ultimaValida(); hay {
+	if uso, present := ultimaValida(); present {
 		dice, leida, valen := g.Compartidos(), Leida(), uso.Compartidos()
 		maps.DeleteFunc(valen, func(k, _ string) bool { return dice[k] != leida[k] }) // recién editado
-		if n, err := g.Probar(valen); err == nil {
+		if n, err := g.Try(valen); err == nil {
 			g = n
 		}
 	}
@@ -583,10 +583,10 @@ func Valor(clave string) (any, error) {
 		return nil, err
 	}
 	var v any = m
-	for _, p := range strings.Split(clave, ".") {
+	for _, p := range strings.Split(key, ".") {
 		t, ok := v.(map[string]any)
 		if !ok || t[p] == nil {
-			return nil, fmt.Errorf("no existe la clave %s", clave)
+			return nil, fmt.Errorf("no existe la clave %s", key)
 		}
 		v = t[p]
 	}

@@ -56,10 +56,10 @@ const plazoConsulta = 10 * time.Second
 
 // preguntar hace una consulta al equipo de esa clave, que puede ser este. Si la respuesta
 // son bytes, vienen en el segundo valor y hay que cerrarlos.
-func (d *Daemon) preguntar(ctx context.Context, clave string, c Consulta) (json.RawMessage, io.ReadCloser, error) {
-	if clave == d.local.Clave || d.red == nil {
+func (d *Daemon) preguntar(ctx context.Context, key string, c Consulta) (json.RawMessage, io.ReadCloser, error) {
+	if key == d.local.Key || d.red == nil {
 		d.mu.Lock()
-		c.Quien = d.local.Nombre
+		c.Quien = d.local.Name
 		d.mu.Unlock()
 		v, f, err := d.contestar(ctx, c)
 		if err != nil || f != nil {
@@ -69,18 +69,18 @@ func (d *Daemon) preguntar(ctx context.Context, clave string, c Consulta) (json.
 		return b, nil, err
 	}
 	d.mu.Lock()
-	nombre := d.nombre(clave)
+	nombre := d.nombre(key)
 	d.mu.Unlock()
-	if d.red.Doc().Miembro(d.red.Yo(), clave) == nil {
+	if d.red.Doc().Miembro(d.red.Yo(), key) == nil {
 		return nil, nil, &Fallo{NoEsta, "ese equipo ya no está vinculado"}
 	}
-	if !d.red.Situacion(clave).Conectado {
+	if !d.red.Situacion(key).Conectado {
 		return nil, nil, &Fallo{SinConexion, "no hay conexión con " + nombre}
 	}
 	b, _ := json.Marshal(c)
-	ax, fin := context.WithTimeout(ctx, plazoConsulta)
-	defer fin()
-	e, err := d.red.Abrir(ax, clave, vincular.Cabecera{Tipo: "consulta", Cuerpo: b})
+	ax, end := context.WithTimeout(ctx, plazoConsulta)
+	defer end()
+	e, err := d.red.Abrir(ax, key, vincular.Cabecera{Tipo: "consulta", Cuerpo: b})
 	if err != nil {
 		return nil, nil, &Fallo{SinConexion, nombre + " no contesta"}
 	}
@@ -110,10 +110,10 @@ func (d *Daemon) recibirConsulta(e *canal.Enlace, cab vincular.Cabecera) {
 		return
 	}
 	d.mu.Lock()
-	c.Quien = d.nombre(e.Clave)
+	c.Quien = d.nombre(e.Key)
 	d.mu.Unlock()
-	ctx, fin := context.WithCancel(context.Background())
-	defer fin()
+	ctx, end := context.WithCancel(context.Background())
+	defer end()
 	v, f, err := d.contestar(ctx, c)
 	var r contesta
 	var x *Fallo
@@ -138,7 +138,7 @@ func (d *Daemon) recibirConsulta(e *canal.Enlace, cab vincular.Cabecera) {
 	defer t.Close()
 	go func() { // si el otro cuelga, se deja de leer
 		_, _ = io.Copy(io.Discard, t)
-		fin()
+		end()
 	}()
 	if _, err := io.Copy(t, f); err == nil {
 		_ = t.CerrarEscritura()
@@ -186,7 +186,7 @@ func (d *Daemon) contestar(ctx context.Context, c Consulta) (any, io.ReadCloser,
 	case "subir":
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if !d.plan.Subir(c.ID) {
+		if !d.plan.Bump(c.ID) {
 			return nil, nil, fmt.Errorf("#%d no está en la cola", c.ID)
 		}
 		d.evaluar()
@@ -267,9 +267,9 @@ func itoa(n int) string { return fmt.Sprint(n) }
 
 // Detalle es todo lo que se enseña de un trabajo.
 type Detalle struct {
-	historial.Trabajo
+	historial.Job
 	Posicion    int    `json:"posicion,omitempty"`
-	Motivo      string `json:"motivo,omitempty"`
+	Reason      string `json:"motivo,omitempty"`
 	SinSalida   string `json:"sin_salida,omitempty"`   // borrada, o nunca hubo
 	SinRelanzar string `json:"sin_relanzar,omitempty"` // por qué no se puede
 	Vivo        bool   `json:"vivo,omitempty"`         // en cola o en marcha
@@ -294,11 +294,11 @@ func maximo(r *historial.Relanzar) string {
 func (d *Daemon) detalle(id int) (*Detalle, error) {
 	x := &Detalle{}
 	d.mu.Lock()
-	if t := d.trabajos[id]; t != nil {
-		x.Trabajo, x.Vivo = t.reg, true
-		for i, p := range d.plan.Cola {
+	if t := d.jobs[id]; t != nil {
+		x.Job, x.Vivo = t.reg, true
+		for i, p := range d.plan.Queue {
 			if p.ID == id {
-				x.Estado, x.Posicion, x.Motivo = "en_cola", i+1, p.Motivo
+				x.Estado, x.Posicion, x.Reason = "en_cola", i+1, p.Reason
 			}
 		}
 	}
@@ -314,8 +314,8 @@ func (d *Daemon) detalle(id int) (*Detalle, error) {
 		if t == nil {
 			return nil, &Fallo{NoEsta, fmt.Sprintf("no existe el trabajo #%d", id)}
 		}
-		x.Trabajo = *t
-		x.Vivo = t.Fin.IsZero() // trund acaba de arrancar y aún no se sabe si sigue
+		x.Job = *t
+		x.Vivo = t.End.IsZero() // trund acaba de arrancar y aún no se sabe si sigue
 	}
 	if _, err := os.Stat(rutaSalida(id)); err != nil {
 		x.SinSalida = Borrada
@@ -326,7 +326,7 @@ func (d *Daemon) detalle(id int) (*Detalle, error) {
 	if !x.Vivo {
 		x.SinRelanzar = sinRelanzar(x.Relanzar)
 	}
-	x.De, x.Maximo = d.local.Clave, maximo(x.Relanzar)
+	x.De, x.Maximo = d.local.Key, maximo(x.Relanzar)
 	return x, nil
 }
 
@@ -334,13 +334,13 @@ func (d *Daemon) detalle(id int) (*Detalle, error) {
 // marcha tardan un segundo en volver: mientras, no tienen final en el historial.
 func (d *Daemon) sigueVivo(id int) bool {
 	d.mu.Lock()
-	esta := d.trabajos[id] != nil
+	esta := d.jobs[id] != nil
 	d.mu.Unlock()
 	if esta || d.hist == nil {
 		return esta
 	}
 	t, err := d.hist.Uno(id)
-	return err == nil && t != nil && t.Fin.IsZero()
+	return err == nil && t != nil && t.End.IsZero()
 }
 
 // sinRelanzar dice por qué un trabajo no se puede lanzar otra vez; vacío si se puede (R-9).

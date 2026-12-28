@@ -26,12 +26,12 @@ func TestHabitual(t *testing.T) {
 	d := abrir(t)
 	pon := func(dura time.Duration, sync int64, estado string) {
 		t.Helper()
-		x := &Trabajo{Proyecto: "acme/api", Huella: "h", Encolado: time.Now()}
+		x := &Job{Project: "acme/api", Fingerprint: "h", QueuedAt: time.Now()}
 		if err := d.Crear(x); err != nil {
 			t.Fatal(err)
 		}
 		x.Estado, x.Inicio, x.SyncMS = estado, time.UnixMilli(1_700_000_000_000), sync
-		x.Fin = x.Inicio.Add(dura + time.Duration(sync)*time.Millisecond)
+		x.End = x.Inicio.Add(dura + time.Duration(sync)*time.Millisecond)
 		x.Recorrido = []Etapa{{Fase: "copia", Equipo: "nuc", MS: sync}}
 		if err := d.Guardar(x); err != nil {
 			t.Fatal(err)
@@ -50,7 +50,7 @@ func TestHabitual(t *testing.T) {
 	if _, ok := d.Habitual("otro/api", "h"); ok {
 		t.Error("es de otro proyecto")
 	}
-	if r, err := d.Recientes(1); err != nil || r[0].Recorrido[0].Equipo != "nuc" || r[0].Proyecto != "acme/api" {
+	if r, err := d.Recientes(1); err != nil || r[0].Recorrido[0].Equipo != "nuc" || r[0].Project != "acme/api" {
 		t.Errorf("%+v %v", r, err)
 	}
 }
@@ -84,15 +84,15 @@ func TestHistorialAnterior(t *testing.T) {
 func TestVariosEquipos(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	d := abrir(t)
-	ahora := time.Now().Truncate(time.Millisecond)
-	pon := func(estado, clave string, hace time.Duration) *Trabajo {
-		x := &Trabajo{Proyecto: "acme/api", Repo: "api", Runner: "pytest", CmdOriginal: "pytest", Encolado: ahora.Add(-hace - 3*time.Second),
+	now := time.Now().Truncate(time.Millisecond)
+	pon := func(estado, key string, hace time.Duration) *Job {
+		x := &Job{Project: "acme/api", Repo: "api", Runner: "pytest", CmdOriginal: "pytest", QueuedAt: now.Add(-hace - 3*time.Second),
 			Relanzar: &Relanzar{Args: []string{"pytest"}, Cwd: "/x"}, Exige: []string{"python"}}
 		if err := d.Crear(x); err != nil {
 			t.Fatal(err)
 		}
-		x.Estado, x.Clave, x.Maquina, x.NucleosConcedidos, x.Log = estado, clave, "nombre de entonces", 2, "/x.log"
-		x.Inicio, x.Fin = ahora.Add(-hace), ahora.Add(-hace+time.Second)
+		x.Estado, x.Key, x.Machine, x.NucleosConcedidos, x.Log = estado, key, "nombre de entonces", 2, "/x.log"
+		x.Inicio, x.End = now.Add(-hace), now.Add(-hace+time.Second)
 		x.Tests = &resultado.Resumen{Runner: "pytest", OK: 3, Fallidos: 1, Fallos: []resultado.Fallo{{Test: "t", Mensaje: "lo que imprime"}}}
 		if err := d.Guardar(x); err != nil {
 			t.Fatal(err)
@@ -100,23 +100,23 @@ func TestVariosEquipos(t *testing.T) {
 		return x
 	}
 	a, b := pon("ok", "yo", 3*time.Minute), pon("fallido", "otro", time.Minute)
-	sin := &Trabajo{Encolado: ahora, Estado: "cancelado"} // no llegó a empezar
+	sin := &Job{QueuedAt: now, Estado: "cancelado"} // no llegó a empezar
 	_ = d.Crear(sin)
-	sin.Fin = ahora
+	sin.End = now
 	_ = d.Guardar(sin)
 	if b.Cierre <= a.Cierre {
 		t.Errorf("turnos %d y %d", a.Cierre, b.Cierre)
 	}
 	b.Red = "wifi local"
-	antes := b.Cierre
-	if _ = d.Guardar(b); b.Cierre != antes {
+	before := b.Cierre
+	if _ = d.Guardar(b); b.Cierre != before {
 		t.Error("guardar otra vez no cambia el turno")
 	}
-	ts, err := d.Cerrados(0, ahora.Add(-time.Hour), 10)
+	ts, err := d.Cerrados(0, now.Add(-time.Hour), 10)
 	if err != nil || len(ts) != 2 || ts[0].ID != a.ID || ts[1].Log+ts[1].Cwd != "" || ts[1].Relanzar != nil || ts[1].Tests.Fallos != nil || ts[1].Tests.Fallidos != 1 {
 		t.Fatalf("%+v %v", ts, err)
 	}
-	if ts, _ := d.Cerrados(a.Cierre, ahora.Add(-time.Hour), 10); len(ts) != 1 || ts[0].ID != b.ID {
+	if ts, _ := d.Cerrados(a.Cierre, now.Add(-time.Hour), 10); len(ts) != 1 || ts[0].ID != b.ID {
 		t.Errorf("%+v", ts)
 	}
 	// El otro tiene los mismos números.
@@ -128,11 +128,11 @@ func TestVariosEquipos(t *testing.T) {
 	if n := d.Turno("nuc"); n != b.Cierre || d.Turno("otro") != 0 {
 		t.Errorf("turno %d", n)
 	}
-	todos, err := d.Terminados(Filtro{})
-	if err != nil || len(todos) != 4 || todos[0].ID != b.ID || todos[3].ID != a.ID {
-		t.Fatalf("%d %v", len(todos), err)
+	every, err := d.Terminados(Filtro{})
+	if err != nil || len(every) != 4 || every[0].ID != b.ID || every[3].ID != a.ID {
+		t.Fatalf("%d %v", len(every), err)
 	}
-	if x, _ := d.Ajeno("nuc", b.ID); x == nil || x.De != "nuc" || x.Clave != "otro" {
+	if x, _ := d.Ajeno("nuc", b.ID); x == nil || x.De != "nuc" || x.Key != "otro" {
 		t.Errorf("%+v", x)
 	}
 	if x, _ := d.Uno(b.ID); x.De != "" || x.Relanzar == nil || x.Relanzar.Cwd != "/x" || x.Exige[0] != "python" {
@@ -141,10 +141,10 @@ func TestVariosEquipos(t *testing.T) {
 	if ts, _ := d.Terminados(Filtro{Fallos: true, N: 1}); len(ts) != 1 || !ts[0].Mal() {
 		t.Errorf("%+v", ts)
 	}
-	if ts, _ := d.Terminados(Filtro{Antes: a.Fin, N: 10}); len(ts) != 2 {
+	if ts, _ := d.Terminados(Filtro{Before: a.End, N: 10}); len(ts) != 2 {
 		t.Errorf("%d", len(ts))
 	}
-	f, err := d.Estadisticas(ahora.Add(-time.Hour))
+	f, err := d.Estadisticas(now.Add(-time.Hour))
 	if err != nil || len(f) != 1 || f[0].Ejecuciones != 4 || f[0].FallosPct != 50 || f[0].EsperaS < 2.9 || f[0].EsperaS > 3.1 {
 		t.Errorf("%+v %v", f, err)
 	}

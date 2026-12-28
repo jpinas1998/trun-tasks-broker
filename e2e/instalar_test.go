@@ -45,7 +45,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	a := c.eq["a"]
 	a.trun("status")
 	url := fmt.Sprintf("http://127.0.0.1:%d", a.puerto)
-	a.hasta("sirve la línea", 10*time.Second, func() bool {
+	a.until("sirve la línea", 10*time.Second, func() bool {
 		r, err := http.Get(url + "/instalar")
 		if err != nil {
 			return false
@@ -64,9 +64,9 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	if v := correr(exec.Command(filepath.Join(home, ".local/bin/trun"), "--version")); !strings.HasPrefix(v.out, "trun ") {
 		t.Errorf("%+v", v)
 	}
-	clave, _ := os.ReadFile(filepath.Join(home, ".trun", "instalador"))
-	if len(strings.TrimSpace(string(clave))) != 43 {
-		t.Errorf("clave del instalador: %q", clave)
+	key, _ := os.ReadFile(filepath.Join(home, ".trun", "instalador"))
+	if len(strings.TrimSpace(string(key))) != 43 {
+		t.Errorf("clave del instalador: %q", key)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".trun", "bin", "versiones.json")); err != nil {
 		t.Error("no puede instalar a su vez en otros")
@@ -86,7 +86,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	}
 
 	// Lo que no puede ser, lo dice y no deja nada.
-	for que, x := range map[string]struct {
+	for what, x := range map[string]struct {
 		falsos map[string]string
 		texto  string
 	}{
@@ -96,7 +96,7 @@ func TestInstalarConUnaLinea(t *testing.T) {
 	} {
 		home, instalar := casaNueva(t, x.falsos)
 		if r := instalar(url); r.cod == 0 || !strings.Contains(r.err, x.texto) || len(ficheros(home)) != 0 {
-			t.Errorf("%s: %+v\n%v", que, r, ficheros(home))
+			t.Errorf("%s: %+v\n%v", what, r, ficheros(home))
 		}
 	}
 

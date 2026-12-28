@@ -29,12 +29,12 @@ func TestDe(t *testing.T) {
 	if b != (Repo{a.Comun, filepath.Join(d, "api-login"), "api", "api-login"}) {
 		t.Errorf("el worktree debe compartir repo: %+v", b)
 	}
-	if s := De(filepath.Join(d, "suelto")); s.Arbol != "sin git" || s.Nombre != "suelto" {
+	if s := De(filepath.Join(d, "suelto")); s.Arbol != "sin git" || s.Name != "suelto" {
 		t.Errorf("%+v", s)
 	}
 }
 
-func TestProyecto(t *testing.T) { // CA-39 y R-28
+func TestProject(t *testing.T) { // CA-39 y R-28
 	for _, url := range []string{"https://github.com/Acme/API", "https://yo:x@github.com/acme/api.git", "git@github.com:acme/api.git",
 		"github-trabajo:acme/api", "ssh://git@github.com:22/acme/api.git/", "/srv/acme/api.git", `C:\repos\acme\api`} {
 		d := t.TempDir()
@@ -44,15 +44,15 @@ func TestProyecto(t *testing.T) { // CA-39 y R-28
 		if o, err := exec.Command("git", "-C", d, "remote", "add", "origin", url).CombinedOutput(); err != nil {
 			t.Fatal(string(o))
 		}
-		if p := De(d).Proyecto(""); p != "acme/api" {
+		if p := De(d).Project(""); p != "acme/api" {
 			t.Errorf("%s: %q", url, p)
 		}
-		if p := De(d).Proyecto("mío"); p != "mío" {
+		if p := De(d).Project("mío"); p != "mío" {
 			t.Errorf("el nombre declarado manda: %q", p)
 		}
 	}
 	d := t.TempDir()
-	if p := De(d).Proyecto(""); p != filepath.Base(d) {
+	if p := De(d).Project(""); p != filepath.Base(d) {
 		t.Error(p)
 	}
 }

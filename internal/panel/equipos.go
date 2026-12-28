@@ -18,7 +18,7 @@ import (
 
 // apiEquipos son las acciones sobre un equipo (R-12, R-13 y R-16).
 func (p *panel) apiEquipos(m *http.ServeMux) {
-	accion := func(ruta, que string, con func(*pide) mapa) {
+	accion := func(ruta, what string, con func(*pide) mapa) {
 		m.HandleFunc("POST /api/machines/{equipo}/"+ruta, func(w http.ResponseWriter, r *http.Request) {
 			var c pide
 			if !leer(w, r, &c) {
@@ -34,15 +34,15 @@ func (p *panel) apiEquipos(m *http.ServeMux) {
 				x = con(&c)
 			}
 			x["equipo"] = k
-			p.hacer(w, r, que, x)
+			p.hacer(w, r, what, x)
 		})
 	}
 	accion("drain", "usar", func(*pide) mapa { return mapa{"si": false} })
 	accion("undrain", "usar", func(*pide) mapa { return mapa{"si": true} })
 	accion("unlock", "soltar", nil)
-	accion("rename", "renombrar", func(c *pide) mapa { return mapa{"nombre": c.Nombre} })
+	accion("rename", "renombrar", func(c *pide) mapa { return mapa{"nombre": c.Name} })
 	accion("update", "actualizar", nil)
-	accion("retry", "probar", func(c *pide) mapa { return mapa{"proyecto": c.Proyecto} })
+	accion("retry", "probar", func(c *pide) mapa { return mapa{"proyecto": c.Project} })
 	accion("hook", "aviso", func(c *pide) mapa { return mapa{"si": c.Si} })
 	accion("cores", "nucleos", func(c *pide) mapa { return mapa{"n": c.Nucleos} })
 	accion("unlink", "desvincular", func(c *pide) mapa { return mapa{"borrar": c.Borrar} })
@@ -57,19 +57,19 @@ func (p *panel) apiEquipos(m *http.ServeMux) {
 }
 
 type pide struct {
-	Nombre   string
-	Proyecto string
-	Si       bool
-	Borrar   bool
-	Nucleos  int
+	Name    string `json:"nombre"`
+	Project string `json:"proyecto"`
+	Si      bool
+	Borrar  bool
+	Nucleos int
 }
 
 // Proyecto dice si un equipo puede con uno, y si no, por qué (R-13).
-type Proyecto struct {
-	Proyecto string       `json:"proyecto"`
-	Nombre   string       `json:"nombre"`
-	Falta    string       `json:"falta,omitempty"`
-	Marcas   []plan.Marca `json:"marcas,omitempty"`
+type Project struct {
+	Project string      `json:"proyecto"`
+	Name    string      `json:"nombre"`
+	Missing string      `json:"falta,omitempty"`
+	Marks   []plan.Mark `json:"marcas,omitempty"`
 }
 
 func (p *panel) proyectos(w http.ResponseWriter, r *http.Request) {
@@ -84,27 +84,27 @@ func (p *panel) proyectos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	equipos := p.d.Foto().Equipos
-	i := slices.IndexFunc(equipos, func(m daemon.EstadoMaquina) bool { return m.Clave == k })
+	i := slices.IndexFunc(equipos, func(m daemon.EstadoMaquina) bool { return m.Key == k })
 	if i < 0 {
-		responder(w, []Proyecto{})
+		responder(w, []Project{})
 		return
 	}
 	m := equipos[i]
-	rs, vistos := []Proyecto{}, map[string]bool{}
+	rs, vistos := []Project{}, map[string]bool{}
 	for _, t := range ts { // del más nuevo al más viejo: vale lo que pide el último
-		if t.Proyecto == "" || t.Suelto || vistos[t.Proyecto] {
+		if t.Project == "" || t.Suelto || vistos[t.Project] {
 			continue
 		}
-		vistos[t.Proyecto] = true
-		x := Proyecto{Proyecto: t.Proyecto, Nombre: t.Repo, Falta: daemon.Puede(m, t.Exige)}
-		for _, q := range m.Marcas {
-			if q.Proyecto == t.Proyecto && !q.Solo {
-				x.Marcas = append(x.Marcas, q)
+		vistos[t.Project] = true
+		x := Project{Project: t.Project, Name: t.Repo, Missing: daemon.Puede(m, t.Exige)}
+		for _, q := range m.Marks {
+			if q.Project == t.Project && !q.Only {
+				x.Marks = append(x.Marks, q)
 			}
 		}
 		rs = append(rs, x)
 	}
-	slices.SortFunc(rs, func(a, b Proyecto) int { return cmp.Compare(strings.ToLower(a.Nombre), strings.ToLower(b.Nombre)) })
+	slices.SortFunc(rs, func(a, b Project) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	responder(w, rs)
 }
 
@@ -133,15 +133,15 @@ func (v *vinculo) foto() Vinculando {
 
 func (p *panel) apiVincular(m *http.ServeMux) {
 	m.HandleFunc("GET /api/link", func(w http.ResponseWriter, r *http.Request) {
-		ctx, fin := plazo(r, 20*time.Second)
-		defer fin()
+		ctx, end := plazo(r, 20*time.Second)
+		defer end()
 		v, err := p.d.Accion(ctx, "vecinos", nil, false)
 		if err != nil {
 			falla(w, err)
 			return
 		}
 		vs := v.(daemon.Vecinos)
-		responder(w, mapa{"equipos": vs.Equipos, "falta": vs.Falta, "por": red.PorQueFalta(vs.Falta), "progreso": p.v.foto()})
+		responder(w, mapa{"equipos": vs.Equipos, "falta": vs.Missing, "por": red.PorQueFalta(vs.Missing), "progreso": p.v.foto()})
 	})
 	m.HandleFunc("GET /api/install", func(w http.ResponseWriter, r *http.Request) {
 		responder(w, mapa{"linea": red.LineaInstalar(r.Context(), p.d.PuertoEquipos())})
@@ -210,7 +210,7 @@ func (p *panel) empezar(ids []string) error {
 		return err
 	}
 	for _, x := range v.([]vincular.Vecino) {
-		nombres[x.ID] = x.Nombre
+		nombres[x.ID] = x.Name
 	}
 	p.v.mu.Lock()
 	if p.v.va {
@@ -220,7 +220,7 @@ func (p *panel) empezar(ids []string) error {
 	ctx, corta := context.WithCancel(p.ctx)
 	p.v.va, p.v.corta, p.v.mal, p.v.pasos = true, corta, "", nil
 	for _, id := range ids {
-		p.v.pasos = append(p.v.pasos, vincular.Paso{ID: id, Nombre: nombres[id], Fase: vincular.FaseConectando})
+		p.v.pasos = append(p.v.pasos, vincular.Paso{ID: id, Name: nombres[id], Fase: vincular.FaseConectando})
 	}
 	p.v.mu.Unlock()
 	p.contarVinculo()

@@ -167,19 +167,19 @@ const (
 )
 
 // Fin dice cómo acabó.
-type Fin struct {
-	Codigo    int      `json:"codigo"`
-	Etapa     string   `json:"etapa,omitempty"` // vacía: el comando corrió
-	Detalle   string   `json:"detalle,omitempty"`
-	Falta     string   `json:"falta,omitempty"`  // la herramienta que no está
-	Salida    []byte   `json:"salida,omitempty"` // la de la instalación que falló
-	SyncMS    int64    `json:"sync_ms"`
-	DepsMS    int64    `json:"deps_ms"`
-	MS        int64    `json:"ms"`
-	Sistema   string   `json:"sistema"`
-	Cambiados []string `json:"cambiados,omitempty"`
-	Nuevos    []string `json:"nuevos,omitempty"`
-	Ignorados []string `json:"ignorados,omitempty"`
-	Faltan    []string `json:"faltan,omitempty"`     // salidas que se esperaban y no están
-	SinVuelta string   `json:"sin_vuelta,omitempty"` // el comando acabó, pero lo que deja no se pudo mandar
+type End struct {
+	Codigo       int      `json:"codigo"`
+	Etapa        string   `json:"etapa,omitempty"` // vacía: el comando corrió
+	Detalle      string   `json:"detalle,omitempty"`
+	Missing      string   `json:"falta,omitempty"`  // la herramienta que no está
+	Salida       []byte   `json:"salida,omitempty"` // la de la instalación que falló
+	SyncMS       int64    `json:"sync_ms"`
+	DepsMS       int64    `json:"deps_ms"`
+	MS           int64    `json:"ms"`
+	Sistema      string   `json:"sistema"`
+	Cambiados    []string `json:"cambiados,omitempty"`
+	Nuevos       []string `json:"nuevos,omitempty"`
+	Ignorados    []string `json:"ignorados,omitempty"`
+	StillMissing []string `json:"faltan,omitempty"`     // salidas que se esperaban y no están
+	NoFallback   string   `json:"sin_vuelta,omitempty"` // el comando acabó, pero lo que deja no se pudo mandar
 }

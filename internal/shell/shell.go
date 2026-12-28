@@ -12,7 +12,7 @@ type Segmento struct {
 }
 
 type heredoc struct {
-	fin  string
+	end  string
 	tabs bool
 }
 
@@ -70,10 +70,10 @@ var reservadas = map[string]bool{
 }
 
 // lista analiza hasta el terminador (')' o '`'; 0 = fin de texto).
-func (a *analizador) lista(fin byte) {
+func (a *analizador) lista(end byte) {
 	var (
 		palabra   strings.Builder
-		hay       bool // hay una palabra en curso
+		present   bool // hay una palabra en curso
 		citada    bool // la palabra en curso lleva comillas
 		iniPal    int
 		seg       Segmento
@@ -83,20 +83,20 @@ func (a *analizador) lista(fin byte) {
 	)
 	seg.Inicio = -1
 	abrir := func() {
-		if !hay {
-			hay, iniPal = true, a.i
+		if !present {
+			present, iniPal = true, a.i
 		}
 	}
 	cerrar := func() {
-		if !hay {
+		if !present {
 			return
 		}
 		p := palabra.String()
 		palabra.Reset()
 		eraCitada := citada
-		hay, citada = false, false
+		present, citada = false, false
 		if esperaDoc != nil {
-			esperaDoc.fin = p
+			esperaDoc.end = p
 			docs = append(docs, *esperaDoc)
 			esperaDoc = nil
 			return
@@ -124,7 +124,7 @@ func (a *analizador) lista(fin byte) {
 
 	for a.i < len(a.src) {
 		c := a.src[a.i]
-		if fin != 0 && c == fin {
+		if end != 0 && c == end {
 			cortar()
 			a.i++
 			return
@@ -159,7 +159,7 @@ func (a *analizador) lista(fin byte) {
 		case c == '$' || c == '`':
 			abrir()
 			a.expansion(&palabra)
-		case c == '#' && !hay:
+		case c == '#' && !present:
 			for a.i < len(a.src) && a.src[a.i] != '\n' {
 				a.i++
 			}
@@ -198,9 +198,9 @@ func (a *analizador) lista(fin byte) {
 				a.i++
 			}
 		case c == '<' || c == '>':
-			if hay && !citada && soloDigitos(palabra.String()) { // 2>…
+			if present && !citada && soloDigitos(palabra.String()) { // 2>…
 				palabra.Reset()
-				hay = false
+				present = false
 			}
 			cerrar()
 			if a.i+1 < len(a.src) && a.src[a.i+1] == '(' { // <(…) y >(…)
@@ -227,7 +227,7 @@ func (a *analizador) lista(fin byte) {
 				saltar = true
 			}
 		case c == '(':
-			if hay && strings.HasSuffix(palabra.String(), "=") { // a=(…)
+			if present && strings.HasSuffix(palabra.String(), "=") { // a=(…)
 				n := len(a.segs)
 				a.i++
 				a.lista(')')
@@ -321,7 +321,7 @@ func (a *analizador) saltarDoc(d heredoc) {
 		if d.tabs {
 			linea = strings.TrimLeft(linea, "\t")
 		}
-		if linea == d.fin {
+		if linea == d.end {
 			return
 		}
 	}

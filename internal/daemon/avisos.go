@@ -21,7 +21,7 @@ type AvisoPanel struct {
 	Texto   string `json:"texto"`
 	Detalle string `json:"detalle,omitempty"`
 	Equipo  string `json:"equipo,omitempty"`  // clave
-	Trabajo string `json:"trabajo,omitempty"` // equipo/número
+	Job     string `json:"trabajo,omitempty"` // equipo/número
 	Orden   string `json:"orden,omitempty"`   // para copiarla
 	Union   string `json:"union,omitempty"`
 }
@@ -55,30 +55,30 @@ func (d *Daemon) guardarCerrados() {
 }
 
 // seCae apunta lo que estaba haciendo un equipo para los demás. Con d.mu tomado.
-func (d *Daemon) seCae(clave string) {
-	delete(d.actuando, clave)
+func (d *Daemon) seCae(key string) {
+	delete(d.actuando, key)
 	c := caida{desde: time.Now()}
-	for _, x := range d.lejos[clave].estado.Corren {
-		if x.Origen == clave {
+	for _, x := range d.lejos[key].estado.Corren {
+		if x.Origin == key {
 			continue // lo lanzó él: no se sabe si sigue
 		}
-		if c.id == 0 || x.Origen == d.local.Clave && c.de != d.local.Clave {
-			c.de, c.id = x.Origen, x.ID
+		if c.id == 0 || x.Origin == d.local.Key && c.de != d.local.Key {
+			c.de, c.id = x.Origin, x.ID
 		}
 		c.mas++
 	}
 	if c.mas > 0 {
-		d.caidas[clave] = c
+		d.caidas[key] = c
 	}
 }
 
-func (d *Daemon) vuelve(clave string) { delete(d.caidas, clave) }
+func (d *Daemon) vuelve(key string) { delete(d.caidas, key) }
 
 // avisosPanel son los que no ha cerrado nadie, el más grave primero. Cerrado, uno no vuelve
 // por el mismo hecho: si depende de un estado, se olvida al verlo arreglado. Con d.mu tomado.
 func (d *Daemon) avisosPanel(ms []EstadoMaquina) []AvisoPanel {
 	r := []AvisoPanel{}
-	antes := len(d.cerrados)
+	before := len(d.cerrados)
 	poner := func(a AvisoPanel) {
 		if !d.cerrados[a.ID] {
 			r = append(r, a)
@@ -109,58 +109,58 @@ func (d *Daemon) avisosPanel(ms []EstadoMaquina) []AvisoPanel {
 		}
 	}
 	segun(d.errorConfig != "", AvisoPanel{ID: "config", Tipo: "config", Texto: "config.toml tiene un error", Detalle: "Siguen los ajustes que había. " + d.errorConfig})
-	otros, responden := 0, 0
+	others, responden := 0, 0
 	for _, m := range ms {
 		if m.Yo {
 			continue
 		}
-		otros++
+		others++
 		if m.Estado != Caida {
 			responden++
 		}
-		if c, ok := d.caidas[m.Clave]; ok && m.Estado == Caida {
-			texto, que, cual := " se desconectó a mitad de un trabajo", "", ""
+		if c, ok := d.caidas[m.Key]; ok && m.Estado == Caida {
+			texto, what, cual := " se desconectó a mitad de un trabajo", "", ""
 			if c.mas > 1 {
-				texto, que = fmt.Sprintf(" se desconectó a mitad de %d trabajos", c.mas), "trun relanza los tests y los builds. Un script, no."
+				texto, what = fmt.Sprintf(" se desconectó a mitad de %d trabajos", c.mas), "trun relanza los tests y los builds. Un script, no."
 			} else {
-				que, cual = d.queFue(c, ms), fmt.Sprintf("%s/%d", c.de, c.id)
+				what, cual = d.queFue(c, ms), fmt.Sprintf("%s/%d", c.de, c.id)
 			}
-			poner(AvisoPanel{ID: fmt.Sprintf("caida:%s:%d", m.Clave, c.desde.UnixMilli()), Tipo: "caida", Equipo: m.Clave, Texto: m.Nombre + texto,
-				Detalle: que, Trabajo: cual})
+			poner(AvisoPanel{ID: fmt.Sprintf("caida:%s:%d", m.Key, c.desde.UnixMilli()), Tipo: "caida", Equipo: m.Key, Texto: m.Name + texto,
+				Detalle: what, Job: cual})
 		}
 	}
 	for _, m := range ms {
 		if m.Yo || m.Estado == Caida {
 			continue
 		}
-		v := AvisoPanel{ID: "version:" + m.Clave, Tipo: "version", Equipo: m.Clave, Texto: m.Nombre + " tiene otra versión de trun", Detalle: "No recibirá trabajos hasta que esté al día."}
-		if f := d.fallosAct[m.Clave]; f != "" {
+		v := AvisoPanel{ID: "version:" + m.Key, Tipo: "version", Equipo: m.Key, Texto: m.Name + " tiene otra versión de trun", Detalle: "No recibirá trabajos hasta que esté al día."}
+		if f := d.fallosAct[m.Key]; f != "" {
 			v.Detalle = "No se pudo actualizar: " + f
-		} else if d.actuando[m.Clave] {
+		} else if d.actuando[m.Key] {
 			v.Detalle = "Actualizando. Se aplica cuando acabe lo que haya en marcha."
 		}
 		segun(m.Estado == OtraVersion, v)
 	}
 	if time.Since(d.arranque) > 20*time.Second || responden > 0 { // al arrancar aún no ha dado tiempo a conectar
-		segun(otros > 0 && responden == 0, AvisoPanel{ID: "nadie", Tipo: "nadie", Texto: "Ningún otro equipo responde", Detalle: "Todo corre en este hasta que vuelvan."})
+		segun(others > 0 && responden == 0, AvisoPanel{ID: "nadie", Tipo: "nadie", Texto: "Ningún otro equipo responde", Detalle: "Todo corre en este hasta que vuelvan."})
 	}
 	for _, m := range ms {
 		if !m.Yo && m.Estado != Caida && m.Red != "" {
-			segun(m.Red == red.Tailscale && m.Aviso != "" && m.Estado != OtraVersion, AvisoPanel{ID: "tailscale:" + m.Clave, Tipo: "tailscale", Equipo: m.Clave,
-				Texto: "Con " + m.Nombre + " se va por Tailscale", Detalle: m.Aviso})
+			segun(m.Red == red.Tailscale && m.Notice != "" && m.Estado != OtraVersion, AvisoPanel{ID: "tailscale:" + m.Key, Tipo: "tailscale", Equipo: m.Key,
+				Texto: "Con " + m.Name + " se va por Tailscale", Detalle: m.Notice})
 		}
 	}
 	for _, m := range ms {
 		if m.Estado != Caida {
-			quien, donde := m.Nombre, "ejecuta allí: "
+			quien, donde := m.Name, "ejecuta allí: "
 			if m.Yo {
 				quien, donde = "trun", "ejecuta aquí: "
 			}
-			segun(m.SinSesion != "", AvisoPanel{ID: "sesion:" + m.Clave, Tipo: "sesion", Equipo: m.Clave, Texto: quien + " se para al cerrar la sesión",
+			segun(m.SinSesion != "", AvisoPanel{ID: "sesion:" + m.Key, Tipo: "sesion", Equipo: m.Key, Texto: quien + " se para al cerrar la sesión",
 				Detalle: "Para que siga, " + donde + m.SinSesion, Orden: m.SinSesion})
 		}
 	}
-	if len(d.cerrados) != antes {
+	if len(d.cerrados) != before {
 		d.guardarCerrados()
 	}
 	return r
@@ -178,8 +178,8 @@ func (d *Daemon) queFue(c caida, ms []EstadoMaquina) string {
 				continue
 			}
 			for _, o := range ms {
-				if o.Clave == l.Equipo && l.Estado != "en_cola" {
-					return "trun lo ha relanzado en " + o.Nombre + "."
+				if o.Key == l.Equipo && l.Estado != "en_cola" {
+					return "trun lo ha relanzado en " + o.Name + "."
 				}
 			}
 			return "trun lo relanza en cuanto haya sitio."

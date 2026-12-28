@@ -62,7 +62,7 @@ func (s *Salida) emitir(fase string, c campos, callar bool, f string, a ...any) 
 }
 
 // Aviso y Error se ven aunque se pida --quiet.
-func (s *Salida) Aviso(codigo, detalle string) {
+func (s *Salida) Notice(codigo, detalle string) {
 	s.emitir("aviso", campos{"codigo": codigo, "detalle": detalle, "sugerencia": sugerencias[codigo]}, false,
 		"⚠ %s: %s (%s)", codigo, detalle, sugerencias[codigo])
 }

@@ -17,8 +17,8 @@ const loteResumenes = 200
 // Un equipo dice «hay terminados» y los demás le piden desde el último que tienen: así da
 // lo mismo cuántos se pierdan por el camino.
 type resumenes struct {
-	Trabajos []historial.Trabajo `json:"trabajos"`
-	Mas      bool                `json:"mas,omitempty"`
+	Trabajos []historial.Job `json:"trabajos"`
+	Mas      bool            `json:"mas,omitempty"`
 }
 
 // anunciar avisa a los demás de que hay un trabajo más en el historial. Sin d.mu.
@@ -27,19 +27,19 @@ func (d *Daemon) anunciar() {
 		return
 	}
 	for _, m := range d.red.Doc().Miembros(d.red.Yo()) {
-		if m.Clave != d.red.Yo() {
-			_ = d.red.Enviar(m.Clave, "terminados", nil)
+		if m.Key != d.red.Yo() {
+			_ = d.red.Enviar(m.Key, "terminados", nil)
 		}
 	}
 }
 
-func (d *Daemon) pedirResumenes(clave string) {
+func (d *Daemon) pedirResumenes(key string) {
 	if d.hist != nil {
-		_ = d.red.Enviar(clave, "dame", d.hist.Turno(clave))
+		_ = d.red.Enviar(key, "dame", d.hist.Turno(key))
 	}
 }
 
-func (d *Daemon) darResumenes(clave string, turno int64) {
+func (d *Daemon) darResumenes(key string, turno int64) {
 	if d.hist == nil {
 		return
 	}
@@ -47,7 +47,7 @@ func (d *Daemon) darResumenes(clave string, turno int64) {
 	if err != nil || len(ts) == 0 {
 		return
 	}
-	_ = d.red.Enviar(clave, "resumenes", resumenes{ts, len(ts) == loteResumenes})
+	_ = d.red.Enviar(key, "resumenes", resumenes{ts, len(ts) == loteResumenes})
 }
 
 // guardaDesde: lo que gasta más CPU se mira en 7 días, aunque la salida se borre antes.
@@ -57,20 +57,20 @@ func (d *Daemon) guardaDesde() time.Time {
 	return time.Now().AddDate(0, 0, -max(7, d.dias[0]))
 }
 
-func (d *Daemon) lleganResumenes(clave string, r resumenes) {
+func (d *Daemon) lleganResumenes(key string, r resumenes) {
 	d.mu.Lock()
 	desfase := time.Duration(0)
-	if l := d.lejos[clave]; l != nil {
+	if l := d.lejos[key]; l != nil {
 		desfase = l.desfase
 	}
 	d.mu.Unlock()
 	if desfase != 0 { // su reloj no va con el de aquí
 		for i := range r.Trabajos {
 			t := &r.Trabajos[i]
-			t.Encolado, t.Inicio, t.Fin = t.Encolado.Add(desfase), t.Inicio.Add(desfase), t.Fin.Add(desfase)
+			t.QueuedAt, t.Inicio, t.End = t.QueuedAt.Add(desfase), t.Inicio.Add(desfase), t.End.Add(desfase)
 		}
 	}
-	if err := d.hist.Recibir(clave, r.Trabajos); err != nil {
+	if err := d.hist.Recibir(key, r.Trabajos); err != nil {
 		d.reg.Printf("no se pudo guardar lo que han terminado los demás: %v", err)
 		return
 	}
@@ -78,7 +78,7 @@ func (d *Daemon) lleganResumenes(clave string, r resumenes) {
 	d.terminados++
 	d.mu.Unlock()
 	if r.Mas {
-		d.pedirResumenes(clave)
+		d.pedirResumenes(key)
 	}
 }
 
@@ -139,27 +139,27 @@ func (d *Daemon) lanzados() []Lanzado {
 	r := []Lanzado{}
 	uno := func(t *trabajo) Lanzado {
 		x := t.reg
-		return Lanzado{De: d.local.Clave, ID: x.ID, Proyecto: x.Proyecto, Suelto: x.Suelto, Repo: x.Repo, Worktree: x.Worktree, Runner: x.Runner, Comando: x.Resumen().CmdOriginal,
-			Origen: x.Origen, Estado: x.Estado, Equipo: x.Clave, Nucleos: x.NucleosConcedidos, Encolado: x.Encolado, Inicio: x.Inicio}
+		return Lanzado{De: d.local.Key, ID: x.ID, Project: x.Project, Suelto: x.Suelto, Repo: x.Repo, Worktree: x.Worktree, Runner: x.Runner, Comando: x.Resumen().CmdOriginal,
+			Origin: x.Origin, Estado: x.Estado, Equipo: x.Key, Nucleos: x.NucleosConcedidos, QueuedAt: x.QueuedAt, Inicio: x.Inicio}
 	}
-	for _, t := range d.trabajos {
-		if t.plan.Concedidos > 0 && !t.plan.Reservando {
+	for _, t := range d.jobs {
+		if t.plan.Granted > 0 && !t.plan.Reserving {
 			r = append(r, uno(t))
 		}
 	}
-	for i, p := range d.plan.Cola {
-		l := uno(d.trabajos[p.ID])
-		l.Estado, l.Equipo, l.Nucleos, l.Posicion, l.Motivo, l.Inicio = "en_cola", "", 0, i+1, p.Motivo, time.Time{}
+	for i, p := range d.plan.Queue {
+		l := uno(d.jobs[p.ID])
+		l.Estado, l.Equipo, l.Nucleos, l.Posicion, l.Reason, l.Inicio = "en_cola", "", 0, i+1, p.Reason, time.Time{}
 		r = append(r, l)
 	}
 	return r
 }
 
 // apuntarCPU guarda la media de cada minuto de la última hora. Con d.mu tomado.
-func (d *Daemon) apuntarCPU(c float64, ahora time.Time) {
+func (d *Daemon) apuntarCPU(c float64, now time.Time) {
 	const minutos = 60
 	h := &d.hora
-	if m := ahora.Unix() / 60; m != h.minuto {
+	if m := now.Unix() / 60; m != h.minuto {
 		if h.n > 0 {
 			h.medias = append(h.medias, int(h.suma/float64(h.n)+0.5))
 			for i := h.minuto + 1; i < m && len(h.medias) < 2*minutos; i++ { // el equipo estuvo dormido

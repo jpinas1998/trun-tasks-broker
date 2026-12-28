@@ -51,22 +51,22 @@ const (
 
 // teclado lee teclas sueltas. Se cierra al devolver el terminal a como estaba.
 type teclado struct {
-	fd    int
-	antes *term.State
-	ch    chan byte
+	fd     int
+	before *term.State
+	ch     chan byte
 }
 
 func abrirTeclado() (*teclado, error) {
 	t := &teclado{fd: int(os.Stdin.Fd()), ch: lector()}
 	var err error
-	t.antes, err = term.MakeRaw(t.fd)
+	t.before, err = term.MakeRaw(t.fd)
 	fmt.Print("\x1b[?25l")
 	return t, err
 }
 
 func (t *teclado) cerrar() {
 	fmt.Print("\x1b[?25h")
-	_ = term.Restore(t.fd, t.antes)
+	_ = term.Restore(t.fd, t.before)
 }
 
 var entrada chan byte
@@ -205,15 +205,15 @@ func menuCorto() int {
 			return fallo(err)
 		}
 		var l lienzo
-		elegida := -1
-		for elegida < 0 {
+		chosen := -1
+		for chosen < 0 {
 			e, err := foto()
 			if err != nil {
 				l.borrar()
 				t.cerrar()
 				return fallo(err)
 			}
-			if opciones[3] = "Pausar"; e.Pausada {
+			if opciones[3] = "Pausar"; e.Paused {
 				opciones[3] = "Reanudar"
 			}
 			var b strings.Builder
@@ -232,16 +232,16 @@ func menuCorto() int {
 			case abajo:
 				sel = (sel + 1) % len(opciones)
 			case intro, derecha:
-				elegida = sel
+				chosen = sel
 			case salir:
-				elegida = 5
+				chosen = 5
 			}
 		}
-		if elegida != 3 {
+		if chosen != 3 {
 			l.borrar()
 		}
 		t.cerrar()
-		switch elegida {
+		switch chosen {
 		case 0:
 			top(nil, false)
 		case 1:
@@ -255,7 +255,7 @@ func menuCorto() int {
 			e, err := foto()
 			if err == nil {
 				t := "pause"
-				if e.Pausada {
+				if e.Paused {
 					t = "resume"
 				}
 				_, err = cliente.Consultar(daemon.Mensaje{T: t})
@@ -290,38 +290,38 @@ func pausaTecla() {
 // resumenEquipos pinta un cuadrado por núcleo, como el panel.
 func resumenEquipos(e *daemon.Estado) string {
 	var b strings.Builder
-	n, libres, ancho := len(e.EnCurso), 0, 0
-	for _, m := range e.Maquinas {
+	n, free, ancho := len(e.Running), 0, 0
+	for _, m := range e.Machines {
 		if m.Estado == daemon.EnLinea {
-			libres += m.Presupuesto - m.EnUso
+			free += m.Budget - m.InUse
 		}
-		ancho = max(ancho, len([]rune(m.Nombre)))
+		ancho = max(ancho, len([]rune(m.Name)))
 	}
-	que := "Nada en marcha. "
+	what := "Nada en marcha. "
 	if n > 0 {
-		que = texto.Plural(n, "trabajo", "trabajos") + " en marcha. "
+		what = texto.Plural(n, "trabajo", "trabajos") + " en marcha. "
 	}
-	quedan := "Quedan "
-	if libres == 1 {
-		quedan = "Queda "
+	remain := "Quedan "
+	if free == 1 {
+		remain = "Queda "
 	}
-	b.WriteString(color(negrita, que) + color(tenue, quedan+texto.Plural(libres, "núcleo libre", "núcleos libres")+".") + "\n")
-	if e.Pausada {
+	b.WriteString(color(negrita, what) + color(tenue, remain+texto.Plural(free, "núcleo libre", "núcleos libres")+".") + "\n")
+	if e.Paused {
 		b.WriteString(color(ambar, "La cola está en pausa: no arranca nada nuevo.") + "\n")
 	}
 	if e.Config != "" {
 		b.WriteString(color(ambar, "config.toml tiene un error y siguen los ajustes de antes: "+e.Config) + "\n")
 	}
 	b.WriteString("\n")
-	for i, m := range e.Maquinas {
-		nombre := fmt.Sprintf("%-*s  ", ancho, m.Nombre)
+	for i, m := range e.Machines {
+		nombre := fmt.Sprintf("%-*s  ", ancho, m.Name)
 		if m.Estado == daemon.Caida || m.Estado == daemon.OtraVersion {
 			b.WriteString(color(apagadoC, fmt.Sprintf("%-3d%s%s", i+1, nombre, textoEstado(m))) + "\n")
 			continue
 		}
-		usados := min(m.EnUso, m.Presupuesto)
-		b.WriteString(color(tenue, fmt.Sprintf("%-3d", i+1)) + nombre + strings.Repeat("■ ", usados) +
-			color(apagadoC, strings.Repeat("□ ", max(0, m.Presupuesto-usados))))
+		used := min(m.InUse, m.Budget)
+		b.WriteString(color(tenue, fmt.Sprintf("%-3d", i+1)) + nombre + strings.Repeat("■ ", used) +
+			color(apagadoC, strings.Repeat("□ ", max(0, m.Budget-used))))
 		if t := textoEstado(m); t != "" {
 			b.WriteString(color(tenue, t))
 		}
@@ -344,9 +344,9 @@ func textoEstado(m daemon.EstadoMaquina) string {
 		return "sin conexión desde las " + t.Format("15:04")
 	case daemon.OtraVersion:
 		return "lleva otra versión de trun: repite `trun link` para actualizar el más viejo"
-	case daemon.Frenada:
+	case daemon.HeldBack:
 		return "CPU ocupada: espera"
-	case daemon.SinUsar:
+	case daemon.SwitchedOff:
 		return "no recibe trabajos"
 	}
 	return ""
@@ -359,7 +359,7 @@ func ordenar() {
 		fallo(err)
 		return
 	}
-	ms := e.Maquinas
+	ms := e.Machines
 	if len(ms) < 2 {
 		fmt.Println("Solo está este equipo. Vincula otro y aquí eliges el orden.")
 		return
@@ -369,9 +369,9 @@ func ordenar() {
 		return
 	}
 	defer t.cerrar()
-	modos := []string{grupo.EnOrden, grupo.AlLibre}
+	modos := []string{group.EnOrden, group.ToFreest}
 	modo := 0
-	if e.Modo == grupo.AlLibre {
+	if e.Mode == group.ToFreest {
 		modo = 1
 	}
 	var l lienzo
@@ -380,14 +380,14 @@ func ordenar() {
 		var b strings.Builder
 		b.WriteString("\n" + color(negrita, "¿Qué equipo se usa primero?") + "\n")
 		for i, m := range ms {
-			marca := "  "
+			mark := "  "
 			switch {
 			case i == sel && cogido:
-				marca = "↕ "
+				mark = "↕ "
 			case i == sel:
-				marca = "› "
+				mark = "› "
 			}
-			x := fmt.Sprintf("%s%d  %s", marca, i+1, m.Nombre)
+			x := fmt.Sprintf("%s%d  %s", mark, i+1, m.Name)
 			if i == sel {
 				x = color(negrita, x)
 			}
@@ -417,7 +417,7 @@ func ordenar() {
 		case k == intro:
 			var ks []string
 			for _, m := range ms {
-				ks = append(ks, m.Clave)
+				ks = append(ks, m.Key)
 			}
 			l.borrar()
 			if err := cliente.Accion("orden", map[string]any{"equipos": ks, "modo": modos[modo]}, nil); err != nil {
@@ -477,9 +477,9 @@ func contestarAvisos() {
 const permisos = "Los equipos vinculados pueden ejecutar trabajos y copiarse el código unos de otros."
 
 // preguntar repite hasta tener una de las respuestas. ok es falso si se cancela.
-func preguntar(que string, validas ...string) (string, bool) {
+func preguntar(what string, validas ...string) (string, bool) {
 	for {
-		fmt.Print(que)
+		fmt.Print(what)
 		if len(validas) > 1 && validas[0] != "" {
 			fmt.Print(" [" + strings.Join(validas, "/") + "]")
 		}

@@ -10,211 +10,211 @@ import (
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-func nuevo(presupuesto int) (*Plan, *Maquina) {
-	p := &Plan{U: Umbrales{Alto: 85, Bajo: 70}, Espera: 10 * time.Minute}
-	m := &Maquina{Clave: "mac", Nombre: "mac", Yo: true, Presupuesto: presupuesto}
-	p.Anadir(m)
+func newOne(budget int) (*Plan, *Machine) {
+	p := &Plan{U: Thresholds{High: 85, Low: 70}, Waits: 10 * time.Minute}
+	m := &Machine{Key: "mac", Name: "mac", Yo: true, Budget: budget}
+	p.Add(m)
 	return p, m
 }
 
 // grupo: nuc, pc y este (mac), en ese orden.
-func grupo(nuc, pc, mac int) (p *Plan, n, c, m *Maquina) {
-	p = &Plan{U: Umbrales{Alto: 85, Bajo: 70}, Espera: 10 * time.Minute}
-	n = &Maquina{Clave: "nuc", Nombre: "nuc", Presupuesto: nuc, Capacidades: map[string]string{"linux": "", "node": "20.9.0"}}
-	c = &Maquina{Clave: "pc", Nombre: "pc", Presupuesto: pc, Capacidades: map[string]string{"linux": "", "node": "22.1.0", "flutter": ""}}
-	m = &Maquina{Clave: "mac", Nombre: "mac", Yo: true, Presupuesto: mac, Capacidades: map[string]string{"macos": "", "node": ""}}
-	p.Anadir(n)
-	p.Anadir(c)
-	p.Anadir(m)
+func group(nuc, pc, mac int) (p *Plan, n, c, m *Machine) {
+	p = &Plan{U: Thresholds{High: 85, Low: 70}, Waits: 10 * time.Minute}
+	n = &Machine{Key: "nuc", Name: "nuc", Budget: nuc, Capabilities: map[string]string{"linux": "", "node": "20.9.0"}}
+	c = &Machine{Key: "pc", Name: "pc", Budget: pc, Capabilities: map[string]string{"linux": "", "node": "22.1.0", "flutter": ""}}
+	m = &Machine{Key: "mac", Name: "mac", Yo: true, Budget: mac, Capabilities: map[string]string{"macos": "", "node": ""}}
+	p.Add(n)
+	p.Add(c)
+	p.Add(m)
 	return p, n, c, m
 }
 
-func tr(id int, proyecto string, n int) *Trabajo {
-	return &Trabajo{ID: id, Proyecto: proyecto, Carpeta: proyecto, Modo: "repo", Max: 1, Pedidos: n, Runner: "vitest"}
+func tr(id int, project string, n int) *Job {
+	return &Job{ID: id, Project: project, Folder: project, Mode: "repo", Max: 1, Requested: n, Runner: "vitest"}
 }
 
-func ids(ts []*Trabajo) (r []int) {
+func ids(ts []*Job) (r []int) {
 	for _, t := range ts {
 		r = append(r, t.ID)
 	}
 	return
 }
 
-func espera(t *testing.T, got []*Trabajo, quiere ...int) {
+func waits(t *testing.T, got []*Job, want ...int) {
 	t.Helper()
-	if !slices.Equal(ids(got), quiere) {
-		t.Fatalf("salen %v, esperado %v", ids(got), quiere)
+	if !slices.Equal(ids(got), want) {
+		t.Fatalf("salen %v, esperado %v", ids(got), want)
 	}
 }
 
 // va encola y dice a qué equipo se manda; los de fuera contestan que sí.
-func va(t *testing.T, p *Plan, x *Trabajo) string {
+func va(t *testing.T, p *Plan, x *Job) string {
 	t.Helper()
-	p.Encolar(x)
-	for _, s := range p.Evaluar(t0) {
-		if s.Reservando {
-			p.Confirmar(s, s.Concedidos, nil, t0)
+	p.Enqueue(x)
+	for _, s := range p.Evaluate(t0) {
+		if s.Reserving {
+			p.Confirm(s, s.Granted, nil, t0)
 		}
 	}
-	if x.Fin != "" {
-		return x.Fin
+	if x.End != "" {
+		return x.End
 	}
-	if x.Maquina == "" {
+	if x.Machine == "" {
 		return "espera"
 	}
-	return x.Maquina
+	return x.Machine
 }
 
-func TestNucleos(t *testing.T) { // RF-14
-	p, m := nuevo(6)
+func TestCores(t *testing.T) { // RF-14
+	p, m := newOne(6)
 	a, b, c := tr(1, "a", 4), tr(2, "b", 4), tr(3, "c", 1)
-	p.Encolar(a)
-	p.Encolar(b)
-	p.Encolar(c)
-	espera(t, p.Evaluar(t0), 1, 2)
-	if a.Concedidos != 4 || b.Concedidos != 2 || m.EnUso() != 6 {
-		t.Fatalf("concedidos %d y %d", a.Concedidos, b.Concedidos)
+	p.Enqueue(a)
+	p.Enqueue(b)
+	p.Enqueue(c)
+	waits(t, p.Evaluate(t0), 1, 2)
+	if a.Granted != 4 || b.Granted != 2 || m.InUse() != 6 {
+		t.Fatalf("concedidos %d y %d", a.Granted, b.Granted)
 	}
-	if !strings.Contains(c.Motivo, "sin núcleos libres") {
-		t.Error(c.Motivo)
+	if !strings.Contains(c.Reason, "sin núcleos libres") {
+		t.Error(c.Reason)
 	}
-	p.Quitar(Clave{"", 1})
-	espera(t, p.Evaluar(t0), 3)
+	p.Remove(Key{"", 1})
+	waits(t, p.Evaluate(t0), 3)
 }
 
-func TestHisteresis(t *testing.T) { // RF-15 y RF-17
-	p, m := nuevo(6)
-	p.Encolar(tr(1, "a", 2))
-	espera(t, p.Evaluar(t0), 1)
-	p.MedirCPU(m, 90)
+func TestHysteresis(t *testing.T) { // RF-15 y RF-17
+	p, m := newOne(6)
+	p.Enqueue(tr(1, "a", 2))
+	waits(t, p.Evaluate(t0), 1)
+	p.MeasureCPU(m, 90)
 	b := tr(2, "b", 2)
-	p.Encolar(b)
-	espera(t, p.Evaluar(t0))
-	p.MedirCPU(m, 75) // entre umbrales: sigue frenada
-	espera(t, p.Evaluar(t0))
-	if !strings.Contains(b.Motivo, "CPU frenada") {
-		t.Error(b.Motivo)
+	p.Enqueue(b)
+	waits(t, p.Evaluate(t0))
+	p.MeasureCPU(m, 75) // entre umbrales: sigue frenada
+	waits(t, p.Evaluate(t0))
+	if !strings.Contains(b.Reason, "CPU frenada") {
+		t.Error(b.Reason)
 	}
-	p.MedirCPU(m, 69)
-	espera(t, p.Evaluar(t0), 2)
-	p.MedirCPU(m, 95)
-	p.Quitar(Clave{"", 1})
-	p.Quitar(Clave{"", 2})
+	p.MeasureCPU(m, 69)
+	waits(t, p.Evaluate(t0), 2)
+	p.MeasureCPU(m, 95)
+	p.Remove(Key{"", 1})
+	p.Remove(Key{"", 2})
 	c := tr(3, "c", 4)
-	p.Encolar(c)
-	p.Encolar(tr(4, "d", 4))
-	espera(t, p.Evaluar(t0), 3) // sin nada en marcha entra uno, con 1 núcleo
-	if c.Concedidos != 1 {
-		t.Errorf("concedidos %d", c.Concedidos)
+	p.Enqueue(c)
+	p.Enqueue(tr(4, "d", 4))
+	waits(t, p.Evaluate(t0), 3) // sin nada en marcha entra uno, con 1 núcleo
+	if c.Granted != 1 {
+		t.Errorf("concedidos %d", c.Granted)
 	}
 }
 
-func TestSeparacion(t *testing.T) { // RF-16
-	p, _ := nuevo(6)
-	p.U.Separacion = 1500 * time.Millisecond
-	p.Encolar(tr(1, "a", 1))
-	p.Encolar(tr(2, "b", 1))
-	espera(t, p.Evaluar(t0), 1)
-	espera(t, p.Evaluar(t0.Add(1400*time.Millisecond)))
-	espera(t, p.Evaluar(t0.Add(1500*time.Millisecond)), 2)
+func TestSpacing(t *testing.T) { // RF-16
+	p, _ := newOne(6)
+	p.U.Spacing = 1500 * time.Millisecond
+	p.Enqueue(tr(1, "a", 1))
+	p.Enqueue(tr(2, "b", 1))
+	waits(t, p.Evaluate(t0), 1)
+	waits(t, p.Evaluate(t0.Add(1400*time.Millisecond)))
+	waits(t, p.Evaluate(t0.Add(1500*time.Millisecond)), 2)
 }
 
-func TestProyecto(t *testing.T) { // RF-18 y RF-19
-	p, _ := nuevo(6)
+func TestProject(t *testing.T) { // RF-18 y RF-19
+	p, _ := newOne(6)
 	a, b := tr(1, "a", 2), tr(2, "a", 2)
-	b.Carpeta = "a-2"
-	p.Encolar(a)
-	p.Encolar(b)
-	p.Encolar(tr(3, "c", 2))
-	espera(t, p.Evaluar(t0), 1, 3)
-	if b.Motivo != "otro trabajo del mismo proyecto en mac (#1)" {
-		t.Error(b.Motivo)
+	b.Folder = "a-2"
+	p.Enqueue(a)
+	p.Enqueue(b)
+	p.Enqueue(tr(3, "c", 2))
+	waits(t, p.Evaluate(t0), 1, 3)
+	if b.Reason != "otro trabajo del mismo proyecto en mac (#1)" {
+		t.Error(b.Reason)
 	}
-	b.Modo = "worktree"
-	espera(t, p.Evaluar(t0), 2)
+	b.Mode = "worktree"
+	waits(t, p.Evaluate(t0), 2)
 
-	p, _ = nuevo(6)
+	p, _ = newOne(6)
 	for i := 1; i <= 3; i++ {
 		x := tr(i, "a", 1)
 		x.Max = 2
-		p.Encolar(x)
+		p.Enqueue(x)
 	}
-	espera(t, p.Evaluar(t0), 1, 2)
+	waits(t, p.Evaluate(t0), 1, 2)
 }
 
-func TestNadieAdelantaPorCapacidad(t *testing.T) {
-	p, _ := nuevo(2)
-	p.Encolar(tr(1, "a", 2))
-	p.Evaluar(t0)
-	p.Encolar(tr(2, "b", 2))
+func TestNobodyOvertakesByCapacity(t *testing.T) {
+	p, _ := newOne(2)
+	p.Enqueue(tr(1, "a", 2))
+	p.Evaluate(t0)
+	p.Enqueue(tr(2, "b", 2))
 	c := tr(3, "c", 1)
-	p.Encolar(c)
-	espera(t, p.Evaluar(t0))
-	p.Subir(3)
-	p.Quitar(Clave{"", 1})
-	if e := p.Evaluar(t0); len(e) != 2 || e[0].ID != 3 {
+	p.Enqueue(c)
+	waits(t, p.Evaluate(t0))
+	p.Bump(3)
+	p.Remove(Key{"", 1})
+	if e := p.Evaluate(t0); len(e) != 2 || e[0].ID != 3 {
 		t.Errorf("subir no adelantó: %v", ids(e))
 	}
-	p, _ = nuevo(2) // el primero espera a que pase la separación: el segundo, detrás
-	p.U.Separacion = time.Second
-	p.Encolar(tr(1, "a", 1))
-	p.Evaluar(t0)
+	p, _ = newOne(2) // el primero espera a que pase la separación: el segundo, detrás
+	p.U.Spacing = time.Second
+	p.Enqueue(tr(1, "a", 1))
+	p.Evaluate(t0)
 	b := tr(2, "b", 1)
 	c = tr(3, "c", 1)
-	p.Encolar(b)
-	p.Encolar(c)
-	espera(t, p.Evaluar(t0))
-	if c.Motivo != "espera detrás de #2" {
-		t.Error(c.Motivo)
+	p.Enqueue(b)
+	p.Enqueue(c)
+	waits(t, p.Evaluate(t0))
+	if c.Reason != "espera detrás de #2" {
+		t.Error(c.Reason)
 	}
 }
 
-func TestPausa(t *testing.T) { // RF-21
-	p, _ := nuevo(4)
-	p.Encolar(tr(2, "b", 1))
-	p.Pausada = true
-	espera(t, p.Evaluar(t0))
-	p.Pausada = false
-	espera(t, p.Evaluar(t0), 2)
+func TestPause(t *testing.T) { // RF-21
+	p, _ := newOne(4)
+	p.Enqueue(tr(2, "b", 1))
+	p.Paused = true
+	waits(t, p.Evaluate(t0))
+	p.Paused = false
+	waits(t, p.Evaluate(t0), 2)
 }
 
 // CA-1: en mi orden, el primero que puede dárselo todo.
-func TestEnMiOrden(t *testing.T) {
-	p, _, _, _ := grupo(12, 6, 6)
-	p.U.Separacion = 1500 * time.Millisecond // la pausa no cambia el orden
+func TestInMyOrder(t *testing.T) {
+	p, _, _, _ := group(12, 6, 6)
+	p.U.Spacing = 1500 * time.Millisecond // la pausa no cambia el orden
 	for i, q := range []string{"nuc", "nuc", "nuc", "pc", "mac"} {
 		if m := va(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
 			t.Errorf("el %d va a %s, no a %s", i+1, m, q)
 		}
 	}
-	p, _, _, _ = grupo(4, 4, 4)
+	p, _, _, _ = group(4, 4, 4)
 	for i, q := range []string{"nuc", "pc", "mac", "espera"} {
 		if m := va(t, p, tr(i+1, string(rune('a'+i)), 4)); m != q {
 			t.Errorf("el %d va a %s, no a %s", i+1, m, q)
 		}
 	}
 	// Si ninguno puede con todo, el primero con algo libre.
-	p, _, _, _ = grupo(2, 3, 3)
+	p, _, _, _ = group(2, 3, 3)
 	if m := va(t, p, tr(1, "a", 4)); m != "nuc" {
 		t.Error(m)
 	}
 	// El primero está ocupado con cosas suyas: va al segundo.
-	p, n, _, _ := grupo(4, 4, 4)
-	n.Ajenos = []*Trabajo{{Origen: "pc", ID: 9, Proyecto: "z", Carpeta: "pc:z", Concedidos: 3}}
+	p, n, _, _ := group(4, 4, 4)
+	n.Guests = []*Job{{Origin: "pc", ID: 9, Project: "z", Folder: "pc:z", Granted: 3}}
 	if m := va(t, p, tr(1, "a", 4)); m != "pc" {
 		t.Error(m)
 	}
-	p, n, _, _ = grupo(4, 4, 4)
-	n.Frenada, n.CPU = true, 99
+	p, n, _, _ = group(4, 4, 4)
+	n.HeldBack, n.CPU = true, 99
 	if m := va(t, p, tr(1, "a", 4)); m != "pc" {
 		t.Errorf("con la CPU ocupada: %s", m)
 	}
 }
 
 // CA-2
-func TestAlMasLibre(t *testing.T) {
-	p, _, _, _ := grupo(4, 8, 6)
-	p.AlLibre = true
+func TestToFreest(t *testing.T) {
+	p, _, _, _ := group(4, 8, 6)
+	p.ToFreest = true
 	for i, q := range []string{"pc", "pc", "mac", "pc", "nuc"} { // libres: 4/8/6, 4/7/6, 4/5/6, 4/5/3, 4/4/3
 		n := []int{1, 2, 3, 1, 1}[i]
 		if m := va(t, p, tr(i+1, string(rune('a'+i)), n)); m != q {
@@ -224,109 +224,109 @@ func TestAlMasLibre(t *testing.T) {
 }
 
 // CA-8: en otro equipo, una copia no se comparte aunque el proyecto admita varios.
-func TestCopiaDeUnoEnUno(t *testing.T) {
-	p, n, _, _ := grupo(8, 0, 8)
+func TestOneAtATimePerCopy(t *testing.T) {
+	p, n, _, _ := group(8, 0, 8)
 	a, b, c := tr(1, "a", 1), tr(2, "a", 1), tr(3, "a", 1)
-	c.Carpeta = "a-2"
-	for _, x := range []*Trabajo{a, b, c} {
+	c.Folder = "a-2"
+	for _, x := range []*Job{a, b, c} {
 		x.Max = 3
 	}
 	if va(t, p, a) != "nuc" || va(t, p, b) != "mac" || va(t, p, c) != "nuc" {
-		t.Errorf("%s %s %s", a.Maquina, b.Maquina, c.Maquina)
+		t.Errorf("%s %s %s", a.Machine, b.Machine, c.Machine)
 	}
-	if n.EnUso() != 2 {
-		t.Error(n.EnUso())
+	if n.InUse() != 2 {
+		t.Error(n.InUse())
 	}
 }
 
 // CA-10, CA-40: herramientas, marcas y qué pasa si todos están marcados.
-func TestHerramientasYMarcas(t *testing.T) {
-	p, n, c, _ := grupo(8, 8, 8)
+func TestToolsAndMarks(t *testing.T) {
+	p, n, c, _ := group(8, 8, 8)
 	f := tr(1, "app", 2)
-	f.Herramientas, f.Runner = []string{"flutter"}, "flutter"
+	f.Tools, f.Runner = []string{"flutter"}, "flutter"
 	if m := va(t, p, f); m != "pc" {
 		t.Error(m)
 	}
 	x := tr(2, "otra", 2) // nadie la tiene: corre aquí y falla como sin trun
-	x.Herramientas = []string{"ruby"}
+	x.Tools = []string{"ruby"}
 	if m := va(t, p, x); m != "mac" {
 		t.Error(m)
 	}
-	n.Marcas = []Marca{{Proyecto: "web", Runner: "vitest", Motivo: "falla solo allí", Lock: "L", Toml: "T", Caduca: t0.Add(time.Hour)}}
-	web := func(id int) *Trabajo { w := tr(id, "web", 1); w.Lock, w.Toml, w.Max = "L", "T", 9; return w }
+	n.Marks = []Mark{{Project: "web", Runner: "vitest", Reason: "falla solo allí", Lock: "L", Toml: "T", Expires: t0.Add(time.Hour)}}
+	web := func(id int) *Job { w := tr(id, "web", 1); w.Lock, w.Toml, w.Max = "L", "T", 9; return w }
 	w := web(3)
 	if m := va(t, p, w); m != "pc" {
 		t.Errorf("no respeta la marca: %s", m)
 	}
-	for que, cambia := range map[string]func(*Trabajo){"otro runner": func(w *Trabajo) { w.Runner = "tsc" }, "otro lockfile": func(w *Trabajo) { w.Lock = "M" },
-		"otro .trun.toml": func(w *Trabajo) { w.Toml = "U" }} {
-		p.Quitar(Clave{"", 4})
+	for what, cambia := range map[string]func(*Job){"otro runner": func(w *Job) { w.Runner = "tsc" }, "otro lockfile": func(w *Job) { w.Lock = "M" },
+		"otro .trun.toml": func(w *Job) { w.Toml = "U" }} {
+		p.Remove(Key{"", 4})
 		w := web(4)
-		w.Carpeta = que
+		w.Folder = what
 		cambia(w)
 		if m := va(t, p, w); m != "nuc" {
-			t.Errorf("%s: la marca seguía valiendo (%s)", que, m)
+			t.Errorf("%s: la marca seguía valiendo (%s)", what, m)
 		}
 	}
-	if n.Marcas[0].vale(web(5), nil, t0.Add(2*time.Hour)) {
+	if n.Marks[0].holds(web(5), nil, t0.Add(2*time.Hour)) {
 		t.Error("la marca no caduca")
 	}
 	// Todos los que pueden están marcados: al primero, no aquí ni a esperar.
-	c.Marcas = []Marca{{Proyecto: "app", Motivo: "flutter pub get falla", Lock: ""}}
-	p.Quitar(Clave{"", 1})
+	c.Marks = []Mark{{Project: "app", Reason: "flutter pub get falla", Lock: ""}}
+	p.Remove(Key{"", 1})
 	g := tr(6, "app", 2)
-	g.Herramientas = []string{"flutter"}
+	g.Tools = []string{"flutter"}
 	if m := va(t, p, g); m != "pc" {
 		t.Error(m)
 	}
 	// La herramienta que faltaba aparece: la marca se va sola.
-	mk := Marca{Proyecto: "a", Falta: "uv"}
-	if y := tr(7, "a", 1); !mk.vale(y, nil, t0) || mk.vale(y, map[string]string{"uv": ""}, t0) {
+	mk := Mark{Project: "a", Missing: "uv"}
+	if y := tr(7, "a", 1); !mk.holds(y, nil, t0) || mk.holds(y, map[string]string{"uv": ""}, t0) {
 		t.Error("marca de herramienta")
 	}
 }
 
-func TestVersiones(t *testing.T) { // RF-46
+func TestVersions(t *testing.T) { // RF-46
 	caps := map[string]string{"python": "3.12.4", "node": "20.9.0", "docker": ""}
 	for q, si := range map[string]bool{"python": true, "python>=3.12": true, "python >= 3.13": false, "python>3.12": false, "python<3.13,>=3.11": true, "python==3.12": true,
 		"python==3.1": false, "python~=3.12.1": true, "python~=3.11.1": false, "python~=3.9": true, "python!=3.12": false, "python<=3.12": true, "node<20": false, "docker>=20": true, "uv>=1": false} {
-		if Cumple(caps, q) != si {
+		if Meets(caps, q) != si {
 			t.Errorf("%s: %v", q, !si)
 		}
 	}
-	p, _, _, _ := grupo(4, 4, 4)
+	p, _, _, _ := group(4, 4, 4)
 	x := tr(1, "a", 1)
-	x.Requiere = []string{"node>=22"}
+	x.Requires = []string{"node>=22"}
 	if q := va(t, p, x); q != "pc" {
 		t.Error(q)
 	}
 }
 
 // CA-17 y CA-35: «Usar» apagado.
-func TestUsar(t *testing.T) {
-	p, n, c, m := grupo(4, 4, 4)
-	m.SinUsar, n.SinUsar = true, true
+func TestUse(t *testing.T) {
+	p, n, c, m := group(4, 4, 4)
+	m.SwitchedOff, n.SwitchedOff = true, true
 	if q := va(t, p, tr(1, "a", 1)); q != "pc" {
 		t.Error(q)
 	}
-	c.NoRecibe = "sin conexión"
+	c.NotTaking = "sin conexión"
 	x := tr(2, "b", 1)
-	if q := va(t, p, x); q != "mac" || x.Aviso == "" || !x.Ultimo {
-		t.Errorf("%s %q", q, x.Aviso)
+	if q := va(t, p, x); q != "mac" || x.Notice == "" || !x.Last {
+		t.Errorf("%s %q", q, x.Notice)
 	}
 	// El único que puede tiene «Usar» apagado y no es este: se espera y se dice.
-	p, _, c, _ = grupo(4, 4, 4)
-	c.SinUsar = true
+	p, _, c, _ = group(4, 4, 4)
+	c.SwitchedOff = true
 	y := tr(3, "c", 1)
-	y.Requiere = []string{"flutter"}
-	if q := va(t, p, y); q != "espera" || !strings.Contains(y.Motivo, "pc («Usar» está apagado)") {
-		t.Errorf("%s %q", q, y.Motivo)
+	y.Requires = []string{"flutter"}
+	if q := va(t, p, y); q != "espera" || !strings.Contains(y.Reason, "pc («Usar» está apagado)") {
+		t.Errorf("%s %q", q, y.Reason)
 	}
-	p.Encolar(tr(4, "d", 1)) // los demás avanzan
-	if s := p.Evaluar(t0.Add(time.Minute)); !slices.Equal(ids(s), []int{4}) {
+	p.Enqueue(tr(4, "d", 1)) // los demás avanzan
+	if s := p.Evaluate(t0.Add(time.Minute)); !slices.Equal(ids(s), []int{4}) {
 		t.Error(ids(s))
 	}
-	if s := p.Evaluar(t0.Add(11 * time.Minute)); len(s) != 1 || s[0].Fin != SinRespuesta {
+	if s := p.Evaluate(t0.Add(11 * time.Minute)); len(s) != 1 || s[0].End != NoReply {
 		t.Errorf("%+v", s)
 	}
 	// Pero con --host va igual.
@@ -338,33 +338,33 @@ func TestUsar(t *testing.T) {
 }
 
 // CA-18 y CA-22: los demás sin conexión.
-func TestSinConexion(t *testing.T) {
-	p, n, c, _ := grupo(4, 4, 4)
-	n.NoRecibe, c.NoRecibe = "sin conexión", "otra versión de trun"
+func TestOffline(t *testing.T) {
+	p, n, c, _ := group(4, 4, 4)
+	n.NotTaking, c.NotTaking = "sin conexión", "otra versión de trun"
 	if q := va(t, p, tr(1, "a", 1)); q != "mac" {
 		t.Error(q)
 	}
 	x := tr(2, "b", 1)
-	x.Requiere = []string{"linux"}
-	if q := va(t, p, x); q != "espera" || x.Motivo != "espera a nuc (sin conexión) o a pc (otra versión de trun)" {
-		t.Errorf("%s %q", q, x.Motivo)
+	x.Requires = []string{"linux"}
+	if q := va(t, p, x); q != "espera" || x.Reason != "espera a nuc (sin conexión) o a pc (otra versión de trun)" {
+		t.Errorf("%s %q", q, x.Reason)
 	}
-	n.NoRecibe = "" // vuelve a tiempo
-	if s := p.Evaluar(t0.Add(9 * time.Minute)); len(s) != 1 || s[0].Maquina != "nuc" {
+	n.NotTaking = "" // vuelve a tiempo
+	if s := p.Evaluate(t0.Add(9 * time.Minute)); len(s) != 1 || s[0].Machine != "nuc" {
 		t.Errorf("%+v", s)
 	}
 	y := tr(3, "c", 1)
-	y.Requiere = []string{"docker"}
-	if q := va(t, p, y); q != SinCapacidad || !strings.Contains(y.Motivo, "docker") {
-		t.Errorf("%s %q", q, y.Motivo)
+	y.Requires = []string{"docker"}
+	if q := va(t, p, y); q != NoCapable || !strings.Contains(y.Reason, "docker") {
+		t.Errorf("%s %q", q, y.Reason)
 	}
 }
 
 // CA-21
-func TestCortoSeQueda(t *testing.T) {
-	p, _, _, _ := grupo(8, 8, 4)
+func TestShortStays(t *testing.T) {
+	p, _, _, _ := group(8, 8, 4)
 	a, b := tr(1, "a", 4), tr(2, "b", 4)
-	a.Corto, b.Corto = true, true
+	a.Short, b.Short = true, true
 	if q := va(t, p, a); q != "mac" {
 		t.Error(q)
 	}
@@ -374,341 +374,341 @@ func TestCortoSeQueda(t *testing.T) {
 }
 
 // CA-28
-func TestProhibirYAvisar(t *testing.T) {
-	p, n, c, m := grupo(4, 4, 4)
-	p.Maquinas = []*Maquina{m, n, c}
+func TestForbidAndWarn(t *testing.T) {
+	p, n, c, m := group(4, 4, 4)
+	p.Machines = []*Machine{m, n, c}
 	a := tr(1, "a", 1)
-	a.Prohibir = true
+	a.Forbid = true
 	if q := va(t, p, a); q != "nuc" {
 		t.Error(q)
 	}
 	b := tr(2, "b", 1)
-	if q := va(t, p, b); q != "mac" || b.Ultimo {
-		t.Errorf("por orden no es «porque nadie más pudo»: %s %v", q, b.Ultimo)
+	if q := va(t, p, b); q != "mac" || b.Last {
+		t.Errorf("por orden no es «porque nadie más pudo»: %s %v", q, b.Last)
 	}
-	n.NoRecibe, c.NoRecibe = "sin conexión", "sin conexión"
+	n.NotTaking, c.NotTaking = "sin conexión", "sin conexión"
 	d := tr(3, "d", 1)
-	d.Prohibir = true
+	d.Forbid = true
 	if q := va(t, p, d); q != "espera" {
 		t.Error(q)
 	}
 	e := tr(4, "e", 1)
-	if q := va(t, p, e); q != "mac" || e.Ultimo {
+	if q := va(t, p, e); q != "mac" || e.Last {
 		t.Error("es el primero de la lista: iba a él igual")
 	}
-	p.Maquinas = []*Maquina{n, c, m}
+	p.Machines = []*Machine{n, c, m}
 	e = tr(5, "f", 1)
-	if q := va(t, p, e); q != "mac" || !e.Ultimo || e.Antes != "nuc: sin conexión" {
-		t.Errorf("solo quedaba este: %s %v %q", q, e.Ultimo, e.Antes)
+	if q := va(t, p, e); q != "mac" || !e.Last || e.Before != "nuc: sin conexión" {
+		t.Errorf("solo quedaba este: %s %v %q", q, e.Last, e.Before)
 	}
-	if s := p.Evaluar(t0.Add(time.Hour)); len(s) != 1 || s[0].Fin != SinVuelta {
+	if s := p.Evaluate(t0.Add(time.Hour)); len(s) != 1 || s[0].End != NoFallback {
 		t.Errorf("%+v", s)
 	}
 }
 
 // CA-20: cada equipo decide sobre sí mismo; el que recibe un no pasa al siguiente.
-func TestCeder(t *testing.T) {
-	p, m := nuevo(4)
-	m.Clave = "nuc"
-	p.U.Separacion = time.Second
-	de := func(o string, id, n int) *Trabajo {
+func TestCede(t *testing.T) {
+	p, m := newOne(4)
+	m.Key = "nuc"
+	p.U.Spacing = time.Second
+	de := func(o string, id, n int) *Job {
 		x := tr(id, o+"-p", n)
-		x.Origen, x.Carpeta = o, o+":/p"
+		x.Origin, x.Folder = o, o+":/p"
 		return x
 	}
-	if c := p.Ceder(de("a", 1, 3), t0); c.Cores != 3 {
+	if c := p.Cede(de("a", 1, 3), t0); c.Cores != 3 {
 		t.Fatal(c)
 	}
-	if c := p.Ceder(de("b", 1, 3), t0); c.Cores != 0 || !c.Retry || c.Cause.Cause != CausePause {
+	if c := p.Cede(de("b", 1, 3), t0); c.Cores != 0 || !c.Retry || c.Cause.Cause != CausePause {
 		t.Errorf("%+v", c)
 	}
-	if c := p.Ceder(de("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
+	if c := p.Cede(de("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
 		t.Error(c)
 	}
-	if c := p.Ceder(de("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "sin núcleos") ||
+	if c := p.Cede(de("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "sin núcleos") ||
 		c.Cause != (Wait{Cause: CauseCores, From: "a", ID: 1, Project: "a-p"}) {
 		t.Errorf("%+v", c)
 	}
-	p.Quitar(Clave{"a", 1})
-	p.Encolar(tr(1, "mío", 4)) // lo suyo, que ya esperaba, va antes
-	p.Evaluar(t0.Add(1500 * time.Millisecond))
-	if c := p.Ceder(de("c", 1, 1), t0.Add(1600*time.Millisecond)); c.Cores != 0 || c.Cause.Cause != CauseTurn {
+	p.Remove(Key{"a", 1})
+	p.Enqueue(tr(1, "mío", 4)) // lo suyo, que ya esperaba, va antes
+	p.Evaluate(t0.Add(1500 * time.Millisecond))
+	if c := p.Cede(de("c", 1, 1), t0.Add(1600*time.Millisecond)); c.Cores != 0 || c.Cause.Cause != CauseTurn {
 		t.Errorf("%+v", c)
 	}
-	p.Quitar(Clave{"", 1})
-	m.SinUsar = true
+	p.Remove(Key{"", 1})
+	m.SwitchedOff = true
 	x := de("c", 2, 1)
-	if c := p.Ceder(x, t0.Add(time.Minute)); c.Cores != 0 || c.Cause.Cause != CauseMachine {
+	if c := p.Cede(x, t0.Add(time.Minute)); c.Cores != 0 || c.Cause.Cause != CauseMachine {
 		t.Error("con «Usar» apagado")
 	}
 	x.Host = "nuc"
-	if c := p.Ceder(x, t0.Add(time.Minute)); c.Cores != 1 {
+	if c := p.Cede(x, t0.Add(time.Minute)); c.Cores != 1 {
 		t.Error("--host manda sobre «Usar»")
 	}
 
-	q, _, _, _ := grupo(4, 4, 4)
+	q, _, _, _ := group(4, 4, 4)
 	y := tr(1, "a", 2)
-	q.Encolar(y)
-	s := q.Evaluar(t0)
-	if len(s) != 1 || s[0].Maquina != "nuc" || !y.Reservando {
+	q.Enqueue(y)
+	s := q.Evaluate(t0)
+	if len(s) != 1 || s[0].Machine != "nuc" || !y.Reserving {
 		t.Fatalf("%+v", s)
 	}
-	q.Rechazar(y, Refusal{Reason: "sin núcleos libres en nuc", Until: t0.Add(2 * time.Second)}, t0)
-	if s = q.Evaluar(t0); len(s) != 1 || s[0].Maquina != "pc" {
+	q.Refuse(y, Refusal{Reason: "sin núcleos libres en nuc", Until: t0.Add(2 * time.Second)}, t0)
+	if s = q.Evaluate(t0); len(s) != 1 || s[0].Machine != "pc" {
 		t.Errorf("%+v", s)
 	}
 }
 
 // R-24: lo que se corta vuelve a la cola el primero y no va al mismo sitio.
-func TestDevolver(t *testing.T) {
-	p, _, _, _ := grupo(2, 2, 2)
+func TestRequeue(t *testing.T) {
+	p, _, _, _ := group(2, 2, 2)
 	a := tr(1, "a", 2)
 	va(t, p, a)
 	va(t, p, tr(2, "b", 2))
 	va(t, p, tr(3, "c", 2))
 	d := tr(4, "d", 1)
 	va(t, p, d)
-	a.Evita = map[string]string{"nuc": "se cortó"}
-	p.Devolver(a)
-	p.Quitar(Clave{"", 2})
-	if s := p.Evaluar(t0); len(s) != 2 || s[0] != a || a.Maquina != "pc" || d.Maquina != "nuc" {
-		t.Errorf("%v a=%s d=%s", ids(s), a.Maquina, d.Maquina)
+	a.Avoid = map[string]string{"nuc": "se cortó"}
+	p.Requeue(a)
+	p.Remove(Key{"", 2})
+	if s := p.Evaluate(t0); len(s) != 2 || s[0] != a || a.Machine != "pc" || d.Machine != "nuc" {
+		t.Errorf("%v a=%s d=%s", ids(s), a.Machine, d.Machine)
 	}
 }
 
 // CA-40: si todos están marcados se prueba en el primero, y si allí vuelve a faltar algo
 // se acaba; y CA-27: comprobar aquí lo que aquí no se puede, tampoco.
-func TestNoQuedaOtro(t *testing.T) {
-	p, n, c, m := grupo(4, 4, 4)
-	c.Marcas = []Marca{{Proyecto: "a", Motivo: "falla la instalación"}}
+func TestNoOtherLeft(t *testing.T) {
+	p, n, c, m := group(4, 4, 4)
+	c.Marks = []Mark{{Project: "a", Reason: "falla la instalación"}}
 	a := tr(1, "a", 1)
-	a.Herramientas = []string{"flutter"}
+	a.Tools = []string{"flutter"}
 	if q := va(t, p, a); q != "pc" {
 		t.Fatal(q)
 	}
-	a.Evita, a.Falto = map[string]string{"pc": "falta algo"}, true
-	p.Devolver(a)
-	if s := p.Evaluar(t0); len(s) != 1 || s[0].Fin != SinOtro {
+	a.Avoid, a.WasMissing = map[string]string{"pc": "falta algo"}, true
+	p.Requeue(a)
+	if s := p.Evaluate(t0); len(s) != 1 || s[0].End != NoOther {
 		t.Errorf("%+v", s)
 	}
 	// Falta algo en uno sin marcar y el otro está marcado: no se va a él. Aquí sí, si se puede.
-	n.Marcas, c.Marcas = nil, []Marca{{Proyecto: "b"}}
-	m.Marcas = []Marca{{Proyecto: "b"}}
+	n.Marks, c.Marks = nil, []Mark{{Project: "b"}}
+	m.Marks = []Mark{{Project: "b"}}
 	b := tr(2, "b", 1)
 	if q := va(t, p, b); q != "nuc" {
 		t.Fatal(q)
 	}
-	b.Evita, b.Falto = map[string]string{"nuc": "x"}, true
-	p.Devolver(b)
-	if s := p.Evaluar(t0); len(s) != 1 || s[0].Maquina != "mac" {
+	b.Avoid, b.WasMissing = map[string]string{"nuc": "x"}, true
+	p.Requeue(b)
+	if s := p.Evaluate(t0); len(s) != 1 || s[0].Machine != "mac" {
 		t.Errorf("%+v", s)
 	}
-	p.Quitar(b.clave())
-	b.Prohibir = true
-	p.Devolver(b)
-	if s := p.Evaluar(t0); len(s) != 1 || s[0].Fin != SinOtro {
+	p.Remove(b.key())
+	b.Forbid = true
+	p.Requeue(b)
+	if s := p.Evaluate(t0); len(s) != 1 || s[0].End != NoOther {
 		t.Errorf("%+v", s)
 	}
 	x := tr(3, "c", 1)
-	x.Herramientas, x.Comprueba = []string{"flutter"}, true
-	if q := va(t, p, x); q != SinOtro {
+	x.Tools, x.Recheck = []string{"flutter"}, true
+	if q := va(t, p, x); q != NoOther {
 		t.Error(q)
 	}
 	y := tr(4, "d", 1)
-	y.Comprueba, m.SinUsar = true, true // con «Usar» apagado se comprueba igual, y se avisa
-	if q := va(t, p, y); q != "mac" || y.Aviso == "" || y.Ultimo {
-		t.Errorf("%s %q %v", q, y.Aviso, y.Ultimo)
+	y.Recheck, m.SwitchedOff = true, true // con «Usar» apagado se comprueba igual, y se avisa
+	if q := va(t, p, y); q != "mac" || y.Notice == "" || y.Last {
+		t.Errorf("%s %q %v", q, y.Notice, y.Last)
 	}
-	m.SinUsar = false // con la CPU ocupada, también: con un núcleo, si no hay nada más en marcha
-	p.Quitar(y.clave())
-	p.MedirCPU(m, 100)
+	m.SwitchedOff = false // con la CPU ocupada, también: con un núcleo, si no hay nada más en marcha
+	p.Remove(y.key())
+	p.MeasureCPU(m, 100)
 	z := tr(5, "e", 4)
-	z.Comprueba = true
-	if q := va(t, p, z); q != "mac" || !m.Frenada || z.Concedidos != 1 {
-		t.Errorf("con la CPU ocupada: %q, frenada %v, %d núcleos", q, m.Frenada, z.Concedidos)
+	z.Recheck = true
+	if q := va(t, p, z); q != "mac" || !m.HeldBack || z.Granted != 1 {
+		t.Errorf("con la CPU ocupada: %q, frenada %v, %d núcleos", q, m.HeldBack, z.Granted)
 	}
 }
 
 // Con cualquier secuencia: nunca se pasa del presupuesto, nunca hay dos
 // trabajos del mismo proyecto en un equipo y todo termina ejecutándose.
-func TestInvariantes(t *testing.T) {
-	for semilla := range 200 {
-		r := rand.New(rand.NewSource(int64(semilla)))
-		p, a, b, c := grupo(1+r.Intn(8), 1+r.Intn(8), 1+r.Intn(8))
-		ms := []*Maquina{a, b, c}
-		p.AlLibre = r.Intn(2) == 0
-		quedan := func() (n int) {
+func TestInvariants(t *testing.T) {
+	for seed := range 200 {
+		r := rand.New(rand.NewSource(int64(seed)))
+		p, a, b, c := group(1+r.Intn(8), 1+r.Intn(8), 1+r.Intn(8))
+		ms := []*Machine{a, b, c}
+		p.ToFreest = r.Intn(2) == 0
+		remain := func() (n int) {
 			for _, m := range ms {
-				n += len(m.trabajos)
+				n += len(m.jobs)
 			}
-			return n + len(p.Cola)
+			return n + len(p.Queue)
 		}
-		ahora, hechos, arrived := t0, 0, map[int]time.Time{}
-		for id := 1; id <= 60 || quedan() > 0; id++ {
+		now, done, arrived := t0, 0, map[int]time.Time{}
+		for id := 1; id <= 60 || remain() > 0; id++ {
 			for _, m := range ms {
-				p.MedirCPU(m, 10)
+				p.MeasureCPU(m, 10)
 			}
 			if id <= 60 {
-				p.Encolar(tr(id, string(rune('a'+r.Intn(5))), 1+r.Intn(8)))
+				p.Enqueue(tr(id, string(rune('a'+r.Intn(5))), 1+r.Intn(8)))
 				for _, m := range ms {
-					p.MedirCPU(m, r.Float64()*100)
+					p.MeasureCPU(m, r.Float64()*100)
 				}
 			}
-			ahora = ahora.Add(time.Second)
+			now = now.Add(time.Second)
 			if id <= 60 {
-				arrived[id] = ahora
+				arrived[id] = now
 			}
-			for _, s := range p.Evaluar(ahora) {
+			for _, s := range p.Evaluate(now) {
 				switch {
-				case s.Reservando && r.Intn(3) == 0:
-					p.Rechazar(s, Refusal{Reason: "no", Until: ahora.Add(2 * time.Second)}, ahora)
-				case s.Reservando:
-					p.Confirmar(s, s.Concedidos, nil, ahora)
+				case s.Reserving && r.Intn(3) == 0:
+					p.Refuse(s, Refusal{Reason: "no", Until: now.Add(2 * time.Second)}, now)
+				case s.Reserving:
+					p.Confirm(s, s.Granted, nil, now)
 				}
-				if e, c := total(s.Waited), total(s.WithRoom); s.Maquina != "" && e != ahora.Sub(arrived[s.ID]) || c > e { // 0005, R-4
-					t.Fatalf("semilla %d: #%d waited %s but the causes are %+v", semilla, s.ID, ahora.Sub(arrived[s.ID]), s.Waited)
+				if e, c := total(s.Waited), total(s.WithRoom); s.Machine != "" && e != now.Sub(arrived[s.ID]) || c > e { // 0005, R-4
+					t.Fatalf("semilla %d: #%d waited %s but the causes are %+v", seed, s.ID, now.Sub(arrived[s.ID]), s.Waited)
 				}
 			}
 			for _, m := range ms {
 				repos := map[string]bool{}
-				for _, x := range m.trabajos {
-					if repos[x.Proyecto] || x.Concedidos < 1 || x.Concedidos > x.Pedidos || x.Maquina != m.Clave {
-						t.Fatalf("semilla %d: %+v", semilla, x)
+				for _, x := range m.jobs {
+					if repos[x.Project] || x.Granted < 1 || x.Granted > x.Requested || x.Machine != m.Key {
+						t.Fatalf("semilla %d: %+v", seed, x)
 					}
-					repos[x.Proyecto] = true
+					repos[x.Project] = true
 				}
-				if m.EnUso() > m.Presupuesto {
-					t.Fatalf("semilla %d: %d núcleos de %d", semilla, m.EnUso(), m.Presupuesto)
+				if m.InUse() > m.Budget {
+					t.Fatalf("semilla %d: %d núcleos de %d", seed, m.InUse(), m.Budget)
 				}
-				for k := range m.trabajos {
+				for k := range m.jobs {
 					if r.Intn(2) == 0 {
-						p.Quitar(k)
-						hechos++
+						p.Remove(k)
+						done++
 					}
 				}
 			}
 			if id > 5000 {
-				t.Fatalf("semilla %d: la cola se quedó parada", semilla)
+				t.Fatalf("semilla %d: la cola se quedó parada", seed)
 			}
 		}
-		if hechos != 60 {
-			t.Fatalf("semilla %d: %d trabajos", semilla, hechos)
+		if done != 60 {
+			t.Fatalf("semilla %d: %d trabajos", seed, done)
 		}
 	}
 }
 
 // Quien lanza sabe por qué no fue al primero de su orden.
-func TestPorQueNoElPrimero(t *testing.T) {
-	for que, c := range map[string]struct {
-		pon   func(p *Plan, n *Maquina, x *Trabajo)
-		antes string
+func TestWhyNotTheFirst(t *testing.T) {
+	for what, c := range map[string]struct {
+		pon    func(p *Plan, n *Machine, x *Job)
+		before string
 	}{
-		"va al primero": {func(*Plan, *Maquina, *Trabajo) {}, ""},
-		"sin conexión":  {func(_ *Plan, n *Maquina, _ *Trabajo) { n.NoRecibe = "sin conexión" }, "nuc: sin conexión"},
-		"apagado":       {func(_ *Plan, n *Maquina, _ *Trabajo) { n.SinUsar = true }, "nuc: no recibe trabajos"},
-		"herramienta": {func(_ *Plan, n *Maquina, x *Trabajo) {
-			x.Herramientas, n.Capacidades = []string{"uv"}, map[string]string{"node": ""}
+		"va al primero": {func(*Plan, *Machine, *Job) {}, ""},
+		"sin conexión":  {func(_ *Plan, n *Machine, _ *Job) { n.NotTaking = "sin conexión" }, "nuc: sin conexión"},
+		"apagado":       {func(_ *Plan, n *Machine, _ *Job) { n.SwitchedOff = true }, "nuc: no recibe trabajos"},
+		"herramienta": {func(_ *Plan, n *Machine, x *Job) {
+			x.Tools, n.Capabilities = []string{"uv"}, map[string]string{"node": ""}
 		}, "nuc: no tiene uv"},
-		"marcado": {func(_ *Plan, n *Maquina, x *Trabajo) {
-			n.Marcas = []Marca{{Proyecto: x.Proyecto, Motivo: "allí falla 1 test y aquí pasa"}}
+		"marcado": {func(_ *Plan, n *Machine, x *Job) {
+			n.Marks = []Mark{{Project: x.Project, Reason: "allí falla 1 test y aquí pasa"}}
 		}, "nuc: allí falla 1 test y aquí pasa"},
-		"no cabe entero": {func(_ *Plan, _ *Maquina, x *Trabajo) { x.Pedidos = 4 }, "nuc no tenía sitio para todos los núcleos"},
+		"no cabe entero": {func(_ *Plan, _ *Machine, x *Job) { x.Requested = 4 }, "nuc no tenía sitio para todos los núcleos"},
 	} {
-		p, n, pc, m := grupo(3, 4, 4)
-		pc.Capacidades = map[string]string{"uv": "", "node": ""}
-		m.Capacidades = pc.Capacidades
+		p, n, pc, m := group(3, 4, 4)
+		pc.Capabilities = map[string]string{"uv": "", "node": ""}
+		m.Capabilities = pc.Capabilities
 		x := tr(1, "a", 1)
 		c.pon(p, n, x)
-		if va(t, p, x); x.Antes != c.antes {
-			t.Errorf("%s: %q y no %q", que, x.Antes, c.antes)
+		if va(t, p, x); x.Before != c.before {
+			t.Errorf("%s: %q y no %q", what, x.Before, c.before)
 		}
 	}
 }
 
 // R-7 y R-20: las marcas son para mandar trabajo a otro equipo. En el que lo lanza vale lo
 // que salga, y si solo queda él, corre en él.
-func TestMarcaPropia(t *testing.T) {
-	p, n, c, m := grupo(8, 8, 8)
-	for _, x := range []*Maquina{n, c, m} {
-		x.Marcas = []Marca{{Proyecto: "a", Runner: "vitest", Motivo: "falla"}}
+func TestOwnMark(t *testing.T) {
+	p, n, c, m := group(8, 8, 8)
+	for _, x := range []*Machine{n, c, m} {
+		x.Marks = []Mark{{Project: "a", Runner: "vitest", Reason: "falla"}}
 	}
-	if x := tr(1, "a", 2); va(t, p, x) != "mac" || !strings.Contains(x.Antes, "falla") {
-		t.Errorf("%s: %s", x.Maquina, x.Antes)
+	if x := tr(1, "a", 2); va(t, p, x) != "mac" || !strings.Contains(x.Before, "falla") {
+		t.Errorf("%s: %s", x.Machine, x.Before)
 	}
 }
 
 // R-7: un programa que aquí falta y nadie anuncia puede estar en otro.
-func TestProgramaQueFaltaAqui(t *testing.T) {
-	p, n, c, _ := grupo(8, 8, 8)
+func TestProgramMissingHere(t *testing.T) {
+	p, n, c, _ := group(8, 8, 8)
 	x := tr(1, "a", 2)
-	x.SinAqui = "cargo-nextest"
+	x.NotHere = "cargo-nextest"
 	if va(t, p, x) != "nuc" {
-		t.Errorf("%s: %s", x.Maquina, x.Motivo)
+		t.Errorf("%s: %s", x.Machine, x.Reason)
 	}
-	p.Quitar(Clave{ID: 1})
-	n.NoRecibe, c.SinUsar = "sin conexión", true
+	p.Remove(Key{ID: 1})
+	n.NotTaking, c.SwitchedOff = "sin conexión", true
 	y := tr(2, "a", 2) // nadie que probar: falla aquí y ahora, como sin trun
-	y.SinAqui = "pyetst"
-	if va(t, p, y) != "mac" || !strings.Contains(y.Asignado, "aquí falta pyetst") {
-		t.Errorf("%s: %s", y.Maquina, y.Asignado)
+	y.NotHere = "pyetst"
+	if va(t, p, y) != "mac" || !strings.Contains(y.Assigned, "aquí falta pyetst") {
+		t.Errorf("%s: %s", y.Machine, y.Assigned)
 	}
 	z := tr(3, "b", 2) // ya se probó en otro
-	z.SinAqui, z.Evita = "pyetst", map[string]string{"nuc": "no tiene pyetst"}
-	if va(t, p, z) != SinOtro {
-		t.Errorf("%s: %s", z.Maquina, z.Motivo)
+	z.NotHere, z.Avoid = "pyetst", map[string]string{"nuc": "no tiene pyetst"}
+	if va(t, p, z) != NoOther {
+		t.Errorf("%s: %s", z.Machine, z.Reason)
 	}
-	p.Quitar(Clave{ID: 2})
+	p.Remove(Key{ID: 2})
 	k := tr(4, "c", 2)
-	k.SinAqui, k.Comprueba = "pytest", true
-	if va(t, p, k) != SinOtro || k.Motivo != "aquí falta pytest" {
-		t.Errorf("aquí no se puede comprobar: %s, %s", k.Fin, k.Motivo)
+	k.NotHere, k.Recheck = "pytest", true
+	if va(t, p, k) != NoOther || k.Reason != "aquí falta pytest" {
+		t.Errorf("aquí no se puede comprobar: %s, %s", k.End, k.Reason)
 	}
 }
 
 // R-7: con --max-wait, el máximo es el suyo.
-func TestMaximoPropio(t *testing.T) {
-	for _, suyo := range []bool{false, true} {
-		p, n, c, _ := grupo(8, 8, 8)
-		n.NoRecibe, c.NoRecibe = "sin conexión", "sin conexión"
+func TestOwnLimit(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		p, n, c, _ := group(8, 8, 8)
+		n.NotTaking, c.NotTaking = "sin conexión", "sin conexión"
 		x := tr(1, "a", 2)
-		x.Requiere, x.SuEspera = []string{"linux"}, suyo
+		x.Requires, x.OwnWait = []string{"linux"}, own
 		if va(t, p, x) != "espera" {
-			t.Fatal(x.Fin)
+			t.Fatal(x.End)
 		}
-		p.Evaluar(t0.Add(11 * time.Minute))
-		if (x.Fin == "") != suyo {
-			t.Errorf("suyo %v: %q", suyo, x.Fin)
+		p.Evaluate(t0.Add(11 * time.Minute))
+		if (x.End == "") != own {
+			t.Errorf("suyo %v: %q", own, x.End)
 		}
 	}
 }
 
 // R-5 y R-8: lo que no puede salir corre aquí aunque «Usar» esté apagado, y se dice.
-func TestNoPuedeSalir(t *testing.T) {
-	p, _, _, m := grupo(8, 8, 8)
-	m.SinUsar = true
+func TestCannotLeave(t *testing.T) {
+	p, _, _, m := group(8, 8, 8)
+	m.SwitchedOff = true
 	x := tr(1, "a", 2)
-	x.Aqui = "reescribe ficheros del proyecto (-u)"
-	if va(t, p, x) != "mac" || !strings.Contains(x.Aviso, "no puede salir de él: reescribe") {
-		t.Errorf("%s: %q", x.Maquina, x.Aviso)
+	x.Here = "reescribe ficheros del proyecto (-u)"
+	if va(t, p, x) != "mac" || !strings.Contains(x.Notice, "no puede salir de él: reescribe") {
+		t.Errorf("%s: %q", x.Machine, x.Notice)
 	}
 	y := tr(2, "b", 2)
-	y.Aqui = PorOrden
-	if va(t, p, y) != "mac" || y.Aviso != "" {
-		t.Errorf("con --local no hace falta decirlo: %q", y.Aviso)
+	y.Here = ByOrder
+	if va(t, p, y) != "mac" || y.Notice != "" {
+		t.Errorf("con --local no hace falta decirlo: %q", y.Notice)
 	}
 	z := tr(3, "c", 2)
-	z.Aqui, z.Requiere = "recibe datos", []string{"linux"}
-	if va(t, p, z) != SinCapacidad || !strings.Contains(z.Motivo, "aquí falta linux y no puede salir: recibe datos") {
-		t.Errorf("%s: %s", z.Fin, z.Motivo)
+	z.Here, z.Requires = "recibe datos", []string{"linux"}
+	if va(t, p, z) != NoCapable || !strings.Contains(z.Reason, "aquí falta linux y no puede salir: recibe datos") {
+		t.Errorf("%s: %s", z.End, z.Reason)
 	}
 }
 
 // R-22: si falló la copia, el motivo es ese y no el sitio.
-func TestPorQueSeEvita(t *testing.T) {
-	p, _, _, _ := grupo(8, 8, 8)
+func TestWhyAvoided(t *testing.T) {
+	p, _, _, _ := group(8, 8, 8)
 	x := tr(1, "a", 2)
-	x.Evita = map[string]string{"nuc": "falló la copia"}
-	if va(t, p, x) != "pc" || x.Antes != "nuc: falló la copia" {
-		t.Errorf("%s: %q", x.Maquina, x.Antes)
+	x.Avoid = map[string]string{"nuc": "falló la copia"}
+	if va(t, p, x) != "pc" || x.Before != "nuc: falló la copia" {
+		t.Errorf("%s: %q", x.Machine, x.Before)
 	}
 }

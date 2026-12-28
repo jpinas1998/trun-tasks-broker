@@ -36,12 +36,12 @@ func EsCache(ruta string) bool {
 // Destino es la copia de una carpeta de otro equipo.
 type Destino struct {
 	Almacen string // repositorio propio
-	Carpeta string // donde corre el trabajo
+	Folder  string // donde corre el trabajo
 }
 
 const refUltimo = "refs/trun/ultimo"
 
-func (d Destino) git() git { return git{d.Almacen, d.Carpeta} }
+func (d Destino) git() git { return git{d.Almacen, d.Folder} }
 
 // instalado guarda qué ficheros dejó la instalación de dependencias.
 func (d Destino) instalado() string { return filepath.Join(d.Almacen, "instalado") }
@@ -80,15 +80,15 @@ func (d Destino) Recibir(ctx context.Context, r io.Reader, excluye string) error
 // Poner deja la carpeta como en el origen, sin lo que dejara el trabajo anterior y con
 // las dependencias y las cachés que ya había.
 func (d Destino) Poner(ctx context.Context, commit, excluye string) error {
-	if err := os.MkdirAll(d.Carpeta, 0o700); err != nil {
+	if err := os.MkdirAll(d.Folder, 0o700); err != nil {
 		return err
 	}
 	g := d.git()
-	soltar, err := g.cerrojo(ctx)
+	release, err := g.cerrojo(ctx)
 	if err != nil {
 		return err
 	}
-	defer soltar()
+	defer release()
 	if err := g.preparar(ctx, excluye); err != nil {
 		return err
 	}
@@ -96,13 +96,13 @@ func (d Destino) Poner(ctx context.Context, commit, excluye string) error {
 		return err
 	}
 	deja := d.DeInstalar()
-	hay, err := g.lista(ctx, "ls-files", "-o", "--directory")
+	present, err := g.lista(ctx, "ls-files", "-o", "--directory")
 	if err != nil {
 		return err
 	}
-	for _, n := range hay {
+	for _, n := range present {
 		if !EsCache(n) && !slices.Contains(deja, n) {
-			if err := borrar(filepath.Join(d.Carpeta, filepath.FromSlash(n))); err != nil {
+			if err := borrar(filepath.Join(d.Folder, filepath.FromSlash(n))); err != nil {
 				return err
 			}
 		}
@@ -116,8 +116,8 @@ func (d Destino) Poner(ctx context.Context, commit, excluye string) error {
 // en vez de contestar otra cosa (RF-37). Lo que le haga el trabajo no llega al almacén. Sin
 // rama, la carpeta no usa git en su equipo, y aquí tampoco.
 func (d Destino) Repositorio(rama, excluye string) error {
-	g := filepath.Join(d.Carpeta, ".git")
-	if err := Quitar(g); err != nil || rama == "" {
+	g := filepath.Join(d.Folder, ".git")
+	if err := Remove(g); err != nil || rama == "" {
 		return err
 	}
 	if !strings.HasPrefix(rama, "refs/heads/") || strings.ContainsFunc(rama, unicode.IsControl) {
@@ -171,16 +171,16 @@ const configCopia = `[core]
 // Instalado apunta lo que acaba de dejar la instalación, para no borrarlo la próxima vez.
 // Devuelve las carpetas de dependencias que hay: si falta alguna, habrá que repetirla.
 func (d Destino) Instalado(ctx context.Context) (deps []string, err error) {
-	hay, err := d.git().lista(ctx, "ls-files", "-o", "--directory")
+	present, err := d.git().lista(ctx, "ls-files", "-o", "--directory")
 	if err != nil {
 		return nil, err
 	}
-	for _, n := range hay {
+	for _, n := range present {
 		if strings.HasSuffix(n, "/") && slices.Contains(dependencias, path.Base(n)) {
 			deps = append(deps, n)
 		}
 	}
-	return deps, os.WriteFile(d.instalado(), []byte(strings.Join(hay, "\x00")+"\x00"), 0o600)
+	return deps, os.WriteFile(d.instalado(), []byte(strings.Join(present, "\x00")+"\x00"), 0o600)
 }
 
 // DeInstalar son los ficheros y carpetas que dejó la instalación, estas con barra final.
@@ -211,8 +211,8 @@ func (d Destino) Mirar(ctx context.Context) (r Dejado, err error) {
 		return r, err
 	}
 	r.Nuevos = sin(r.Nuevos)
-	todos, err := g.lista(ctx, "ls-files", "-o", "--directory", "--no-empty-directory")
-	for _, n := range sin(todos) {
+	every, err := g.lista(ctx, "ls-files", "-o", "--directory", "--no-empty-directory")
+	for _, n := range sin(every) {
 		if !slices.Contains(r.Nuevos, n) {
 			r.Ignorados = append(r.Ignorados, n)
 		}
@@ -227,7 +227,7 @@ func (d Destino) Abrir(ns, esperadas []string) (r []string) {
 		dentro := func(s string) bool {
 			return strings.HasPrefix(strings.TrimSuffix(s, "/")+"/", n) && strings.TrimSuffix(s, "/")+"/" != n
 		}
-		es, err := os.ReadDir(filepath.Join(d.Carpeta, filepath.FromSlash(n)))
+		es, err := os.ReadDir(filepath.Join(d.Folder, filepath.FromSlash(n)))
 		if !strings.HasSuffix(n, "/") || err != nil || !slices.ContainsFunc(esperadas, dentro) {
 			r = append(r, n)
 			continue
@@ -293,7 +293,7 @@ func (d Destino) soloCaches(n string) bool {
 	if !strings.HasSuffix(n, "/") {
 		return false
 	}
-	es, err := os.ReadDir(filepath.Join(d.Carpeta, filepath.FromSlash(n)))
+	es, err := os.ReadDir(filepath.Join(d.Folder, filepath.FromSlash(n)))
 	if err != nil {
 		return false
 	}
@@ -326,21 +326,21 @@ func borrar(ruta string) error {
 	if err != nil {
 		return err
 	}
-	queda := false
+	stays := false
 	for _, e := range es {
 		h := filepath.Join(ruta, e.Name())
 		if EsCache(filepath.ToSlash(h)) {
-			queda = true
+			stays = true
 			continue
 		}
 		if err := borrar(h); err != nil {
 			return err
 		}
 		if _, err := os.Lstat(h); err == nil {
-			queda = true
+			stays = true
 		}
 	}
-	if queda {
+	if stays {
 		return nil
 	}
 	return os.Remove(ruta)

@@ -13,7 +13,7 @@ import (
 // enfocado dice dónde está el foco: la etiqueta, el id y lo que se lee.
 func (p *pestaña) enfocado(quiero string) {
 	p.t.Helper()
-	p.hasta("el foco en «"+quiero+"»", "(e => e.tagName + '#' + e.id + ' ' + (e.ariaLabel || e.innerText))(document.activeElement).includes("+cita(quiero)+")")
+	p.until("el foco en «"+quiero+"»", "(e => e.tagName + '#' + e.id + ' ' + (e.ariaLabel || e.innerText))(document.activeElement).includes("+cita(quiero)+")")
 }
 
 // R-5, R-19 y CA-14: la fila entera abre el trabajo; el foco no se pierde ni al cambiar de
@@ -28,12 +28,12 @@ func TestNavegadorUso(t *testing.T) {
 		a.trun("--local", "true")
 	}
 	n := a.panel()
-	ka := n.clave("a")
+	ka := n.key("a")
 	x := a.cmd("--local", "sh", "-c", "trap '' TERM; echo hola; i=0; while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.hasta("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Trabajos) == 1 && f.Trabajos[0].Estado == "ejecutando" })
+	a.until("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Trabajos) == 1 && f.Trabajos[0].Estado == "ejecutando" })
 	id := n.foto().Trabajos[0].ID
 	p := ch.abre(n, "/", 1280, false)
 	p.dice("1 trabajo en marcha.")
@@ -43,10 +43,10 @@ func TestNavegadorUso(t *testing.T) {
 		for _, tipo := range []string{"mousePressed", "mouseReleased"} {
 			p.cdp("Input.dispatchMouseEvent", mm{"type": tipo, "x": r[0], "y": r[1], "button": "left", "clickCount": 1}, nil)
 		}
-		p.hasta("pulsar "+s+" abre el trabajo", fmt.Sprintf("location.pathname === '/trabajos/%s/%d'", ka, id))
+		p.until("pulsar "+s+" abre el trabajo", fmt.Sprintf("location.pathname === '/trabajos/%s/%d'", ka, id))
 		p.enfocado("H1# Lleva")
 		p.js("(history.back(), 0)", nil)
-		p.hasta("vuelve", "location.pathname === '/' && document.querySelector('.fila')")
+		p.until("vuelve", "location.pathname === '/' && document.querySelector('.fila')")
 	}
 	// Preguntar y arrepentirse deja el foco donde estaba.
 	nombre := ""
@@ -69,7 +69,7 @@ func TestNavegadorUso(t *testing.T) {
 	p.captura("trabajo-cancelando-1280")
 	p.revisa("cancelando")
 	p.pulsa("Ahora")
-	p.hasta("en Ahora", "location.pathname === '/'")
+	p.until("en Ahora", "location.pathname === '/'")
 	p.dice("Cancelando…")
 	p.revisa("la fila que se cancela")
 	_ = x.Wait()
@@ -78,19 +78,19 @@ func TestNavegadorUso(t *testing.T) {
 	// «Atrás» vuelve a lo que se había cargado y a la misma altura.
 	p.ir("/historial")
 	p.pulsa("Ver más")
-	p.hasta("hay más", "document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
+	p.until("hay más", "document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
 	p.js("(scrollTo(0, 1500), 0)", nil)
 	p.js("(document.querySelectorAll('[aria-labelledby=te] .fila a')[30].click(), 0)", nil)
 	p.dice("Terminó bien")
-	p.hasta("arriba del todo", "scrollY === 0")
+	p.until("arriba del todo", "scrollY === 0")
 	p.js("(history.back(), 0)", nil)
-	p.hasta("igual que estaba", "scrollY === 1500 && document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
+	p.until("igual que estaba", "scrollY === 1500 && document.querySelectorAll('[aria-labelledby=te] .fila').length > 40")
 	p.enfocado("H1#")
 
 	// Cada ajuste dice en su fila que se ha guardado.
 	p.ir("/ajustes")
 	p.js("(e => (e.value = 'discreto', e.dispatchEvent(new Event('change')), 0))(document.getElementById('pri'))", nil)
-	p.hasta("en su fila", "document.getElementById('pri').closest('.ajuste').innerText.includes('Guardado')")
+	p.until("en su fila", "document.getElementById('pri').closest('.ajuste').innerText.includes('Guardado')")
 	p.captura("ajustes-guardado-1280")
 	// Bajar los días dice cuánto se borra y, con «Borrar», se borra.
 	vieja := filepath.Join(a.home, "logs", "1.log")
@@ -105,8 +105,8 @@ func TestNavegadorUso(t *testing.T) {
 	p.enfocado("No")
 	p.pulsa("Borrar")
 	p.enfocado("INPUT#log")
-	p.hasta("en su fila", "document.getElementById('log').closest('.ajuste').innerText.includes('Guardado')")
-	a.hasta("se borra", 5*time.Second, func() bool { _, err := os.Stat(vieja); return os.IsNotExist(err) })
+	p.until("en su fila", "document.getElementById('log').closest('.ajuste').innerText.includes('Guardado')")
+	a.until("se borra", 5*time.Second, func() bool { _, err := os.Stat(vieja); return os.IsNotExist(err) })
 
 	// Subir los días de uno no confirma la bajada del otro que ha pedido un agente.
 	a.agente(".", "config", "set", "limpieza.log_ttl_days", "2").es(t, "agente", 0)
@@ -119,45 +119,45 @@ func TestNavegadorUso(t *testing.T) {
 		p.tecla("Enter")
 	}
 	escribe("cop", "60")
-	p.hasta("se guarda sin preguntar", "document.getElementById('cop').closest('.ajuste').innerText.includes('Guardado') && document.querySelectorAll('[role=alertdialog]').length === 1")
+	p.until("se guarda sin preguntar", "document.getElementById('cop').closest('.ajuste').innerText.includes('Guardado') && document.querySelectorAll('[role=alertdialog]').length === 1")
 	if l := n.foto().Equipos[0].Limpieza; l.Usa != [2]int{3, 60} || l.Pide == nil {
 		t.Errorf("confirma de paso: %+v", l)
 	}
 	// Y al bajarlo, cada pregunta es de lo suyo.
 	escribe("cop", "20")
-	p.hasta("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
+	p.until("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
 	p.dice("Pedido: 2 días, sin confirmar.")
 	p.captura("ajustes-dos-preguntas-1280")
 	p.revisa("dos preguntas")
 	p.js("(document.getElementById('cop').closest('.ajuste').querySelector('[role=alertdialog] button').click(), 0)", nil)
-	p.hasta("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
-	a.hasta("solo las copias", 5*time.Second, func() bool { l := n.foto().Equipos[0].Limpieza; return l.Usa == [2]int{3, 20} && l.Pide != nil })
+	p.until("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
+	a.until("solo las copias", 5*time.Second, func() bool { l := n.foto().Equipos[0].Limpieza; return l.Usa == [2]int{3, 20} && l.Pide != nil })
 	p.dice("las salidas 2 días.")
 	p.revisa("la limpieza pendiente")
 
 	var si bool
 	// Una pregunta que llega no se lleva el foco de la que se está contestando.
 	p.pulsa("No")
-	p.hasta("ninguna", "!document.querySelector('[role=alertdialog]')")
+	p.until("ninguna", "!document.querySelector('[role=alertdialog]')")
 	escribe("cop", "10")
 	p.enfocado("No")
 	a.agente(".", "config", "set", "limpieza.log_ttl_days", "2").es(t, "agente", 0)
-	p.hasta("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
+	p.until("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
 	time.Sleep(200 * time.Millisecond)
 	if p.js("!!document.activeElement.closest('.ajuste')?.querySelector('#cop')", &si); !si {
 		t.Error("el foco se va a la otra pregunta")
 	}
 	// Ni un campo se queda con unos días que no se han guardado, al pasar a otro sin contestar.
 	escribe("log", "1")
-	p.hasta("la de las salidas", "document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog]')")
-	p.hasta("copias, como estaba", "document.getElementById('cop').value === '20'")
+	p.until("la de las salidas", "document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog]')")
+	p.until("copias, como estaba", "document.getElementById('cop').value === '20'")
 	p.js("(document.getElementById('log').closest('.ajuste').querySelector('[role=alertdialog] button:last-child').click(), 0)", nil)
-	p.hasta("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
+	p.until("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
 
 	// Lo que se abre con trun parado se ve en cuanto vuelve, sin recargar.
-	a.proyecto("web", map[string]string{"x": "1"})
+	a.project("web", map[string]string{"x": "1"})
 	a.lanza("web", "--local", "true").es(t, "uno con proyecto", 0)
-	for _, x := range []struct{ ruta, antes, luego string }{
+	for _, x := range []struct{ ruta, before, luego string }{
 		{"/trabajos/" + ka + "/2", "Ahora no se puede ver.", "Recorrido"},
 		{"/historial", "trun no responde", "Lo que más CPU gasta"},
 		{"/equipos/" + ka, "CPU, última hora", "Listo"},
@@ -169,7 +169,7 @@ func TestNavegadorUso(t *testing.T) {
 		a.apagar()
 		p.dice("No hay conexión con trun")
 		p.js("(history.pushState(null, '', '"+x.ruta+"'), dispatchEvent(new PopStateEvent('popstate')), 0)", nil)
-		p.dice(x.antes)
+		p.dice(x.before)
 		p.captura("sin-trun" + strings.ReplaceAll(strings.Split(x.ruta, "?")[0], "/", "-") + "-1280")
 		p.revisa("sin trun en " + x.ruta)
 		var ya bool
@@ -178,7 +178,7 @@ func TestNavegadorUso(t *testing.T) {
 		}
 		a.trun("status")
 		p.dice(x.luego)
-		p.hasta("sin el aviso", "!document.body.innerText.includes('trun no responde')")
+		p.until("sin el aviso", "!document.body.innerText.includes('trun no responde')")
 	}
 
 	// Cambiar el nombre y arrepentirse.
@@ -198,7 +198,7 @@ func TestNavegadorEntrar(t *testing.T) {
 	p := ch.nueva(raiz, 1280, false)
 	entra := func() {
 		p.cdp("Page.navigate", mm{"url": raiz + "/#c=" + codigo}, nil)
-		p.hasta("carga", "document.querySelector('main h1')?.textContent.trim()")
+		p.until("carga", "document.querySelector('main h1')?.textContent.trim()")
 	}
 	entra()
 	p.dice("Vincula tus equipos.")
@@ -222,24 +222,24 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 	ch := abrirChrome(t)
 	c, a := reparto(t, "a", "b")
 	b, n := c.eq["b"], a.panel()
-	kb := n.clave("b")
+	kb := n.key("b")
 	b.lanza("cosas", "--local", "sh", "-c", "echo hola").es(t, "uno", 0)
-	a.hasta("llega su resumen", 5*time.Second, func() bool { return len(n.terminados("")) == 1 })
+	a.until("llega su resumen", 5*time.Second, func() bool { return len(n.terminados("")) == 1 })
 	x := b.en("cosas", "--local", "sh", "-c", "echo hola; sleep 60")
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer x.Process.Kill()
-	a.hasta("corre", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 })
+	a.until("corre", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 })
 	p, q := ch.abre(n, "/trabajos/"+kb+"/2", 1280, false), ch.abre(n, "/trabajos/"+kb+"/1", 1280, false)
 	p.dice("en directo")
 	q.dice("Terminó bien")
 	b.apagar()
-	a.hasta("se ve sin conexión", 20*time.Second, func() bool {
-		return slices.ContainsFunc(n.foto().Equipos, func(m equipoPanel) bool { return m.Clave == kb && m.Estado == "caida" })
+	a.until("se ve sin conexión", 20*time.Second, func() bool {
+		return slices.ContainsFunc(n.foto().Equipos, func(m equipoPanel) bool { return m.Key == kb && m.Estado == "caida" })
 	})
 	p.dice("No hay conexión con b.")
-	p.hasta("sin nada que pulsar", "!document.querySelector('.titular button') && !document.body.innerText.includes('en directo')")
+	p.until("sin nada que pulsar", "!document.querySelector('.titular button') && !document.body.innerText.includes('en directo')")
 	p.mu.Lock() // lo que se pidió a b sin que esté da un error a propósito
 	p.quejas = nil
 	p.mu.Unlock()
@@ -248,7 +248,7 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 	q.dice("No se puede relanzar. No hay conexión con b.")
 	q.revisa("terminado, sin su equipo")
 	b.trun("status")
-	q.hasta("vuelve", "document.getElementById('relanza')?.getAttribute('aria-disabled') === null")
+	q.until("vuelve", "document.getElementById('relanza')?.getAttribute('aria-disabled') === null")
 	q.dice("hola")
 }
 
@@ -258,7 +258,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	ch := abrirChrome(t)
 	_, a := reparto(t, "a", "b")
 	n := a.panel()
-	ka, kb := n.clave("a"), n.clave("b")
+	ka, kb := n.key("a"), n.key("b")
 	p := ch.abre(n, "/", 1280, false)
 	mira := func(nombre, ruta string, dice ...string) {
 		t.Helper()
@@ -274,15 +274,15 @@ func TestNavegadorMasEstados(t *testing.T) {
 			for _, d := range dice {
 				p.dice(d)
 			}
-			que := fmt.Sprintf("%s-%d%s", nombre, x.ancho, map[bool]string{true: "-claro"}[x.claro])
-			p.captura(que)
-			p.revisa(que)
+			what := fmt.Sprintf("%s-%d%s", nombre, x.ancho, map[bool]string{true: "-claro"}[x.claro])
+			p.captura(what)
+			p.revisa(what)
 		}
 	}
 	mira("ahora-libre", "/", "Todo libre.")
 	a.lanza("cosas", "--local", "--timeout", "1", "sh", "-c", "sleep 9")
 	mira("trabajo-agotado", "/trabajos/"+ka+"/1", "Se paró al segundo.", "Corría en a y se paró a las")
-	a.proyecto("nada", map[string]string{"pytest.sh": "echo 'collected 0 items'; echo 'no tests ran in 0.01s'; exit 5\n"})
+	a.project("nada", map[string]string{"pytest.sh": "echo 'collected 0 items'; echo 'no tests ran in 0.01s'; exit 5\n"})
 	a.lanza("nada", "--local", "pytest")
 	mira("trabajo-sin-tests", "/trabajos/"+ka+"/2", "No se ejecutó ningún test.")
 
@@ -291,13 +291,13 @@ func TestNavegadorMasEstados(t *testing.T) {
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.hasta("corre", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 && n.foto().Trabajos[0].Estado == "ejecutando" })
+	a.until("corre", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 && n.foto().Trabajos[0].Estado == "ejecutando" })
 	n.bien("POST", "/queue/pause", nil, nil)
 	y := a.en("otro", "true")
 	if err := y.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.hasta("espera", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 2 })
+	a.until("espera", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 2 })
 	mira("ahora-pausa", "/", "La cola está en pausa. Espera 1 trabajo.", "Reanudar")
 	n.bien("POST", "/jobs/"+ka+"/4/cancel", nil, nil)
 	_ = y.Wait()
@@ -306,7 +306,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 
 	// Mientras se instalan las dependencias, la fila lo dice en lugar del equipo.
 	listo := filepath.Join(t.TempDir(), "listo")
-	a.proyecto("web", map[string]string{"x.lock": "1", "pytest.sh": "echo '3 passed in 0.10s'\n", ".trun.toml": "[dependencias]\ninstalar = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
+	a.project("web", map[string]string{"x.lock": "1", "pytest.sh": "echo '3 passed in 0.10s'\n", ".trun.toml": "[dependencias]\ninstalar = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
 		"i.sh": "while [ ! -f " + listo + " ]; do sleep 0.1; done\n"})
 	z := a.en("web", "--host", "b", "--cores", "1", "pytest")
 	if err := z.Start(); err != nil {
@@ -331,7 +331,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 	cfg := filepath.Join(a.home, "config.toml")
 	bueno := lee(cfg)
 	a.escribir(cfg, strings.Replace(bueno, "cpu_high = ", "cpu_high = = ", 1))
-	a.hasta("se avisa", 8*time.Second, func() bool { return n.foto().Config != "" })
+	a.until("se avisa", 8*time.Second, func() bool { return n.foto().Config != "" })
 	mira("ajustes-config-rota", "/ajustes", "config.toml tiene un error", "línea")
 	mira("aviso-config-rota", "/", "config.toml tiene un error", "Ver Ajustes")
 	a.escribir(cfg, bueno)
@@ -339,8 +339,8 @@ func TestNavegadorMasEstados(t *testing.T) {
 	// A b le falta lo que pide el proyecto: se puede volver a mirar.
 	a.programa("flutter", "echo '00:01 +1: All tests passed!'")
 	a.trun("config", "set", "admision.admit_spacing_s", "0") // relee también el entorno
-	a.proyecto("app", map[string]string{".trun.toml": "[proyecto]\nrequiere = [\"flutter\"]\n", "pubspec.yaml": "name: app\n"})
-	a.hasta("a lo tiene", 15*time.Second, func() bool { return a.lanza("app", "flutter", "test").cod == 0 })
+	a.project("app", map[string]string{".trun.toml": "[proyecto]\nrequiere = [\"flutter\"]\n", "pubspec.yaml": "name: app\n"})
+	a.until("a lo tiene", 15*time.Second, func() bool { return a.lanza("app", "flutter", "test").cod == 0 })
 	mira("equipo-falta", "/equipos/"+kb, "Le falta flutter", "Volver a probar")
 
 	// trun parado.
@@ -382,7 +382,7 @@ func TestNavegadorVincular(t *testing.T) {
 	m.pulsa("Aceptar")
 	l := c.eq["c"].panel()
 	contesta := func(si bool) {
-		a.hasta("la petición llega a c", 15*time.Second, func() bool {
+		a.until("la petición llega a c", 15*time.Second, func() bool {
 			for _, y := range l.foto().Avisos {
 				if y.Tipo == "solicitud" {
 					l.bien("POST", "/link/answer", map[string]any{"id": y.ID, "si": si}, nil)

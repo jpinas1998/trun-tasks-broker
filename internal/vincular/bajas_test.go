@@ -24,7 +24,7 @@ func pareja(t *testing.T) *casa {
 	if r := c.vincula("a", "b"); r[0].Fase != FaseHecho {
 		t.Fatalf("%+v", r)
 	}
-	c.espera("b", "a b")
+	c.waits("b", "a b")
 	return c
 }
 
@@ -32,7 +32,7 @@ func (c *casa) cae(n, visto string) {
 	c.t.Helper()
 	k := c.eq[n].Yo()
 	c.eq[n].parar()
-	c.hasta(visto+" ve caer a "+n, 5*time.Second, func() bool { return !c.eq[visto].Situacion(k).Conectado })
+	c.until(visto+" ve caer a "+n, 5*time.Second, func() bool { return !c.eq[visto].Situacion(k).Conectado })
 }
 
 func (c *casa) dir(n string) []string {
@@ -53,7 +53,7 @@ func (c *casa) suplanta(n, con string) (*canal.Enlace, *canal.Identidad) {
 	}
 	e.Enviar(Cabecera{Tipo: tipoControl})
 	e.Enviar(Msj{T: "latido", N: 1, Version: "1"})
-	c.hasta("entra", 5*time.Second, func() bool { return c.eq[con].Situacion(c.eq[n].Yo()).Conectado })
+	c.until("entra", 5*time.Second, func() bool { return c.eq[con].Situacion(c.eq[n].Yo()).Conectado })
 	return e, id
 }
 
@@ -63,7 +63,7 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 	c := pareja(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()
 	e, _ := c.suplanta("b", "a")
-	a.Quitar(kb, false)
+	a.Remove(kb, false)
 	for m := (Msj{}); m.T != "baja"; {
 		if err := e.Recibir(&m, 5*time.Second); err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 	}
 	d := a.Doc()
 	d.Equipos[kb].Alta = d.Equipos[kb].Baja + 1
-	d.Uniones["x/0"] = &grupo.Union{ID: "x", De: a.Yo(), A: kb, AltaDe: d.Equipos[a.Yo()].Alta, AltaA: d.Equipos[kb].Alta}
+	d.Uniones["x/0"] = &group.Union{ID: "x", De: a.Yo(), A: kb, AltaDe: d.Equipos[a.Yo()].Alta, AltaA: d.Equipos[kb].Alta}
 	e.Enviar(Msj{T: "grupo", Doc: d})
 	time.Sleep(700 * time.Millisecond)
 	if ve := c.ve("a"); ve != "a" {
@@ -101,7 +101,7 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 	if _, err := io.ReadFull(e, uno); err != nil {
 		t.Fatal(err)
 	}
-	a.Quitar(kb, false)
+	a.Remove(kb, false)
 	e.SetDeadline(time.Now().Add(2 * time.Second))
 	e.Write([]byte("x"))
 	if _, err := io.ReadFull(e, uno); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
@@ -123,11 +123,11 @@ func TestSalirConElOtroDormido(t *testing.T) {
 	c := pareja(t)
 	a, dir := c.eq["a"], c.eq["b"].Dir
 	e, _ := c.suplanta("b", "a") // conectado, pero ya no contesta
-	a.Quitar(a.Yo(), false)
+	a.Remove(a.Yo(), false)
 	time.Sleep(300 * time.Millisecond)
 	e.Close()
 	c.arrancar("b", dir)
-	c.espera("b", "b")
+	c.waits("b", "b")
 }
 
 // R-28: a no se enteró de que echaron a b. Se puede volver a vincular desde a.
@@ -136,12 +136,12 @@ func TestRevincularSinEnterarse(t *testing.T) {
 	c := trio(t)
 	dirA := c.eq["a"].Dir
 	c.cae("a", "c")
-	c.eq["c"].Quitar(c.eq["b"].Yo(), false)
-	c.espera("b", "b")
+	c.eq["c"].Remove(c.eq["b"].Yo(), false)
+	c.waits("b", "b")
 	c.eq["c"].parar()
 	c.eq["c"].fuera.Store(true)
 	c.arrancar("a", dirA)
-	c.hasta("a se entera", 10*time.Second, func() bool { return c.eq["a"].Situacion(c.eq["b"].Yo()).Ajeno })
+	c.until("a se entera", 10*time.Second, func() bool { return c.eq["a"].Situacion(c.eq["b"].Yo()).Ajeno })
 	if vs := c.elegir("a", "b"); !vs[0].SePuede() {
 		t.Fatalf("%+v", vs)
 	}
@@ -175,7 +175,7 @@ func TestNoEntranOtros(t *testing.T) {
 func TestTailscaleParadoEnLosDos(t *testing.T) {
 	t.Parallel()
 	c := pareja(t)
-	c.falta = red.FaltaArrancar
+	c.missing = red.FaltaArrancar
 	for _, x := range [][2]string{{"a", "b"}, {"b", "a"}} {
 		c.eq[x[0]].mirarRed(true)
 	}
@@ -194,12 +194,12 @@ func TestAjustesQueTraia(t *testing.T) {
 	c := nuevaRara(t, "a", "a", "b", "c", "d")
 	c.vincula("a", "b")
 	c.vincula("c", "d")
-	c.espera("d", "c d")
+	c.waits("d", "c d")
 	dir := c.eq["d"].Dir
 	c.cae("d", "c")
 	c.vincula("a", "c")
 	c.arrancar("d", dir)
-	c.hasta("todos con los de a", 10*time.Second, func() bool {
+	c.until("todos con los de a", 10*time.Second, func() bool {
 		return !slices.ContainsFunc([]string{"a", "b", "c", "d"}, func(n string) bool { return c.eq[n].Doc().Ajustes["cpu"].V != "[60,50]" })
 	})
 	time.Sleep(500 * time.Millisecond)
@@ -219,20 +219,20 @@ func TestSinPresentar(t *testing.T) {
 	t.Parallel()
 	c := nueva(t, "a", "b", "c")
 	c.vincula("a", "c")
-	c.espera("c", "a c")
+	c.waits("c", "a c")
 	dir, kc := c.eq["c"].Dir, c.eq["c"].Yo()
 	c.cae("c", "a")
 	c.vincula("a", "b")
-	c.espera("b", "a c b")
-	c.eq["b"].Quitar(c.eq["a"].Yo(), false)
-	c.espera("a", "a")
+	c.waits("b", "a c b")
+	c.eq["b"].Remove(c.eq["a"].Yo(), false)
+	c.waits("a", "a")
 	c.eq["a"].parar()
 	c.arrancar("c", dir)
-	c.hasta("b se da cuenta", 40*time.Second, func() bool { return c.eq["b"].Situacion(kc).Ajeno })
+	c.until("b se da cuenta", 40*time.Second, func() bool { return c.eq["b"].Situacion(kc).Ajeno })
 	if r := c.vincula("b", "c"); r[0].Fase != FaseHecho {
 		t.Fatalf("%+v", r)
 	}
-	c.espera("c", c.ve("b"))
+	c.waits("c", c.ve("b"))
 	if c.eq["c"].reconoce(c.eq["a"].Yo()) != canal.DeBaja || c.eq["b"].Situacion(kc).Ajeno {
 		t.Error("c sigue aceptando al echado")
 	}
@@ -243,18 +243,18 @@ func TestSalirPresentando(t *testing.T) {
 	t.Parallel()
 	c := nueva(t, "a", "b", "c")
 	c.vincula("a", "c")
-	c.espera("c", "a c")
+	c.waits("c", "a c")
 	dir := c.eq["c"].Dir
 	c.cae("c", "a")
 	c.vincula("a", "b")
-	c.espera("b", "a c b")
-	c.eq["a"].Quitar(c.eq["a"].Yo(), false)
-	c.espera("b", "c b")
+	c.waits("b", "a c b")
+	c.eq["a"].Remove(c.eq["a"].Yo(), false)
+	c.waits("b", "c b")
 	if av := c.eq["b"].Avisos(); len(av) != 1 || av[0].Quien != "a" { // quien lo vinculó ya no está
 		t.Errorf("%+v", av)
 	}
 	c.arrancar("c", dir)
-	c.espera("c", "c b")
+	c.waits("c", "c b")
 }
 
 func TestGrupoPerdido(t *testing.T) {
@@ -267,7 +267,7 @@ func TestGrupoPerdido(t *testing.T) {
 	if r := c.vincula("a", "b"); r[0].Fase != FaseHecho {
 		t.Fatalf("%+v", r)
 	}
-	c.espera("b", "a b")
+	c.waits("b", "a b")
 	if _, err := os.Stat(filepath.Join(dir, "grupo.roto.json")); err != nil {
 		t.Error(err)
 	}
@@ -275,7 +275,7 @@ func TestGrupoPerdido(t *testing.T) {
 	c.cae("b", "a")
 	os.Remove(filepath.Join(dir, "grupo.json"))
 	os.Mkdir(filepath.Join(dir, "grupo.json"), 0o700)
-	if err := (&Gestor{Dir: dir, Nombre: "b", Log: func(string, ...any) {}}).Preparar(context.Background(), 1, nil, nil); err == nil {
+	if err := (&Gestor{Dir: dir, Name: "b", Log: func(string, ...any) {}}).Preparar(context.Background(), 1, nil, nil); err == nil {
 		t.Error("empieza solo aunque no pueda leer su grupo")
 	}
 }
@@ -285,11 +285,11 @@ func TestBajaAntigua(t *testing.T) {
 	t.Parallel()
 	c := pareja(t)
 	b := c.eq["b"]
-	c.eq["a"].Quitar(b.Yo(), false)
-	c.espera("b", "b")
-	vieja := grupo.Rechazo{Motivo: grupo.Desvinculado, Baja: b.Doc().Equipos[b.Yo()].Baja}
+	c.eq["a"].Remove(b.Yo(), false)
+	c.waits("b", "b")
+	vieja := group.Rechazo{Reason: group.Desvinculado, Baja: b.Doc().Equipos[b.Yo()].Baja}
 	c.vincula("a", "b")
-	c.espera("b", "a b")
+	c.waits("b", "a b")
 	e, _ := c.suplanta("a", "b")
 	e.Enviar(Msj{T: "baja", Rechazo: &vieja})
 	time.Sleep(500 * time.Millisecond)
@@ -320,7 +320,7 @@ func TestSeCortaAMitad(t *testing.T) {
 			e.Close()
 		}}
 	defer s.Escuchar(nil)
-	c.hasta("ocupa su sitio", 5*time.Second, func() bool { return s.Escuchar(c.dir("b")) == nil })
+	c.until("ocupa su sitio", 5*time.Second, func() bool { return s.Escuchar(c.dir("b")) == nil })
 	if r := c.eq["a"].Vincular(context.Background(), vs, func(Paso) {}); r[0].Fase != FaseFallo || c.ve("a") != "a" {
 		t.Errorf("%+v; a ve [%s] (b es %s)", r, c.ve("a"), nombre)
 	}
@@ -354,10 +354,10 @@ func TestMarcaElOtro(t *testing.T) {
 	}
 	b.mu.Unlock()
 	b.mirarRed(true)
-	c.hasta("a sabe la nueva", 5*time.Second, func() bool {
+	c.until("a sabe la nueva", 5*time.Second, func() bool {
 		return slices.Contains(a.Doc().Equipos[b.Yo()].Ficha.V.Direcciones, "[::1]:1")
 	})
-	c.hasta("control por la wifi", 5*time.Second, func() bool { return a.Situacion(b.Yo()).Red == red.Wifi })
+	c.until("control por la wifi", 5*time.Second, func() bool { return a.Situacion(b.Yo()).Red == red.Wifi })
 	visto := make(chan string, 1)
 	b.Atender = func(e *canal.Enlace, h Cabecera) { visto <- e.Red + " " + h.Tipo; e.Close() }
 	e, err := a.Abrir(context.Background(), b.Yo(), Cabecera{Tipo: "copia"})
@@ -374,8 +374,8 @@ func TestMarcaElOtro(t *testing.T) {
 // quien acepte antes, y el orden también.
 func TestVariosALaVez(t *testing.T) {
 	t.Parallel()
-	for _, primero := range []string{"b", "c", "d"} {
-		t.Run("acepta antes "+primero, func(t *testing.T) {
+	for _, first := range []string{"b", "c", "d"} {
+		t.Run("acepta antes "+first, func(t *testing.T) {
 			t.Parallel()
 			c := nuevaRara(t, "c", "a", "b", "c", "d")
 			vs := c.elegir("a", "b", "c", "d")
@@ -383,22 +383,22 @@ func TestVariosALaVez(t *testing.T) {
 			if p.AjustesDe != "c" {
 				t.Errorf("dice que serán los de %s", p.AjustesDe)
 			}
-			fin := make(chan []Paso)
-			go func() { fin <- c.eq["a"].Vincular(context.Background(), vs, func(Paso) {}) }()
+			end := make(chan []Paso)
+			go func() { end <- c.eq["a"].Vincular(context.Background(), vs, func(Paso) {}) }()
 			acepta := func(n string) {
-				c.hasta(n+" pregunta", 5*time.Second, func() bool { return len(c.eq[n].Avisos()) > 0 })
+				c.until(n+" pregunta", 5*time.Second, func() bool { return len(c.eq[n].Avisos()) > 0 })
 				c.eq[n].Responder(c.eq[n].Avisos()[0].ID, true)
 			}
-			acepta(primero)
-			c.hasta("entra el primero", 5*time.Second, func() bool { return len(strings.Fields(c.ve("a"))) == 2 })
+			acepta(first)
+			c.until("entra el primero", 5*time.Second, func() bool { return len(strings.Fields(c.ve("a"))) == 2 })
 			for _, n := range []string{"d", "c", "b"} {
-				if n != primero {
+				if n != first {
 					acepta(n)
 				}
 			}
-			<-fin
+			<-end
 			for _, n := range []string{"a", "b", "c", "d"} {
-				c.espera(n, strings.Join(p.Equipos, " "))
+				c.waits(n, strings.Join(p.Equipos, " "))
 				if v := c.eq[n].Doc().Ajustes["cpu"].V; v != "[60,50]" {
 					t.Errorf("%s tiene %s", n, v)
 				}
@@ -412,7 +412,7 @@ func TestDosQueYaEstabanJuntos(t *testing.T) {
 	t.Parallel()
 	c := nueva(t, "a", "b", "d")
 	c.vincula("b", "d")
-	c.espera("d", "b d")
+	c.waits("d", "b d")
 	c.eq["d"].CerrarAviso(c.eq["d"].Avisos()[0].ID)
 	go func() {
 		for len(c.eq["b"].Avisos()) == 0 || len(c.eq["d"].Avisos()) == 0 {
@@ -424,8 +424,8 @@ func TestDosQueYaEstabanJuntos(t *testing.T) {
 	if r[0].Fase != FaseHecho || r[1].Fase != FaseHecho {
 		t.Fatalf("%+v", r)
 	}
-	c.hasta("se retira la pregunta", 5*time.Second, func() bool {
-		return !slices.ContainsFunc(c.eq["d"].Avisos(), func(x Aviso) bool { return x.Tipo == AvisoSolicitud })
+	c.until("se retira la pregunta", 5*time.Second, func() bool {
+		return !slices.ContainsFunc(c.eq["d"].Avisos(), func(x Notice) bool { return x.Tipo == AvisoSolicitud })
 	})
 }
 
@@ -437,22 +437,22 @@ func TestDeshacerDevuelveLosAjustes(t *testing.T) {
 	cpu := func(n string) string { return c.eq[n].Doc().Ajustes["cpu"].V }
 	suyos := cpu("b")
 	c.vincula("a", "b")
-	c.hasta("b con los de a", 5*time.Second, func() bool { return cpu("b") == "[60,50]" })
+	c.until("b con los de a", 5*time.Second, func() bool { return cpu("b") == "[60,50]" })
 	c.eq["b"].NoHeSidoYo(c.eq["b"].Avisos()[0].Union)
-	c.espera("a", "a")
+	c.waits("a", "a")
 	if cpu("b") != suyos || cpu("a") != "[60,50]" {
 		t.Errorf("b=%s a=%s", cpu("b"), cpu("a"))
 	}
 	c.eq["a"].parar() // un intento que falla no lo vuelve a abrir
-	c.eq["b"].Vincular(context.Background(), []Vecino{{ID: "id-a", Nombre: "a", nodo: red.Nodo{EnLinea: true, IPs: []string{"127.0.0.1"}, Puerto: 1}}}, func(Paso) {})
-	if !c.eq["b"].presentarse().Cerrado {
+	c.eq["b"].Vincular(context.Background(), []Vecino{{ID: "id-a", Name: "a", nodo: red.Nodo{EnLinea: true, IPs: []string{"127.0.0.1"}, Puerto: 1}}}, func(Paso) {})
+	if !c.eq["b"].presentarse().Closed {
 		t.Error("un intento fallido lo ha vuelto a abrir")
 	}
 	c.arrancar("a", c.eq["a"].Dir)
 	if r := c.vincula("b", "a"); r[0].Fase != FaseHecho {
 		t.Fatalf("%+v", r)
 	}
-	if cpu("b") != "[60,50]" || c.eq["b"].presentarse().Cerrado {
+	if cpu("b") != "[60,50]" || c.eq["b"].presentarse().Closed {
 		t.Errorf("quedan %s", cpu("b"))
 	}
 }
@@ -469,5 +469,5 @@ func TestVolverAProbar(t *testing.T) { // R-21
 	a.mu.Lock()
 	avisar(a.persigue[kb])
 	a.mu.Unlock()
-	c.hasta("vuelve", 3*time.Second, func() bool { return a.Situacion(kb).Conectado })
+	c.until("vuelve", 3*time.Second, func() bool { return a.Situacion(kb).Conectado })
 }

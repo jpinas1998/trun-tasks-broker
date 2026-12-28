@@ -26,21 +26,21 @@ const plazo = 5 * time.Second
 
 // Escribir es `trun entorno <marca>`: lo que ve el terminal, entre dos marcas por si el
 // arranque del shell escribe algo más.
-func Escribir(marca string) error {
+func Escribir(mark string) error {
 	b, err := json.Marshal(os.Environ())
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Printf("%s%s%s\n", marca, b, marca)
+	_, err = fmt.Printf("%s%s%s\n", mark, b, mark)
 	return err
 }
 
 // Leer abre un shell como el del terminal y devuelve sus variables.
 func Leer(ctx context.Context, trun string) ([]string, error) {
-	ctx, fin := context.WithTimeout(ctx, plazo)
-	defer fin()
-	marca := "trun-" + rand.Text()
-	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Unir([]string{trun, "entorno", marca}))
+	ctx, end := context.WithTimeout(ctx, plazo)
+	defer end()
+	mark := "trun-" + rand.Text()
+	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Unir([]string{trun, "entorno", mark}))
 	var sal bytes.Buffer
 	c.Stdout = &sal
 	c.Dir = "/"
@@ -52,7 +52,7 @@ func Leer(ctx context.Context, trun string) ([]string, error) {
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = 200 * time.Millisecond // algo que quede en segundo plano no lo retiene
 	err := c.Run()
-	p := bytes.Split(sal.Bytes(), []byte(marca))
+	p := bytes.Split(sal.Bytes(), []byte(mark))
 	var env []string
 	if len(p) < 3 || json.Unmarshal(p[1], &env) != nil {
 		if err == nil {

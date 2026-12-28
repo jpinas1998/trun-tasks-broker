@@ -45,11 +45,11 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 		if !filepath.IsLocal(p) {
 			return
 		}
-		hay, _ := filepath.Glob(filepath.Join(literalGlob(e.carpeta), filepath.FromSlash(p)))
-		if len(hay) == 0 {
-			e.fin.Faltan = append(e.fin.Faltan, patron)
+		present, _ := filepath.Glob(filepath.Join(literalGlob(e.carpeta), filepath.FromSlash(p)))
+		if len(present) == 0 {
+			e.end.StillMissing = append(e.end.StillMissing, patron)
 		}
-		for _, h := range hay {
+		for _, h := range present {
 			rel, err := filepath.Rel(e.carpeta, h)
 			if rel = filepath.ToSlash(rel); err != nil || rel == "." {
 				continue
@@ -66,9 +66,9 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 		pon(s, true)
 	}
 	// Un informe dentro de una carpeta que también vuelve iría dos veces.
-	todas := slices.Compact(slices.Sorted(slices.Values(raices)))
-	raices = slices.DeleteFunc(slices.Clone(todas), func(r string) bool {
-		return slices.ContainsFunc(todas, func(o string) bool { return o != r && dentroDe(r, o) })
+	all := slices.Compact(slices.Sorted(slices.Values(raices)))
+	raices = slices.DeleteFunc(slices.Clone(all), func(r string) bool {
+		return slices.ContainsFunc(all, func(o string) bool { return o != r && dentroDe(r, o) })
 	})
 	if len(raices) == 0 {
 		return nil
@@ -76,8 +76,8 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 	var igual map[string]bool
 	if !e.o.Enteras {
 		var err error
-		if igual, err = e.d.Intactos(ctx, raices, e.fin.Cambiados); err != nil {
-			e.fin.SinVuelta = "no se pudo saber qué ha cambiado: " + err.Error()
+		if igual, err = e.d.Intactos(ctx, raices, e.end.Cambiados); err != nil {
+			e.end.NoFallback = "no se pudo saber qué ha cambiado: " + err.Error()
 			return ctx.Err()
 		}
 	}
@@ -190,7 +190,7 @@ func (e *ejecutor) conRutasDeAqui(ruta string, b []byte) []byte {
 	if bytes.IndexByte(b, 0) >= 0 {
 		return b
 	}
-	for _, d := range []string{e.carpeta, e.d.Carpeta} {
+	for _, d := range []string{e.carpeta, e.d.Folder} {
 		b = bytes.ReplaceAll(b, []byte(d), []byte(e.o.Raiz))
 	}
 	return b
@@ -229,26 +229,26 @@ type Recogido struct {
 	raiz    string
 	aparte  string // dentro del proyecto, para que ponerlo sea solo cambiarlo de sitio
 	enteras bool
-	antes   Antes
+	before  Before
 	sigue   map[string]bool
 }
 
 // Antes es cómo estaba aquí, al salir el trabajo, lo que puede volver.
-type Antes map[string]string
+type Before map[string]string
 
 func comoEsta(i fs.FileInfo) string {
 	return fmt.Sprint(i.ModTime().UnixNano(), i.Size(), i.Mode())
 }
 
 // Mirar apunta cómo está lo que hay en esas rutas.
-func Mirar(raiz string, patrones []string) Antes {
-	a := Antes{}
+func Mirar(raiz string, patrones []string) Before {
+	a := Before{}
 	for _, p := range patrones {
 		if !filepath.IsLocal(p) {
 			continue
 		}
-		hay, _ := filepath.Glob(filepath.Join(literalGlob(raiz), filepath.FromSlash(strings.TrimSuffix(p, "/"))))
-		for _, h := range hay {
+		present, _ := filepath.Glob(filepath.Join(literalGlob(raiz), filepath.FromSlash(strings.TrimSuffix(p, "/"))))
+		for _, h := range present {
 			_ = filepath.WalkDir(h, func(ruta string, d fs.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
 					return nil
@@ -265,8 +265,8 @@ func Mirar(raiz string, patrones []string) Antes {
 }
 
 // recoger guarda aparte lo que vuelve. siguen dice qué ficheros sigue git: no se tocan.
-func recoger(raiz string, raices []string, enteras bool, antes Antes, siguen func([]string) ([]string, error), r io.Reader) (rec Recogido, err error) {
-	rec = Recogido{raiz: raiz, enteras: enteras, antes: antes, sigue: map[string]bool{}}
+func recoger(raiz string, raices []string, enteras bool, before Before, siguen func([]string) ([]string, error), r io.Reader) (rec Recogido, err error) {
+	rec = Recogido{raiz: raiz, enteras: enteras, before: before, sigue: map[string]bool{}}
 	if siguen != nil {
 		ns, err := siguen(raices)
 		if err != nil {
@@ -405,7 +405,7 @@ func (r *Recogido) Poner() error {
 				return base.MkdirAll(n, 0o777)
 			}
 			if i, err := base.Lstat(n); err == nil {
-				if i.IsDir() || r.antes[n] != comoEsta(i) {
+				if i.IsDir() || r.before[n] != comoEsta(i) {
 					r.Tocadas = append(r.Tocadas, n)
 					return nil
 				}
@@ -424,17 +424,17 @@ func (r *Recogido) Poner() error {
 }
 
 // cambiar pone la carpeta o el fichero nuevo en el sitio del viejo, con lo que se conserva.
-func cambiar(base *os.Root, x, nuevo string) error {
+func cambiar(base *os.Root, x, newOne string) error {
 	if _, err := base.Lstat(x + "/.git"); err == nil { // apareció mientras corría
 		return fmt.Errorf("%s es un repositorio: no se sustituye", x)
 	}
-	viejo := nuevo + "-viejo" // con lo que ha venido: se borra con ello
+	viejo := newOne + "-viejo" // con lo que ha venido: se borra con ello
 	if _, err := base.Lstat(x); err == nil {
 		if err := base.Rename(x, viejo); err != nil {
 			return err
 		}
 	}
-	if err := base.Rename(nuevo, x); err != nil {
+	if err := base.Rename(newOne, x); err != nil {
 		_ = base.Rename(viejo, x)
 		return err
 	}

@@ -50,7 +50,7 @@ type ejecutor struct {
 		w       *os.File
 		cerrada bool
 	}
-	fin Fin
+	end End
 
 	mu     sync.Mutex
 	p      *proceso.Proceso
@@ -93,11 +93,11 @@ func Ejecutar(entrada io.Reader, salida io.Writer) error {
 		parar()
 	}()
 	go e.escuchar(parar)
-	e.fin.Sistema = runtime.GOOS
+	e.end.Sistema = runtime.GOOS
 	if err := e.trabajo(ctx); err != nil {
 		return err
 	}
-	if err := e.t.EnviarJSON(TFin, e.fin); err != nil {
+	if err := e.t.EnviarJSON(TFin, e.end); err != nil {
 		return err
 	}
 	select { // que lo último llegue antes de cerrar
@@ -175,15 +175,15 @@ func (e *ejecutor) trabajo(ctx context.Context) error {
 		return errors.New("nombre de copia no válido")
 	}
 	syscall.Umask(e.o.Umask & 0o777)
-	e.d = copia.Destino{Almacen: config.Ruta("mirrors", e.a.Equipo, e.o.Copia+".git"), Carpeta: config.Ruta("work", e.a.Equipo, e.o.Copia)}
-	if err := os.MkdirAll(e.d.Carpeta, 0o700); err != nil {
+	e.d = copia.Destino{Almacen: config.Ruta("mirrors", e.a.Equipo, e.o.Copia+".git"), Folder: config.Ruta("work", e.a.Equipo, e.o.Copia)}
+	if err := os.MkdirAll(e.d.Folder, 0o700); err != nil {
 		return e.sinCopia(err)
 	}
-	for _, f := range []string{e.d.Carpeta, e.d.Almacen} { // para la limpieza de R-15
+	for _, f := range []string{e.d.Folder, e.d.Almacen} { // para la limpieza de R-15
 		_ = os.Chtimes(f, time.Now(), time.Now())
 	}
 	var err error
-	if e.carpeta, err = filepath.EvalSymlinks(e.d.Carpeta); err != nil {
+	if e.carpeta, err = filepath.EvalSymlinks(e.d.Folder); err != nil {
 		return e.sinCopia(err)
 	}
 	t0 := time.Now()
@@ -193,30 +193,30 @@ func (e *ejecutor) trabajo(ctx context.Context) error {
 		}
 		return e.sinCopia(err)
 	}
-	e.fin.SyncMS = time.Since(t0).Milliseconds()
+	e.end.SyncMS = time.Since(t0).Milliseconds()
 	e.entorno()
 	if ss := texto.Secretos(e.a.Entorno); len(ss) > 0 {
 		if err := e.t.EnviarJSON(TSecretos, ss); err != nil {
 			return err
 		}
 	}
-	if err := e.instalar(ctx); err != nil || e.fin.Etapa != "" {
+	if err := e.instalar(ctx); err != nil || e.end.Etapa != "" {
 		return err
 	}
 	return e.correr(ctx)
 }
 
 func (e *ejecutor) sinCopia(err error) error {
-	e.fin.Etapa, e.fin.Detalle, e.fin.Codigo = EtapaCopia, err.Error(), 1
+	e.end.Etapa, e.end.Detalle, e.end.Codigo = EtapaCopia, err.Error(), 1
 	return nil
 }
 
 // copiar deja la carpeta como la de quien lanza. Si algo falla se pide otra vez, entera
 // (R-22).
 func (e *ejecutor) copiar(ctx context.Context) error {
-	tiene := Tiene{Commit: e.d.Ultima(ctx)}
+	lacks := Tiene{Commit: e.d.Ultima(ctx)}
 	for {
-		if err := e.t.EnviarJSON(TTiene, tiene); err != nil {
+		if err := e.t.EnviarJSON(TTiene, lacks); err != nil {
 			return err
 		}
 		var c Copia
@@ -238,7 +238,7 @@ func (e *ejecutor) copiar(ctx context.Context) error {
 		if err := e.d.Olvidar(); err != nil {
 			return err
 		}
-		tiene = Tiene{Error: err.Error()}
+		lacks = Tiene{Error: err.Error()}
 	}
 }
 
@@ -331,8 +331,8 @@ func (e *ejecutor) busca(prog, dir string) bool { return proceso.Buscar(prog, di
 func (e *ejecutor) instalar(ctx context.Context) error {
 	apuntes := filepath.Join(e.d.Almacen, "dependencias.json")
 	type hecha struct {
-		Huella string   `json:"huella"`
-		Deja   []string `json:"deja,omitempty"` // carpetas de dependencias que había al acabar
+		Fingerprint string   `json:"huella"`
+		Deja        []string `json:"deja,omitempty"` // carpetas de dependencias que había al acabar
 	}
 	hechas := map[string]hecha{}
 	if b, err := os.ReadFile(apuntes); err == nil {
@@ -355,21 +355,21 @@ func (e *ejecutor) instalar(ctx context.Context) error {
 		}
 		huella := hex.EncodeToString(h.Sum(nil)[:12])
 		cual := d.Dir + " " + strings.Join(d.Instalar, " ") // en una carpeta puede haber más de una
-		falta := func(n string) bool {                      // un trabajo pudo borrarla
-			_, err := os.Stat(filepath.Join(e.d.Carpeta, filepath.FromSlash(n)))
+		missing := func(n string) bool {                    // un trabajo pudo borrarla
+			_, err := os.Stat(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
 			return err != nil
 		}
-		if x := hechas[cual]; x.Huella == huella && !slices.ContainsFunc(x.Deja, falta) {
+		if x := hechas[cual]; x.Fingerprint == huella && !slices.ContainsFunc(x.Deja, missing) {
 			continue
 		}
 		algo = true
 		linea := strings.Join(d.Instalar, " ")
-		_ = e.t.EnviarJSON(TFase, Fase{Fase: FaseInstalando, Texto: linea, SyncMS: e.fin.SyncMS})
+		_ = e.t.EnviarJSON(TFase, Fase{Fase: FaseInstalando, Texto: linea, SyncMS: e.end.SyncMS})
 		if !e.busca(d.Instalar[0], dir) {
-			return e.falta(d.Instalar[0])
+			return e.missing(d.Instalar[0])
 		}
 		sal := &cola{max: maxInstala}
-		w := NuevasRutas(sal, e.o.Raiz, e.carpeta, e.d.Carpeta)
+		w := NuevasRutas(sal, e.o.Raiz, e.carpeta, e.d.Folder)
 		cod, err := e.lanzar(ctx, proceso.Opciones{Argv: append(e.limite(fmt.Sprintf("-deps%d", i)), d.Instalar...), Dir: dir,
 			Env: append(slices.Clone(e.env), "CI=1", "HUSKY=0"), Salida: w, Error: w, Terminal: proceso.Terminal{Juntas: true}})
 		if err != nil {
@@ -377,10 +377,10 @@ func (e *ejecutor) instalar(ctx context.Context) error {
 		}
 		w.Vaciar()
 		if cod != 0 {
-			e.fin.Etapa, e.fin.Codigo, e.fin.Detalle, e.fin.Salida = EtapaDeps, cod, linea, sal.final()
-			e.fin.DepsMS = time.Since(t0).Milliseconds()
+			e.end.Etapa, e.end.Codigo, e.end.Detalle, e.end.Salida = EtapaDeps, cod, linea, sal.final()
+			e.end.DepsMS = time.Since(t0).Milliseconds()
 			if cod == 127 {
-				e.fin.Falta = quienFalta(sal.final())
+				e.end.Missing = quienFalta(sal.final())
 			}
 			return nil
 		}
@@ -400,7 +400,7 @@ func (e *ejecutor) instalar(ctx context.Context) error {
 		}
 	}
 	if algo {
-		e.fin.DepsMS = time.Since(t0).Milliseconds()
+		e.end.DepsMS = time.Since(t0).Milliseconds()
 	}
 	return nil
 }
@@ -462,8 +462,8 @@ func quienFalta(b []byte) string {
 	return string(bytes.Join(m[1:], nil))
 }
 
-func (e *ejecutor) falta(prog string) error {
-	e.fin.Etapa, e.fin.Falta, e.fin.Codigo, e.fin.Detalle = EtapaFalta, prog, 127, "no se encuentra "+prog
+func (e *ejecutor) missing(prog string) error {
+	e.end.Etapa, e.end.Missing, e.end.Codigo, e.end.Detalle = EtapaFalta, prog, 127, "no se encuentra "+prog
 	return nil
 }
 
@@ -495,7 +495,7 @@ func (e *ejecutor) lanzar(ctx context.Context, o proceso.Opciones) (int, error) 
 	}
 	e.p = p
 	e.mu.Unlock()
-	<-p.Fin
+	<-p.End
 	e.mu.Lock()
 	m := time.Second
 	if e.parado {
@@ -511,9 +511,9 @@ func (e *ejecutor) correr(ctx context.Context) error {
 	dir := filepath.Join(e.carpeta, e.o.Cwd)
 	argv := traducir(e.o.Argv, e.o.Raiz, e.carpeta)
 	if !e.busca(argv[0], dir) {
-		return e.falta(argv[0])
+		return e.missing(argv[0])
 	}
-	if err := e.t.EnviarJSON(TFase, Fase{Fase: FaseEjecutando, SyncMS: e.fin.SyncMS, DepsMS: e.fin.DepsMS}); err != nil {
+	if err := e.t.EnviarJSON(TFase, Fase{Fase: FaseEjecutando, SyncMS: e.end.SyncMS, DepsMS: e.end.DepsMS}); err != nil {
 		return err
 	}
 	if !e.o.Repite { // que quien lanza lo sepa antes: si se corta ahora, no se repite
@@ -524,8 +524,8 @@ func (e *ejecutor) correr(ctx context.Context) error {
 		}
 	}
 	final := &cola{max: 4 << 10}
-	sal := NuevasRutas(io.MultiWriter(e.t.Escritor(TSalida), final), e.o.Raiz, e.carpeta, e.d.Carpeta)
-	mal := NuevasRutas(io.MultiWriter(e.t.Escritor(TError), final), e.o.Raiz, e.carpeta, e.d.Carpeta)
+	sal := NuevasRutas(io.MultiWriter(e.t.Escritor(TSalida), final), e.o.Raiz, e.carpeta, e.d.Folder)
+	mal := NuevasRutas(io.MultiWriter(e.t.Escritor(TError), final), e.o.Raiz, e.carpeta, e.d.Folder)
 	t0 := time.Now()
 	entra, err := e.abrirEntrada()
 	if err != nil {
@@ -540,15 +540,15 @@ func (e *ejecutor) correr(ctx context.Context) error {
 	}
 	sal.Vaciar()
 	mal.Vaciar()
-	e.fin.Codigo, e.fin.MS = cod, time.Since(t0).Milliseconds()
+	e.end.Codigo, e.end.MS = cod, time.Since(t0).Milliseconds()
 	if cod == 127 && e.o.Repite { // un script pudo hacer cosas antes: vale su código (R-25)
-		e.fin.Etapa, e.fin.Falta, e.fin.Detalle = EtapaFalta, quienFalta(final.final()), "el comando terminó con 127"
+		e.end.Etapa, e.end.Missing, e.end.Detalle = EtapaFalta, quienFalta(final.final()), "el comando terminó con 127"
 		return nil
 	}
 	m, err := e.d.Mirar(ctx)
 	if err != nil {
-		e.fin.Detalle = "no se pudo mirar qué ficheros dejó: " + err.Error()
+		e.end.Detalle = "no se pudo mirar qué ficheros dejó: " + err.Error()
 	}
-	e.fin.Cambiados, e.fin.Nuevos, e.fin.Ignorados = m.Cambiados, e.d.Abrir(m.Nuevos, e.o.Vuelve), e.d.Abrir(m.Ignorados, e.o.Vuelve)
+	e.end.Cambiados, e.end.Nuevos, e.end.Ignorados = m.Cambiados, e.d.Abrir(m.Nuevos, e.o.Vuelve), e.d.Abrir(m.Ignorados, e.o.Vuelve)
 	return e.devolver(ctx)
 }

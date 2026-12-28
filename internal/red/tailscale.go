@@ -21,7 +21,7 @@ import (
 // Nodo es un equipo de la cuenta de Tailscale.
 type Nodo struct {
 	ID       string   `json:"id"`
-	Nombre   string   `json:"nombre"`
+	Name     string   `json:"nombre"`
 	Sistema  string   `json:"sistema"` // macos, linux, windows…
 	IPs      []string `json:"ips"`
 	EnLinea  bool     `json:"en_linea"`
@@ -32,7 +32,7 @@ type Nodo struct {
 
 // Cuenta es lo que Tailscale dice de este equipo y de los demás tuyos.
 type Cuenta struct {
-	Falta   string // el paso que falta, o vacío si está listo
+	Missing string // el paso que falta, o vacío si está listo
 	Yo      Nodo
 	Usuario int64
 	Equipos []Nodo // de la misma cuenta, sin teléfonos ni equipos etiquetados
@@ -69,8 +69,8 @@ func pedir(ctx context.Context, args ...string) ([]byte, error) {
 	if p == "" {
 		return nil, exec.ErrNotFound
 	}
-	ctx, fin := context.WithTimeout(ctx, 5*time.Second)
-	defer fin()
+	ctx, end := context.WithTimeout(ctx, 5*time.Second)
+	defer end()
 	c := exec.CommandContext(ctx, p, args...)
 	if strings.HasSuffix(p, "/Contents/MacOS/Tailscale") {
 		c.Env = append(os.Environ(), "TAILSCALE_BE_CLI=1") // sin esto abre la aplicación
@@ -92,7 +92,7 @@ func (n nodoTS) nodo() Nodo {
 		nombre = strings.ToLower(n.HostName)
 	}
 	so := strings.ToLower(n.OS)
-	return Nodo{ID: n.ID, Nombre: nombre, Sistema: so, IPs: n.TailscaleIPs, EnLinea: n.Online, Directo: n.CurAddr, Repetida: n.Relay, Puerto: n.TrunPuerto}
+	return Nodo{ID: n.ID, Name: nombre, Sistema: so, IPs: n.TailscaleIPs, EnLinea: n.Online, Directo: n.CurAddr, Repetida: n.Relay, Puerto: n.TrunPuerto}
 }
 
 // MiCuenta pregunta a Tailscale qué equipos tienes.
@@ -105,21 +105,21 @@ func MiCuenta(ctx context.Context) Cuenta {
 	}
 	if json.Unmarshal(b, &s) != nil || s.BackendState == "" {
 		if errors.Is(err, exec.ErrNotFound) {
-			return Cuenta{Falta: FaltaInstalar}
+			return Cuenta{Missing: FaltaInstalar}
 		}
-		return Cuenta{Falta: FaltaArrancar}
+		return Cuenta{Missing: FaltaArrancar}
 	}
 	switch s.BackendState {
 	case "Running":
 	case "NeedsMachineAuth":
-		return Cuenta{Falta: FaltaAprobar}
+		return Cuenta{Missing: FaltaAprobar}
 	case "NeedsLogin", "NoState":
-		return Cuenta{Falta: FaltaSesion}
+		return Cuenta{Missing: FaltaSesion}
 	default:
-		return Cuenta{Falta: FaltaArrancar}
+		return Cuenta{Missing: FaltaArrancar}
 	}
 	if s.Self == nil || len(s.Self.TailscaleIPs) == 0 {
-		return Cuenta{Falta: FaltaArrancar}
+		return Cuenta{Missing: FaltaArrancar}
 	}
 	c := Cuenta{Yo: s.Self.nodo(), Usuario: s.Self.UserID}
 	propias(s.Self.TailscaleIPs)
@@ -129,7 +129,7 @@ func MiCuenta(ctx context.Context) Cuenta {
 		}
 		c.Equipos = append(c.Equipos, p.nodo())
 	}
-	slices.SortFunc(c.Equipos, func(a, b Nodo) int { return strings.Compare(a.Nombre, b.Nombre) })
+	slices.SortFunc(c.Equipos, func(a, b Nodo) int { return strings.Compare(a.Name, b.Name) })
 	return c
 }
 
@@ -153,8 +153,8 @@ func Quien(ctx context.Context, remota string) (Nodo, error) {
 	}
 	c := MiCuenta(ctx)
 	switch {
-	case c.Falta != "":
-		return Nodo{}, errors.New(c.Falta)
+	case c.Missing != "":
+		return Nodo{}, errors.New(c.Missing)
 	case len(w.Node.Tags) > 0:
 		return Nodo{}, errors.New("es un equipo etiquetado, sin dueño")
 	case w.UserProfile.ID == 0 || w.UserProfile.ID != c.Usuario:
@@ -164,7 +164,7 @@ func Quien(ctx context.Context, remota string) (Nodo, error) {
 	if n == "" {
 		n = w.Node.ComputedName
 	}
-	return Nodo{ID: w.Node.StableID, Nombre: n}, nil
+	return Nodo{ID: w.Node.StableID, Name: n}, nil
 }
 
 // Sistema de este equipo, con el nombre que usan las capacidades.
@@ -201,6 +201,6 @@ func LineaInstalar(ctx context.Context, puerto int) string {
 }
 
 // PorQueFalta resume lo que falta, para que el panel sepa qué enseñar.
-func PorQueFalta(falta string) string {
-	return map[string]string{FaltaInstalar: "instalar", FaltaSesion: "sesion", FaltaAprobar: "aprobar", FaltaArrancar: "arrancar"}[falta]
+func PorQueFalta(missing string) string {
+	return map[string]string{FaltaInstalar: "instalar", FaltaSesion: "sesion", FaltaAprobar: "aprobar", FaltaArrancar: "arrancar"}[missing]
 }

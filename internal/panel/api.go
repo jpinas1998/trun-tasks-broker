@@ -57,15 +57,15 @@ func (p *panel) api() http.Handler {
 	m.HandleFunc("POST /api/events/{conexion}/follow", p.seguir)
 	m.HandleFunc("POST /api/events/{conexion}/unfollow", p.dejar)
 
-	m.HandleFunc("GET /api/jobs", p.trabajos)
+	m.HandleFunc("GET /api/jobs", p.jobs)
 	m.HandleFunc("GET /api/jobs/{equipo}/{id}", p.trabajo)
 	m.HandleFunc("GET /api/jobs/{equipo}/{id}/log", p.registro)
 	m.HandleFunc("POST /api/jobs/{equipo}/{id}/download", p.pedirDescarga)
-	for ruta, que := range map[string]string{"cancel": "cancelar", "bump": "subir", "rerun": "relanzar"} {
+	for ruta, what := range map[string]string{"cancel": "cancelar", "bump": "subir", "rerun": "relanzar"} {
 		m.HandleFunc("POST /api/jobs/{equipo}/{id}/"+ruta, func(w http.ResponseWriter, r *http.Request) {
 			if k, id, ok := p.cual(w, r); ok {
-				b, _, err := p.d.Preguntar(r.Context(), k, daemon.Consulta{Que: que, ID: id})
-				if que == "relanzar" && err == nil {
+				b, _, err := p.d.Preguntar(r.Context(), k, daemon.Consulta{Que: what, ID: id})
+				if what == "relanzar" && err == nil {
 					contestar(w, mapa{"equipo": k, "id": b}, nil)
 					return
 				}
@@ -84,10 +84,10 @@ func (p *panel) api() http.Handler {
 	m.HandleFunc("PUT /api/order", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
 			Equipos []string `json:"equipos"`
-			Modo    string   `json:"modo"`
+			Mode    string   `json:"modo"`
 		}
 		if leer(w, r, &c) {
-			p.hacer(w, r, "orden", mapa{"equipos": c.Equipos, "modo": c.Modo})
+			p.hacer(w, r, "orden", mapa{"equipos": c.Equipos, "modo": c.Mode})
 		}
 	})
 	m.HandleFunc("PATCH /api/config", func(w http.ResponseWriter, r *http.Request) {
@@ -162,14 +162,14 @@ func entero(r *http.Request, n string, si int) int {
 }
 
 // hacer pide algo al servicio, con la identidad de quien lo pide.
-func (p *panel) hacer(w http.ResponseWriter, r *http.Request, que string, c mapa) {
-	v, err := p.d.Accion(r.Context(), que, c, p.l.de(r) == persona)
+func (p *panel) hacer(w http.ResponseWriter, r *http.Request, what string, c mapa) {
+	v, err := p.d.Accion(r.Context(), what, c, p.l.de(r) == persona)
 	p.enV.mirar()
 	contestar(w, v, err)
 }
 
 // cual es el trabajo de la dirección: equipo y número (R-3).
-func (p *panel) cual(w http.ResponseWriter, r *http.Request) (clave string, id int, ok bool) {
+func (p *panel) cual(w http.ResponseWriter, r *http.Request) (key string, id int, ok bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id < 1 {
 		fallar(w, http.StatusNotFound, daemon.NoEsta, "ese trabajo no existe")
@@ -188,21 +188,21 @@ func (p *panel) cual(w http.ResponseWriter, r *http.Request) (clave string, id i
 }
 
 type trabajoLista struct {
-	historial.Trabajo
+	historial.Job
 	Mal bool `json:"mal,omitempty"`
 }
 
 // trabajos son los terminados, del más nuevo al más viejo, hasta donde se guarda su salida
 // (R-10). Con state=active, los que están en cola o en marcha.
-func (p *panel) trabajos(w http.ResponseWriter, r *http.Request) {
+func (p *panel) jobs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	repo := q.Get("repo")
-	es := func(proyecto, nombre string) bool {
-		return repo == "" || proyecto == repo || strings.EqualFold(nombre, repo)
+	es := func(project, nombre string) bool {
+		return repo == "" || project == repo || strings.EqualFold(nombre, repo)
 	}
 	estado := q.Get("state")
 	if estado == "active" {
-		ts := slices.DeleteFunc(p.d.Foto().Trabajos, func(l daemon.Lanzado) bool { return !es(l.Proyecto, l.Repo) })
+		ts := slices.DeleteFunc(p.d.Foto().Trabajos, func(l daemon.Lanzado) bool { return !es(l.Project, l.Repo) })
 		responder(w, mapa{"trabajos": ts})
 		return
 	}
@@ -217,7 +217,7 @@ func (p *panel) trabajos(w http.ResponseWriter, r *http.Request) {
 	n := min(max(entero(r, "n", 50), 1), 500)
 	x := historial.Filtro{Fallos: estado == "failed", Desde: desde, N: n + 1}
 	if a := int64(entero(r, "before", 0)); a > 0 {
-		x.Antes = time.UnixMilli(a)
+		x.Before = time.UnixMilli(a)
 	}
 	if repo != "" {
 		x.N = 0
@@ -229,7 +229,7 @@ func (p *panel) trabajos(w http.ResponseWriter, r *http.Request) {
 	}
 	yo, fila := p.d.Yo(), []trabajoLista{}
 	for _, t := range ts {
-		if !es(t.Proyecto, t.Repo) {
+		if !es(t.Project, t.Repo) {
 			continue
 		}
 		t.De = cmp.Or(t.De, yo)
@@ -250,7 +250,7 @@ func (p *panel) trabajo(w http.ResponseWriter, r *http.Request) {
 	var f *daemon.Fallo
 	if errors.As(err, &f) && (f.Codigo == daemon.SinConexion || f.Codigo == daemon.NoEsta) {
 		if t, _ := p.d.Ajeno(k, id); t != nil {
-			x := daemon.Detalle{Trabajo: *t, SinSalida: daemon.SinConexion, SinRelanzar: mayuscula(f.Texto) + "."}
+			x := daemon.Detalle{Job: *t, SinSalida: daemon.SinConexion, SinRelanzar: mayuscula(f.Texto) + "."}
 			if f.Codigo == daemon.NoEsta {
 				x.SinSalida = daemon.NoEsta
 			}
@@ -328,9 +328,9 @@ func (a alMomento) Write(b []byte) (int, error) {
 // bajada es una descarga pedida: el navegador la abre con un código de un solo uso, porque
 // un enlace no puede llevar la llave.
 type bajada struct {
-	clave string
+	key   string
 	id    int
-	hasta time.Time
+	until time.Time
 }
 
 func (p *panel) pedirDescarga(w http.ResponseWriter, r *http.Request) {
@@ -341,7 +341,7 @@ func (p *panel) pedirDescarga(w http.ResponseWriter, r *http.Request) {
 	c := rand.Text()
 	p.mu.Lock()
 	for h, b := range p.bajadas {
-		if time.Now().After(b.hasta) {
+		if time.Now().After(b.until) {
 			delete(p.bajadas, h)
 		}
 	}
@@ -357,11 +357,11 @@ func (p *panel) descargar(w http.ResponseWriter, r *http.Request) {
 	b, ok := p.bajadas[h]
 	delete(p.bajadas, h)
 	p.mu.Unlock()
-	if !ok || time.Now().After(b.hasta) {
+	if !ok || time.Now().After(b.until) {
 		http.Error(w, "Esta descarga ha caducado: pídela otra vez desde el panel.", http.StatusGone)
 		return
 	}
-	_, f, err := p.d.Preguntar(r.Context(), b.clave, daemon.Consulta{Que: "bajar", ID: b.id})
+	_, f, err := p.d.Preguntar(r.Context(), b.key, daemon.Consulta{Que: "bajar", ID: b.id})
 	if err != nil {
 		http.Error(w, mayuscula(err.Error())+".", http.StatusNotFound)
 		return
@@ -393,48 +393,48 @@ func (p *panel) cuentas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type hecho struct {
-		Clave  string `json:"clave"`
-		Nombre string `json:"nombre"`
-		N      int    `json:"n"`
+		Key  string `json:"clave"`
+		Name string `json:"nombre"`
+		N    int    `json:"n"`
 	}
 	nombres := map[string]string{}
 	var ks []hecho
 	for _, m := range p.d.Foto().Equipos {
-		nombres[m.Clave] = m.Nombre
-		ks = append(ks, hecho{m.Clave, m.Nombre, 0})
+		nombres[m.Key] = m.Name
+		ks = append(ks, hecho{m.Key, m.Name, 0})
 	}
-	mal, espera := 0, 0.0
+	mal, waits := 0, 0.0
 	for _, t := range ts {
 		if t.Mal() {
 			mal++
 		}
-		espera += max(0, t.Inicio.Sub(t.Encolado).Seconds())
-		k := cmp.Or(t.Clave, t.De, p.d.Yo())
-		i := slices.IndexFunc(ks, func(h hecho) bool { return h.Clave == k })
+		waits += max(0, t.Inicio.Sub(t.QueuedAt).Seconds())
+		k := cmp.Or(t.Key, t.De, p.d.Yo())
+		i := slices.IndexFunc(ks, func(h hecho) bool { return h.Key == k })
 		if i < 0 {
 			i = len(ks)
-			ks = append(ks, hecho{k, cmp.Or(nombres[k], t.Maquina, "Otro equipo"), 0})
+			ks = append(ks, hecho{k, cmp.Or(nombres[k], t.Machine, "Otro equipo"), 0})
 		}
 		ks[i].N++
 	}
 	slices.SortStableFunc(ks, func(a, b hecho) int { return b.N - a.N })
 	if len(ts) > 0 {
-		espera /= float64(len(ts))
+		waits /= float64(len(ts))
 	}
-	responder(w, mapa{"filas": filas, "hoy": mapa{"trabajos": len(ts), "fallos": mal, "espera_s": espera, "equipos": ks}})
+	responder(w, mapa{"filas": filas, "hoy": mapa{"trabajos": len(ts), "fallos": mal, "espera_s": waits, "equipos": ks}})
 }
 
 // Barra es un trabajo en un equipo, en la línea de tiempo.
 type Barra struct {
 	De       string `json:"de"`
 	ID       int    `json:"id"`
-	Proyecto string `json:"proyecto"`
+	Project  string `json:"proyecto"`
 	Suelto   bool   `json:"suelto,omitempty"`
 	Repo     string `json:"repo"`
 	Worktree string `json:"worktree,omitempty"`
 	Runner   string `json:"runner"`
 	Inicio   int64  `json:"inicio"`
-	Fin      int64  `json:"fin,omitempty"` // cero: sigue
+	End      int64  `json:"fin,omitempty"` // cero: sigue
 	Estado   string `json:"estado"`
 	Mal      bool   `json:"mal,omitempty"`
 	Despues  string `json:"despues,omitempty"` // el equipo donde siguió tras cortarse aquí
@@ -444,8 +444,8 @@ const maxBarras = 3000
 
 // linea da las barras de cada equipo, por su clave.
 func (p *panel) linea(w http.ResponseWriter, r *http.Request) {
-	hasta := time.Now()
-	desde := hasta.Add(-time.Duration(min(max(entero(r, "minutes", 60), 1), 24*60)) * time.Minute)
+	until := time.Now()
+	desde := until.Add(-time.Duration(min(max(entero(r, "minutes", 60), 1), 24*60)) * time.Minute)
 	ts, err := p.d.Terminados(historial.Filtro{Desde: desde, N: maxBarras})
 	if err != nil {
 		falla(w, err)
@@ -454,53 +454,53 @@ func (p *panel) linea(w http.ResponseWriter, r *http.Request) {
 	f := p.d.Foto()
 	claves, nombres := map[string]string{}, map[string]string{}
 	for _, m := range f.Equipos {
-		claves[m.Nombre], nombres[m.Clave] = m.Clave, m.Nombre
+		claves[m.Name], nombres[m.Key] = m.Key, m.Name
 	}
 	r1 := map[string][]Barra{}
 	for _, t := range ts {
-		b := Barra{De: cmp.Or(t.De, f.Yo), ID: t.ID, Proyecto: t.Proyecto, Suelto: t.Suelto, Repo: t.Repo, Worktree: t.Worktree, Runner: t.Runner}
+		b := Barra{De: cmp.Or(t.De, f.Yo), ID: t.ID, Project: t.Project, Suelto: t.Suelto, Repo: t.Repo, Worktree: t.Worktree, Runner: t.Runner}
 		for _, c := range cortes(t) {
-			if k := cmp.Or(c.clave, claves[c.equipo]); k != "" && c.fin.After(desde) {
+			if k := cmp.Or(c.key, claves[c.equipo]); k != "" && c.end.After(desde) {
 				x := b
-				x.Inicio, x.Fin, x.Estado, x.Despues = c.inicio.UnixMilli(), c.fin.UnixMilli(), "cortado", cmp.Or(nombres[t.Clave], t.Maquina)
+				x.Inicio, x.End, x.Estado, x.Despues = c.inicio.UnixMilli(), c.end.UnixMilli(), "cortado", cmp.Or(nombres[t.Key], t.Machine)
 				r1[k] = append(r1[k], x)
 			}
 		}
-		b.Inicio, b.Fin, b.Estado, b.Mal = t.Inicio.UnixMilli(), t.Fin.UnixMilli(), t.Estado, t.Mal()
-		k := cmp.Or(t.Clave, b.De)
+		b.Inicio, b.End, b.Estado, b.Mal = t.Inicio.UnixMilli(), t.End.UnixMilli(), t.Estado, t.Mal()
+		k := cmp.Or(t.Key, b.De)
 		r1[k] = append(r1[k], b)
 	}
 	for _, l := range f.Trabajos {
 		if l.Equipo != "" && l.Estado != "en_cola" {
-			b := Barra{De: l.De, ID: l.ID, Proyecto: l.Proyecto, Suelto: l.Suelto, Repo: l.Repo, Worktree: l.Worktree, Runner: l.Runner, Inicio: l.Inicio.UnixMilli(), Estado: l.Estado}
+			b := Barra{De: l.De, ID: l.ID, Project: l.Project, Suelto: l.Suelto, Repo: l.Repo, Worktree: l.Worktree, Runner: l.Runner, Inicio: l.Inicio.UnixMilli(), Estado: l.Estado}
 			if l.Inicio.IsZero() {
-				b.Inicio = hasta.UnixMilli()
+				b.Inicio = until.UnixMilli()
 			}
 			r1[l.Equipo] = append(r1[l.Equipo], b)
 		}
 	}
-	responder(w, mapa{"desde": desde.UnixMilli(), "hasta": hasta.UnixMilli(), "equipos": r1})
+	responder(w, mapa{"desde": desde.UnixMilli(), "hasta": until.UnixMilli(), "equipos": r1})
 }
 
 type corte struct {
-	clave       string // la del equipo; en lo antiguo no estaba, y se busca por su nombre
+	key         string // la del equipo; en lo antiguo no estaba, y se busca por su nombre
 	equipo      string
-	inicio, fin time.Time
+	inicio, end time.Time
 }
 
 // cortes saca del recorrido los equipos en los que un trabajo se cortó antes del último.
-func cortes(t historial.Trabajo) (r []corte) {
+func cortes(t historial.Job) (r []corte) {
 	if t.Relanzado == "" {
 		return nil
 	}
-	ahora := t.Encolado
+	now := t.QueuedAt
 	for _, e := range t.Recorrido {
 		d := time.Duration(e.MS) * time.Millisecond
 		if e.Fase == "corte" { // su tiempo es el de toda la pasada, con la copia
-			r = append(r, corte{e.Clave, e.Equipo, ahora, ahora.Add(d)})
+			r = append(r, corte{e.Key, e.Equipo, now, now.Add(d)})
 		}
 		if e.Fase == "espera" || e.Fase == "corte" || e.Fase == "falta" {
-			ahora = ahora.Add(d)
+			now = now.Add(d)
 		}
 	}
 	return r

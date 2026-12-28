@@ -23,10 +23,10 @@ func entrada() (datos, callada bool) {
 	return hayDatos(50 * time.Millisecond)
 }
 
-func hayDatos(espera time.Duration) (datos, callada bool) {
+func hayDatos(waits time.Duration) (datos, callada bool) {
 	fd := int(os.Stdin.Fd())
 	ps := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-	n, err := unix.Poll(ps, int(espera.Milliseconds()))
+	n, err := unix.Poll(ps, int(waits.Milliseconds()))
 	if err == unix.EINTR || err == nil && n == 0 {
 		return false, true
 	}

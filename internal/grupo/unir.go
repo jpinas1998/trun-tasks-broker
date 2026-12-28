@@ -1,4 +1,4 @@
-package grupo
+package group
 
 import (
 	"maps"
@@ -21,7 +21,7 @@ type Previo struct {
 
 // cambiado: alguien tocó el orden, el modo o un ajuste.
 func (d *Doc) cambiado(f Fabrica) bool {
-	if d.Orden.M.N > 0 && len(d.Orden.V) > 0 || d.Modo.V != EnOrden {
+	if d.Orden.M.N > 0 && len(d.Orden.V) > 0 || d.Mode.V != EnOrden {
 		return true
 	}
 	for k, v := range d.Ajustes {
@@ -34,8 +34,8 @@ func (d *Doc) cambiado(f Fabrica) bool {
 
 // Candidato es un grupo que se va a unir, visto desde uno de sus equipos.
 type Candidato struct {
-	Clave string
-	Doc   *Doc
+	Key string
+	Doc *Doc
 }
 
 // Manda decide de quién quedan el orden y los ajustes: del grupo que ya existe; si no lo
@@ -43,16 +43,16 @@ type Candidato struct {
 // (D-13). Se decide para todos los elegidos a la vez: no depende de quién acepte antes.
 func Manda(cs []Candidato, f Fabrica) string {
 	for _, c := range cs {
-		if len(c.Doc.Miembros(c.Clave)) > 1 {
-			return c.Clave
+		if len(c.Doc.Miembros(c.Key)) > 1 {
+			return c.Key
 		}
 	}
 	for _, c := range cs {
 		if c.Doc.cambiado(f) {
-			return c.Clave
+			return c.Key
 		}
 	}
-	return cs[0].Clave
+	return cs[0].Key
 }
 
 // Previsto da el orden en el que se enseñaron los equipos antes del «sí».
@@ -61,9 +61,9 @@ func (p Previo) Previsto() []string { return p.claves }
 // Colocar pone en este orden a los equipos que nadie ha ordenado a mano: según quién
 // acepte antes, entran en otro. El turno solo sube, así que al juntar copias no se pierde.
 func (d *Doc) Colocar(yo string, orden []string) {
-	ahora := slices.DeleteFunc(claves(d.Miembros(yo)), func(k string) bool { return !slices.Contains(orden, k) })
-	quiero := slices.DeleteFunc(slices.Clone(orden), func(k string) bool { return !slices.Contains(ahora, k) })
-	if slices.Equal(ahora, quiero) {
+	now := slices.DeleteFunc(claves(d.Miembros(yo)), func(k string) bool { return !slices.Contains(orden, k) })
+	quiero := slices.DeleteFunc(slices.Clone(orden), func(k string) bool { return !slices.Contains(now, k) })
+	if slices.Equal(now, quiero) {
 		return
 	}
 	turno := int64(0)
@@ -79,8 +79,8 @@ func (d *Doc) Colocar(yo string, orden []string) {
 func Unir(ini, rec *Doc, claveIni, claveRec, id string, cuando int64, quien string) (*Doc, Previo) {
 	ini, rec = ini.Clonar(), rec.Clonar()
 	// Si uno salió y el otro aún no lo sabe, vuelve a entrar como nuevo.
-	rec.Quitar(quienSiga(rec, claveRec, claveIni), Salida, false)
-	ini.Quitar(quienSiga(ini, claveIni, claveRec), Salida, false)
+	rec.Remove(quienSiga(rec, claveRec, claveIni), Salida, false)
+	ini.Remove(quienSiga(ini, claveIni, claveRec), Salida, false)
 	mIni, mRec := ini.Miembros(claveIni), rec.Miembros(claveRec)
 	return unir(ini, rec, mIni, mRec, claveIni, claveRec, id, cuando, rec.Miembro(claveRec, quien) != nil && ini.Miembro(claveIni, quien) == nil)
 }
@@ -97,10 +97,10 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 	// Un equipo reinstalado tiene otra clave, pero es el mismo en Tailscale: sustituye
 	// al anterior con su nombre y su sitio (R-15). El que habla ahora es el bueno.
 	sustituye := map[string]string{} // vieja → nueva
-	viejas := func(vivo string, d *Doc, propios []string, otros *Doc) {
+	viejas := func(vivo string, d *Doc, propios []string, others *Doc) {
 		n := d.Equipos[vivo].Ficha.V.Nodo
 		for _, k := range propios {
-			if e := otros.Equipos[k]; n != "" && k != vivo && k != claveIni && k != claveRec && e.Ficha.V.Nodo == n {
+			if e := others.Equipos[k]; n != "" && k != vivo && k != claveIni && k != claveRec && e.Ficha.V.Nodo == n {
 				sustituye[k] = vivo
 			}
 		}
@@ -115,7 +115,7 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 
 	// Lo que se confirma cuenta como cambio nuevo donde lo del otro lado habría ganado.
 	quedar(&d.Orden, manda.Orden, entra.Orden, kManda)
-	quedar(&d.Modo, manda.Modo, entra.Modo, kManda)
+	quedar(&d.Mode, manda.Mode, entra.Mode, kManda)
 	quedar(&d.Pausa, manda.Pausa, entra.Pausa, kManda)
 	quedar(&d.Confirmado, manda.Confirmado, entra.Confirmado, kManda)
 	d.sinConfirmar(ordenEntra, kManda)
@@ -137,7 +137,7 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 	revive := map[string]bool{}
 	for _, k := range []string{claveIni, claveRec} {
 		if e := d.Equipos[k]; !e.Esta() {
-			e.Alta, e.Motivo, e.Borrar = e.Baja+1, "", false
+			e.Alta, e.Reason, e.Borrar = e.Baja+1, "", false
 			revive[k] = true
 		}
 	}
@@ -148,7 +148,7 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 		// Solo las uniones del lado en el que el equipo seguía vivo: las de donde lo
 		// echaron se quedan atrás.
 		propia := func(l *Doc, ks []string) bool {
-			v := l.Uniones[u.clave()]
+			v := l.Uniones[u.key()]
 			return v != nil && !v.Deshecha && slices.Contains(ks, u.De) && slices.Contains(ks, u.A) &&
 				l.Equipos[u.De].Alta == u.AltaDe && l.Equipos[u.A].Alta == u.AltaA
 		}
@@ -156,10 +156,10 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 			continue
 		}
 		c := *u
-		for c.Copia++; d.Uniones[c.clave()] != nil; c.Copia++ {
+		for c.Copia++; d.Uniones[c.key()] != nil; c.Copia++ {
 		}
 		c.AltaDe, c.AltaA = d.Equipos[u.De].Alta, d.Equipos[u.A].Alta
-		d.Uniones[c.clave()] = &c
+		d.Uniones[c.key()] = &c
 	}
 
 	turno := int64(0)
@@ -174,15 +174,15 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 	}
 
 	u := &Union{ID: id, De: claveIni, A: claveRec, AltaDe: d.Equipos[claveIni].Alta, AltaA: d.Equipos[claveRec].Alta,
-		Entran: ordenEntra, Lado: lado, Cuando: cuando}
-	d.Uniones[u.clave()] = u
+		Entran: ordenEntra, Lado: lado, When: cuando}
+	d.Uniones[u.key()] = u
 
 	// El que entra con un nombre ya usado lleva un número.
 	p := Previo{AjustesDe: nombresManda[kManda], Cambios: map[string]string{}}
-	usados := map[string]bool{}
+	used := map[string]bool{}
 	for _, k := range ordenManda {
 		if sustituye[k] == "" {
-			usados[strings.ToLower(nombresManda[k])] = true
+			used[strings.ToLower(nombresManda[k])] = true
 		}
 	}
 	for vieja, nueva := range sustituye {
@@ -191,35 +191,35 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 		if nombre == "" {
 			nombre = nombresEntra[vieja]
 		}
-		d.Equipos[nueva].Nombre.poner(nombre, kManda)
+		d.Equipos[nueva].Name.poner(nombre, kManda)
 		d.Equipos[nueva].Turno = v.Turno
-		usados[strings.ToLower(nombre)] = true
+		used[strings.ToLower(nombre)] = true
 		if i := slices.Index(d.Orden.V, vieja); i >= 0 {
 			o := slices.DeleteFunc(slices.Clone(d.Orden.V), func(k string) bool { return k == nueva })
 			o[slices.Index(o, vieja)] = nueva
 			d.Orden.poner(o, kManda)
 		}
-		d.Quitar(vieja, Reinstalado, false)
+		d.Remove(vieja, Reinstalado, false)
 	}
 	for _, k := range ordenEntra {
 		if slices.Contains(ordenManda, k) || sustituye[k] != "" || esValor(sustituye, k) {
 			continue
 		}
-		n := libre(nombresEntra[k], usados)
-		if n != d.Equipos[k].Nombre.V {
+		n := libre(nombresEntra[k], used)
+		if n != d.Equipos[k].Name.V {
 			if n != nombresEntra[k] {
 				p.Cambios[nombresEntra[k]] = n
 			}
-			d.Equipos[k].Nombre.poner(n, kManda)
+			d.Equipos[k].Name.poner(n, kManda)
 		}
-		usados[strings.ToLower(n)] = true
+		used[strings.ToLower(n)] = true
 	}
 
 	nombres := d.Nombres(claveIni)
 	for _, e := range d.Miembros(claveIni) {
-		p.Equipos, p.claves = append(p.Equipos, nombres[e.Clave]), append(p.claves, e.Clave)
-		if slices.Contains(ordenEntra, e.Clave) {
-			p.Entran = append(p.Entran, nombres[e.Clave])
+		p.Equipos, p.claves = append(p.Equipos, nombres[e.Key]), append(p.claves, e.Key)
+		if slices.Contains(ordenEntra, e.Key) {
+			p.Entran = append(p.Entran, nombres[e.Key])
 		}
 	}
 	for i, ks := range [][]string{ordenManda, ordenEntra} {
@@ -232,9 +232,9 @@ func unir(ini, rec *Doc, mIni, mRec []*Equipo, claveIni, claveRec, id string, cu
 	return d, p
 }
 
-func quienSiga(d *Doc, yo, clave string) string {
-	if d.Miembro(yo, clave) != nil {
-		return clave
+func quienSiga(d *Doc, yo, key string) string {
+	if d.Miembro(yo, key) != nil {
+		return key
 	}
 	return ""
 }
@@ -251,7 +251,7 @@ func esValor(m map[string]string, v string) bool {
 func claves(es []*Equipo) []string {
 	r := make([]string, len(es))
 	for i, e := range es {
-		r[i] = e.Clave
+		r[i] = e.Key
 	}
 	return r
 }
@@ -261,6 +261,6 @@ func claves(es []*Equipo) []string {
 func quedar[T any](d *Dato[T], manda, entra Dato[T], de string) {
 	*d = manda
 	if entra.M.gana(manda.M) || entra.M == manda.M && texto(entra.V) != texto(manda.V) {
-		d.M = Marca{entra.M.N + 1, de}
+		d.M = Mark{entra.M.N + 1, de}
 	}
 }

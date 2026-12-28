@@ -20,7 +20,7 @@ var ctx = context.Background()
 
 type prueba struct {
 	*testing.T
-	o Origen
+	o Origin
 	d Destino
 }
 
@@ -48,8 +48,8 @@ func escribe(t *testing.T, raiz string, fs map[string]string) {
 
 func nueva(t *testing.T, conGit bool) *prueba {
 	d, _ := filepath.EvalSymlinks(t.TempDir())
-	p := &prueba{T: t, o: Origen{Raiz: filepath.Join(d, "aquí", "mi web"), Almacen: filepath.Join(d, "objetos", "a.git")},
-		d: Destino{Almacen: filepath.Join(d, "mirrors", "a.git"), Carpeta: filepath.Join(d, "allí", "web")}}
+	p := &prueba{T: t, o: Origin{Raiz: filepath.Join(d, "aquí", "mi web"), Almacen: filepath.Join(d, "objetos", "a.git")},
+		d: Destino{Almacen: filepath.Join(d, "mirrors", "a.git"), Folder: filepath.Join(d, "allí", "web")}}
 	_ = os.MkdirAll(p.o.Raiz, 0o755)
 	if conGit {
 		git1(t, p.o.Raiz, "init", "-q", "-b", "main")
@@ -114,16 +114,16 @@ func arbol(t *testing.T, raiz string) map[string]string {
 	return r
 }
 
-func (p *prueba) hay(quiere ...string) {
+func (p *prueba) present(want ...string) {
 	p.Helper()
 	var ns []string
-	for n := range arbol(p.T, p.d.Carpeta) {
+	for n := range arbol(p.T, p.d.Folder) {
 		ns = append(ns, n)
 	}
 	slices.Sort(ns)
-	slices.Sort(quiere)
-	if !slices.Equal(ns, quiere) {
-		p.Errorf("allí hay %q, se esperaba %q", ns, quiere)
+	slices.Sort(want)
+	if !slices.Equal(ns, want) {
+		p.Errorf("allí hay %q, se esperaba %q", ns, want)
 	}
 }
 
@@ -147,10 +147,10 @@ func TestTalComoEstaEnElDisco(t *testing.T) {
 	os.Chmod(filepath.Join(r, ".git/hooks/post-index-change"), 0o755)
 	git1(t, r, "config", "core.autocrlf", "true")
 
-	antes := arbol(t, filepath.Join(r, ".git"))
+	before := arbol(t, filepath.Join(r, ".git"))
 	estado := git1(t, r, "--no-optional-locks", "status", "--porcelain") + git1(t, r, "stash", "list") + git1(t, r, "log", "--all", "--format=%H")
 	p.lleva()
-	if d := arbol(t, filepath.Join(r, ".git")); !igual(antes, d) {
+	if d := arbol(t, filepath.Join(r, ".git")); !igual(before, d) {
 		t.Error("ha cambiado algo en .git")
 	}
 	if e := git1(t, r, "--no-optional-locks", "status", "--porcelain") + git1(t, r, "stash", "list") + git1(t, r, "log", "--all", "--format=%H"); e != estado {
@@ -165,7 +165,7 @@ func TestTalComoEstaEnElDisco(t *testing.T) {
 			delete(aqui, n)
 		}
 	}
-	if alli := arbol(t, p.d.Carpeta); !igual(aqui, alli) {
+	if alli := arbol(t, p.d.Folder); !igual(aqui, alli) {
 		t.Errorf("aquí %q\nallí %q", aqui, alli)
 	}
 }
@@ -194,7 +194,7 @@ func TestByteAByte(t *testing.T) {
 	git1(t, r, "update-index", "--skip-worktree", "ajuste.json")
 	escribe(t, r, map[string]string{"ajuste.json": "{editado}", "otro.log": "no viaja"})
 	p.lleva()
-	alli := arbol(t, p.d.Carpeta)
+	alli := arbol(t, p.d.Folder)
 	for n, c := range map[string]string{"grande.bin": "contenido de verdad", "crlf.txt": "a\r\nb\r\n", "v.id": "$Id$\n", "t.u16": "h\x00o\x00",
 		"ajuste.json": "{editado}", "seguido.log": "lo sigue git", "Foo.ts": "1"} {
 		if alli[n] != c {
@@ -209,7 +209,7 @@ func TestByteAByte(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.lleva()
-	p.hay(".gitattributes", ".gitignore", "ajuste.json", "crlf.txt", "foo.ts", "grande.bin", "seguido.log", "t.u16", "v.id")
+	p.present(".gitattributes", ".gitignore", "ajuste.json", "crlf.txt", "foo.ts", "grande.bin", "seguido.log", "t.u16", "v.id")
 }
 
 // R-11: la segunda vez solo viaja lo que cambia, y nada si no cambia nada.
@@ -240,7 +240,7 @@ func TestSoloLoQueCambia(t *testing.T) {
 	if n := p.lleva(); n < 300_000 {
 		t.Errorf("la copia entera lleva %d bytes", n)
 	}
-	if arbol(t, p.d.Carpeta)["g.dat"] != string(grande) {
+	if arbol(t, p.d.Folder)["g.dat"] != string(grande) {
 		t.Error("no ha llegado bien")
 	}
 }
@@ -250,20 +250,20 @@ func TestEnvioCortado(t *testing.T) {
 	p := nueva(t, true)
 	escribe(t, p.o.Raiz, map[string]string{"a.txt": "uno"})
 	p.lleva()
-	antes := p.d.Ultima(ctx)
+	before := p.d.Ultima(ctx)
 	escribe(t, p.o.Raiz, map[string]string{"a.txt": strings.Repeat("dos", 9000)})
 	f, err := p.o.Fotografiar(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	if err := p.o.Empaquetar(ctx, f.Commit, antes, &b); err != nil {
+	if err := p.o.Empaquetar(ctx, f.Commit, before, &b); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.d.Recibir(ctx, bytes.NewReader(b.Bytes()[:b.Len()/2]), ""); err == nil {
 		t.Fatal("un envío a medias se ha dado por bueno")
 	}
-	if p.d.Ultima(ctx) != antes || arbol(t, p.d.Carpeta)["a.txt"] != "uno" {
+	if p.d.Ultima(ctx) != before || arbol(t, p.d.Folder)["a.txt"] != "uno" {
 		t.Error("la copia que había ha cambiado")
 	}
 }
@@ -273,20 +273,20 @@ func TestSecretos(t *testing.T) {
 	p := nueva(t, true)
 	escribe(t, p.o.Raiz, map[string]string{".gitignore": ".env*\nlocal/\n", ".env": "CLAVE=1", ".env.test": "X=1", "local/a.json": "a", "local/b.txt": "b", "tarde.key": "s", "a": "a"})
 	p.lleva()
-	p.hay(".gitignore", "a", "tarde.key")
+	p.present(".gitignore", "a", "tarde.key")
 	p.o.Incluir = []string{".env.test", "local/*.json", "no-existe"}
 	p.lleva()
-	p.hay(".gitignore", "a", "tarde.key", ".env.test", "local/a.json")
+	p.present(".gitignore", "a", "tarde.key", ".env.test", "local/a.json")
 	p.o.Incluir = []string{"local"}
 	escribe(t, p.o.Raiz, map[string]string{".gitignore": ".env*\nlocal/\n*.key\n"})
 	p.lleva()
-	p.hay(".gitignore", "a", "local/a.json", "local/b.txt")
+	p.present(".gitignore", "a", "local/a.json", "local/b.txt")
 	p.o.Incluir = nil
 	p.lleva()
-	p.hay(".gitignore", "a")
+	p.present(".gitignore", "a")
 	p.o.Incluir = []string{"../*"} // de fuera del proyecto, nada
 	p.lleva()
-	p.hay(".gitignore", "a")
+	p.present(".gitignore", "a")
 }
 
 // CA-8 y R-12: se conservan dependencias y cachés, y se quita lo que dejó el anterior.
@@ -294,13 +294,13 @@ func TestDestinoLimpio(t *testing.T) {
 	p := nueva(t, true)
 	escribe(t, p.o.Raiz, map[string]string{".gitignore": "node_modules\ndist\n.next\nsrc/generado\n*.tsbuildinfo\n", "src/a.ts": "a", "package.json": "{}", "viejo/x.ts": "x"})
 	p.lleva()
-	escribe(t, p.d.Carpeta, map[string]string{"node_modules/x/i.js": "1", "src/generado/cliente.ts": "g"})
+	escribe(t, p.d.Folder, map[string]string{"node_modules/x/i.js": "1", "src/generado/cliente.ts": "g"})
 	if _, err := p.d.Instalado(ctx); err != nil {
 		t.Fatal(err)
 	}
-	escribe(t, p.d.Carpeta, map[string]string{"src/a.ts": "tocado allí", "dist/index.js": "d", ".next/BUILD_ID": "1", ".next/cache/w": "c", "tsconfig.tsbuildinfo": "{}",
+	escribe(t, p.d.Folder, map[string]string{"src/a.ts": "tocado allí", "dist/index.js": "d", ".next/BUILD_ID": "1", ".next/cache/w": "c", "tsconfig.tsbuildinfo": "{}",
 		"nuevo.snap": "s", "src/generado/cliente.ts": "g", "informes/uno/r.xml": "r", "solo/__pycache__/a.pyc": "p"})
-	os.Chmod(filepath.Join(p.d.Carpeta, "informes", "uno"), 0o500)
+	os.Chmod(filepath.Join(p.d.Folder, "informes", "uno"), 0o500)
 	d, err := p.d.Mirar(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -310,8 +310,8 @@ func TestDestinoLimpio(t *testing.T) {
 	}
 	os.RemoveAll(filepath.Join(p.o.Raiz, "viejo"))
 	p.lleva()
-	p.hay(".gitignore", "package.json", "src/a.ts", "node_modules/x/i.js", "src/generado/cliente.ts", ".next/cache/w", "tsconfig.tsbuildinfo", "solo/__pycache__/a.pyc")
-	if arbol(t, p.d.Carpeta)["src/a.ts"] != "a" {
+	p.present(".gitignore", "package.json", "src/a.ts", "node_modules/x/i.js", "src/generado/cliente.ts", ".next/cache/w", "tsconfig.tsbuildinfo", "solo/__pycache__/a.pyc")
+	if arbol(t, p.d.Folder)["src/a.ts"] != "a" {
 		t.Error("lo que el trabajo anterior cambió sigue cambiado")
 	}
 	if d, err = p.d.Mirar(ctx); err != nil || len(d.Cambiados)+len(d.Nuevos)+len(d.Ignorados) > 0 {
@@ -322,7 +322,7 @@ func TestDestinoLimpio(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.lleva()
-	if arbol(t, p.d.Carpeta)["src/generado/cliente.ts"] != "g" {
+	if arbol(t, p.d.Folder)["src/generado/cliente.ts"] != "g" {
 		t.Error("se ha perdido lo que generó la instalación")
 	}
 }
@@ -349,7 +349,7 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 	falla := func(a ...string) {
 		t.Helper()
 		c := exec.Command("git", a...)
-		if c.Dir = p.d.Carpeta; c.Run() == nil {
+		if c.Dir = p.d.Folder; c.Run() == nil {
 			t.Errorf("git %v tendría que fallar", a)
 		}
 	}
@@ -359,11 +359,11 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 	git1(t, p.o.Raiz, "checkout", "-qb", "tema/uno")
 	escribe(t, p.o.Raiz, map[string]string{"a.txt": "tres\r\n", "nuevo.ts": "n", "dist/x.js": "d", "otro.log": "o", "mío": "m", ".git/info/exclude": "mío\n"})
 	pon()
-	if aqui, alli := lista(p.o.Raiz), lista(p.d.Carpeta); aqui != alli || !strings.Contains(aqui, "nuevo.ts") || !strings.Contains(aqui, "sigue.log") {
+	if aqui, alli := lista(p.o.Raiz), lista(p.d.Folder); aqui != alli || !strings.Contains(aqui, "nuevo.ts") || !strings.Contains(aqui, "sigue.log") {
 		t.Errorf("aquí %q y allí %q", aqui, alli)
 	}
-	git1(t, p.d.Carpeta, "diff", "--exit-code")
-	if r := git1(t, p.d.Carpeta, "branch", "--show-current"); r != "tema/uno\n" {
+	git1(t, p.d.Folder, "diff", "--exit-code")
+	if r := git1(t, p.d.Folder, "branch", "--show-current"); r != "tema/uno\n" {
 		t.Errorf("rama %q", r)
 	}
 	falla("rev-parse", "--verify", "HEAD")
@@ -371,17 +371,17 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 	falla("describe", "--always")
 
 	// Lo que le haga el trabajo no engaña a trun ni llega al siguiente.
-	escribe(t, p.d.Carpeta, map[string]string{"a.txt": "tocado", "dist/y.js": "y"})
-	git1(t, p.d.Carpeta, "add", "-A")
-	git1(t, p.d.Carpeta, "commit", "-qm", "allí")
-	git1(t, p.d.Carpeta, "config", "core.bare", "true")
+	escribe(t, p.d.Folder, map[string]string{"a.txt": "tocado", "dist/y.js": "y"})
+	git1(t, p.d.Folder, "add", "-A")
+	git1(t, p.d.Folder, "commit", "-qm", "allí")
+	git1(t, p.d.Folder, "config", "core.bare", "true")
 	if d, err := p.d.Mirar(ctx); err != nil || !slices.Equal(d.Cambiados, []string{"a.txt"}) || len(d.Nuevos) > 0 || !slices.Equal(d.Ignorados, []string{"dist/"}) {
 		t.Errorf("%+v %v", d, err)
 	}
 	pon()
-	git1(t, p.d.Carpeta, "diff", "--exit-code")
+	git1(t, p.d.Folder, "diff", "--exit-code")
 	falla("log")
-	if arbol(t, p.d.Carpeta)["a.txt"] != "tres\r\n" || lista(p.o.Raiz) != lista(p.d.Carpeta) {
+	if arbol(t, p.d.Folder)["a.txt"] != "tres\r\n" || lista(p.o.Raiz) != lista(p.d.Folder) {
 		t.Error("queda algo del trabajo anterior")
 	}
 
@@ -390,7 +390,7 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 	git1(t, p.o.Raiz, "checkout", "-q", "--detach")
 	pon()
 	falla("rev-parse", "--verify", "HEAD")
-	if err := p.d.Repositorio("", ""); err != nil || tiene(p.d.Carpeta, ".git") {
+	if err := p.d.Repositorio("", ""); err != nil || lacks(p.d.Folder, ".git") {
 		t.Errorf("sin git allí tampoco lo hay: %v", err)
 	}
 	if f, err := nueva(t, false).o.Fotografiar(ctx); err != nil || f.Rama != "" {
@@ -411,13 +411,13 @@ func TestRepositoriosDentro(t *testing.T) {
 		t.Fatalf("%q %q %v", aj, pr, err)
 	}
 	p.lleva()
-	p.hay("a")
+	p.present("a")
 	// Desde el worktree: su propia copia, con el mismo .git común.
 	w := nueva(t, false)
 	w.o.Raiz, w.o.Comun = filepath.Join(r, ".claude/worktrees/una rama"), p.o.Comun
 	escribe(t, w.o.Raiz, map[string]string{"b": "b"})
 	w.lleva()
-	w.hay("a", "b")
+	w.present("a", "b")
 
 	git1(t, r, "init", "-q", "libs/otra")
 	escribe(t, r, map[string]string{"libs/otra/x": "x"})
@@ -434,7 +434,7 @@ func TestSinGit(t *testing.T) {
 	p := nueva(t, false)
 	escribe(t, p.o.Raiz, map[string]string{"a.py": "a", "node_modules/x": "x", ".venv/bin/python": "p", ".env": "S=1", "sub/__pycache__/a.pyc": "c", "datos.csv": strings.Repeat("1,2\n", 1000)})
 	p.lleva()
-	p.hay("a.py", "datos.csv")
+	p.present("a.py", "datos.csv")
 	if n := p.o.Pesa(1 << 20); n < 4000 || n > 4100 {
 		t.Errorf("pesa %d", n)
 	}
@@ -443,14 +443,14 @@ func TestSinGit(t *testing.T) {
 	}
 	p.o.Incluir = []string{".env"}
 	p.lleva()
-	p.hay("a.py", "datos.csv", ".env")
+	p.present("a.py", "datos.csv", ".env")
 	// Sin git no se sabe si vendor o target son dependencias: viajan, salvo el target de Cargo.
 	escribe(t, p.o.Raiz, map[string]string{"vendor/lib.php": "v", "target/x": "t"})
 	p.lleva()
-	p.hay("a.py", "datos.csv", ".env", "vendor/lib.php", "target/x")
+	p.present("a.py", "datos.csv", ".env", "vendor/lib.php", "target/x")
 	escribe(t, p.o.Raiz, map[string]string{"Cargo.toml": ""})
 	p.lleva()
-	if _, err := os.Stat(filepath.Join(p.d.Carpeta, "vendor/lib.php")); err != nil {
+	if _, err := os.Stat(filepath.Join(p.d.Folder, "vendor/lib.php")); err != nil {
 		t.Error(err)
 	}
 	if ex := p.o.excluye(ctx); !strings.Contains(ex, "target\n") || strings.Contains(ex, "vendor") {
@@ -469,10 +469,10 @@ func TestNombresDelDisco(t *testing.T) {
 	git1(t, r, "add", "-f", ".")
 	os.Rename(filepath.Join(r, "Informe.LOG"), filepath.Join(r, "informe.log")) // en el índice sigue con el nombre viejo
 	p.lleva()
-	p.hay(".gitignore", "informe.log", "cafe\u0301.txt", "Carpeta/x")
+	p.present(".gitignore", "informe.log", "cafe\u0301.txt", "Carpeta/x")
 	os.Rename(filepath.Join(r, "Carpeta"), filepath.Join(r, "carpeta"))
 	p.lleva()
-	p.hay(".gitignore", "informe.log", "cafe\u0301.txt", "carpeta/x")
+	p.present(".gitignore", "informe.log", "cafe\u0301.txt", "carpeta/x")
 }
 
 // Los .env que git ignora se nombran si nadie los ha declarado (R-9 y R-13).
@@ -506,8 +506,8 @@ func TestSecretosEscondidos(t *testing.T) {
 
 // R-30: `build/` se abre si dentro está lo que se esperaba.
 func TestAbrir(t *testing.T) {
-	d := Destino{Carpeta: t.TempDir()}
-	escribe(t, d.Carpeta, map[string]string{"build/client/a.js": "", "otra/x": "", "mezcla/dist/a": "", "mezcla/resto/b": "", "mezcla/node_modules/c": ""})
+	d := Destino{Folder: t.TempDir()}
+	escribe(t, d.Folder, map[string]string{"build/client/a.js": "", "otra/x": "", "mezcla/dist/a": "", "mezcla/resto/b": "", "mezcla/node_modules/c": ""})
 	if r := d.Abrir([]string{"build/", "otra/", "suelto"}, []string{"build/client"}); !slices.Equal(r, []string{"build/client/", "otra/", "suelto"}) {
 		t.Errorf("%q", r)
 	}
@@ -608,13 +608,13 @@ func TestMuchasRutas(t *testing.T) {
 // Ctrl-C mientras otro trun de la misma carpeta la está leyendo.
 func TestCerrojoAtiende(t *testing.T) {
 	p := nueva(t, true)
-	soltar, err := p.o.git().cerrojo(ctx)
+	release, err := p.o.git().cerrojo(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer soltar()
-	c, fin := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer fin()
+	defer release()
+	c, end := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer end()
 	if _, err := p.o.Fotografiar(c); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("%v", err)
 	}

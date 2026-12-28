@@ -9,10 +9,10 @@ import (
 )
 
 type Repo struct {
-	Comun  string // directorio .git común a todos los worktrees; identidad del repo
-	Raiz   string // raíz de este worktree
-	Nombre string
-	Arbol  string // nombre del worktree
+	Comun string // directorio .git común a todos los worktrees; identidad del repo
+	Raiz  string // raíz de este worktree
+	Name  string
+	Arbol string // nombre del worktree
 }
 
 func De(dir string) Repo {
@@ -23,7 +23,7 @@ func De(dir string) Repo {
 		g := filepath.Join(d, ".git")
 		if st, err := os.Stat(g); err == nil {
 			if st.IsDir() {
-				return Repo{Comun: g, Raiz: d, Nombre: filepath.Base(d), Arbol: "principal"}
+				return Repo{Comun: g, Raiz: d, Name: filepath.Base(d), Arbol: "principal"}
 			}
 			if r, ok := enlazado(d, g); ok {
 				return r
@@ -31,7 +31,7 @@ func De(dir string) Repo {
 		}
 		padre := filepath.Dir(d)
 		if padre == d {
-			return Repo{Comun: dir, Raiz: dir, Nombre: filepath.Base(dir), Arbol: "sin git"}
+			return Repo{Comun: dir, Raiz: dir, Name: filepath.Base(dir), Arbol: "sin git"}
 		}
 		d = padre
 	}
@@ -49,7 +49,7 @@ func enlazado(d, g string) (Repo, bool) {
 	}
 	c, err := os.ReadFile(filepath.Join(gd, "commondir"))
 	if err != nil { // submódulo
-		return Repo{Comun: gd, Raiz: d, Nombre: filepath.Base(d), Arbol: "principal"}, true
+		return Repo{Comun: gd, Raiz: d, Name: filepath.Base(d), Arbol: "principal"}, true
 	}
 	comun := strings.TrimSpace(string(c))
 	if !filepath.IsAbs(comun) {
@@ -62,19 +62,19 @@ func enlazado(d, g string) (Repo, bool) {
 	if nombre == "" {
 		nombre = filepath.Base(filepath.Dir(comun))
 	}
-	return Repo{Comun: comun, Raiz: d, Nombre: nombre, Arbol: filepath.Base(d)}, true
+	return Repo{Comun: comun, Raiz: d, Name: nombre, Arbol: filepath.Base(d)}, true
 }
 
 // Proyecto es el nombre por el que dos carpetas son el mismo proyecto, en este equipo o
 // en otro (0003, R-28): el declarado, el de origin o el de la carpeta principal.
-func (r Repo) Proyecto(declarado string) string {
+func (r Repo) Project(declarado string) string {
 	if declarado != "" {
 		return declarado
 	}
 	if o := origin(r.Comun); o != "" {
 		return o
 	}
-	return r.Nombre
+	return r.Name
 }
 
 // ConGit dice si la carpeta está en un repositorio.

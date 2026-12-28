@@ -16,10 +16,10 @@ import (
 func TestLimpiarCopias(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	cfg, _ := config.Cargar()
-	d := &Daemon{cfg: cfg, dias: [2]int{30, 30}, reg: &registro{ruta: config.Ruta("daemon.log")}, ajenos: map[plan.Clave]*ajeno{}}
-	equipo := "nuc-" + copia.Huella("k")
+	d := &Daemon{cfg: cfg, dias: [2]int{30, 30}, reg: &registro{ruta: config.Ruta("daemon.log")}, ajenos: map[plan.Key]*ajeno{}}
+	equipo := "nuc-" + copia.Fingerprint("k")
 	pon := func(raiz string, dias int) string {
-		n := "web@principal-" + copia.Huella(raiz)
+		n := "web@principal-" + copia.Fingerprint(raiz)
 		c := config.Ruta("work", equipo, n)
 		for _, x := range []string{c, config.Ruta("mirrors", equipo, n+".git")} {
 			if err := os.MkdirAll(filepath.Join(x, "dentro"), 0o755); err != nil {
@@ -35,7 +35,7 @@ func TestLimpiarCopias(t *testing.T) {
 		return c
 	}
 	vieja, nueva, ocupada := pon("/a/vieja", 31), pon("/a/nueva", 29), pon("/a/ocupada", 40)
-	d.ajenos[plan.Clave{Origen: "k", ID: 1}] = &ajeno{corre: Corre{Origen: "k", Carpeta: "k:/a/ocupada"}}
+	d.ajenos[plan.Key{Origin: "k", ID: 1}] = &ajeno{corre: Corre{Origin: "k", Folder: "k:/a/ocupada"}}
 	if n := d.limpiarCopias(context.Background()); n != 1 {
 		t.Errorf("borradas %d", n)
 	}

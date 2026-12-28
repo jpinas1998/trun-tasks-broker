@@ -7,7 +7,7 @@ import (
 )
 
 func TestSegmentos(t *testing.T) {
-	for src, quiere := range map[string][][]string{
+	for src, want := range map[string][][]string{
 		`a b && c "d e" | f`:           {{"a", "b"}, {"c", "d e"}, {"f"}},
 		`a 2>&1 >out.txt <in b`:        {{"a", "b"}},
 		`a &>x; b &>>y & c`:            {{"a"}, {"b"}, {"c"}},
@@ -24,8 +24,8 @@ func TestSegmentos(t *testing.T) {
 		for _, s := range Segmentos(src) {
 			got = append(got, s.Palabras)
 		}
-		if !reflect.DeepEqual(got, quiere) {
-			t.Errorf("%q\n → %q\n   %q", src, got, quiere)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%q\n → %q\n   %q", src, got, want)
 		}
 	}
 }

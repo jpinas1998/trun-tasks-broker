@@ -21,16 +21,16 @@ const (
 // sabe es lo que este equipo recuerda de cada proyecto, en ~/.trun/proyectos.json: para
 // cuáles no sirve, qué comandos ya han pasado en él y qué builds no salen de aquí.
 type sabe struct {
-	Marcas  []plan.Marca      `json:"marcas,omitempty"`
+	Marks   []plan.Mark       `json:"marcas,omitempty"`
 	Pasados map[string]pasado `json:"pasados,omitempty"`
 	Quedan  map[string]string `json:"quedan,omitempty"`
 }
 
 type pasado struct {
-	Proyecto string    `json:"proyecto"`
+	Project  string    `json:"proyecto"`
 	Runner   string    `json:"runner"`
 	Omitidos int       `json:"omitidos,omitempty"`
-	Cuando   time.Time `json:"cuando"`
+	When     time.Time `json:"cuando"`
 }
 
 func leerSabe() *sabe {
@@ -48,19 +48,19 @@ func leerSabe() *sabe {
 }
 
 // marcas son las que siguen valiendo.
-func (s *sabe) marcas(ahora time.Time) (r []plan.Marca) {
-	for _, m := range s.Marcas {
-		if m.Caduca.IsZero() || !ahora.After(m.Caduca) {
+func (s *sabe) marcas(now time.Time) (r []plan.Mark) {
+	for _, m := range s.Marks {
+		if m.Expires.IsZero() || !now.After(m.Expires) {
 			r = append(r, m)
 		}
 	}
 	return r
 }
 
-func (s *sabe) guardar(ahora time.Time) error {
-	s.Marcas = s.marcas(ahora)
+func (s *sabe) guardar(now time.Time) error {
+	s.Marks = s.marcas(now)
 	for k, p := range s.Pasados {
-		if ahora.Sub(p.Cuando) > olvidaPasado {
+		if now.Sub(p.When) > olvidaPasado {
 			delete(s.Pasados, k)
 		}
 	}
@@ -70,7 +70,7 @@ func (s *sabe) guardar(ahora time.Time) error {
 			ks = append(ks, k)
 		}
 		slices.SortFunc(ks, func(a, b string) int {
-			return cmp.Compare(s.Pasados[a].Cuando.UnixNano(), s.Pasados[b].Cuando.UnixNano())
+			return cmp.Compare(s.Pasados[a].When.UnixNano(), s.Pasados[b].When.UnixNano())
 		})
 		for _, k := range ks[:len(ks)-maxPasados] {
 			delete(s.Pasados, k)
@@ -83,36 +83,36 @@ func (s *sabe) guardar(ahora time.Time) error {
 	return config.EscribirAtomico(config.Ruta("proyectos.json"), b, 0o600)
 }
 
-func delComando(proyecto, huella string) string { return proyecto + "\n" + huella }
+func delComando(project, huella string) string { return project + "\n" + huella }
 
 // estreno mira si ese mismo comando ya ha pasado aquí. Que pasen otros no dice nada de
 // este: pueden ser los que no necesitan lo que falta.
 func (s *sabe) estreno(p *Pedido) *Estreno {
-	c, ok := s.Pasados[delComando(p.Proyecto, p.Huella)]
+	c, ok := s.Pasados[delComando(p.Project, p.Fingerprint)]
 	return &Estreno{Pasado: ok, Omitidos: c.Omitidos}
 }
 
 // apuntar guarda lo aprendido de un trabajo que corrió aquí.
-func (s *sabe) apuntar(a Apunte, ahora time.Time) {
+func (s *sabe) apuntar(a Apunte, now time.Time) {
 	if a.Bueno {
-		s.Pasados[delComando(a.Proyecto, a.Huella)] = pasado{a.Proyecto, a.Runner, a.Omitidos, ahora}
-		s.Marcas = slices.DeleteFunc(s.Marcas, func(m plan.Marca) bool { // aquello ya no le falta
-			return m.Proyecto == a.Proyecto && (m.Runner != "" && m.Huella == a.Huella || m.Falta != "" && slices.Contains(a.Usa, m.Falta))
+		s.Pasados[delComando(a.Project, a.Fingerprint)] = pasado{a.Project, a.Runner, a.Omitidos, now}
+		s.Marks = slices.DeleteFunc(s.Marks, func(m plan.Mark) bool { // aquello ya no le falta
+			return m.Project == a.Project && (m.Runner != "" && m.Fingerprint == a.Fingerprint || m.Missing != "" && slices.Contains(a.Usa, m.Missing))
 		})
 	}
 	if a.Instalo {
-		s.Marcas = slices.DeleteFunc(s.Marcas, func(m plan.Marca) bool { return m.Proyecto == a.Proyecto && m.Runner == "" && m.Falta == "" })
+		s.Marks = slices.DeleteFunc(s.Marks, func(m plan.Mark) bool { return m.Project == a.Project && m.Runner == "" && m.Missing == "" })
 	}
-	if m := a.Marca; m != nil {
-		if m.Cuando = ahora; m.Falta == "" || !sistema.Anuncia(m.Falta) { // un día, salvo si se va a saber que ya está
-			m.Caduca = ahora.Add(duraMarca)
+	if m := a.Mark; m != nil {
+		if m.When = now; m.Missing == "" || !sistema.Anuncia(m.Missing) { // un día, salvo si se va a saber que ya está
+			m.Expires = now.Add(duraMarca)
 		}
-		s.Marcas = append(slices.DeleteFunc(s.Marcas, func(o plan.Marca) bool {
-			return o.Proyecto == m.Proyecto && o.Runner == m.Runner && (o.Falta == "") == (m.Falta == "") && (!m.Solo || o.Solo && o.Huella == m.Huella)
+		s.Marks = append(slices.DeleteFunc(s.Marks, func(o plan.Mark) bool {
+			return o.Project == m.Project && o.Runner == m.Runner && (o.Missing == "") == (m.Missing == "") && (!m.Only || o.Only && o.Fingerprint == m.Fingerprint)
 		}), *m)
 		if m.Runner != "" { // la próxima cuenta otra vez como la primera
 			for k, p := range s.Pasados {
-				if p.Proyecto == m.Proyecto && p.Runner == m.Runner && (!m.Solo || k == delComando(m.Proyecto, m.Huella)) {
+				if p.Project == m.Project && p.Runner == m.Runner && (!m.Only || k == delComando(m.Project, m.Fingerprint)) {
 					delete(s.Pasados, k)
 				}
 			}
@@ -121,6 +121,6 @@ func (s *sabe) apuntar(a Apunte, ahora time.Time) {
 }
 
 // probar olvida las marcas de un proyecto, o todas: «Volver a probar».
-func (s *sabe) probar(proyecto string) {
-	s.Marcas = slices.DeleteFunc(s.Marcas, func(m plan.Marca) bool { return proyecto == "" || m.Proyecto == proyecto })
+func (s *sabe) probar(project string) {
+	s.Marks = slices.DeleteFunc(s.Marks, func(m plan.Mark) bool { return project == "" || m.Project == project })
 }

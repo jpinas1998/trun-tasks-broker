@@ -23,7 +23,7 @@ import (
 type banco struct {
 	*testing.T
 	o        Orden
-	or       copia.Origen
+	or       copia.Origin
 	sal      bytes.Buffer
 	mal      bytes.Buffer
 	fases    []Fase
@@ -46,7 +46,7 @@ func escribe(t *testing.T, raiz string, fs map[string]string) {
 	}
 }
 
-func nuevo(t *testing.T, fs map[string]string) *banco {
+func newOne(t *testing.T, fs map[string]string) *banco {
 	d, _ := filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("TRUN_HOME", filepath.Join(d, "allí"))
 	raiz := filepath.Join(d, "mi proyecto")
@@ -56,11 +56,11 @@ func nuevo(t *testing.T, fs map[string]string) *banco {
 	}
 	viejo := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(viejo) })
-	return &banco{T: t, or: copia.Origen{Raiz: raiz, Comun: filepath.Join(raiz, ".git"), Almacen: filepath.Join(d, "objetos.git")},
+	return &banco{T: t, or: copia.Origin{Raiz: raiz, Comun: filepath.Join(raiz, ".git"), Almacen: filepath.Join(d, "objetos.git")},
 		o: Orden{ID: 7, Raiz: raiz, Copia: "web@principal-1a", Umask: 0o022, Nucleos: 2}, ent: []string{"PATH=" + os.Getenv("PATH"), "DE_ALLI=1"}, listo: make(chan struct{})}
 }
 
-func (b *banco) corre(argv ...string) (Fin, Recogido, error) {
+func (b *banco) corre(argv ...string) (End, Recogido, error) {
 	b.Helper()
 	b.o.Argv = argv
 	b.sal.Reset()
@@ -80,7 +80,7 @@ func (b *banco) corre(argv ...string) (Fin, Recogido, error) {
 	if err := b.tubo.EnviarJSON(TAnfitrion, Anfitrion{Equipo: "mac-1a", Limite: b.limite, Hilos: true, Entorno: b.ent}); err != nil {
 		b.Fatal(err)
 	}
-	l := &Lance{T: b.tubo, Orden: b.o, Origen: b.or, Equipo: "x", Salida: &b.sal, Error: &b.mal, AlFase: func(f Fase) {
+	l := &Lance{T: b.tubo, Orden: b.o, Origin: b.or, Equipo: "x", Salida: &b.sal, Error: &b.mal, AlFase: func(f Fase) {
 		b.fases = append(b.fases, f)
 		if f.Fase == FaseEjecutando {
 			select {
@@ -89,90 +89,90 @@ func (b *banco) corre(argv ...string) (Fin, Recogido, error) {
 			}
 		}
 	}, Secretos: func(ss []string) { b.secretos = ss }, Siguen: func([]string) ([]string, error) { return []string{"seguido.xml", "informes/seguido.md"}, nil }}
-	fin, rec, err := l.Correr(context.Background())
+	end, rec, err := l.Correr(context.Background())
 	b.cortar()
 	select {
 	case <-hecho:
 	case <-time.After(20 * time.Second):
 		b.Fatal("el ejecutor no termina")
 	}
-	return fin, rec, err
+	return end, rec, err
 }
 
 // CA-5 y CA-6: las dos salidas byte a byte, el código y las rutas de aquí.
 func TestCorrer(t *testing.T) {
-	b := nuevo(t, map[string]string{"sub/x.sh": "#!/bin/sh\nprintf 'uno\\033[1m\\r\\n'; printf 'mal\\n' >&2; pwd; echo \"$TRUN_CORES $OMP_NUM_THREADS $DE_ALLI $MIA $FORCE_COLOR\"; printf fin; exit 3\n"})
+	b := newOne(t, map[string]string{"sub/x.sh": "#!/bin/sh\nprintf 'uno\\033[1m\\r\\n'; printf 'mal\\n' >&2; pwd; echo \"$TRUN_CORES $OMP_NUM_THREADS $DE_ALLI $MIA $FORCE_COLOR\"; printf fin; exit 3\n"})
 	b.o.Cwd, b.o.Vars, b.o.Entorno = "sub", []string{"MIA=" + b.o.Raiz + "/a"}, []string{"FORCE_COLOR=1"}
-	fin, _, err := b.corre("./x.sh")
+	end, _, err := b.corre("./x.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q := "uno\x1b[1m\r\n" + b.o.Raiz + "/sub\n2 1 1 " + b.o.Raiz + "/a 1\nfin"; b.sal.String() != q || b.mal.String() != "mal\n" || fin.Codigo != 3 || fin.Etapa != "" {
-		t.Errorf("salida %q\nerror %q\n%+v", b.sal.String(), b.mal.String(), fin)
+	if q := "uno\x1b[1m\r\n" + b.o.Raiz + "/sub\n2 1 1 " + b.o.Raiz + "/a 1\nfin"; b.sal.String() != q || b.mal.String() != "mal\n" || end.Codigo != 3 || end.Etapa != "" {
+		t.Errorf("salida %q\nerror %q\n%+v", b.sal.String(), b.mal.String(), end)
 	}
-	if fin.DepsMS != 0 || len(fin.Cambiados)+len(fin.Nuevos)+len(fin.Ignorados) != 0 {
-		t.Errorf("%+v", fin)
+	if end.DepsMS != 0 || len(end.Cambiados)+len(end.Nuevos)+len(end.Ignorados) != 0 {
+		t.Errorf("%+v", end)
 	}
 }
 
 // RF-37: allí git da la lista de ficheros, y no hay historial.
 func TestGitDeLaCopia(t *testing.T) {
-	b := nuevo(t, map[string]string{"a.js": "a", "sub/b.js": "b", ".gitignore": "dist\n", "dist/x": "x"})
-	fin, _, err := b.corre("/bin/sh", "-c", "cd sub; git ls-files --full-name :/; git rev-parse -q --verify HEAD || echo sin commits; git rev-parse --show-toplevel")
-	if q := ".gitignore\na.js\nsub/b.js\nsin commits\n" + b.o.Raiz + "\n"; err != nil || b.sal.String() != q || len(fin.Nuevos)+len(fin.Cambiados)+len(fin.Ignorados) > 0 {
-		t.Errorf("%q %+v %v", b.sal.String(), fin, err)
+	b := newOne(t, map[string]string{"a.js": "a", "sub/b.js": "b", ".gitignore": "dist\n", "dist/x": "x"})
+	end, _, err := b.corre("/bin/sh", "-c", "cd sub; git ls-files --full-name :/; git rev-parse -q --verify HEAD || echo sin commits; git rev-parse --show-toplevel")
+	if q := ".gitignore\na.js\nsub/b.js\nsin commits\n" + b.o.Raiz + "\n"; err != nil || b.sal.String() != q || len(end.Nuevos)+len(end.Cambiados)+len(end.Ignorados) > 0 {
+		t.Errorf("%q %+v %v", b.sal.String(), end, err)
 	}
 }
 
 // Con un terminal, el comando ve un terminal del mismo tamaño y recibe lo que se teclea.
 func TestTerminal(t *testing.T) {
-	b := nuevo(t, map[string]string{"x.sh": "#!/bin/sh\n[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && stty size; read x; echo \"leído $x\"\n"})
+	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\n[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && stty size; read x; echo \"leído $x\"\n"})
 	b.o.Terminal = proceso.Terminal{Entrada: true, Salida: true, Error: true, Juntas: true, Filas: 31, Columnas: 97}
 	go func() { <-b.listo; time.Sleep(200 * time.Millisecond); _ = b.tubo.Enviar(TTeclas, []byte("hola\r")) }()
-	fin, _, err := b.corre("./x.sh")
-	if err != nil || fin.Codigo != 0 || !strings.Contains(b.sal.String(), "31 97\r\n") || !strings.Contains(b.sal.String(), "leído hola\r\n") {
-		t.Errorf("%q %+v %v", b.sal.String(), fin, err)
+	end, _, err := b.corre("./x.sh")
+	if err != nil || end.Codigo != 0 || !strings.Contains(b.sal.String(), "31 97\r\n") || !strings.Contains(b.sal.String(), "leído hola\r\n") {
+		t.Errorf("%q %+v %v", b.sal.String(), end, err)
 	}
 }
 
 // CA-7: se instala cuando cambia el lockfile, y solo entonces; con sus programas delante.
 func TestDependencias(t *testing.T) {
-	b := nuevo(t, map[string]string{"cerrojo.lock": "1", ".gitignore": "node_modules\ngenerado\n",
+	b := newOne(t, map[string]string{"cerrojo.lock": "1", ".gitignore": "node_modules\ngenerado\n",
 		"instala.sh": "#!/bin/sh\necho instalando\nmkdir -p node_modules/.bin generado; echo g > generado/g; printf '#!/bin/sh\\necho soy $(cat cerrojo.lock)\\n' > node_modules/.bin/mio; chmod +x node_modules/.bin/mio; [ \"$(cat cerrojo.lock)\" != malo ]\n"})
 	b.o.Deps = []perfil.Dependencia{{Dir: ".", Lockfiles: []string{"cerrojo.lock"}, Instalar: []string{"./instala.sh"}}}
-	fin, _, err := b.corre("mio")
-	if err != nil || b.sal.String() != "soy 1\n" || fin.DepsMS == 0 || len(b.fases) != 2 || b.fases[0].Fase != FaseInstalando {
-		t.Fatalf("%q %+v %+v %v", b.sal.String(), fin, b.fases, err)
+	end, _, err := b.corre("mio")
+	if err != nil || b.sal.String() != "soy 1\n" || end.DepsMS == 0 || len(b.fases) != 2 || b.fases[0].Fase != FaseInstalando {
+		t.Fatalf("%q %+v %+v %v", b.sal.String(), end, b.fases, err)
 	}
-	if fin, _, _ = b.corre("/bin/cat", "generado/g"); fin.DepsMS != 0 || len(b.fases) != 1 || b.sal.String() != "g\n" {
-		t.Errorf("sin cambios: %q %+v %+v", b.sal.String(), fin, b.fases)
+	if end, _, _ = b.corre("/bin/cat", "generado/g"); end.DepsMS != 0 || len(b.fases) != 1 || b.sal.String() != "g\n" {
+		t.Errorf("sin cambios: %q %+v %+v", b.sal.String(), end, b.fases)
 	}
 	escribe(t, b.o.Raiz, map[string]string{"cerrojo.lock": "malo"})
-	if fin, _, _ = b.corre("mio"); fin.Etapa != EtapaDeps || fin.Codigo != 1 || string(fin.Salida) != "instalando\n" || b.sal.Len() > 0 {
-		t.Errorf("instalación que falla: %+v %q", fin, fin.Salida)
+	if end, _, _ = b.corre("mio"); end.Etapa != EtapaDeps || end.Codigo != 1 || string(end.Salida) != "instalando\n" || b.sal.Len() > 0 {
+		t.Errorf("instalación que falla: %+v %q", end, end.Salida)
 	}
 	escribe(t, b.o.Raiz, map[string]string{"cerrojo.lock": "2"})
-	if fin, _, _ = b.corre("mio"); fin.DepsMS == 0 || b.sal.String() != "soy 2\n" {
-		t.Errorf("tras arreglarlo: %+v %q", fin, b.sal.String())
+	if end, _, _ = b.corre("mio"); end.DepsMS == 0 || b.sal.String() != "soy 2\n" {
+		t.Errorf("tras arreglarlo: %+v %q", end, b.sal.String())
 	}
 }
 
 // Dos lockfiles en la misma carpeta no se reinstalan uno al otro sin fin.
 func TestDosInstalaciones(t *testing.T) {
-	b := nuevo(t, map[string]string{"uv.lock": "1", "pnpm-lock.yaml": "1", "i.sh": "#!/bin/sh\nexit 0\n"})
+	b := newOne(t, map[string]string{"uv.lock": "1", "pnpm-lock.yaml": "1", "i.sh": "#!/bin/sh\nexit 0\n"})
 	py := []perfil.Dependencia{{Dir: ".", Lockfiles: []string{"uv.lock"}, Instalar: []string{"./i.sh", "py"}}}
 	js := []perfil.Dependencia{{Dir: ".", Lockfiles: []string{"pnpm-lock.yaml"}, Instalar: []string{"./i.sh", "js"}}}
 	for i, ds := range [][]perfil.Dependencia{py, js, py, js} {
 		b.o.Deps = ds
-		if fin, _, err := b.corre("/bin/echo"); err != nil || (fin.DepsMS > 0 || len(b.fases) > 1) != (i < 2) {
-			t.Errorf("%d: %+v %+v %v", i, fin, b.fases, err)
+		if end, _, err := b.corre("/bin/echo"); err != nil || (end.DepsMS > 0 || len(b.fases) > 1) != (i < 2) {
+			t.Errorf("%d: %+v %+v %v", i, end, b.fases, err)
 		}
 	}
 }
 
 // RNF-14: quien lanza sabe qué secretos del otro equipo no puede guardar, antes de verlos.
 func TestSecretosDeAlli(t *testing.T) {
-	b := nuevo(t, map[string]string{"a": "a"})
+	b := newOne(t, map[string]string{"a": "a"})
 	b.ent = append(b.ent, "API_TOKEN=muy-secreto-1", "NOMBRE=corriente-largo")
 	if _, _, err := b.corre("/bin/sh", "-c", "echo $API_TOKEN"); err != nil || b.sal.String() != "muy-secreto-1\n" {
 		t.Errorf("la salida no se toca: %q %v", b.sal.String(), err)
@@ -184,30 +184,30 @@ func TestSecretosDeAlli(t *testing.T) {
 
 // CA-10: lo que falta se dice por su nombre, se sepa antes o al ejecutar.
 func TestFalta(t *testing.T) {
-	b := nuevo(t, map[string]string{"x.sh": "#!/bin/sh\nno-existe-tampoco --version\n"})
+	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\nno-existe-tampoco --version\n"})
 	b.o.Repite = true
-	if fin, _, err := b.corre("no-existe", "test"); err != nil || fin.Etapa != EtapaFalta || fin.Falta != "no-existe" || fin.Codigo != 127 {
-		t.Errorf("%+v %v", fin, err)
+	if end, _, err := b.corre("no-existe", "test"); err != nil || end.Etapa != EtapaFalta || end.Missing != "no-existe" || end.Codigo != 127 {
+		t.Errorf("%+v %v", end, err)
 	}
-	if fin, _, err := b.corre("./x.sh"); err != nil || fin.Etapa != EtapaFalta || fin.Falta != "no-existe-tampoco" {
-		t.Errorf("%+v %v %q", fin, err, b.mal.String())
+	if end, _, err := b.corre("./x.sh"); err != nil || end.Etapa != EtapaFalta || end.Missing != "no-existe-tampoco" {
+		t.Errorf("%+v %v %q", end, err, b.mal.String())
 	}
 	b.o.Deps = []perfil.Dependencia{{Dir: ".", Lockfiles: []string{"x.sh"}, Instalar: []string{"uvx-no-existe", "sync"}}}
-	if fin, _, err := b.corre("/bin/echo"); err != nil || fin.Etapa != EtapaFalta || fin.Falta != "uvx-no-existe" {
-		t.Errorf("%+v %v", fin, err)
+	if end, _, err := b.corre("/bin/echo"); err != nil || end.Etapa != EtapaFalta || end.Missing != "uvx-no-existe" {
+		t.Errorf("%+v %v", end, err)
 	}
 }
 
 // CA-26, CA-13 y CA-36: qué vuelve, qué se respeta y qué se cuenta.
 func TestVuelve(t *testing.T) {
-	b := nuevo(t, map[string]string{".gitignore": "dist\n.next\nr.xml\nextra\n", "a.txt": "a", "seguido.xml": "mío", "dist/viejo.js": "v", ".next/viejo": "v", ".next/cache/mia": "c",
+	b := newOne(t, map[string]string{".gitignore": "dist\n.next\nr.xml\nextra\n", "a.txt": "a", "seguido.xml": "mío", "dist/viejo.js": "v", ".next/viejo": "v", ".next/cache/mia": "c",
 		"x.sh": "#!/bin/sh\nmkdir -p dist/sub .next/cache extra; echo n > dist/sub/n.js; ln -s sub/n.js dist/l; echo b > .next/BUILD_ID; echo c > .next/cache/suya\n" +
 			"echo \"<f p='$PWD/a.py'/>\" > r.xml; echo otro > seguido.xml; echo s > nuevo.snap; echo b > a.txt; echo e > extra/e; chmod 750 dist/sub/n.js; exit 1\n"})
 	b.o.Vuelve, b.o.Informes = []string{"dist", ".next", "no-sale"}, []string{"r.xml", "seguido.xml"}
 	b.o.Enteras = true
-	fin, rec, err := b.corre("./x.sh")
-	if err != nil || fin.Codigo != 1 {
-		t.Fatal(err, fin)
+	end, rec, err := b.corre("./x.sh")
+	if err != nil || end.Codigo != 1 {
+		t.Fatal(err, end)
 	}
 	lee := func(n string) string { x, _ := os.ReadFile(filepath.Join(b.o.Raiz, n)); return string(x) }
 	if lee("dist/viejo.js") != "v" || lee("r.xml") != "" {
@@ -225,11 +225,11 @@ func TestVuelve(t *testing.T) {
 	if st, _ := os.Stat(filepath.Join(b.o.Raiz, "dist/sub/n.js")); st == nil || st.Mode().Perm() != 0o750 {
 		t.Error("permisos de lo que vuelve")
 	}
-	if !slices.Equal(rec.Dejadas, []string{"seguido.xml"}) || !slices.Equal(rec.Raices, []string{".next", "dist", "r.xml"}) || !slices.Equal(fin.Faltan, []string{"no-sale"}) {
-		t.Errorf("%+v %+v", rec, fin)
+	if !slices.Equal(rec.Dejadas, []string{"seguido.xml"}) || !slices.Equal(rec.Raices, []string{".next", "dist", "r.xml"}) || !slices.Equal(end.StillMissing, []string{"no-sale"}) {
+		t.Errorf("%+v %+v", rec, end)
 	}
-	if !slices.Equal(fin.Cambiados, []string{"a.txt", "seguido.xml"}) || !slices.Equal(fin.Nuevos, []string{"nuevo.snap"}) || !slices.Equal(fin.Ignorados, []string{".next/", "dist/", "extra/", "r.xml"}) {
-		t.Errorf("%+v", fin)
+	if !slices.Equal(end.Cambiados, []string{"a.txt", "seguido.xml"}) || !slices.Equal(end.Nuevos, []string{"nuevo.snap"}) || !slices.Equal(end.Ignorados, []string{".next/", "dist/", "extra/", "r.xml"}) {
+		t.Errorf("%+v", end)
 	}
 	if m, _ := filepath.Glob(filepath.Join(b.o.Raiz, ".trun-*")); len(m) > 0 {
 		t.Errorf("queda %q", m)
@@ -243,7 +243,7 @@ func TestVuelve(t *testing.T) {
 // R-18 y CA-37: de una carpeta que declara la persona solo vuelve lo que el trabajo creó o
 // cambió. Lo suyo no se borra, ni se pisa si lo toca mientras tanto.
 func TestVuelveSinPisar(t *testing.T) {
-	b := nuevo(t, map[string]string{".gitignore": "informes/hist\n", "informes/notas.md": "mías", "informes/datos.csv": "1", "informes/seguido.md": "s", "informes/hist/ayer.html": "ayer", "otro.csv": "o",
+	b := newOne(t, map[string]string{".gitignore": "informes/hist\n", "informes/notas.md": "mías", "informes/datos.csv": "1", "informes/seguido.md": "s", "informes/hist/ayer.html": "ayer", "otro.csv": "o",
 		"x.sh": "#!/bin/sh\nmkdir -p informes/hist; echo \"$PWD\" > informes/r.xml; echo 2 >> informes/datos.csv; echo x > informes/seguido.md; echo hoy > informes/hist/hoy.html; echo suya > informes/luego.md; touch informes/ya\n" +
 			"while [ ! -e \"$1\" ]; do sleep 0.05; done; exit 1\n"})
 	b.o.Vuelve, b.o.Informes = []string{"informes", "*.csv"}, []string{"informes/r.xml"} // el informe está dentro: viaja una vez
@@ -254,9 +254,9 @@ func TestVuelveSinPisar(t *testing.T) {
 		escribe(t, b.o.Raiz, map[string]string{"informes/notas.md": "cambiadas", "informes/luego.md": "mía", "informes/nuevo.md": "n"})
 		_ = os.WriteFile(sigue, nil, 0o600)
 	}()
-	fin, rec, err := b.corre("./x.sh", sigue)
-	if err != nil || fin.Codigo != 1 {
-		t.Fatal(err, fin)
+	end, rec, err := b.corre("./x.sh", sigue)
+	if err != nil || end.Codigo != 1 {
+		t.Fatal(err, end)
 	}
 	if err := rec.Poner(); err != nil {
 		t.Fatal(err)
@@ -284,19 +284,19 @@ func TestVuelveSinPisar(t *testing.T) {
 
 // R-25: un script que acaba en 127 pudo hacer cosas antes: vale su código.
 func TestFalta127(t *testing.T) {
-	b := nuevo(t, map[string]string{"x.sh": "#!/bin/sh\necho envía\nno-existe-este\n"})
-	if fin, _, err := b.corre("./x.sh"); err != nil || fin.Codigo != 127 || fin.Etapa != "" {
-		t.Errorf("%+v %v", fin, err)
+	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\necho envía\nno-existe-este\n"})
+	if end, _, err := b.corre("./x.sh"); err != nil || end.Codigo != 127 || end.Etapa != "" {
+		t.Errorf("%+v %v", end, err)
 	}
 	b.o.Repite = true
-	if fin, _, err := b.corre("./x.sh"); err != nil || fin.Etapa != EtapaFalta || fin.Falta != "no-existe-este" {
-		t.Errorf("%+v %v", fin, err)
+	if end, _, err := b.corre("./x.sh"); err != nil || end.Etapa != EtapaFalta || end.Missing != "no-existe-este" {
+		t.Errorf("%+v %v", end, err)
 	}
 }
 
 // CA-29: si lo que hay allí está roto, la copia va entera y el trabajo sale igual.
 func TestCopiaRota(t *testing.T) {
-	b := nuevo(t, map[string]string{"a.txt": strings.Repeat("uno\n", 500), "b.txt": "b"})
+	b := newOne(t, map[string]string{"a.txt": strings.Repeat("uno\n", 500), "b.txt": "b"})
 	if _, _, err := b.corre("/bin/cat", "b.txt"); err != nil {
 		t.Fatal(err)
 	}
@@ -308,35 +308,35 @@ func TestCopiaRota(t *testing.T) {
 		os.Remove(p)
 	}
 	escribe(t, b.o.Raiz, map[string]string{"a.txt": strings.Repeat("uno\n", 500) + "dos"})
-	fin, _, err := b.corre("/usr/bin/tail", "-c", "3", "a.txt")
-	if err != nil || fin.Etapa != "" || b.sal.String() != "dos" {
-		t.Errorf("%+v %v %q", fin, err, b.sal.String())
+	end, _, err := b.corre("/usr/bin/tail", "-c", "3", "a.txt")
+	if err != nil || end.Etapa != "" || b.sal.String() != "dos" {
+		t.Errorf("%+v %v %q", end, err, b.sal.String())
 	}
 	os.Chmod(filepath.Join(os.Getenv("TRUN_HOME"), "mirrors", "mac-1a"), 0o500) // y si no hay manera, se dice
 	defer os.Chmod(filepath.Join(os.Getenv("TRUN_HOME"), "mirrors", "mac-1a"), 0o700)
 	os.RemoveAll(filepath.Join(os.Getenv("TRUN_HOME"), "work"))
 	b.o.Copia = "otra@principal-2b"
-	if fin, _, err = b.corre("/bin/echo"); err != nil || fin.Etapa != EtapaCopia {
-		t.Errorf("%+v %v", fin, err)
+	if end, _, err = b.corre("/bin/echo"); err != nil || end.Etapa != EtapaCopia {
+		t.Errorf("%+v %v", end, err)
 	}
 }
 
-func vivos(marca string) string {
-	b, _ := exec.Command("pgrep", "-fl", marca).Output()
+func vivos(mark string) string {
+	b, _ := exec.Command("pgrep", "-fl", mark).Output()
 	return strings.TrimSpace(string(b))
 }
 
 // CA-11 y CA-14: al cortar o al terminar, allí no queda ningún proceso.
 func TestSinRestos(t *testing.T) {
-	marca := strconv.Itoa(870000000 + os.Getpid()) // cabe en `sleep`, y distinta en cada copia de la prueba
-	b := nuevo(t, map[string]string{"x.sh": "#!/bin/bash\ntrap '' TERM\n(trap '' TERM; exec sleep " + marca + ") &\nsleep " + marca + "\n"})
+	mark := strconv.Itoa(870000000 + os.Getpid()) // cabe en `sleep`, y distinta en cada copia de la prueba
+	b := newOne(t, map[string]string{"x.sh": "#!/bin/bash\ntrap '' TERM\n(trap '' TERM; exec sleep " + mark + ") &\nsleep " + mark + "\n"})
 	go func() { <-b.listo; time.Sleep(300 * time.Millisecond); b.cortar() }()
 	t0 := time.Now()
 	if _, _, err := b.corre("./x.sh"); err == nil {
 		t.Error("un corte no se nota")
 	}
-	if d := time.Since(t0); d > 8*time.Second || vivos("sleep "+marca) != "" {
-		t.Errorf("tras el corte, a los %s quedan: %s", d, vivos("sleep "+marca))
+	if d := time.Since(t0); d > 8*time.Second || vivos("sleep "+mark) != "" {
+		t.Errorf("tras el corte, a los %s quedan: %s", d, vivos("sleep "+mark))
 	}
 	puesto := filepath.Join(t.TempDir(), "puesto") // sin el trap puesto, el Ctrl-C lo mata sin decir nada
 	go func() {
@@ -349,21 +349,21 @@ func TestSinRestos(t *testing.T) {
 		}
 		_ = b.tubo.Enviar(TSenal, []byte{byte(syscall.SIGINT)})
 	}()
-	escribe(t, b.o.Raiz, map[string]string{"x.sh": "#!/bin/bash\ntrap 'echo adiós; exit 130' INT\nsleep " + marca + " &\n: > '" + puesto + "'\nwait\n"})
-	fin, _, err := b.corre("./x.sh")
-	if err != nil || fin.Codigo != 130 || b.sal.String() != "adiós\n" || vivos("sleep "+marca) != "" {
-		t.Errorf("Ctrl-C: %+v %v %q, quedan %s", fin, err, b.sal.String(), vivos("sleep "+marca))
+	escribe(t, b.o.Raiz, map[string]string{"x.sh": "#!/bin/bash\ntrap 'echo adiós; exit 130' INT\nsleep " + mark + " &\n: > '" + puesto + "'\nwait\n"})
+	end, _, err := b.corre("./x.sh")
+	if err != nil || end.Codigo != 130 || b.sal.String() != "adiós\n" || vivos("sleep "+mark) != "" {
+		t.Errorf("Ctrl-C: %+v %v %q, quedan %s", end, err, b.sal.String(), vivos("sleep "+mark))
 	}
 	go func() { <-b.listo; time.Sleep(300 * time.Millisecond); _ = b.tubo.Enviar(TTerminar, nil) }()
-	escribe(t, b.o.Raiz, map[string]string{"x.sh": "#!/bin/bash\nsleep " + marca + " & sleep " + marca + "\n"})
-	if fin, _, err = b.corre("./x.sh"); err != nil || fin.Codigo != 143 || vivos("sleep "+marca) != "" {
-		t.Errorf("terminar: %+v %v, quedan %s", fin, err, vivos("sleep "+marca))
+	escribe(t, b.o.Raiz, map[string]string{"x.sh": "#!/bin/bash\nsleep " + mark + " & sleep " + mark + "\n"})
+	if end, _, err = b.corre("./x.sh"); err != nil || end.Codigo != 143 || vivos("sleep "+mark) != "" {
+		t.Errorf("terminar: %+v %v, quedan %s", end, err, vivos("sleep "+mark))
 	}
 }
 
 // CA-31: los permisos por defecto son los de quien lanza.
 func TestUmask(t *testing.T) {
-	b := nuevo(t, map[string]string{"a": "a"})
+	b := newOne(t, map[string]string{"a": "a"})
 	b.o.Umask = 0o027
 	if _, _, err := b.corre("/bin/sh", "-c", "umask; touch n; ls -l n | cut -c1-10"); err != nil || b.sal.String() != "0027\n-rw-r-----\n" {
 		t.Errorf("%q %v", b.sal.String(), err)
@@ -372,40 +372,40 @@ func TestUmask(t *testing.T) {
 
 // R-14: cada instalación cuenta por sí sola, y si un trabajo borra lo instalado se repite.
 func TestInstalacionesQueSePierden(t *testing.T) {
-	b := nuevo(t, map[string]string{"uno.lock": "1", "dos.lock": "malo", ".gitignore": "generado\nnode_modules\n",
+	b := newOne(t, map[string]string{"uno.lock": "1", "dos.lock": "malo", ".gitignore": "generado\nnode_modules\n",
 		"uno.sh": "#!/bin/sh\nmkdir -p generado node_modules/.bin; echo g > generado/cliente.py\nprintf '#!/bin/sh\\necho 1 passed\\n' > node_modules/.bin/mitest; chmod +x node_modules/.bin/mitest\n",
 		"dos.sh": "#!/bin/sh\n[ \"$(cat dos.lock)\" != malo ]\n"})
 	b.o.Repite = true
 	b.o.Deps = []perfil.Dependencia{{Dir: ".", Lockfiles: []string{"uno.lock"}, Instalar: []string{"./uno.sh"}}, {Dir: ".", Lockfiles: []string{"dos.lock"}, Instalar: []string{"./dos.sh"}}}
-	if fin, _, err := b.corre("/bin/cat", "generado/cliente.py"); err != nil || fin.Etapa != EtapaDeps {
-		t.Fatalf("la segunda tenía que fallar: %+v %v", fin, err)
+	if end, _, err := b.corre("/bin/cat", "generado/cliente.py"); err != nil || end.Etapa != EtapaDeps {
+		t.Fatalf("la segunda tenía que fallar: %+v %v", end, err)
 	}
 	escribe(t, b.o.Raiz, map[string]string{"dos.lock": "2"})
 	for range 2 {
-		if fin, _, err := b.corre("/bin/cat", "generado/cliente.py"); err != nil || fin.Codigo != 0 || fin.Etapa != "" {
-			t.Fatalf("se perdió lo que generó la primera: %+v %v %q", fin, err, b.mal.String())
+		if end, _, err := b.corre("/bin/cat", "generado/cliente.py"); err != nil || end.Codigo != 0 || end.Etapa != "" {
+			t.Fatalf("se perdió lo que generó la primera: %+v %v %q", end, err, b.mal.String())
 		}
 	}
-	if fin, _, _ := b.corre("mitest"); fin.Codigo != 0 || fin.DepsMS != 0 {
-		t.Fatalf("no hacía falta instalar: %+v", fin)
+	if end, _, _ := b.corre("mitest"); end.Codigo != 0 || end.DepsMS != 0 {
+		t.Fatalf("no hacía falta instalar: %+v", end)
 	}
 	b.corre("rm", "-rf", "node_modules")
-	if fin, _, _ := b.corre("mitest"); fin.Codigo != 0 || fin.Etapa != "" {
-		t.Errorf("sin node_modules: %+v", fin)
+	if end, _, _ := b.corre("mitest"); end.Codigo != 0 || end.Etapa != "" {
+		t.Errorf("sin node_modules: %+v", end)
 	}
 }
 
 // R-18: de una salida declarada no vuelven las dependencias instaladas allí; las que haya
 // puesto el propio build, sí.
 func TestDependenciasEnUnaSalida(t *testing.T) {
-	b := nuevo(t, map[string]string{".gitignore": "node_modules\nlib\n", "p.lock": "1", "functions/index.ts": "x", "functions/node_modules/nativo/a.node": "de aquí",
+	b := newOne(t, map[string]string{".gitignore": "node_modules\nlib\n", "p.lock": "1", "functions/index.ts": "x", "functions/node_modules/nativo/a.node": "de aquí",
 		"i.sh": "#!/bin/sh\nmkdir -p functions/node_modules/nativo; printf '\\177ELFalli' > functions/node_modules/nativo/a.node\n",
 		"x.sh": "#!/bin/sh\nmkdir -p functions/lib/node_modules/y; echo js > functions/lib/i.js; echo y > functions/lib/node_modules/y/y.js\n"})
 	b.o.Vuelve = []string{"functions"}
 	b.o.Deps = []perfil.Dependencia{{Dir: ".", Lockfiles: []string{"p.lock"}, Instalar: []string{"./i.sh"}}}
-	fin, rec, err := b.corre("./x.sh")
-	if err != nil || fin.Codigo != 0 || rec.Poner() != nil {
-		t.Fatalf("%+v %v %+v", fin, err, rec)
+	end, rec, err := b.corre("./x.sh")
+	if err != nil || end.Codigo != 0 || rec.Poner() != nil {
+		t.Fatalf("%+v %v %+v", end, err, rec)
 	}
 	for n, q := range map[string]string{"node_modules/nativo/a.node": "de aquí", "lib/i.js": "js\n", "lib/node_modules/y/y.js": "y\n"} {
 		if x, _ := os.ReadFile(filepath.Join(b.o.Raiz, "functions", n)); string(x) != q {
@@ -416,7 +416,7 @@ func TestDependenciasEnUnaSalida(t *testing.T) {
 
 // `next build` no toca lo del servidor de desarrollo, y un repositorio nunca se sustituye.
 func TestLoQueNoSeSustituye(t *testing.T) {
-	b := nuevo(t, map[string]string{".gitignore": ".next\ndist\n", ".next/dev/lock": "en marcha", ".next/viejo": "v", ".next/lock": "mío", "dist/viejo": "v",
+	b := newOne(t, map[string]string{".gitignore": ".next\ndist\n", ".next/dev/lock": "en marcha", ".next/viejo": "v", ".next/lock": "mío", "dist/viejo": "v",
 		"x.sh": "#!/bin/sh\nmkdir -p .next/dev dist; echo b > .next/BUILD_ID; echo l > .next/lock; echo d > .next/dev/lock; echo n > dist/nuevo\n"})
 	b.o.Vuelve, b.o.Enteras = []string{".next"}, true
 	_, rec, err := b.corre("./x.sh")
@@ -441,10 +441,10 @@ func TestLoQueNoSeSustituye(t *testing.T) {
 
 // Miles de salidas por un patrón: vuelven, y no parece que se haya cortado la conexión.
 func TestMuchasSalidas(t *testing.T) {
-	b := nuevo(t, map[string]string{"x.sh": "#!/bin/sh\nmkdir -p datos; cd datos; i=0; while [ $i -lt 6000 ]; do : > " + strings.Repeat("n", 200) + "$i.json; i=$((i+1)); done\n"})
+	b := newOne(t, map[string]string{"x.sh": "#!/bin/sh\nmkdir -p datos; cd datos; i=0; while [ $i -lt 6000 ]; do : > " + strings.Repeat("n", 200) + "$i.json; i=$((i+1)); done\n"})
 	b.o.Vuelve = []string{"datos/*.json"}
-	fin, rec, err := b.corre("./x.sh")
-	if err != nil || fin.Codigo != 0 || rec.Error != nil || len(rec.Raices) != 6000 {
-		t.Fatalf("%+v %v %v %d", fin, err, rec.Error, len(rec.Raices))
+	end, rec, err := b.corre("./x.sh")
+	if err != nil || end.Codigo != 0 || rec.Error != nil || len(rec.Raices) != 6000 {
+		t.Fatalf("%+v %v %v %d", end, err, rec.Error, len(rec.Raices))
 	}
 }

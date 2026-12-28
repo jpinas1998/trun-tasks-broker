@@ -100,7 +100,7 @@ func TestEjecutar(t *testing.T) {
 
 // RF-08 y RF-58: un agente dice por qué usa --local.
 func TestSinMotivo(t *testing.T) {
-	for cmd, falta := range map[string]bool{
+	for cmd, missing := range map[string]bool{
 		"trun --local pytest": true,
 		"cd api && X=1 ~/.local/bin/trun --cores 4 --local pytest": true,
 		"timeout 600 trun --local pytest | tail -3":                true,
@@ -116,17 +116,17 @@ func TestSinMotivo(t *testing.T) {
 		"cat > x.sh <<'E'\ntrun --local pytest\nE":                 false,
 		"trun pytest":                                              false,
 	} {
-		if SinMotivo(cmd) != falta {
-			t.Errorf("%q: tendría que ser %v", cmd, falta)
+		if SinMotivo(cmd) != missing {
+			t.Errorf("%q: tendría que ser %v", cmd, missing)
 		}
 	}
 }
 
 func TestEjecutarLocal(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	prueba := func(cmd string, otros bool) (int, string) {
+	prueba := func(cmd string, others bool) (int, string) {
 		var e bytes.Buffer
-		cod := Ejecutar(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return otros })
+		cod := Ejecutar(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return others })
 		return cod, e.String()
 	}
 	if cod, s := prueba("trun --local pytest", true); cod != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "con el prefijo") {

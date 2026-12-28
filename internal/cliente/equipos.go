@@ -91,26 +91,26 @@ func pedirPasos(ctx context.Context, m daemon.Mensaje, cuerpo, res any, progreso
 }
 
 // Avisar cuenta, tras un trabajo, lo que espera a una persona. Se contesta con `trun`.
-func Avisar(avisos []vincular.Aviso) {
+func Avisar(avisos []vincular.Notice) {
 	for _, a := range avisos {
 		fmt.Fprintf(os.Stderr, "[trun] ⚠ %s %s\n", TextoAviso(a), QueHacer(a))
 	}
 }
 
 // QueHacer dice cómo se contesta a un aviso desde el terminal.
-func QueHacer(a vincular.Aviso) string {
+func QueHacer(a vincular.Notice) string {
 	return map[string]string{vincular.AvisoSolicitud: "Escribe `trun` para contestar.",
 		vincular.AvisoVinculado:    "Escribe `trun` para dejar de verlo o deshacerlo.",
 		vincular.AvisoDesvinculado: "Escribe `trun` para dejar de verlo."}[a.Tipo]
 }
 
 // TextoAviso dice con palabras qué ha pasado.
-func TextoAviso(a vincular.Aviso) string {
+func TextoAviso(a vincular.Notice) string {
 	switch a.Tipo {
 	case vincular.AvisoSolicitud:
 		return fmt.Sprintf("«%s», de tu cuenta, quiere vincularse con este equipo.", a.Quien)
 	case vincular.AvisoVinculado:
-		return fmt.Sprintf("«%s» vinculó este equipo con los suyos el %s.", a.Quien, time.UnixMilli(a.Cuando).Format("2/1 a las 15:04"))
+		return fmt.Sprintf("«%s» vinculó este equipo con los suyos el %s.", a.Quien, time.UnixMilli(a.When).Format("2/1 a las 15:04"))
 	case vincular.AvisoDesvinculado:
 		return "Desvincularon este equipo desde otro de los tuyos: se queda solo, con sus ajustes."
 	}

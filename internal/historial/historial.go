@@ -17,9 +17,9 @@ import (
 )
 
 // Trabajo es la fila de la tabla `trabajos` y también lo que viaja por la API.
-type Trabajo struct {
+type Job struct {
 	ID                int                `json:"id"`
-	Origen            string             `json:"origen"`
+	Origin            string             `json:"origen"`
 	Repo              string             `json:"repo"`
 	Worktree          string             `json:"worktree"`
 	Cwd               string             `json:"cwd"`
@@ -27,14 +27,14 @@ type Trabajo struct {
 	Runner            string             `json:"runner"`
 	CmdOriginal       string             `json:"cmd_original"`
 	CmdFinal          string             `json:"cmd_final,omitempty"`
-	Maquina           string             `json:"maquina,omitempty"`
+	Machine           string             `json:"maquina,omitempty"`
 	NucleosPedidos    int                `json:"nucleos_pedidos"`
 	NucleosConcedidos int                `json:"nucleos_concedidos,omitempty"`
 	LimiteSO          string             `json:"limite_so,omitempty"`
 	Estado            string             `json:"estado"`
-	Encolado          time.Time          `json:"t_encolado"`
+	QueuedAt          time.Time          `json:"t_encolado"`
 	Inicio            time.Time          `json:"t_inicio,omitzero"`
-	Fin               time.Time          `json:"t_fin,omitzero"`
+	End               time.Time          `json:"t_fin,omitzero"`
 	SyncMS            int64              `json:"t_sync_ms,omitempty"`
 	DepsMS            int64              `json:"t_deps_ms,omitempty"`
 	ExitCode          *int               `json:"exit_code,omitempty"`
@@ -44,13 +44,13 @@ type Trabajo struct {
 	Log               string             `json:"log,omitempty"`
 
 	// Varios equipos (0003)
-	Proyecto  string  `json:"proyecto,omitempty"` // identidad (R-28)
-	Huella    string  `json:"huella,omitempty"`   // del comando y su carpeta: es «el mismo» otra vez
-	Clave     string  `json:"maquina_clave,omitempty"`
-	Red       string  `json:"red,omitempty"`          // vacía si no salió del equipo
-	Relanzado string  `json:"relanzado_de,omitempty"` // equipo donde se cortó
-	Repetido  string  `json:"repetido,omitempty"`     // equipo donde se corrió antes de comprobarlo aquí
-	Recorrido []Etapa `json:"recorrido,omitempty"`
+	Project     string  `json:"proyecto,omitempty"` // identidad (R-28)
+	Fingerprint string  `json:"huella,omitempty"`   // del comando y su carpeta: es «el mismo» otra vez
+	Key         string  `json:"maquina_clave,omitempty"`
+	Red         string  `json:"red,omitempty"`          // vacía si no salió del equipo
+	Relanzado   string  `json:"relanzado_de,omitempty"` // equipo donde se cortó
+	Repetido    string  `json:"repetido,omitempty"`     // equipo donde se corrió antes de comprobarlo aquí
+	Recorrido   []Etapa `json:"recorrido,omitempty"`
 
 	// Panel (0004)
 	De         string    `json:"de,omitempty"`     // clave del equipo que lo lanzó; vacía si es este
@@ -73,7 +73,7 @@ type Relanzar struct {
 type Etapa struct {
 	Fase   string `json:"fase"`
 	Equipo string `json:"equipo,omitempty"`
-	Clave  string `json:"clave,omitempty"` // la del equipo, que puede cambiar de nombre
+	Key    string `json:"clave,omitempty"` // la del equipo, que puede cambiar de nombre
 	MS     int64  `json:"ms"`
 	Texto  string `json:"texto,omitempty"`
 }
@@ -105,20 +105,20 @@ func (d *DB) ampliar() error {
 	if err != nil {
 		return err
 	}
-	hay := map[string]bool{}
+	present := map[string]bool{}
 	for f.Next() {
 		var n string
 		if err := f.Scan(&n); err != nil {
 			return err
 		}
-		hay[n] = true
+		present[n] = true
 	}
 	if err := errors.Join(f.Err(), f.Close()); err != nil {
 		return err
 	}
 	for _, c := range columnas {
 		n, _, _ := strings.Cut(c, " ")
-		if !hay[n] {
+		if !present[n] {
 			if _, err := d.db.Exec(`ALTER TABLE trabajos ADD COLUMN ` + c); err != nil {
 				return err
 			}
@@ -153,8 +153,8 @@ func (d *DB) Cerrar() {
 	}
 }
 
-func enJSON(v any, hay bool) any {
-	if !hay {
+func enJSON(v any, present bool) any {
+	if !present {
 		return nil
 	}
 	b, _ := json.Marshal(v)
@@ -169,9 +169,9 @@ func ms(t time.Time) any {
 }
 
 // Crear reserva el id de un trabajo nuevo.
-func (d *DB) Crear(t *Trabajo) error {
+func (d *DB) Crear(t *Job) error {
 	r, err := d.db.Exec(`INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, runner, cmd_original, nucleos_pedidos, estado, t_encolado, proyecto, huella, exige, repetible, relanzar, suelto)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origen, t.Repo, t.Worktree, t.Cwd, t.Perfil, t.Runner, t.CmdOriginal, t.NucleosPedidos, t.Estado, ms(t.Encolado), t.Proyecto, t.Huella,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Perfil, t.Runner, t.CmdOriginal, t.NucleosPedidos, t.Estado, ms(t.QueuedAt), t.Project, t.Fingerprint,
 		enJSON(t.Exige, len(t.Exige) > 0), t.Repetible, enJSON(t.Relanzar, t.Relanzar != nil), t.Suelto)
 	if err != nil {
 		return err
@@ -182,7 +182,7 @@ func (d *DB) Crear(t *Trabajo) error {
 }
 
 // Guardar actualiza lo que cambia durante la vida del trabajo.
-func (d *DB) Guardar(t *Trabajo) error {
+func (d *DB) Guardar(t *Job) error {
 	var ok, mal, om, fallos any
 	if t.Tests != nil {
 		ok, mal, om, fallos = t.Tests.OK, t.Tests.Fallidos, t.Tests.Omitidos, enJSON(t.Tests.Fallos, true)
@@ -193,7 +193,7 @@ func (d *DB) Guardar(t *Trabajo) error {
 	}
 	// El turno sube siempre, aunque cambie el reloj: así nadie se pierde uno al ponerse al día.
 	var cierre any
-	if !t.Fin.IsZero() {
+	if !t.End.IsZero() {
 		cierre = time.Now().UnixMilli()
 	}
 	err := d.db.QueryRow(`UPDATE trabajos SET runner=?, cmd_final=?, maquina=?, nucleos_concedidos=?, limite_so=?, estado=?, t_inicio=?, t_fin=?,
@@ -201,9 +201,9 @@ func (d *DB) Guardar(t *Trabajo) error {
 		instantanea=?, log=?, maquina_clave=?, red=?, relanzado_de=?, repetido=?, recorrido=?, cancelado_desde=?,
 		cierre=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(cierre, MAX(?, (SELECT COALESCE(MAX(cierre),0)+1 FROM trabajos))) END
 		WHERE id=? RETURNING COALESCE(cierre,0)`,
-		t.Runner, t.CmdFinal, t.Maquina, t.NucleosConcedidos, t.LimiteSO, t.Estado, ms(t.Inicio), ms(t.Fin), t.SyncMS, t.DepsMS,
+		t.Runner, t.CmdFinal, t.Machine, t.NucleosConcedidos, t.LimiteSO, t.Estado, ms(t.Inicio), ms(t.End), t.SyncMS, t.DepsMS,
 		salida, ok, mal, om, fallos, t.VueltaLocal != "", t.VueltaLocal, t.Instantanea, t.Log,
-		t.Clave, t.Red, t.Relanzado, t.Repetido, enJSON(t.Recorrido, len(t.Recorrido) > 0), t.CanceladoD, cierre, cierre, t.ID).Scan(&t.Cierre)
+		t.Key, t.Red, t.Relanzado, t.Repetido, enJSON(t.Recorrido, len(t.Recorrido) > 0), t.CanceladoD, cierre, cierre, t.ID).Scan(&t.Cierre)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // lo borraron a mano mientras corría
 	}
@@ -223,8 +223,8 @@ func (d *DB) Huerfanos(siguen []int) (int64, error) {
 }
 
 // EnMarcha son los que corrían en este equipo cuando trund se paró.
-func (d *DB) EnMarcha(clave string) (ids []int, err error) {
-	ts, err := d.leer(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, clave)
+func (d *DB) EnMarcha(key string) (ids []int, err error) {
+	ts, err := d.leer(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, key)
 	for _, t := range ts {
 		ids = append(ids, t.ID)
 	}
@@ -232,11 +232,11 @@ func (d *DB) EnMarcha(clave string) (ids []int, err error) {
 }
 
 // Recientes devuelve los últimos n trabajos terminados.
-func (d *DB) Recientes(n int) ([]Trabajo, error) {
+func (d *DB) Recientes(n int) ([]Job, error) {
 	return d.leer(`WHERE t_fin IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
 
-func (d *DB) Uno(id int) (*Trabajo, error) {
+func (d *DB) Uno(id int) (*Job, error) {
 	ts, err := d.leer(`WHERE id=?`, id)
 	if err != nil || len(ts) == 0 {
 		return nil, err
@@ -244,7 +244,7 @@ func (d *DB) Uno(id int) (*Trabajo, error) {
 	return &ts[0], nil
 }
 
-func (d *DB) leer(donde string, args ...any) ([]Trabajo, error) {
+func (d *DB) leer(donde string, args ...any) ([]Job, error) {
 	f, err := d.db.Query(`SELECT id, origen, repo, worktree, cwd, perfil, COALESCE(runner,''), cmd_original, COALESCE(cmd_final,''), COALESCE(maquina,''),
 		nucleos_pedidos, COALESCE(nucleos_concedidos,0), COALESCE(limite_so,''), estado, t_encolado, COALESCE(t_inicio,0), COALESCE(t_fin,0),
 		exit_code, tests_ok, tests_fallidos, tests_omitidos, COALESCE(fallos,''), COALESCE(vuelta_motivo,''), COALESCE(log,''),
@@ -255,24 +255,24 @@ func (d *DB) leer(donde string, args ...any) ([]Trabajo, error) {
 		return nil, err
 	}
 	defer f.Close()
-	var ts []Trabajo
+	var ts []Job
 	for f.Next() {
-		var t Trabajo
-		var enc, ini, fin int64
+		var t Job
+		var enc, ini, end int64
 		var salida, ok, mal, om sql.NullInt64
-		var fallos, recorrido, exige, relanzar string
-		if err := f.Scan(&t.ID, &t.Origen, &t.Repo, &t.Worktree, &t.Cwd, &t.Perfil, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Maquina,
-			&t.NucleosPedidos, &t.NucleosConcedidos, &t.LimiteSO, &t.Estado, &enc, &ini, &fin, &salida, &ok, &mal, &om, &fallos, &t.VueltaLocal, &t.Log,
-			&t.SyncMS, &t.DepsMS, &t.Proyecto, &t.Huella, &t.Clave, &t.Red, &t.Relanzado, &t.Repetido, &recorrido,
-			&t.Cierre, &exige, &t.CanceladoD, &t.Repetible, &relanzar, &t.Suelto); err != nil {
+		var fallos, recorrido, needs, relanzar string
+		if err := f.Scan(&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Perfil, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
+			&t.NucleosPedidos, &t.NucleosConcedidos, &t.LimiteSO, &t.Estado, &enc, &ini, &end, &salida, &ok, &mal, &om, &fallos, &t.VueltaLocal, &t.Log,
+			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Red, &t.Relanzado, &t.Repetido, &recorrido,
+			&t.Cierre, &needs, &t.CanceladoD, &t.Repetible, &relanzar, &t.Suelto); err != nil {
 			return nil, err
 		}
-		t.Encolado = time.UnixMilli(enc)
+		t.QueuedAt = time.UnixMilli(enc)
 		if ini > 0 {
 			t.Inicio = time.UnixMilli(ini)
 		}
-		if fin > 0 {
-			t.Fin = time.UnixMilli(fin)
+		if end > 0 {
+			t.End = time.UnixMilli(end)
 		}
 		if salida.Valid {
 			n := int(salida.Int64)
@@ -285,7 +285,7 @@ func (d *DB) leer(donde string, args ...any) ([]Trabajo, error) {
 		for _, x := range []struct {
 			de string
 			a  any
-		}{{recorrido, &t.Recorrido}, {exige, &t.Exige}, {relanzar, &t.Relanzar}} {
+		}{{recorrido, &t.Recorrido}, {needs, &t.Exige}, {relanzar, &t.Relanzar}} {
 			if x.de != "" {
 				_ = json.Unmarshal([]byte(x.de), x.a)
 			}
@@ -297,9 +297,9 @@ func (d *DB) leer(donde string, args ...any) ([]Trabajo, error) {
 
 // Habitual es la mediana de lo que tardó ese comando las últimas 5 veces, en cualquier
 // equipo y sin contar la copia ni la instalación (0003, R-4). ok es falso sin historial.
-func (d *DB) Habitual(proyecto, huella string) (dura time.Duration, ok bool) {
+func (d *DB) Habitual(project, huella string) (dura time.Duration, ok bool) {
 	f, err := d.db.Query(`SELECT t_fin-t_inicio-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM trabajos
-		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, huella, proyecto)
+		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, huella, project)
 	if err != nil {
 		return 0, false
 	}

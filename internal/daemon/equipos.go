@@ -36,31 +36,31 @@ type lejano struct {
 // iniciarEquipos lee el grupo y empieza a buscar a los vinculados. Se llama antes de
 // atender a nadie. Si falla, trun sigue funcionando en este equipo.
 func (d *Daemon) iniciarEquipos(ctx context.Context) error {
-	g := &vincular.Gestor{Dir: config.Dir(), Version: version.Completa(), Nombre: sistema.Nombre(), Log: d.reg.Printf, Borrar: func() { go d.borrarCopias() }, AlSalir: d.saleDelGrupo,
-		Fabrica: grupo.Fabrica(config.PorDefecto().Compartidos()), Estado: func() any { return d.latido() },
+	g := &vincular.Gestor{Dir: config.Dir(), Version: version.Completa(), Name: sistema.Name(), Log: d.reg.Printf, Borrar: func() { go d.borrarCopias() }, AlSalir: d.saleDelGrupo,
+		Fabrica: group.Fabrica(config.PorDefecto().Compartidos()), Estado: func() any { return d.latido() },
 		AlLatido: d.llegaLatido, AlCaer: d.caeEquipo, AlMensaje: d.llegaMensaje, AlCambiar: d.cambiaGrupo, Atender: d.atenderEquipo, Ocupa: sistema.QuienEscucha}
 	if Instalador != nil {
 		id, err := canal.Identificar(config.Ruta("clave"))
 		if err != nil {
 			return err
 		}
-		g.Instalar = Instalador(id.Clave, func() int { p, _ := g.Puerto(); return p })
+		g.Instalar = Instalador(id.Key, func() int { p, _ := g.Puerto(); return p })
 	}
 	// Con una errata no se sabe qué ajustes quiere el fichero: ninguno cuenta como un cambio.
 	// Valen los del grupo y, si no los hay, los últimos buenos, que son estos.
 	mios, bien := d.cfg.Compartidos(), d.errorConfig == ""
 	d.leida = config.Leida()
-	antes := d.leida
+	before := d.leida
 	if !bien {
-		antes = mios
+		before = mios
 	}
-	if err := g.Preparar(ctx, d.cfg.Red.Puerto, mios, antes); err != nil {
+	if err := g.Preparar(ctx, d.cfg.Red.Puerto, mios, before); err != nil {
 		return err
 	}
 	if bien || d.leida == nil {
 		d.leido(mios)
 	}
-	d.red, d.local.Clave = g, g.Yo()
+	d.red, d.local.Key = g, g.Yo()
 	d.cambiaGrupo()
 	go g.Arrancar() // pregunta a Tailscale: puede tardar, y aquí ya se puede trabajar
 	return nil
@@ -74,30 +74,30 @@ func (d *Daemon) cambiaGrupo() {
 	for k, v := range doc.Ajustes {
 		ajustes[k] = v.V
 	}
-	antes := d.cfg.Compartidos()
+	before := d.cfg.Compartidos()
 	n, err := d.cfg.Aplicar(ajustes)
 	if err != nil {
 		d.reg.Printf("los ajustes del grupo no se han escrito en config.toml: %v", err)
 	}
 	d.usar(n)
-	if queda := n.Compartidos(); !maps.Equal(antes, queda) {
+	if stays := n.Compartidos(); !maps.Equal(before, stays) {
 		_ = config.GuardarValida(n)
 		if err == nil {
-			maps.DeleteFunc(queda, func(k, v string) bool { return antes[k] == v })
-			d.leido(queda) // al ver el fichero cambiado se vuelve a leer: nada de esto será nuevo
+			maps.DeleteFunc(stays, func(k, v string) bool { return before[k] == v })
+			d.leido(stays) // al ver el fichero cambiado se vuelve a leer: nada de esto será nuevo
 		}
 		d.reg.Printf("ajustes del grupo aplicados")
 	}
-	if d.plan.Pausada != doc.Pausa.V {
-		d.plan.Pausada = doc.Pausa.V
-		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Pausada])
+	if d.plan.Paused != doc.Pausa.V {
+		d.plan.Paused = doc.Pausa.V
+		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Paused])
 	}
 	if n := doc.Nombres(d.red.Yo())[d.red.Yo()]; n != "" {
-		d.local.Nombre = n
+		d.local.Name = n
 	}
 	for k := range d.lejos {
 		if doc.Miembro(d.red.Yo(), k) == nil {
-			if r, ok := doc.PorQue(d.red.Yo(), k); ok && r.Motivo == grupo.Deshecha && d.hist != nil {
+			if r, ok := doc.PorQue(d.red.Yo(), k); ok && r.Reason == group.Deshecha && d.hist != nil {
 				go func() { _ = d.hist.Olvidar(k) }() // «No he sido yo»: nunca debió estar
 			}
 			delete(d.lejos, k)
@@ -140,24 +140,24 @@ func (d *Daemon) latido() EstadoMaquina {
 
 // miEstado con d.mu tomado.
 func (d *Daemon) miEstado() EstadoMaquina {
-	e := EstadoMaquina{Nombre: d.local.Nombre, Sistema: red.Sistema(), CPU: d.local.CPU, EnUso: d.local.EnUso(), Presupuesto: d.local.Presupuesto,
-		Logicos: config.Logicos(), Estado: EnLinea, Usar: true, Capacidades: d.caps, Version: version.Completa()}
-	e.Clave, e.Marcas = d.local.Clave, d.sabe.marcas(time.Now())
-	if d.local.Frenada {
-		e.Estado, e.Frenada = Frenada, true
+	e := EstadoMaquina{Name: d.local.Name, Sistema: red.Sistema(), CPU: d.local.CPU, InUse: d.local.InUse(), Budget: d.local.Budget,
+		Logicos: config.Logicos(), Estado: EnLinea, Usar: true, Capabilities: d.caps, Version: version.Completa()}
+	e.Key, e.Marks = d.local.Key, d.sabe.marcas(time.Now())
+	if d.local.HeldBack {
+		e.Estado, e.HeldBack = HeldBack, true
 	}
 	if d.disco >= 0 {
 		e.DiscoGB = float64(d.disco>>20) / 1024
 	}
 	if d.pocoDisco() {
-		e.NoRecibe = "tiene poco disco"
+		e.NotTaking = "tiene poco disco"
 	}
-	for _, p := range d.local.EnCurso() {
-		if a := d.ajenos[plan.Clave{Origen: p.Origen, ID: p.ID}]; a != nil {
+	for _, p := range d.local.Running() {
+		if a := d.ajenos[plan.Key{Origin: p.Origin, ID: p.ID}]; a != nil {
 			e.Corren = append(e.Corren, a.corre)
-		} else if t := d.trabajos[p.ID]; t != nil && p.Origen == "" {
-			e.Corren = append(e.Corren, Corre{Origen: e.Clave, Desde: e.Nombre, ID: p.ID, Proyecto: p.Proyecto, Carpeta: e.Clave + ":" + p.Carpeta, Repo: t.reg.Repo,
-				Worktree: t.reg.Worktree, Runner: t.reg.Runner, Comando: t.reg.CmdOriginal, Nucleos: p.Concedidos, Inicio: t.reg.Inicio})
+		} else if t := d.jobs[p.ID]; t != nil && p.Origin == "" {
+			e.Corren = append(e.Corren, Corre{Origin: e.Key, Desde: e.Name, ID: p.ID, Project: p.Project, Folder: e.Key + ":" + p.Folder, Repo: t.reg.Repo,
+				Worktree: t.reg.Worktree, Runner: t.reg.Runner, Comando: t.reg.CmdOriginal, Nucleos: p.Granted, Inicio: t.reg.Inicio})
 		}
 	}
 	d.ponerExtras(&e)
@@ -165,16 +165,16 @@ func (d *Daemon) miEstado() EstadoMaquina {
 }
 
 // nombre de un equipo del grupo. Con d.mu tomado.
-func (d *Daemon) nombre(clave string) string {
+func (d *Daemon) nombre(key string) string {
 	if d.red != nil {
-		if n := d.red.Doc().Nombres(d.red.Yo())[clave]; n != "" {
+		if n := d.red.Doc().Nombres(d.red.Yo())[key]; n != "" {
 			return n
 		}
 	}
 	return "otro equipo"
 }
 
-func (d *Daemon) llegaLatido(clave string, b json.RawMessage) {
+func (d *Daemon) llegaLatido(key string, b json.RawMessage) {
 	var e EstadoMaquina
 	if json.Unmarshal(b, &e) != nil {
 		return
@@ -184,7 +184,7 @@ func (d *Daemon) llegaLatido(clave string, b json.RawMessage) {
 		l.desfase = x.Truncate(time.Second)
 		for i := range l.estado.Lanzados {
 			t := &l.estado.Lanzados[i]
-			t.Encolado = t.Encolado.Add(l.desfase)
+			t.QueuedAt = t.QueuedAt.Add(l.desfase)
 			if !t.Inicio.IsZero() {
 				t.Inicio = t.Inicio.Add(l.desfase)
 			}
@@ -192,76 +192,76 @@ func (d *Daemon) llegaLatido(clave string, b json.RawMessage) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if antes := d.lejos[clave]; antes == nil || !antes.desde.IsZero() {
-		go d.pedirResumenes(clave)
-		d.vuelve(clave)
+	if before := d.lejos[key]; before == nil || !before.desde.IsZero() {
+		go d.pedirResumenes(key)
+		d.vuelve(key)
 	}
-	d.lejos[clave] = l
+	d.lejos[key] = l
 	if e.Version == version.Completa() {
-		delete(d.fallosAct, clave)
-		delete(d.actuando, clave)
+		delete(d.fallosAct, key)
+		delete(d.actuando, key)
 	}
 	d.evaluar() // puede haber quedado sitio
 }
 
-func (d *Daemon) caeEquipo(clave string) {
+func (d *Daemon) caeEquipo(key string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	l := d.lejos[clave]
+	l := d.lejos[key]
 	if l == nil || !l.desde.IsZero() {
 		return
 	}
 	l.desde = time.Now()
-	d.seCae(clave)
+	d.seCae(key)
 	d.guardarVistos()
 }
 
-func (d *Daemon) llegaMensaje(clave, tipo string, cuerpo json.RawMessage) {
+func (d *Daemon) llegaMensaje(key, tipo string, cuerpo json.RawMessage) {
 	switch tipo {
 	case "actualizate":
-		go d.ponerseAlDia(clave, true)
+		go d.ponerseAlDia(key, true)
 	case "no_actualizado":
-		var porque string
-		_ = json.Unmarshal(cuerpo, &porque)
-		d.falloActualizar(clave, porque)
+		var why string
+		_ = json.Unmarshal(cuerpo, &why)
+		d.falloActualizar(key, why)
 	case "cancela":
 		var id int
 		if json.Unmarshal(cuerpo, &id) == nil {
 			d.mu.Lock()
-			_ = d.cancelar(id, d.nombre(clave))
+			_ = d.cancelar(id, d.nombre(key))
 			d.mu.Unlock()
 		}
 	case "apunte":
 		var a Apunte
-		if json.Unmarshal(cuerpo, &a) == nil && a.Proyecto != "" {
+		if json.Unmarshal(cuerpo, &a) == nil && a.Project != "" {
 			d.aprender(a)
 		}
 	case "probar":
-		var proyecto string
-		_ = json.Unmarshal(cuerpo, &proyecto)
-		d.volverAProbar(proyecto)
+		var project string
+		_ = json.Unmarshal(cuerpo, &project)
+		d.volverAProbar(project)
 	case "sobra":
 		var nombre string
 		_ = json.Unmarshal(cuerpo, &nombre)
-		go d.sobra(clave, nombre)
+		go d.sobra(key, nombre)
 	case "limpia":
 		go d.limpiarCopias(context.Background())
 	case "terminados":
-		go d.pedirResumenes(clave)
+		go d.pedirResumenes(key)
 	case "dame":
 		var turno int64
 		if json.Unmarshal(cuerpo, &turno) == nil {
-			go d.darResumenes(clave, turno)
+			go d.darResumenes(key, turno)
 		}
 	case "resumenes":
 		var r resumenes
 		if json.Unmarshal(cuerpo, &r) == nil && d.hist != nil {
-			go d.lleganResumenes(clave, r)
+			go d.lleganResumenes(key, r)
 		}
 	case "suelta":
 		var vivos []int
 		if json.Unmarshal(cuerpo, &vivos) == nil {
-			d.soltarAtascados(clave, vivos)
+			d.soltarAtascados(key, vivos)
 		}
 	}
 }
@@ -291,9 +291,9 @@ func (d *Daemon) maquinas() []EstadoMaquina {
 	var r []EstadoMaquina
 	for _, m := range doc.Miembros(d.red.Yo()) {
 		e := yo
-		if m.Clave != d.red.Yo() {
-			s := d.red.Situacion(m.Clave)
-			l := d.lejos[m.Clave]
+		if m.Key != d.red.Yo() {
+			s := d.red.Situacion(m.Key)
+			l := d.lejos[m.Key]
 			if l == nil {
 				l = &lejano{desde: d.arranque}
 			}
@@ -302,7 +302,7 @@ func (d *Daemon) maquinas() []EstadoMaquina {
 			e.Red, e.MS, e.Directo, e.Repetidor = s.Red, float64(s.Latencia.Microseconds())/1000, s.Directo, s.Repetidor
 			switch {
 			case !s.Conectado:
-				e.Estado, e.Limpieza = Caida, d.limpiezaDe(doc, m.Clave, e.Limpieza)
+				e.Estado, e.Limpieza = Caida, d.limpiezaDe(doc, m.Key, e.Limpieza)
 				if !l.desde.IsZero() {
 					e.Desde = l.desde.UnixMilli()
 				}
@@ -311,18 +311,18 @@ func (d *Daemon) maquinas() []EstadoMaquina {
 			}
 			switch {
 			case s.Ajeno:
-				e.Aviso = "no conoce a este equipo: vuelve a vincularlo con `trun link`, o desvincúlalo"
-			case d.fallosAct[m.Clave] != "" && e.Estado != Caida:
-				e.Aviso = "no se pudo actualizar: " + d.fallosAct[m.Clave]
-			case d.actuando[m.Clave] && e.Estado == OtraVersion:
+				e.Notice = "no conoce a este equipo: vuelve a vincularlo con `trun link`, o desvincúlalo"
+			case d.fallosAct[m.Key] != "" && e.Estado != Caida:
+				e.Notice = "no se pudo actualizar: " + d.fallosAct[m.Key]
+			case d.actuando[m.Key] && e.Estado == OtraVersion:
 				e.Actualizando = true
 			default:
-				e.Aviso = vincular.CausaTailscale(s)
+				e.Notice = vincular.CausaTailscale(s)
 			}
 		}
-		e.Clave, e.Nombre, e.Usar = m.Clave, nombres[m.Clave], m.Usar.V
+		e.Key, e.Name, e.Usar = m.Key, nombres[m.Key], m.Usar.V
 		if !e.Usar && e.Estado != Caida && e.Estado != OtraVersion {
-			e.Estado = SinUsar
+			e.Estado = SwitchedOff
 		}
 		r = append(r, e)
 	}
@@ -344,9 +344,9 @@ func (d *Daemon) recargar() {
 	d.ajustes.Lock()
 	defer d.ajustes.Unlock()
 	d.mu.Lock() // antes de leer: lo que trun escriba mientras tanto parecería de alguien
-	marca := marcaDe(config.Ruta("config.toml"))
+	mark := marcaDe(config.Ruta("config.toml"))
 	g, err := config.Cargar()
-	d.marcaConfig = marca
+	d.marcaConfig = mark
 	d.errorConfig = ""
 	if err != nil {
 		d.errorConfig = err.Error()
@@ -359,7 +359,7 @@ func (d *Daemon) recargar() {
 	}
 	d.evaluar()
 	d.mu.Unlock()
-	if err == nil && marca != "no está" { // si nunca lo hubo, que falte no es un error
+	if err == nil && mark != "no está" { // si nunca lo hubo, que falte no es un error
 		_ = config.GuardarValida(g)
 	}
 	if d.red == nil {
@@ -378,15 +378,15 @@ var ErrPersona = errors.New("esto solo puede hacerlo una persona: ejecútalo tú
 var soloPersona = []string{"vincular", "responder", "deshacer", "desvincular", "actualizar", "cerrar_aviso", "limpiar", "limpieza", "aviso", "panel"}
 
 type peticion struct {
-	Equipo   string   `json:"equipo"`
-	Equipos  []string `json:"equipos"`
-	ID       string   `json:"id"`
-	IDs      []string `json:"ids"`
-	Nombre   string   `json:"nombre"`
-	Proyecto string   `json:"proyecto"`
-	Modo     string   `json:"modo"`
-	Si       bool     `json:"si"`
-	Borrar   bool     `json:"borrar"`
+	Equipo  string   `json:"equipo"`
+	Equipos []string `json:"equipos"`
+	ID      string   `json:"id"`
+	IDs     []string `json:"ids"`
+	Name    string   `json:"nombre"`
+	Project string   `json:"proyecto"`
+	Mode    string   `json:"modo"`
+	Si      bool     `json:"si"`
+	Borrar  bool     `json:"borrar"`
 
 	N       int               `json:"n"`
 	Dias    [2]int            `json:"dias"`
@@ -416,11 +416,11 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 	quien := func() (string, error) { return d.equipo(p.Equipo) }
 	switch nombre {
 	case "vecinos":
-		vs, falta := d.red.Vecinos(ctx)
+		vs, missing := d.red.Vecinos(ctx)
 		d.mu.Lock()
 		d.vistos = vs
 		d.mu.Unlock()
-		return Vecinos{vs, falta}, nil
+		return Vecinos{vs, missing}, nil
 	case "previo":
 		vs, err := d.elegidos(p.IDs)
 		if err != nil {
@@ -441,13 +441,13 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 	case "desvincular":
 		k, err := quien()
 		if err == nil {
-			d.red.Quitar(k, p.Borrar)
+			d.red.Remove(k, p.Borrar)
 		}
 		return nil, err
 	case "renombrar":
 		k, err := quien()
 		if err == nil {
-			err = d.red.Renombrar(k, p.Nombre)
+			err = d.red.Renombrar(k, p.Name)
 		}
 		return nil, err
 	case "usar":
@@ -457,8 +457,8 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 		}
 		return nil, err
 	case "orden":
-		if p.Modo != "" && p.Modo != grupo.EnOrden && p.Modo != grupo.AlLibre {
-			return nil, fmt.Errorf("el modo es %q o %q", grupo.EnOrden, grupo.AlLibre)
+		if p.Mode != "" && p.Mode != group.EnOrden && p.Mode != group.ToFreest {
+			return nil, fmt.Errorf("el modo es %q o %q", group.EnOrden, group.ToFreest)
 		}
 		var ks []string
 		for _, n := range p.Equipos {
@@ -473,12 +473,12 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 		}
 		if ks != nil { // los que no se nombran van detrás, como estaban
 			for _, m := range d.red.Doc().Miembros(d.red.Yo()) {
-				if !slices.Contains(ks, m.Clave) {
-					ks = append(ks, m.Clave)
+				if !slices.Contains(ks, m.Key) {
+					ks = append(ks, m.Key)
 				}
 			}
 		}
-		d.red.Ordenar(ks, p.Modo)
+		d.red.Ordenar(ks, p.Mode)
 		return nil, nil
 	case "pausa":
 		d.red.Pausar(p.Si)
@@ -495,10 +495,10 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 			return nil, err
 		}
 		if k == d.red.Yo() {
-			d.volverAProbar(p.Proyecto)
+			d.volverAProbar(p.Project)
 			return nil, nil
 		}
-		return nil, conRed(d.red.Enviar(k, "probar", p.Proyecto))
+		return nil, conRed(d.red.Enviar(k, "probar", p.Project))
 	case "soltar":
 		k, err := quien()
 		if err != nil {
@@ -509,9 +509,9 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 		n := d.limpiarCopias(ctx)
 		var a []string
 		for _, m := range d.red.Doc().Miembros(d.red.Yo()) {
-			if m.Clave != d.red.Yo() && d.red.Enviar(m.Clave, "limpia", nil) == nil {
+			if m.Key != d.red.Yo() && d.red.Enviar(m.Key, "limpia", nil) == nil {
 				d.mu.Lock()
-				a = append(a, d.nombre(m.Clave))
+				a = append(a, d.nombre(m.Key))
 				d.mu.Unlock()
 			}
 		}
@@ -552,7 +552,7 @@ func (d *Daemon) accion(ctx context.Context, nombre string, cuerpo json.RawMessa
 // equipo busca por nombre o por clave.
 func (d *Daemon) equipo(s string) (string, error) {
 	if d.red == nil {
-		if strings.EqualFold(s, sistema.Nombre()) {
+		if strings.EqualFold(s, sistema.Name()) {
 			return "", nil
 		}
 		return "", fmt.Errorf("no hay ningún equipo que se llame %q", s)
@@ -562,17 +562,17 @@ func (d *Daemon) equipo(s string) (string, error) {
 		return s, nil
 	}
 	if e := doc.PorNombre(yo, s); e != nil {
-		return e.Clave, nil
+		return e.Key, nil
 	}
-	if strings.EqualFold(s, sistema.Nombre()) {
+	if strings.EqualFold(s, sistema.Name()) {
 		return yo, nil
 	}
-	var hay []string
+	var present []string
 	ns := doc.Nombres(yo)
 	for _, e := range doc.Miembros(yo) {
-		hay = append(hay, ns[e.Clave])
+		present = append(present, ns[e.Key])
 	}
-	return "", fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", s, strings.Join(hay, ", "))
+	return "", fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", s, strings.Join(present, ", "))
 }
 
 func (d *Daemon) elegidos(ids []string) ([]vincular.Vecino, error) {

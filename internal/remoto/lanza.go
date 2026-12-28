@@ -26,7 +26,7 @@ func (e ErrAqui) Unwrap() error { return e.Err }
 type Lance struct {
 	T      *Tubo
 	Orden  Orden
-	Origen copia.Origen
+	Origin copia.Origin
 	Equipo string // clave de quien lo ejecuta
 	Salida io.Writer
 	Error  io.Writer
@@ -36,24 +36,24 @@ type Lance struct {
 	AlFase   func(Fase)
 	Siguen   func(rutas []string) ([]string, error) // lo que git sigue no se sobrescribe
 
-	Foto  copia.Foto // la que se mandó
-	antes Antes
+	Foto   copia.Foto // la que se mandó
+	before Before
 }
 
 // Correr manda la copia, espera al comando y recoge lo que deja.
-func (l *Lance) Correr(ctx context.Context) (fin Fin, rec Recogido, err error) {
+func (l *Lance) Correr(ctx context.Context) (end End, rec Recogido, err error) {
 	t0 := time.Now()
 	callar := l.contar(func() int64 { return -1 })
 	if !l.Orden.Enteras {
-		l.antes = Mirar(l.Orden.Raiz, append(slices.Clone(l.Orden.Vuelve), l.Orden.Informes...))
+		l.before = Mirar(l.Orden.Raiz, append(slices.Clone(l.Orden.Vuelve), l.Orden.Informes...))
 	}
-	l.Foto, err = l.Origen.Fotografiar(ctx)
+	l.Foto, err = l.Origin.Fotografiar(ctx)
 	if callar(); err != nil {
-		return fin, rec, ErrAqui{err}
+		return end, rec, ErrAqui{err}
 	}
 	leer := time.Since(t0).Milliseconds() // es parte de la copia, no del comando
 	if err = l.T.EnviarJSON(TOrden, l.Orden); err != nil {
-		return fin, rec, ErrCorte
+		return end, rec, ErrCorte
 	}
 	type vuelta struct {
 		rec Recogido
@@ -71,14 +71,14 @@ func (l *Lance) Correr(ctx context.Context) (fin Fin, rec Recogido, err error) {
 	for {
 		tipo, b, e := l.T.Recibir()
 		if e != nil {
-			return fin, rec, fmt.Errorf("%w (%v)", ErrCorte, e)
+			return end, rec, fmt.Errorf("%w (%v)", ErrCorte, e)
 		}
 		switch tipo {
 		case TTiene:
 			var t Tiene
 			_ = json.Unmarshal(b, &t)
 			if err := l.mandar(ctx, t); err != nil {
-				return fin, rec, err
+				return end, rec, err
 			}
 		case TFase:
 			var f Fase
@@ -107,7 +107,7 @@ func (l *Lance) Correr(ctx context.Context) (fin Fin, rec Recogido, err error) {
 			r, w := io.Pipe()
 			datos, vuelve = w, make(chan vuelta, 1)
 			go func() {
-				rec, err := recoger(l.Orden.Raiz, raices, l.Orden.Enteras, l.antes, l.Siguen, r)
+				rec, err := recoger(l.Orden.Raiz, raices, l.Orden.Enteras, l.before, l.Siguen, r)
 				_, _ = io.Copy(io.Discard, r) // si falló a medias, que no se atasque
 				vuelve <- vuelta{rec, err}
 			}()
@@ -123,15 +123,15 @@ func (l *Lance) Correr(ctx context.Context) (fin Fin, rec Recogido, err error) {
 				rec, rec.Error = v.rec, v.err
 			}
 		case TFin:
-			if err := json.Unmarshal(b, &fin); err != nil {
-				return fin, rec, ErrCorte
+			if err := json.Unmarshal(b, &end); err != nil {
+				return end, rec, ErrCorte
 			}
-			fin.SyncMS += leer
-			if fin.SinVuelta != "" && rec.Error == nil {
-				rec.Error = errors.New(fin.SinVuelta)
+			end.SyncMS += leer
+			if end.NoFallback != "" && rec.Error == nil {
+				rec.Error = errors.New(end.NoFallback)
 			}
 			_ = l.T.Enviar(TAdios, nil)
-			return fin, rec, nil
+			return end, rec, nil
 		}
 	}
 }
@@ -140,7 +140,7 @@ func (l *Lance) Correr(ctx context.Context) (fin Fin, rec Recogido, err error) {
 func (l *Lance) mandar(ctx context.Context, t Tiene) error {
 	c := Copia{Commit: l.Foto.Commit, Excluye: l.Foto.Excluye, Rama: l.Foto.Rama, Entera: t.Error != "", Datos: t.Commit != l.Foto.Commit}
 	base := ""
-	if !c.Entera && c.Datos && l.Origen.Tiene(ctx, t.Commit) {
+	if !c.Entera && c.Datos && l.Origin.Tiene(ctx, t.Commit) {
 		base = t.Commit
 	}
 	if err := l.T.EnviarJSON(TCopia, c); err != nil {
@@ -149,7 +149,7 @@ func (l *Lance) mandar(ctx context.Context, t Tiene) error {
 	if c.Datos {
 		cu := &cuenta{w: l.T.Escritor(TDatos)}
 		callar := l.contar(cu.n.Load)
-		err := l.Origen.Empaquetar(ctx, l.Foto.Commit, base, cu)
+		err := l.Origin.Empaquetar(ctx, l.Foto.Commit, base, cu)
 		callar()
 		if cu.err != nil {
 			return ErrCorte
@@ -161,7 +161,7 @@ func (l *Lance) mandar(ctx context.Context, t Tiene) error {
 			return ErrCorte
 		}
 	}
-	return l.Origen.Entregada(ctx, l.Equipo, l.Foto.Commit)
+	return l.Origin.Entregada(ctx, l.Equipo, l.Foto.Commit)
 }
 
 // contar dice cada segundo cómo va la copia, hasta que se llama a lo que devuelve.
@@ -169,7 +169,7 @@ func (l *Lance) contar(n func() int64) (callar func()) {
 	if l.AlCopiar == nil {
 		return func() {}
 	}
-	fin, hecho := make(chan struct{}), make(chan struct{})
+	end, hecho := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(hecho)
 		t0, tic := time.Now(), time.NewTicker(time.Second)
@@ -178,12 +178,12 @@ func (l *Lance) contar(n func() int64) (callar func()) {
 			select {
 			case <-tic.C:
 				l.AlCopiar(n(), time.Since(t0))
-			case <-fin:
+			case <-end:
 				return
 			}
 		}
 	}()
-	return func() { close(fin); <-hecho }
+	return func() { close(end); <-hecho }
 }
 
 type cuenta struct {

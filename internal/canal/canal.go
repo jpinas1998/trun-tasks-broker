@@ -41,7 +41,7 @@ const (
 // Enlace es una conexión con otro equipo, ya con su clave comprobada.
 type Enlace struct {
 	net.Conn
-	Clave string
+	Key   string
 	Red   string // red.Wifi o red.Tailscale
 	Trato Trato
 	Nuevo bool     // primer contacto
@@ -52,8 +52,8 @@ type Enlace struct {
 	mu       sync.Mutex
 }
 
-func nuevoEnlace(c net.Conn, clave string) *Enlace {
-	return &Enlace{Conn: c, Clave: clave, Red: red.Nombre(c.RemoteAddr().String()), r: bufio.NewReaderSize(c, 64<<10)}
+func nuevoEnlace(c net.Conn, key string) *Enlace {
+	return &Enlace{Conn: c, Key: key, Red: red.Name(c.RemoteAddr().String()), r: bufio.NewReaderSize(c, 64<<10)}
 }
 
 func (e *Enlace) Read(b []byte) (int, error) { return e.r.Read(b) }
@@ -111,9 +111,9 @@ func (id *Identidad) saludar(ctx context.Context, c net.Conn, esperada, proto st
 	cfg := id.config()
 	cfg.InsecureSkipVerify = true // no hay autoridades: se compara la clave, justo debajo
 	cfg.NextProtos = []string{proto}
-	clave := ""
+	key := ""
 	cfg.VerifyConnection = func(cs tls.ConnectionState) (err error) {
-		if clave, err = claveDe(cs); err == nil && esperada != "" && clave != esperada {
+		if key, err = claveDe(cs); err == nil && esperada != "" && key != esperada {
 			err = errors.New("en su dirección contesta otro equipo, con otra clave")
 		}
 		if err == nil && cs.NegotiatedProtocol != proto {
@@ -122,20 +122,20 @@ func (id *Identidad) saludar(ctx context.Context, c net.Conn, esperada, proto st
 		return err
 	}
 	t := tls.Client(c, cfg)
-	ctx, fin := context.WithTimeout(ctx, plazoSaludo)
-	defer fin()
+	ctx, end := context.WithTimeout(ctx, plazoSaludo)
+	defer end()
 	if err := t.HandshakeContext(ctx); err != nil {
 		return nil, err
 	}
-	return nuevoEnlace(t, clave), nil
+	return nuevoEnlace(t, key), nil
 }
 
 // Marcar conecta con un equipo del grupo por la mejor red que responda.
-func (id *Identidad) Marcar(ctx context.Context, dirs []string, clave string) (*Enlace, error) {
+func (id *Identidad) Marcar(ctx context.Context, dirs []string, key string) (*Enlace, error) {
 	var mu sync.Mutex
 	es := map[net.Conn]*Enlace{}
 	c, _, err := red.Marcar(ctx, dirs, func(ctx context.Context, c net.Conn) (net.Conn, error) {
-		e, err := id.saludar(ctx, c, clave, protocolo)
+		e, err := id.saludar(ctx, c, key, protocolo)
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +178,7 @@ var ErrRechazo = errors.New("no acepta la conexión")
 // Servidor atiende el puerto de trun. El primer byte dice si es TLS o el instalador.
 type Servidor struct {
 	ID        *Identidad
-	Reconoce  func(clave string) Trato
+	Reconoce  func(key string) Trato
 	Quien     func(ctx context.Context, remota string) (red.Nodo, error)
 	Atender   func(*Enlace)
 	Instalar  http.Handler
@@ -234,13 +234,13 @@ func (s *Servidor) aceptar(l net.Listener) {
 // conPrimero devuelve a la conexión el byte que ya se leyó.
 type conPrimero struct {
 	net.Conn
-	primero []byte
+	first []byte
 }
 
 func (c *conPrimero) Read(b []byte) (int, error) {
-	if len(c.primero) > 0 && len(b) > 0 {
-		n := copy(b, c.primero)
-		c.primero = c.primero[n:]
+	if len(c.first) > 0 && len(b) > 0 {
+		n := copy(b, c.first)
+		c.first = c.first[n:]
 		return n, nil
 	}
 	return c.Conn.Read(b)
@@ -283,7 +283,7 @@ func (s *Servidor) recibir(c net.Conn) {
 				if err != nil {
 					return err
 				}
-				if e.Clave, e.Trato = k, s.Reconoce(k); e.Trato == Desconocida {
+				if e.Key, e.Trato = k, s.Reconoce(k); e.Trato == Desconocida {
 					return errors.New("clave desconocida")
 				}
 				return nil
@@ -295,7 +295,7 @@ func (s *Servidor) recibir(c net.Conn) {
 			}
 			x.NextProtos = []string{protoNuevo}
 			x.VerifyConnection = func(cs tls.ConnectionState) (err error) {
-				e.Clave, err = claveDe(cs)
+				e.Key, err = claveDe(cs)
 				e.Nuevo, e.Nodo = true, n
 				return err
 			}
@@ -310,7 +310,7 @@ func (s *Servidor) recibir(c net.Conn) {
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	n := nuevoEnlace(t, e.Clave)
+	n := nuevoEnlace(t, e.Key)
 	n.Trato, n.Nuevo, n.Nodo = e.Trato, e.Nuevo, e.Nodo
 	s.Atender(n)
 }
@@ -335,7 +335,7 @@ type Vivo struct {
 	e     *Enlace
 	mu    sync.Mutex
 	resto int // lo que falta por leer del trozo en curso
-	fin   chan struct{}
+	end   chan struct{}
 	una   sync.Once
 }
 
@@ -347,13 +347,13 @@ const (
 )
 
 func (e *Enlace) Vivo() *Vivo {
-	v := &Vivo{e: e, fin: make(chan struct{})}
+	v := &Vivo{e: e, end: make(chan struct{})}
 	go func() {
 		t := time.NewTicker(Latido)
 		defer t.Stop()
 		for {
 			select {
-			case <-v.fin:
+			case <-v.end:
 				return
 			case <-t.C:
 				if v.tramo(tramoLatido, nil) != nil {
@@ -423,6 +423,6 @@ func cortado(err error) error { return fmt.Errorf("%w (%v)", ErrCortado, err) }
 func (v *Vivo) CerrarEscritura() error { return v.tramo(tramoFin, nil) }
 
 func (v *Vivo) Close() error {
-	v.una.Do(func() { close(v.fin) })
+	v.una.Do(func() { close(v.end) })
 	return v.e.Close()
 }

@@ -17,8 +17,8 @@ var (
 // router se lo pregunta a la configuración de red del sistema. `arp -n` no sirve:
 // macOS oculta esa tabla a los programas sin el permiso «Red local».
 func router() string {
-	ctx, fin := context.WithTimeout(context.Background(), 2*time.Second)
-	defer fin()
+	ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
+	defer end()
 	scutil := func(orden string) string {
 		c := exec.CommandContext(ctx, "/usr/sbin/scutil")
 		c.Stdin = strings.NewReader(orden + "\n")

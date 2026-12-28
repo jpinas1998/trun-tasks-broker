@@ -73,10 +73,10 @@ var (
 
 func pytest(l []string) *Resumen {
 	r := &Resumen{Runner: "pytest"}
-	fin := -1
+	end := -1
 	for i := len(l) - 1; i >= 0; i-- {
 		if m := pyFinal.FindStringSubmatch(l[i]); m != nil {
-			fin = i
+			end = i
 			for _, c := range pyCuenta.FindAllStringSubmatch(m[1], -1) {
 				n, _ := strconv.Atoi(c[1])
 				switch c[2] {
@@ -93,13 +93,13 @@ func pytest(l []string) *Resumen {
 			break
 		}
 	}
-	if fin < 0 {
+	if end < 0 {
 		return nil
 	}
 	// Línea de cada fallo: la última mención a su fichero dentro de su bloque.
 	lugares := map[string][][2]string{}
 	cab := ""
-	for _, x := range l[:fin] {
+	for _, x := range l[:end] {
 		if m := pyCabeza.FindStringSubmatch(x); m != nil {
 			cab = m[1]
 		} else if strings.HasPrefix(x, "=====") {
@@ -108,7 +108,7 @@ func pytest(l []string) *Resumen {
 			lugares[cab] = append(lugares[cab], [2]string{m[1], m[2]})
 		}
 	}
-	for _, x := range l[:fin] {
+	for _, x := range l[:end] {
 		m := pyFallo.FindStringSubmatch(x)
 		if m == nil {
 			continue
@@ -131,15 +131,15 @@ func pytest(l []string) *Resumen {
 // django lee el resumen de `manage.py test`, que es el de unittest.
 func django(l []string) *Resumen {
 	r := &Resumen{Runner: "django"}
-	fin, estado := -1, []string(nil)
-	for i := len(l) - 1; i >= 0 && fin < 0; i-- {
+	end, estado := -1, []string(nil)
+	for i := len(l) - 1; i >= 0 && end < 0; i-- {
 		if djCuenta.MatchString(l[i]) {
-			fin = i
+			end = i
 		} else if m := djFinal.FindStringSubmatch(l[i]); m != nil {
 			estado = m
 		}
 	}
-	if fin < 0 || estado == nil { // lo cortaron antes de acabar
+	if end < 0 || estado == nil { // lo cortaron antes de acabar
 		return nil
 	}
 	for _, c := range djSuma.FindAllStringSubmatch(estado[1], -1) {
@@ -152,7 +152,7 @@ func django(l []string) *Resumen {
 		}
 	}
 	malos := map[string]bool{} // un test puede fallar varias veces, una por subtest
-	for i := 1; i < fin; i++ {
+	for i := 1; i < end; i++ {
 		m := djFallo.FindStringSubmatch(l[i])
 		if m == nil || !strings.HasPrefix(l[i-1], "=====") && !strings.HasPrefix(l[i-1], "UNEXPECTED SUCCESS: ") {
 			continue
@@ -162,7 +162,7 @@ func django(l []string) *Resumen {
 			malos[m[1]+m[2]] = true
 		}
 		traza := false
-		for _, x := range l[i+1 : fin] {
+		for _, x := range l[i+1 : end] {
 			if strings.HasPrefix(x, "=====") {
 				break
 			}
@@ -177,7 +177,7 @@ func django(l []string) *Resumen {
 		}
 		r.Fallos = append(r.Fallos, f)
 	}
-	n, _ := strconv.Atoi(djCuenta.FindStringSubmatch(l[fin])[1])
+	n, _ := strconv.Atoi(djCuenta.FindStringSubmatch(l[end])[1])
 	mal := len(malos)
 	if len(r.Fallos) == 0 {
 		mal = r.Fallidos

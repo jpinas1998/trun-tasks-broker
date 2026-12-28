@@ -14,7 +14,7 @@ func TestPresupuesto(t *testing.T) {
 		n, e int
 	}{{0.75, 8, 6}, {0.75, 16, 12}, {0.75, 1, 1}, {int64(4), 8, 4}, {int64(99), 8, 8}, {int64(1), 8, 1}, {1.0, 8, 8}, {0.1, 4, 1}} {
 		g := PorDefecto()
-		g.Admision.Presupuesto = c.p
+		g.Admision.Budget = c.p
 		if r := g.NucleosPresupuesto(c.n); r != c.e {
 			t.Errorf("presupuesto %v de %d núcleos = %d, esperado %d", c.p, c.n, r, c.e)
 		}
@@ -42,8 +42,8 @@ func TestFijar(t *testing.T) {
 	if err != nil || g.Admision.CPUHigh != 80 || g.Admision.Concurrencia != "worktree" || g.SO.Nice != 15 || *g.Perfiles["test"].Nucleos != 3 {
 		t.Fatalf("%v %+v", err, g)
 	}
-	antes, _ := os.ReadFile(Ruta("config.toml"))
-	if !strings.Contains(string(antes), "# % CPU total: deja de admitir") {
+	before, _ := os.ReadFile(Ruta("config.toml"))
+	if !strings.Contains(string(before), "# % CPU total: deja de admitir") {
 		t.Error("se perdieron los comentarios")
 	}
 	for _, c := range [][2]string{{"admision.cpu_high", "20"}, {"admision.no_existe", "1"}, {"suelta", "1"}, {"admision.presupuesto", "0"}, {"admision.presupuesto", "1.5"}, {"so.mac_politica", "rara"}, {"admision.concurrencia", "0"}} {
@@ -51,7 +51,7 @@ func TestFijar(t *testing.T) {
 			t.Errorf("%v debería rechazarse", c)
 		}
 	}
-	if d, _ := os.ReadFile(Ruta("config.toml")); string(d) != string(antes) {
+	if d, _ := os.ReadFile(Ruta("config.toml")); string(d) != string(before) {
 		t.Error("un cambio rechazado modificó el fichero")
 	}
 }
@@ -80,7 +80,7 @@ func TestErrorEnClaro(t *testing.T) {
 	}
 }
 
-func TestProyecto(t *testing.T) {
+func TestProject(t *testing.T) {
 	d := t.TempDir()
 	os.MkdirAll(filepath.Join(d, "a", "b"), 0o755)
 	os.WriteFile(filepath.Join(d, ".trun.toml"), []byte("[proyecto]\nnombre='x'\nconcurrencia=2\n[tarea.test]\nrun='pytest {args}'\n"), 0o644)
@@ -88,7 +88,7 @@ func TestProyecto(t *testing.T) {
 	if err != nil || p == nil || p.Tareas["test"].Run != "pytest {args}" {
 		t.Fatalf("%v %+v", err, p)
 	}
-	if _, n, _ := Concurrencia(p.Proyecto.Concurrencia); n != 2 {
+	if _, n, _ := Concurrencia(p.Project.Concurrencia); n != 2 {
 		t.Errorf("concurrencia = %d", n)
 	}
 	os.Mkdir(filepath.Join(d, "a", ".git"), 0o755) // otro repo: no hereda
@@ -169,11 +169,11 @@ func TestCompartidos(t *testing.T) {
 			t.Errorf("%s=%s: %v", k, v, err)
 		}
 	}
-	antes, _ := os.ReadFile(Ruta("config.toml"))
-	if m, err := n.Probar(map[string]string{AjustePausa: "9"}); err != nil || m.Admision.AdmitSpacingS != 9 {
+	before, _ := os.ReadFile(Ruta("config.toml"))
+	if m, err := n.Try(map[string]string{AjustePausa: "9"}); err != nil || m.Admision.AdmitSpacingS != 9 {
 		t.Errorf("%v %+v", err, m.Admision)
 	}
-	if b, _ := os.ReadFile(Ruta("config.toml")); string(b) != string(antes) {
+	if b, _ := os.ReadFile(Ruta("config.toml")); string(b) != string(before) {
 		t.Errorf("probar escribe:\n%s", b)
 	}
 	// Con una errata, o de una forma que no se sabe cambiar, vale igual y el fichero no se toca.

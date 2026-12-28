@@ -25,9 +25,9 @@ func orden(a []string, js bool) int {
 		}
 	}
 	if len(a) > 0 {
-		modo := grupo.EnOrden
+		modo := group.EnOrden
 		if libre {
-			modo = grupo.AlLibre
+			modo = group.ToFreest
 		}
 		var equipos []string // nil: solo cambia el modo
 		if len(ns) > 0 {
@@ -43,27 +43,27 @@ func orden(a []string, js bool) int {
 	}
 	if js {
 		var r []string
-		for _, m := range e.Maquinas {
-			r = append(r, m.Nombre)
+		for _, m := range e.Machines {
+			r = append(r, m.Name)
 		}
-		return enJSON(map[string]any{"modo": e.Modo, "equipos": r})
+		return enJSON(map[string]any{"modo": e.Mode, "equipos": r})
 	}
 	fmt.Println(textoOrden(e))
 	return 0
 }
 
 func textoOrden(e *daemon.Estado) string {
-	if len(e.Maquinas) < 2 {
+	if len(e.Machines) < 2 {
 		return "Solo está este equipo. Vincula otro con `trun link` y aquí eliges el orden."
 	}
 	var b strings.Builder
-	if e.Modo == grupo.AlLibre {
+	if e.Mode == group.ToFreest {
 		b.WriteString("Cada trabajo va al equipo más libre. Si empatan, en este orden:\n")
 	} else {
 		b.WriteString("Cada trabajo va al primero que tenga sitio:\n")
 	}
-	for i, m := range e.Maquinas {
-		b.WriteString(fmt.Sprintf("  %d. %s", i+1, m.Nombre))
+	for i, m := range e.Machines {
+		b.WriteString(fmt.Sprintf("  %d. %s", i+1, m.Name))
 		if t := textoEstado(m); t != "" {
 			b.WriteString("  " + color(tenue, t))
 		}
@@ -116,7 +116,7 @@ func limpiar([]string, bool) int {
 	if err := cliente.Accion("limpiar", nil, &r); err != nil {
 		return fallo(err)
 	}
-	fmt.Printf("%s en este equipo.", texto.Plural(r.Aqui, "copia borrada", "copias borradas"))
+	fmt.Printf("%s en este equipo.", texto.Plural(r.Here, "copia borrada", "copias borradas"))
 	if len(r.Otros) > 0 {
 		fmt.Printf(" Se ha pedido lo mismo a %s.", enumerar(r.Otros))
 	}

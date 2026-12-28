@@ -105,7 +105,7 @@ func TestClasificar(t *testing.T) {
 		"script": {Patrones: []string{"python scripts/heavy_*.py", "ffmpeg *"}},
 		"video":  {Patrones: []string{"HandBrakeCLI"}, Nucleos: &n},
 	}
-	p := &config.Proyecto{Perfiles: map[string]config.Perfil{"test": {Patrones: []string{"make check"}, Nucleos: &n, VueltaLocal: "prohibir"}}}
+	p := &config.Project{Perfiles: map[string]config.Perfil{"test": {Patrones: []string{"make check"}, Nucleos: &n, VueltaLocal: "prohibir"}}}
 	rs := Reglas(g, p)
 	casos := []struct {
 		cmd, perfil string
@@ -132,11 +132,11 @@ func TestClasificar(t *testing.T) {
 	}
 	for _, c := range casos {
 		k := Clasificar(rs, strings.Fields(c.cmd), t.TempDir())
-		if k.Nombre != c.perfil || k.Pesado != c.pesado {
-			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Nombre, k.Pesado, c.perfil, c.pesado)
+		if k.Name != c.perfil || k.Pesado != c.pesado {
+			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Name, k.Pesado, c.perfil, c.pesado)
 		}
 	}
-	if k := Clasificar(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Nombre != "test" || !k.Pesado {
+	if k := Clasificar(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Pesado {
 		t.Errorf("bash -lc: %+v", k)
 	}
 	if k := Clasificar(rs, []string{"pytest"}, "/"); k.Nucleos != 8 || k.VueltaLocal != "prohibir" {

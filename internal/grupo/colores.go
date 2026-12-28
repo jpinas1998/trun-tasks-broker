@@ -1,4 +1,4 @@
-package grupo
+package group
 
 import (
 	"maps"
@@ -16,14 +16,14 @@ const (
 
 // Colorear da el color de un proyecto que se está usando. Si no quedan libres, toma
 // el del que lleve más tiempo sin usarse. Dice si el documento cambió.
-func (d *Doc) Colorear(yo, proyecto string, ahora int64) (int, bool) {
-	x, ok := d.Colores[proyecto]
+func (d *Doc) Colorear(yo, project string, now int64) (int, bool) {
+	x, ok := d.Colores[project]
 	if ok && x.V.C != SinColor {
-		if ahora-x.V.Uso < refrescar {
+		if now-x.V.Uso < refrescar {
 			return x.V.C, false
 		}
-		x.poner(Color{x.V.C, ahora}, yo)
-		d.Colores[proyecto] = x
+		x.poner(Color{x.V.C, now}, yo)
+		d.Colores[project] = x
 		return x.V.C, true
 	}
 	c := d.colorLibre()
@@ -39,18 +39,18 @@ func (d *Doc) Colorear(yo, proyecto string, ahora int64) (int, bool) {
 		v.poner(Color{SinColor, v.V.Uso}, yo)
 		d.Colores[viejo] = v
 	}
-	x.poner(Color{c, ahora}, yo)
-	d.Colores[proyecto] = x
+	x.poner(Color{c, now}, yo)
+	d.Colores[project] = x
 	return c, true
 }
 
 func (d *Doc) colorLibre() int {
-	usados := map[int]bool{}
+	used := map[int]bool{}
 	for _, v := range d.Colores {
-		usados[v.V.C] = true
+		used[v.V.C] = true
 	}
 	for c := range Colores {
-		if !usados[c] {
+		if !used[c] {
 			return c
 		}
 	}
@@ -65,30 +65,30 @@ func (d *Doc) SepararColores(yo string) (cambio bool) {
 
 // separar deja cada color a un proyecto: a uno de primero, si lo hay, y si no al
 // primero por nombre. Los demás toman uno libre.
-func (d *Doc) separar(yo string, primero map[string]bool) (cambio bool) {
+func (d *Doc) separar(yo string, first map[string]bool) (cambio bool) {
 	ps := slices.Collect(maps.Keys(d.Colores))
 	slices.SortFunc(ps, func(a, b string) int {
-		if primero[a] != primero[b] {
-			if primero[a] {
+		if first[a] != first[b] {
+			if first[a] {
 				return -1
 			}
 			return 1
 		}
 		return strings.Compare(a, b)
 	})
-	usados := map[int]bool{}
+	used := map[int]bool{}
 	for _, p := range ps {
 		v := d.Colores[p]
 		if v.V.C == SinColor {
 			continue
 		}
-		if usados[v.V.C] {
+		if used[v.V.C] {
 			v.poner(Color{d.colorLibre(), v.V.Uso}, yo)
 			d.Colores[p] = v
 			cambio = true
 		}
 		if v.V.C != SinColor {
-			usados[v.V.C] = true
+			used[v.V.C] = true
 		}
 	}
 	return cambio

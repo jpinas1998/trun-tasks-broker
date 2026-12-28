@@ -22,7 +22,7 @@ import (
 )
 
 // Nombre de esta máquina, corto y en minúsculas.
-func Nombre() string {
+func Name() string {
 	h, _ := os.Hostname()
 	h, _, _ = strings.Cut(strings.ToLower(h), ".")
 	if h == "" {
@@ -73,7 +73,7 @@ type Limite struct {
 	Prefijo []string `json:"prefijo,omitempty"`
 }
 
-func Limitar(so config.SO, cpuAhora float64, nucleos, id int) Limite {
+func Limitar(so config.SO, cpuAhora float64, cores, id int) Limite {
 	bajo := Limite{fmt.Sprintf("nice %d", so.Nice), []string{"nice", "-n", fmt.Sprint(so.Nice)}}
 	if runtime.GOOS == "darwin" {
 		fondo := Limite{"taskpolicy -b", []string{"/usr/sbin/taskpolicy", "-b"}}
@@ -99,7 +99,7 @@ func Limitar(so config.SO, cpuAhora float64, nucleos, id int) Limite {
 	if !HaySystemd() {
 		return bajo
 	}
-	q := fmt.Sprintf("CPUQuota=%d%%", nucleos*100)
+	q := fmt.Sprintf("CPUQuota=%d%%", cores*100)
 	// Quien lo ejecuta puede no tener esta variable: una sesión por Tailscale SSH no la trae.
 	p := []string{"env", "XDG_RUNTIME_DIR=" + dirSesion(), "systemd-run", "--user", "--scope", "--quiet", "--collect", fmt.Sprintf("--unit=trun-%d-%d", os.Getpid(), id)}
 	if expande() {
@@ -150,7 +150,7 @@ var reVersion = regexp.MustCompile(`\d+(?:\.\d+)+`)
 
 // Capacidades que anuncia este equipo con un PATH dado: el sistema y las herramientas,
 // con su versión detrás si se sabe («python 3.12.4»).
-func Capacidades(ruta string) []string { return capacidades(ruta, true) }
+func Capabilities(ruta string) []string { return capacidades(ruta, true) }
 
 // Presentes es lo mismo sin preguntar las versiones: es inmediato.
 func Presentes(ruta string) []string { return capacidades(ruta, false) }
@@ -175,11 +175,11 @@ func capacidades(ruta string, versiones bool) []string {
 		n := h.nombre
 		// En un Mac sin las herramientas de Apple, estos programas son un aviso para instalarlas.
 		if o := conVersion[n]; versiones && o != "" && !(runtime.GOOS == "darwin" && strings.HasPrefix(f, "/usr/bin/")) {
-			ctx, fin := context.WithTimeout(context.Background(), 2*time.Second)
+			ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
 			c := exec.CommandContext(ctx, f, o)
 			c.Env = append(os.Environ(), "PATH="+ruta)
 			b, _ := c.Output()
-			fin()
+			end()
 			if v := reVersion.Find(b); v != nil {
 				n += " " + string(v)
 			}

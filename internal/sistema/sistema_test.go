@@ -14,11 +14,11 @@ import (
 // Con la mitad de los núcleos quemando, la medida no puede decir que la CPU está
 // libre, tampoco con dos lectores a la vez.
 func TestMedirCPUConCarga(t *testing.T) {
-	var fin atomic.Bool
-	defer fin.Store(true)
+	var end atomic.Bool
+	defer end.Store(true)
 	for range max(1, runtime.NumCPU()/2) {
 		go func() {
-			for n := 0; !fin.Load(); n++ {
+			for n := 0; !end.Load(); n++ {
 			}
 		}()
 	}

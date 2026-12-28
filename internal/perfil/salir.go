@@ -91,7 +91,7 @@ var (
 	conU      = []string{"jest", "vitest", "playwright"}
 )
 
-func opcion(x string) string { n, _, _ := strings.Cut(x, "="); return n }
+func option(x string) string { n, _, _ := strings.Cut(x, "="); return n }
 
 // NoSale dice por qué un comando se queda donde se lanza; vacío si puede salir (R-8).
 func NoSale(argv, vars []string, cwd, raiz string) string {
@@ -109,7 +109,7 @@ func NoSale(argv, vars []string, cwd, raiz string) string {
 			return "se queda esperando cambios (modo watch)"
 		}
 		for _, x := range o.pal[1:] {
-			switch n := opcion(x); {
+			switch n := option(x); {
 			case slices.Contains(reescribe, n), (n == "-u" || n == "--update") && slices.Contains(conU, r):
 				return "reescribe ficheros del proyecto (" + x + ")"
 			case slices.Contains(historial, n), n == "-o" && r == "jest", x == "affected" && r == "nx":
@@ -128,8 +128,8 @@ var comunes = []string{"/bin/sh", "/bin/bash", "/usr/bin/env", "/dev/null", "/de
 
 // rutas son los trozos de una palabra que pueden ser rutas: --config=x, -I/x, a:b.
 func rutas(x string) []string {
-	_, v, hay := strings.Cut(x, "=")
-	if !hay {
+	_, v, present := strings.Cut(x, "=")
+	if !present {
 		if v = x; len(x) > 2 && x[0] == '-' && x[1] != '-' && (x[2] == '/' || x[2] == '.') {
 			v = x[2:]
 		}
@@ -391,7 +391,7 @@ func literalGlob(n string) string {
 }
 
 // Herramientas son los programas que usa el comando y que un equipo puede no tener (R-3).
-func Herramientas(argv []string, cwd string, ds []Dependencia) (r []string) {
+func Tools(argv []string, cwd string, ds []Dependencia) (r []string) {
 	pon := func(h string) {
 		if h != "" && !slices.Contains(r, h) {
 			r = append(r, h)
@@ -553,13 +553,13 @@ func Informes(argv []string, cwd, raiz string) (r []string) {
 					}
 					pon(cmpOr(ruta, d))
 				}
-				if opcion(x) == "--cov" {
+				if option(x) == "--cov" {
 					pon(".coverage")
 				}
 			}
 		case "vitest", "jest", "playwright":
 			for i, x := range w {
-				n := opcion(x)
+				n := option(x)
 				if n == "--outputFile" || strings.HasPrefix(n, "--outputFile.") {
 					if _, v, ok := strings.Cut(x, "="); ok {
 						pon(v)

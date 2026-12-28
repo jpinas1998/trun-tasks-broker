@@ -63,14 +63,14 @@ func (d *Daemon) ajustarDias() {
 		}
 	}
 	d.mu.Lock()
-	antes, pide := d.dias, d.pide()
+	before, pide := d.dias, d.pide()
 	for i := range pide {
 		if pide[i] >= d.dias[i] || si[i] == itoa(pide[i]) {
 			d.dias[i] = pide[i]
 		}
 	}
-	baja := d.dias[0] < antes[0] || d.dias[1] < antes[1]
-	if d.dias != antes {
+	baja := d.dias[0] < before[0] || d.dias[1] < before[1]
+	if d.dias != before {
 		d.guardarDias()
 		d.reg.Printf("limpieza: se guardan %d días de salidas y %d de copias", d.dias[0], d.dias[1])
 	}
@@ -86,13 +86,13 @@ func (d *Daemon) ajustarDias() {
 
 // limpiezaDe es lo que guarda un equipo sin conexión y si espera a una persona. Él no puede
 // contar que ya se ha decidido, así que se mira en el grupo. Con d.mu tomado.
-func (d *Daemon) limpiezaDe(doc *grupo.Doc, clave string, l *Limpieza) *Limpieza {
+func (d *Daemon) limpiezaDe(doc *group.Doc, key string, l *Limpieza) *Limpieza {
 	if l == nil {
 		return nil
 	}
 	r, pide := &Limpieza{Usa: l.Usa}, d.pide()
 	for i, k := range deLimpieza {
-		if pide[i] >= r.Usa[i] || doc.Confirmada(clave, k) != "" {
+		if pide[i] >= r.Usa[i] || doc.Confirmada(key, k) != "" {
 			r.Usa[i] = pide[i] // lo hará al volver, sin preguntar
 		} else {
 			r.Pide = &pide

@@ -20,8 +20,8 @@ import (
 
 // Identidad es la clave propia del equipo. La privada no sale de él (R-8).
 type Identidad struct {
-	Clave string // la pública, que es como lo conocen los demás
-	cert  tls.Certificate
+	Key  string // la pública, que es como lo conocen los demás
+	cert tls.Certificate
 }
 
 // Identificar lee la clave de ruta o la crea la primera vez.
@@ -54,7 +54,7 @@ func Identificar(ruta string) (*Identidad, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Identidad{Clave: nombrar(priv.Public().(ed25519.PublicKey)), cert: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv}}, nil
+	return &Identidad{Key: nombrar(priv.Public().(ed25519.PublicKey)), cert: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv}}, nil
 }
 
 func crear(ruta string) ([]byte, error) {

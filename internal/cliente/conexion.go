@@ -59,9 +59,9 @@ func (c *Conexion) diApuntado(si bool) {
 
 // Terminar cuenta el final de un trabajo y dice si trund lo ha guardado: uno que se está
 // cerrando aún acepta el mensaje, y ya no lo lee. Otro lee de la conexión mientras tanto.
-func (c *Conexion) Terminar(fin daemon.Mensaje) bool {
+func (c *Conexion) Terminar(end daemon.Mensaje) bool {
 	_ = c.SetWriteDeadline(time.Now().Add(time.Second))
-	if c.Enviar(fin) != nil {
+	if c.Enviar(end) != nil {
 		return false
 	}
 	select {

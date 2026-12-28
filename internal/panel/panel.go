@@ -72,18 +72,18 @@ func (p *panel) escuchar(listo chan struct{}) {
 	s := &http.Server{Handler: p.rutas(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return p.ctx }}
 	defer s.Close()
 	var oye net.Listener
-	antes, dicho := 0, ""
+	before, dicho := 0, ""
 	for {
-		if n := p.d.PuertoPanel(); n != antes {
-			nuevo, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", n))
+		if n := p.d.PuertoPanel(); n != before {
+			newOne, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", n))
 			p.mu.Lock()
 			switch {
 			case err == nil:
 				if oye != nil {
 					oye.Close()
 				}
-				oye, antes, p.puerto, p.ocupado = nuevo, n, n, ""
-				go func() { _ = s.Serve(nuevo) }()
+				oye, before, p.puerto, p.ocupado = newOne, n, n, ""
+				go func() { _ = s.Serve(newOne) }()
 				p.d.Log("panel en http://127.0.0.1:%d", n)
 			case errors.Is(err, syscall.EADDRINUSE):
 				q := ""
@@ -94,7 +94,7 @@ func (p *panel) escuchar(listo chan struct{}) {
 			default:
 				p.ocupado = fmt.Sprintf("no se puede abrir el puerto %d, el del panel: %v", n, err)
 			}
-			if err != nil && antes == 0 {
+			if err != nil && before == 0 {
 				p.puerto = 0
 			}
 			if p.ocupado != "" && p.ocupado != dicho {
@@ -165,10 +165,10 @@ func (p *panel) deAqui(r *http.Request) bool {
 // estaticos sirve las pantallas. No llevan ningún dato: por eso no piden la sesión.
 func (p *panel) estaticos(m *http.ServeMux) {
 	raiz, _ := fs.Sub(web, "web")
-	marca := `"` + version.Completa() + `"`
+	mark := `"` + version.Completa() + `"`
 	fichero := func(w http.ResponseWriter, r *http.Request, n string) {
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("ETag", marca)
+		w.Header().Set("ETag", mark)
 		http.ServeFileFS(w, r, raiz, n)
 	}
 	html, _ := fs.ReadFile(raiz, "panel.html")

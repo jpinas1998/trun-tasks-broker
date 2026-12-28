@@ -53,11 +53,11 @@ func (d *Daemon) darPrograma(e *canal.Enlace, c vincular.Cabecera) {
 	}
 }
 
-func (d *Daemon) pedirPrograma(clave, plataforma string) (b []byte, ver string, err error) {
-	ctx, fin := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer fin()
+func (d *Daemon) pedirPrograma(key, plataforma string) (b []byte, ver string, err error) {
+	ctx, end := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer end()
 	c, _ := json.Marshal(oferta{Plataforma: plataforma})
-	e, err := d.red.Abrir(ctx, clave, vincular.Cabecera{Tipo: "programa", Cuerpo: c})
+	e, err := d.red.Abrir(ctx, key, vincular.Cabecera{Tipo: "programa", Cuerpo: c})
 	if err != nil {
 		return nil, "", err
 	}
@@ -84,10 +84,10 @@ func (d *Daemon) pedirPrograma(clave, plataforma string) (b []byte, ver string, 
 
 // actualizar pone de acuerdo a este equipo y a otro: el más viejo toma el programa del
 // más nuevo, nunca al revés (R-13).
-func (d *Daemon) actualizar(clave string) error {
-	s := d.red.Situacion(clave)
+func (d *Daemon) actualizar(key string) error {
+	s := d.red.Situacion(key)
 	switch {
-	case clave == d.red.Yo():
+	case key == d.red.Yo():
 		return errors.New("elige otro equipo: este se actualiza desde uno más nuevo")
 	case !s.Conectado:
 		return errors.New("no está conectado")
@@ -96,63 +96,63 @@ func (d *Daemon) actualizar(clave string) error {
 	case 0:
 		return nil
 	case 1:
-		d.empiezaActualizar(clave)
-		if err := d.red.Enviar(clave, "actualizate", nil); err != nil {
-			d.falloActualizar(clave, err.Error())
+		d.empiezaActualizar(key)
+		if err := d.red.Enviar(key, "actualizate", nil); err != nil {
+			d.falloActualizar(key, err.Error())
 			return err
 		}
 		return nil
 	}
-	d.empiezaActualizar(clave)
-	go d.ponerseAlDia(clave, false)
+	d.empiezaActualizar(key)
+	go d.ponerseAlDia(key, false)
 	return nil
 }
 
-func (d *Daemon) empiezaActualizar(clave string) {
+func (d *Daemon) empiezaActualizar(key string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	delete(d.fallosAct, clave)
-	d.actuando[clave] = true
+	delete(d.fallosAct, key)
+	d.actuando[key] = true
 }
 
 // falloActualizar recuerda por qué no se pudo poner de acuerdo con un equipo.
-func (d *Daemon) falloActualizar(clave, porque string) {
+func (d *Daemon) falloActualizar(key, why string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	delete(d.actuando, clave)
-	d.fallosAct[clave] = porque
-	d.reg.Printf("no se pudo actualizar con %s: %s", d.nombre(clave), porque)
+	delete(d.actuando, key)
+	d.fallosAct[key] = why
+	d.reg.Printf("no se pudo actualizar con %s: %s", d.nombre(key), why)
 }
 
 // ponerseAlDia toma el programa de un equipo más nuevo y se reinicia con él cuando
 // termina lo que haya en marcha. Si se lo pidió él y no sale, se lo cuenta.
-func (d *Daemon) ponerseAlDia(clave string, pedido bool) {
+func (d *Daemon) ponerseAlDia(key string, pedido bool) {
 	d.mu.Lock()
 	con := d.renovando
 	if con == "" {
-		d.renovando = clave
+		d.renovando = key
 	}
 	d.mu.Unlock()
-	if con == clave {
+	if con == key {
 		return // ya está en ello, y contestará quien empezó
 	}
 	err := errors.New("ya se está actualizando con otro equipo")
 	if con == "" {
-		err = d.renovar(clave)
+		err = d.renovar(key)
 		d.mu.Lock()
-		d.renovando, d.plan.Cerrado = "", false
+		d.renovando, d.plan.Closed = "", false
 		d.evaluar()
 		d.mu.Unlock()
 	}
 	if err != nil {
-		d.falloActualizar(clave, err.Error())
+		d.falloActualizar(key, err.Error())
 		if pedido {
-			_ = d.red.Enviar(clave, "no_actualizado", err.Error())
+			_ = d.red.Enviar(key, "no_actualizado", err.Error())
 		}
 	}
 }
 
-func (d *Daemon) renovar(clave string) error {
+func (d *Daemon) renovar(key string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -162,7 +162,7 @@ func (d *Daemon) renovar(clave string) error {
 	}
 	nuevos, nueva := map[string][]byte{}, ""
 	for _, p := range programas.Plataformas {
-		b, v, err := d.pedirPrograma(clave, p)
+		b, v, err := d.pedirPrograma(key, p)
 		if err != nil {
 			if p == programas.Esta() {
 				return err
@@ -181,11 +181,11 @@ func (d *Daemon) renovar(clave string) error {
 	// Desde ya no arranca nada nuevo: lo que espera en la cola sigue después.
 	d.reg.Printf("actualización lista: se aplicará cuando termine lo que está en marcha")
 	d.mu.Lock()
-	d.plan.Cerrado = true
+	d.plan.Closed = true
 	d.mu.Unlock()
 	// Lo que mandó un equipo que ya no está vinculado no se instala.
 	echado := func() error {
-		if d.red.Doc().Miembro(d.red.Yo(), clave) == nil {
+		if d.red.Doc().Miembro(d.red.Yo(), key) == nil {
 			return errors.New("ya no está vinculado")
 		}
 		return nil
@@ -196,7 +196,7 @@ func (d *Daemon) renovar(clave string) error {
 		}
 		d.mu.Lock()
 		// También lo que se lanzó aquí y corre en otro: sus conexiones pasan por este trund.
-		libre := !slices.ContainsFunc(d.plan.Maquinas, func(m *plan.Maquina) bool { return len(m.EnCurso()) > 0 })
+		libre := !slices.ContainsFunc(d.plan.Machines, func(m *plan.Machine) bool { return len(m.Running()) > 0 })
 		d.mu.Unlock()
 		if libre {
 			break

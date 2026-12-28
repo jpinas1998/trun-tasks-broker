@@ -136,13 +136,13 @@ func diferencias(a, b *daemon.Foto) (r []evento) {
 		r = append(r, evento{tipo, d})
 	}
 	k := func(l daemon.Lanzado) string { return fmt.Sprintf("%s/%d", l.De, l.ID) }
-	antes, ahora := map[string]daemon.Lanzado{}, map[string]bool{}
+	before, now := map[string]daemon.Lanzado{}, map[string]bool{}
 	for _, l := range a.Trabajos {
-		antes[k(l)] = l
+		before[k(l)] = l
 	}
 	for _, l := range b.Trabajos {
-		ahora[k(l)] = true
-		x, habia := antes[k(l)]
+		now[k(l)] = true
+		x, habia := before[k(l)]
 		switch {
 		case !habia && l.Estado == "en_cola", habia && x.Estado != "en_cola" && l.Estado == "en_cola":
 			pon("job.queued", l)
@@ -154,19 +154,19 @@ func diferencias(a, b *daemon.Foto) (r []evento) {
 	}
 	estado := map[string]string{}
 	for _, m := range b.Equipos {
-		estado[m.Clave] = m.Estado
+		estado[m.Key] = m.Estado
 	}
 	for _, l := range a.Trabajos {
-		if !ahora[k(l)] && estado[l.De] != daemon.Caida { // de uno que se fue no se sabe
+		if !now[k(l)] && estado[l.De] != daemon.Caida { // de uno que se fue no se sabe
 			pon("job.finished", l)
 		}
 	}
 	era := map[string]daemon.EstadoMaquina{}
 	for _, m := range a.Equipos {
-		era[m.Clave] = m
+		era[m.Key] = m
 	}
 	for _, m := range b.Equipos {
-		x, habia := era[m.Clave]
+		x, habia := era[m.Key]
 		switch {
 		case habia && x.Estado != daemon.Caida && m.Estado == daemon.Caida:
 			pon("machine.down", m)
@@ -180,8 +180,8 @@ func diferencias(a, b *daemon.Foto) (r []evento) {
 			}
 		}
 	}
-	if a.Pausada != b.Pausada {
-		pon("queue.paused", mapa{"pausada": b.Pausada})
+	if a.Paused != b.Paused {
+		pon("queue.paused", mapa{"pausada": b.Paused})
 	}
 	x, _ := json.Marshal(a.Ajustes)
 	if y, _ := json.Marshal(b.Ajustes); !bytes.Equal(x, y) || a.Config != b.Config {
@@ -350,21 +350,21 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 	}()
 	var junto []byte
 	salta, resto := 0, ""
-	soltar := func(fin bool) {
+	release := func(end bool) {
 		i := bytes.LastIndexByte(junto, '\n') + 1
-		t := trozo{Salta: salta, Termina: fin, Lineas: bytes.Count(junto[:i], []byte{'\n'})}
+		t := trozo{Salta: salta, Termina: end, Lineas: bytes.Count(junto[:i], []byte{'\n'})}
 		if i > 0 {
 			t.Texto = daemon.Limpia(strings.ToValidUTF8(string(junto[:i-1]), "�"))
 		}
 		cola := junto[i:]
-		for n := 0; n < utf8.UTFMax-1 && len(cola) > 0 && !fin; n++ { // una letra a medias espera a la siguiente vez
+		for n := 0; n < utf8.UTFMax-1 && len(cola) > 0 && !end; n++ { // una letra a medias espera a la siguiente vez
 			if r, _ := utf8.DecodeLastRune(cola); r != utf8.RuneError {
 				break
 			}
 			cola = cola[:len(cola)-1]
 		}
 		t.Resto = daemon.Limpia(strings.ToValidUTF8(string(cola[max(0, len(cola)-4000):]), "�"))
-		if t.Lineas == 0 && t.Resto == resto && !fin && salta == 0 {
+		if t.Lineas == 0 && t.Resto == resto && !end && salta == 0 {
 			return
 		}
 		junto, resto, salta = bytes.Clone(junto[i:]), t.Resto, 0
@@ -372,7 +372,7 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 	}
 	t := time.NewTicker(100 * time.Millisecond)
 	defer t.Stop()
-	nuevo := false
+	newOne := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -383,19 +383,19 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 				return
 			}
 			if !ok {
-				soltar(true)
+				release(true)
 				return
 			}
-			junto, nuevo = append(junto, b...), true
+			junto, newOne = append(junto, b...), true
 			if len(junto) > maxTrozo { // nadie lee tan deprisa: queda el final
 				i := bytes.IndexByte(junto[len(junto)-maxTrozo/2:], '\n') + 1 + len(junto) - maxTrozo/2
 				salta += bytes.Count(junto[:i], []byte{'\n'})
 				junto = bytes.Clone(junto[i:])
 			}
 		case <-t.C:
-			if nuevo {
-				soltar(false)
-				nuevo = false
+			if newOne {
+				release(false)
+				newOne = false
 			}
 		}
 	}

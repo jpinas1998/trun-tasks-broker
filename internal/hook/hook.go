@@ -60,7 +60,7 @@ func SinMotivo(cmd string) bool {
 }
 
 func soloLocal(ops []string) bool {
-	local, motivo := false, false
+	local, reason := false, false
 	for i := 0; i < len(ops) && strings.HasPrefix(ops[i], "-") && ops[i] != "--"; i++ {
 		n, v, junto := strings.Cut(ops[i], "=")
 		if !junto && slices.Contains(conValor, n) && i+1 < len(ops) {
@@ -68,9 +68,9 @@ func soloLocal(ops []string) bool {
 			v = ops[i]
 		}
 		local = local || n == "--local"
-		motivo = motivo || n == "--reason" && strings.TrimSpace(v) != ""
+		reason = reason || n == "--reason" && strings.TrimSpace(v) != ""
 	}
-	return local && !motivo
+	return local && !reason
 }
 
 const mensajeLocal = `Bloqueado por trun: --local deja el trabajo en este equipo aunque otro esté libre.
@@ -114,7 +114,7 @@ func Ejecutar(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo
 		return 0
 	}
 	g, _ := config.Cargar()
-	var p *config.Proyecto
+	var p *config.Project
 	if ev.Cwd != "" {
 		p, _ = config.CargarProyecto(ev.Cwd)
 	}

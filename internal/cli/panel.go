@@ -32,10 +32,10 @@ func abrirPanel(a []string, _ bool) int {
 	}
 	c := exec.Command(abre, dir)
 	if err := c.Start(); err == nil {
-		fin := make(chan error, 1)
-		go func() { fin <- c.Wait() }()
+		end := make(chan error, 1)
+		go func() { end <- c.Wait() }()
 		select {
-		case err = <-fin:
+		case err = <-end:
 		case <-time.After(2 * time.Second): // sigue abriéndolo
 		}
 		if err == nil {
@@ -60,17 +60,17 @@ func trasLimpieza() int {
 		fmt.Println("No se borrará nada de más hasta que una persona lo confirme en Ajustes, en el panel.")
 		return 0
 	}
-	var que []string
+	var what []string
 	if s.Salidas > 0 {
-		que = append(que, texto.Plural(s.Salidas, "salida", "salidas"))
+		what = append(what, texto.Plural(s.Salidas, "salida", "salidas"))
 	}
 	if s.Copias > 0 {
-		que = append(que, texto.Plural(s.Copias, "copia de tu código", "copias de tu código"))
+		what = append(what, texto.Plural(s.Copias, "copia de tu código", "copias de tu código"))
 	}
-	if len(que) == 0 {
+	if len(what) == 0 {
 		fmt.Println("Ahora no se borra nada, pero desde hoy se guardará menos tiempo.")
 	} else {
-		fmt.Printf("Se borrarán %s%s.\n", strings.Join(que, " y "), map[bool]string{true: fmt.Sprintf(" en %d equipos", s.Equipos)}[s.Equipos > 1])
+		fmt.Printf("Se borrarán %s%s.\n", strings.Join(what, " y "), map[bool]string{true: fmt.Sprintf(" en %d equipos", s.Equipos)}[s.Equipos > 1])
 	}
 	if len(s.Sin) > 0 {
 		fmt.Printf("Sin conexión ahora, lo harán al volver: %s.\n", enumerar(s.Sin))

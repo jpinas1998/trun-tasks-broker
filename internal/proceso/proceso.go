@@ -92,7 +92,7 @@ type Opciones struct {
 // Proceso es el comando en marcha.
 type Proceso struct {
 	Cmd     *exec.Cmd
-	Fin     chan struct{}
+	End     chan struct{}
 	copias  []*copia
 	amo     *os.File // terminal del comando, si lo tiene
 	mismoPG bool     // comparte grupo con trun: el terminal ya le manda Ctrl-C
@@ -110,7 +110,7 @@ type copia struct {
 // canal para que no se desordenen.
 func Lanzar(o Opciones) (*Proceso, error) {
 	t := o.Terminal
-	p := &Proceso{Cmd: exec.Command(o.Argv[0], o.Argv[1:]...), Fin: make(chan struct{})}
+	p := &Proceso{Cmd: exec.Command(o.Argv[0], o.Argv[1:]...), End: make(chan struct{})}
 	p.Cmd.Env, p.Cmd.Dir = o.Env, o.Dir
 	if r := Buscar(o.Argv[0], o.Dir, o.Env); r != "" { // con el PATH del comando, no con el de trun
 		p.Cmd.Path, p.Cmd.Err = r, nil
@@ -188,25 +188,25 @@ func Lanzar(o Opciones) (*Proceso, error) {
 		_ = p.Cmd.Wait()
 		p.estado, _ = p.Cmd.ProcessState.Sys().(syscall.WaitStatus)
 		p.vaciar()
-		close(p.Fin)
+		close(p.End)
 	}()
 	return p, nil
 }
 
 // Buscar encuentra un programa con el PATH de un entorno. Vacío si no está.
 func Buscar(prog, dir string, env []string) string {
-	vale := func(f string) bool {
+	holds := func(f string) bool {
 		st, err := os.Stat(f)
 		return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
 	}
 	if strings.Contains(prog, "/") {
-		if f := prog; filepath.IsAbs(f) && vale(f) || vale(filepath.Join(dir, f)) {
+		if f := prog; filepath.IsAbs(f) && holds(f) || holds(filepath.Join(dir, f)) {
 			return f
 		}
 		return ""
 	}
 	for _, d := range filepath.SplitList(Valor(env, "PATH")) {
-		if f := filepath.Join(d, prog); filepath.IsAbs(d) && vale(f) {
+		if f := filepath.Join(d, prog); filepath.IsAbs(d) && holds(f) {
 			return f
 		}
 	}

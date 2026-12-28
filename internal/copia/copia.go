@@ -148,20 +148,20 @@ func (g git) cerrojo(ctx context.Context) (func(), error) {
 }
 
 // Huella identifica una ruta con letras que valen en cualquier sistema de ficheros.
-func Huella(s string) string {
+func Fingerprint(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:6])
 }
 
 // Origen es la carpeta que se copia.
-type Origen struct {
+type Origin struct {
 	Raiz    string
 	Comun   string   // la carpeta .git que comparten sus worktrees; vacía sin git
 	Incluir []string // ignorados por git que el proyecto pide copiar
 	Almacen string   // dónde se guarda el repositorio propio
 }
 
-func (o Origen) git() git { return git{o.Almacen, o.Raiz} }
+func (o Origin) git() git { return git{o.Almacen, o.Raiz} }
 
 // Foto es una copia lista para mandar.
 type Foto struct {
@@ -172,11 +172,11 @@ type Foto struct {
 
 const sinRama = "refs/heads/trun" // la de una carpeta con git que no está en ninguna
 
-func (o Origen) suyo(ctx context.Context, args ...string) ([]byte, error) {
+func (o Origin) own(ctx context.Context, args ...string) ([]byte, error) {
 	return o.suyoCon(ctx, nil, args...)
 }
 
-func (o Origen) suyoCon(ctx context.Context, entrada io.Reader, args ...string) ([]byte, error) {
+func (o Origin) suyoCon(ctx context.Context, entrada io.Reader, args ...string) ([]byte, error) {
 	c := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false"}, args...)...)
 	c.Dir, c.Env = o.Raiz, sinGit(os.Environ())
 	return correr(c, entrada)
@@ -185,7 +185,7 @@ func (o Origen) suyoCon(ctx context.Context, entrada io.Reader, args ...string) 
 // Dentro busca otros repositorios en la carpeta: los ajenos impiden que salga, y los
 // worktrees propios simplemente no se copian (R-8). También mira en lo que git ignora: no
 // viaja, y si dentro hay tests, allí faltarían sin que nada fallara.
-func (o Origen) Dentro(ctx context.Context) (ajenos, propios []string, err error) {
+func (o Origin) Dentro(ctx context.Context) (ajenos, propios []string, err error) {
 	pon := func(n string) {
 		if o.Comun != "" && o.esMio(filepath.Join(o.Raiz, n)) {
 			propios = append(propios, n)
@@ -204,7 +204,7 @@ func (o Origen) Dentro(ctx context.Context) (ajenos, propios []string, err error
 	lista := func(args ...string) chan res {
 		c := make(chan res, 1)
 		go func() {
-			b, err := o.suyo(ctx, append([]string{"ls-files", "-z"}, args...)...)
+			b, err := o.own(ctx, append([]string{"ls-files", "-z"}, args...)...)
 			c <- res{b, err}
 		}()
 		return c
@@ -234,10 +234,10 @@ func (o Origen) Dentro(ctx context.Context) (ajenos, propios []string, err error
 }
 
 // repositorios busca carpetas con su propio .git, sin entrar en dependencias ni cachés.
-func (o Origen) repositorios(dir string, pon func(string)) {
-	quedan := maxMira
+func (o Origin) repositorios(dir string, pon func(string)) {
+	remain := maxMira
 	_ = filepath.WalkDir(dir, func(ruta string, d fs.DirEntry, err error) error {
-		if quedan--; quedan < 0 {
+		if remain--; remain < 0 {
 			return fs.SkipAll
 		}
 		if err != nil || !d.IsDir() || ruta == o.Raiz {
@@ -246,7 +246,7 @@ func (o Origen) repositorios(dir string, pon func(string)) {
 		if EsCache(filepath.ToSlash(ruta)) && !o.viajaSinGit(d.Name()) {
 			return fs.SkipDir
 		}
-		if !tiene(ruta, ".git") {
+		if !lacks(ruta, ".git") {
 			return nil
 		}
 		if rel, err := filepath.Rel(o.Raiz, ruta); err == nil {
@@ -258,9 +258,9 @@ func (o Origen) repositorios(dir string, pon func(string)) {
 
 // ConRepo dice si en una carpeta del proyecto, o dentro de ella, hay un repositorio: el de
 // gh-pages en `dist`, por ejemplo. Sustituirla lo borraría.
-func (o Origen) ConRepo(carpeta string) (hay bool) {
-	o.repositorios(filepath.Join(o.Raiz, filepath.FromSlash(carpeta)), func(string) { hay = true })
-	return hay
+func (o Origin) ConRepo(carpeta string) (present bool) {
+	o.repositorios(filepath.Join(o.Raiz, filepath.FromSlash(carpeta)), func(string) { present = true })
+	return present
 }
 
 func esCarpeta(r string) bool {
@@ -268,7 +268,7 @@ func esCarpeta(r string) bool {
 	return err == nil && st.IsDir()
 }
 
-func (o Origen) esMio(dir string) bool {
+func (o Origin) esMio(dir string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, ".git"))
 	gd, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
 	if err != nil || !ok {
@@ -284,7 +284,7 @@ func (o Origen) esMio(dir string) bool {
 }
 
 // excluye junta lo que aquí se ignora por fuera de los .gitignore de la carpeta.
-func (o Origen) excluye(ctx context.Context) string {
+func (o Origin) excluye(ctx context.Context) string {
 	if o.Comun == "" {
 		return strings.Join(o.sinGitIgnora(), "\n") + "\n"
 	}
@@ -294,7 +294,7 @@ func (o Origen) excluye(ctx context.Context) string {
 		s.WriteByte('\n')
 	}
 	global := ""
-	if b, err := o.suyo(ctx, "config", "--type=path", "core.excludesFile"); err == nil {
+	if b, err := o.own(ctx, "config", "--type=path", "core.excludesFile"); err == nil {
 		global = strings.TrimSpace(string(b))
 	} else if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
 		global = filepath.Join(d, "git", "ignore")
@@ -310,31 +310,31 @@ func (o Origen) excluye(ctx context.Context) string {
 
 // sinGitIgnora es lo que no se copia de una carpeta sin git: dependencias, cachés y, por
 // si llevan contraseñas, los .env (R-13).
-func (o Origen) sinGitIgnora() []string {
+func (o Origin) sinGitIgnora() []string {
 	r := slices.DeleteFunc(slices.Clone(caches), o.viajaSinGit)
 	return append(r, ".env", ".env.*", "!.env.example", ".DS_Store")
 }
 
 // viajaSinGit: una carpeta que con git se sabría si es del proyecto. `target` solo es una
 // caché si lo compila Cargo o Maven.
-func (o Origen) viajaSinGit(n string) bool {
+func (o Origin) viajaSinGit(n string) bool {
 	if o.Comun != "" || !slices.Contains(dudosas, n) {
 		return false
 	}
-	return n != "target" || !tiene(o.Raiz, "Cargo.toml") && !tiene(o.Raiz, "pom.xml")
+	return n != "target" || !lacks(o.Raiz, "Cargo.toml") && !lacks(o.Raiz, "pom.xml")
 }
 
-func tiene(dir, n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
+func lacks(dir, n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
 
 // Fotografiar guarda la carpeta tal como está ahora. No escribe nada en ella ni en su
 // repositorio.
-func (o Origen) Fotografiar(ctx context.Context) (Foto, error) {
+func (o Origin) Fotografiar(ctx context.Context) (Foto, error) {
 	g := o.git()
-	soltar, err := g.cerrojo(ctx)
+	release, err := g.cerrojo(ctx)
 	if err != nil {
 		return Foto{}, err
 	}
-	defer soltar()
+	defer release()
 	ajenos, propios, err := o.Dentro(ctx)
 	if err != nil {
 		return Foto{}, err
@@ -344,7 +344,7 @@ func (o Origen) Fotografiar(ctx context.Context) (Foto, error) {
 	}
 	f := Foto{Excluye: o.excluye(ctx)}
 	if o.Comun != "" {
-		b, _ := o.suyo(ctx, "symbolic-ref", "-q", "HEAD") // falla si no está en ninguna rama
+		b, _ := o.own(ctx, "symbolic-ref", "-q", "HEAD") // falla si no está en ninguna rama
 		f.Rama = cmp.Or(strings.TrimSpace(string(b)), sinRama)
 	}
 	ex := f.Excluye
@@ -405,10 +405,10 @@ func (g git) quitar(ctx context.Context, ns []string) error {
 }
 
 // aLaFuerza es lo que viaja aunque se ignore: lo que git ya sigue y lo declarado.
-func (o Origen) aLaFuerza(ctx context.Context) (map[string]bool, error) {
+func (o Origin) aLaFuerza(ctx context.Context) (map[string]bool, error) {
 	r := map[string]bool{}
 	if o.Comun != "" {
-		b, err := o.suyo(ctx, "ls-files", "-c", "-i", "--exclude-standard", "-z")
+		b, err := o.own(ctx, "ls-files", "-c", "-i", "--exclude-standard", "-z")
 		if err != nil {
 			return nil, err
 		}
@@ -422,11 +422,11 @@ func (o Origen) aLaFuerza(ctx context.Context) (map[string]bool, error) {
 		if p = filepath.FromSlash(p); !filepath.IsLocal(p) || slices.Contains(strings.Split(p, string(filepath.Separator)), ".git") {
 			continue // de fuera del proyecto, o del repositorio: nunca
 		}
-		hay, err := filepath.Glob(filepath.Join(literalGlob(o.Raiz), p))
+		present, err := filepath.Glob(filepath.Join(literalGlob(o.Raiz), p))
 		if err != nil {
 			return nil, fmt.Errorf("[copia] incluir: %q no es un patrón válido", p)
 		}
-		for _, h := range hay {
+		for _, h := range present {
 			_ = filepath.WalkDir(h, func(ruta string, d fs.DirEntry, err error) error {
 				if err != nil || d.Name() == ".git" {
 					return fs.SkipDir
@@ -519,7 +519,7 @@ func literalGlob(n string) string {
 }
 
 // Tiene dice si aquí se conserva una copia anterior, para mandar solo lo que cambia.
-func (o Origen) Tiene(ctx context.Context, commit string) bool {
+func (o Origin) Tiene(ctx context.Context, commit string) bool {
 	if commit == "" || strings.HasPrefix(commit, "-") {
 		return false
 	}
@@ -528,7 +528,7 @@ func (o Origen) Tiene(ctx context.Context, commit string) bool {
 }
 
 // Empaquetar escribe lo que le falta a quien ya tiene base; sin base, todo.
-func (o Origen) Empaquetar(ctx context.Context, commit, base string, w io.Writer) error {
+func (o Origin) Empaquetar(ctx context.Context, commit, base string, w io.Writer) error {
 	args, pide := []string{"pack-objects", "--revs", "--stdout", "-q", "--delta-base-offset"}, commit+"\n"
 	if base != "" {
 		// --shallow: las copias no tienen padre, y sin esto git no compara con la anterior.
@@ -546,14 +546,14 @@ func (o Origen) Empaquetar(ctx context.Context, commit, base string, w io.Writer
 }
 
 // Entregada apunta qué copia tiene un equipo, para que la limpieza no la borre.
-func (o Origen) Entregada(ctx context.Context, equipo, commit string) error {
-	_, err := git{dir: o.Almacen}.hacer(ctx, "update-ref", "refs/trun/"+Huella(equipo), commit)
+func (o Origin) Entregada(ctx context.Context, equipo, commit string) error {
+	_, err := git{dir: o.Almacen}.hacer(ctx, "update-ref", "refs/trun/"+Fingerprint(equipo), commit)
 	return err
 }
 
 // Pesa suma lo que ocupa una carpeta sin git, sin lo que no se copia, y para en cuanto
 // pasa del máximo.
-func (o Origen) Pesa(maximo int64) (total int64) {
+func (o Origin) Pesa(maximo int64) (total int64) {
 	_ = filepath.WalkDir(o.Raiz, func(ruta string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil

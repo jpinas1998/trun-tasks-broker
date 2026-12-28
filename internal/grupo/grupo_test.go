@@ -1,4 +1,4 @@
-package grupo
+package group
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 
 var fab = Fabrica{"admision.cpu": "[85, 70]", "limpieza.log_ttl_days": "7"}
 
-func solo(k string) *Doc {
+func only(k string) *Doc {
 	d := Nuevo(k, k, Ficha{Sistema: "linux", Nodo: "nodo-" + k})
 	for a, v := range fab {
 		d.Ajustes[a] = Dato[string]{V: v}
@@ -26,7 +26,7 @@ type red struct {
 func nueva(t *testing.T, ks ...string) *red {
 	r := &red{t: t, d: map[string]*Doc{}}
 	for _, k := range ks {
-		r.d[k] = solo(k)
+		r.d[k] = only(k)
 	}
 	return r
 }
@@ -63,13 +63,13 @@ func (r *red) llama(a, b string) {
 	}
 	if db.Miembro(b, a) == nil {
 		if q, ok := db.PorQue(b, a); ok {
-			switch q.Motivo {
+			switch q.Reason {
 			case Deshecha:
 				for _, u := range q.Uniones {
 					da.Deshacer(u)
 				}
 			case Salida:
-				da.Quitar(b, Salida, false)
+				da.Remove(b, Salida, false)
 			default:
 				if q.Baja >= da.Equipos[a].Alta {
 					da.Equipos[a].Baja = q.Baja
@@ -86,12 +86,12 @@ func (r *red) llama(a, b string) {
 func (r *red) miembros(k string) string {
 	var ks []string
 	for _, e := range r.d[k].Miembros(k) {
-		ks = append(ks, e.Clave)
+		ks = append(ks, e.Key)
 	}
 	return strings.Join(ks, " ")
 }
 
-func (r *red) espera(quien, esperado string) {
+func (r *red) waits(quien, esperado string) {
 	r.t.Helper()
 	if m := r.miembros(quien); m != esperado {
 		r.t.Errorf("%s ve [%s], esperado [%s]", quien, m, esperado)
@@ -104,7 +104,7 @@ func TestSeConocenTodos(t *testing.T) {
 	r.vincula("a", "c")
 	r.habla()
 	for _, k := range []string{"a", "b", "c"} {
-		r.espera(k, "a b c")
+		r.waits(k, "a b c")
 	}
 	if !r.d["b"].Igual(r.d["c"]) {
 		t.Error("las copias no convergen")
@@ -129,7 +129,7 @@ func TestJuntarDosGrupos(t *testing.T) {
 	}
 	r.habla()
 	for _, k := range []string{"a", "b", "c", "d"} {
-		r.espera(k, "a b d c")
+		r.waits(k, "a b d c")
 		if v := r.d[k].Ajustes["admision.cpu"].V; v != "[90, 80]" {
 			t.Errorf("%s tiene %s", k, v)
 		}
@@ -142,23 +142,23 @@ func TestNoHeSidoYo(t *testing.T) {
 	r.vincula("a", "b")
 	r.vincula("c", "d")
 	r.habla()
-	antes := r.d["c"].Foto()
+	before := r.d["c"].Foto()
 	u, _ := r.vincula("a", "c")
 	r.habla()
-	r.d["a"].Quitar("d", Desvinculado, false) // desvinculado entretanto: no vuelve
+	r.d["a"].Remove("d", Desvinculado, false) // desvinculado entretanto: no vuelve
 	r.vincula("c", "x")                       // vinculado después desde ese lado: se queda
 	r.habla("b", "d")                         // b y d, apagados
 	r.d["c"].Deshacer(u)
-	r.d["c"].Recuperar("c", antes)
+	r.d["c"].Recuperar("c", before)
 	r.habla("b", "d")
-	r.espera("c", "c x")
-	r.espera("x", "c x")
-	r.espera("a", "a b")
+	r.waits("c", "c x")
+	r.waits("x", "c x")
+	r.waits("a", "a b")
 	r.habla()
-	r.espera("b", "a b")
-	r.espera("d", "d")
-	r.espera("c", "c x")
-	if q, ok := r.d["c"].PorQue("c", "a"); !ok || q.Motivo != Deshecha || len(q.Uniones) != 1 {
+	r.waits("b", "a b")
+	r.waits("d", "d")
+	r.waits("c", "c x")
+	if q, ok := r.d["c"].PorQue("c", "a"); !ok || q.Reason != Deshecha || len(q.Uniones) != 1 {
 		t.Errorf("%+v %v", q, ok)
 	}
 }
@@ -171,13 +171,13 @@ func TestDeshacerConservaLosLados(t *testing.T) {
 	u, _ := r.vincula("a", "b")
 	r.vincula("b", "d")
 	r.habla()
-	r.espera("z", "a z b d")
+	r.waits("z", "a z b d")
 	r.d["b"].Deshacer(u)
 	r.habla()
-	r.espera("b", "b d")
-	r.espera("d", "b d")
-	r.espera("a", "a z")
-	r.espera("z", "a z")
+	r.waits("b", "b d")
+	r.waits("d", "b d")
+	r.waits("a", "a z")
+	r.waits("z", "a z")
 }
 
 // Volver a vincular a uno que se echó, y deshacerlo, lo deja fuera: su unión antigua
@@ -187,18 +187,18 @@ func TestDeshacerTrasVolver(t *testing.T) {
 	r.vincula("a", "b")
 	r.vincula("b", "c")
 	r.habla()
-	r.d["a"].Quitar("b", Desvinculado, false)
+	r.d["a"].Remove("b", Desvinculado, false)
 	r.habla()
-	r.espera("a", "a c") // los que él unía siguen unidos
-	r.espera("c", "a c")
-	r.espera("b", "b")
+	r.waits("a", "a c") // los que él unía siguen unidos
+	r.waits("c", "a c")
+	r.waits("b", "b")
 	u, _ := r.vincula("a", "b")
 	r.habla()
-	r.espera("c", "a c b")
+	r.waits("c", "a c b")
 	r.d["b"].Deshacer(u)
 	r.habla()
-	r.espera("b", "b")
-	r.espera("c", "a c")
+	r.waits("b", "b")
+	r.waits("c", "a c")
 }
 
 // CA-17: reinstalado, con otra clave y el mismo nodo de Tailscale.
@@ -213,7 +213,7 @@ func TestReinstalado(t *testing.T) {
 	delete(r.d, "b")
 	r.vincula("a", "b2")
 	r.habla()
-	r.espera("c", "b2 a c")
+	r.waits("c", "b2 a c")
 	if n := r.d["c"].Nombres("c")["b2"]; n != "Mesa" {
 		t.Errorf("nombre %q", n)
 	}
@@ -224,7 +224,7 @@ func TestReinstalado(t *testing.T) {
 	r.habla()
 	r.d["b2"] = Nuevo("b2", "b", Ficha{Nodo: "nodo-b"})
 	r.vincula("b2", "a") // y también si se vincula desde el reinstalado
-	r.espera("a", "a b2 c")
+	r.waits("a", "a b2 c")
 }
 
 // CA-21: dos cambios sin conexión entre ellos se conservan, sin mirar el reloj.
@@ -236,7 +236,7 @@ func TestCambiosSinConexion(t *testing.T) {
 	r.vincula("b", "c")
 	r.habla()
 	for _, k := range []string{"a", "b", "c"} {
-		r.espera(k, "b a c")
+		r.waits(k, "b a c")
 	}
 }
 
@@ -246,19 +246,19 @@ func TestLaBajaGana(t *testing.T) {
 	r.vincula("a", "b")
 	r.vincula("a", "c")
 	r.habla()
-	r.d["a"].Quitar("c", Desvinculado, true)
+	r.d["a"].Remove("c", Desvinculado, true)
 	r.d["b"].Renombrar("b", "c", "uno")
 	r.d["b"].Renombrar("b", "c", "dos")
 	r.habla()
-	r.espera("a", "a b")
-	r.espera("b", "a b")
-	r.espera("c", "c")
+	r.waits("a", "a b")
+	r.waits("b", "a b")
+	r.waits("c", "c")
 	vieja := r.d["a"].Clonar()
 	r.vincula("a", "c")
 	r.habla()
 	r.d["b"].Juntar(vieja)
-	r.espera("b", "a b c")
-	r.espera("c", "a b c")
+	r.waits("b", "a b c")
+	r.waits("c", "a b c")
 }
 
 // CA-26: el que sale se despide; los demás siguen juntos.
@@ -267,10 +267,10 @@ func TestSalir(t *testing.T) {
 	r.vincula("a", "b")
 	r.vincula("a", "c")
 	r.habla()
-	r.d["b"].Quitar("a", Salida, false)
+	r.d["b"].Remove("a", Salida, false)
 	r.habla("a")
-	r.espera("b", "b c")
-	r.espera("c", "b c")
+	r.waits("b", "b c")
+	r.waits("c", "b c")
 }
 
 // CA-27: mandan los ajustes de quien los tenía cambiados.
@@ -299,7 +299,7 @@ func TestNombresRepetidosSinConexion(t *testing.T) {
 	if r.d["a"].Renombrar("a", "b", "CASA") {
 		t.Error("dejó repetir un nombre")
 	}
-	if e := r.d["a"].PorNombre("a", "CASA 2"); e == nil || e.Clave != "b" {
+	if e := r.d["a"].PorNombre("a", "CASA 2"); e == nil || e.Key != "b" {
 		t.Error("--host debe aceptar mayúsculas")
 	}
 }
@@ -342,11 +342,11 @@ func TestConfirmar(t *testing.T) {
 	r.vincula("a", "b")
 	si := func(k string) bool { return r.d[k].Confirmada(k, "dias") == r.d[k].Ajustes["dias"].V }
 	r.d["a"].Ajustar("a", "dias", "3")
-	r.d["a"].Confirmar("a", map[string]string{"dias": "5"})
+	r.d["a"].Confirm("a", map[string]string{"dias": "5"})
 	if si("a") {
 		t.Error("confirma otro valor")
 	}
-	r.d["a"].Confirmar("a", map[string]string{"dias": "3"})
+	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
 	r.habla()
 	if !si("a") || !si("b") {
 		t.Errorf("a %v, b %v", si("a"), si("b"))
@@ -356,7 +356,7 @@ func TestConfirmar(t *testing.T) {
 	if r.d["c"].Ajustes["dias"].V != "3" || !si("a") || !si("b") || si("c") {
 		t.Errorf("al entrar otro: a %v, b %v, c %v, %v", si("a"), si("b"), si("c"), r.d["c"].Ajustes)
 	}
-	r.d["a"].Confirmar("a", map[string]string{"dias": "3"})
+	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
 	r.d["b"].Ajustar("b", "dias", "90")
 	r.d["b"].Ajustar("b", "dias", "3")
 	r.habla()
@@ -364,8 +364,8 @@ func TestConfirmar(t *testing.T) {
 		t.Error("vale para una bajada posterior")
 	}
 	r.d["a"].Ajustar("a", "copias", "9")
-	r.d["a"].Confirmar("a", map[string]string{"dias": "3"})
-	r.d["a"].Confirmar("a", map[string]string{"copias": "9"})
+	r.d["a"].Confirm("a", map[string]string{"dias": "3"})
+	r.d["a"].Confirm("a", map[string]string{"copias": "9"})
 	if !si("a") || r.d["a"].Confirmada("a", "copias") != "9" {
 		t.Errorf("confirmar otro ajuste olvida el de antes: %+v", r.d["a"].Confirmado)
 	}
@@ -379,19 +379,19 @@ func TestConfirmarGrupoPerdido(t *testing.T) {
 	r.vincula("a", "d")
 	r.habla()
 	r.d["a"].Ajustar("a", "dias", "7")
-	r.d["a"].Confirmar("a", map[string]string{"dias": "7"})
+	r.d["a"].Confirm("a", map[string]string{"dias": "7"})
 	r.habla()
 	if r.d["d"].Confirmada("d", "dias") != "7" {
 		t.Fatal("d no lo tiene confirmado")
 	}
-	r.d["d"] = solo("d")
+	r.d["d"] = only("d")
 	r.d["d"].Equipos["d"].Nace = 2
 	r.d["d"].Ajustes["dias"] = Dato[string]{V: "90"}
 	r.d["z"].Ajustes["dias"] = Dato[string]{V: "90"}
 	r.vincula("z", "d")
 	r.vincula("a", "z")
 	r.habla()
-	r.espera("d", "a b d z")
+	r.waits("d", "a b d z")
 	if a, b := r.d["a"].Confirmada("a", "dias"), r.d["b"].Confirmada("b", "dias"); a != "7" || b != "7" {
 		t.Errorf("a y b ya lo habían confirmado: %q %q", a, b)
 	}
@@ -416,14 +416,14 @@ func TestConfirmarSinConexion(t *testing.T) {
 			r.d[uno].Ajustar(uno, "dias", "7")
 			r.habla("c")
 			// Con dos sin conexión, entra c, y d sale, cambia lo suyo y vuelve.
-			r.d["d"].Quitar("d", Salida, false)
+			r.d["d"].Remove("d", Salida, false)
 			r.d[uno].Juntar(r.d["d"])
 			r.d["d"] = r.d["d"].Vaciar("d")
 			r.d["d"].Ajustar("d", "dias", "90")
 			r.vincula(uno, "c")
 			r.vincula(uno, "d")
 			for range veces {
-				r.d[dos].Confirmar(dos, map[string]string{"dias": "7"})
+				r.d[dos].Confirm(dos, map[string]string{"dias": "7"})
 			}
 			r.habla()
 			for _, k := range []string{"c", "d"} {

@@ -49,7 +49,7 @@ func DeTailscale(host string) bool {
 	return slices.Contains(ipsPropias, a.String())
 }
 
-func Nombre(direccion string) string {
+func Name(direccion string) string {
 	if DeTailscale(direccion) {
 		return Tailscale
 	}

@@ -15,11 +15,11 @@ const ms = time.Millisecond
 func TestElegir(t *testing.T) {
 	p := pendiente
 	casos := []struct {
-		que   string
+		what  string
 		is    []Intento
-		ahora time.Duration
+		now   time.Duration
 		cual  int
-		hasta time.Duration
+		until time.Duration
 	}{
 		{"la wifi validada gana aunque Tailscale llegara antes", []Intento{{Tailscale, 5 * ms, 9 * ms, false}, {Wifi, 80 * ms, 90 * ms, false}}, 90 * ms, 1, 0},
 		{"Tailscale lista: se da 500 ms a la wifi para abrir", []Intento{{Tailscale, 20 * ms, 40 * ms, false}, {Wifi, p, p, false}}, 40 * ms, Esperar, 520 * ms},
@@ -32,8 +32,8 @@ func TestElegir(t *testing.T) {
 		{"nada", []Intento{{Tailscale, p, p, true}, {Wifi, p, p, true}}, time.Second, Ninguno, 0},
 	}
 	for _, c := range casos {
-		if cual, hasta := Elegir(c.is, c.ahora); cual != c.cual || hasta != c.hasta {
-			t.Errorf("%s: %d hasta %s, esperado %d hasta %s", c.que, cual, hasta, c.cual, c.hasta)
+		if cual, until := Elegir(c.is, c.now); cual != c.cual || until != c.until {
+			t.Errorf("%s: %d hasta %s, esperado %d hasta %s", c.what, cual, until, c.cual, c.until)
 		}
 	}
 }
@@ -147,20 +147,20 @@ func TestMiCuenta(t *testing.T) {
 		"d":{"ID":"d","DNSName":"iphone.x.ts.net.","OS":"iOS","UserID":1,"TailscaleIPs":["100.1.1.5"]}}}`,
 		`{"Node":{"StableID":"a","Name":"mesa.x.ts.net.","User":1},"UserProfile":{"ID":1}}`)
 	c := MiCuenta(context.Background())
-	if c.Falta != "" || c.Yo.Nombre != "mac" || len(c.Equipos) != 1 || c.Equipos[0].Nombre != "mesa" || !c.Equipos[0].EnLinea {
+	if c.Missing != "" || c.Yo.Name != "mac" || len(c.Equipos) != 1 || c.Equipos[0].Name != "mesa" || !c.Equipos[0].EnLinea {
 		t.Errorf("%+v", c)
 	}
-	if n, err := Quien(context.Background(), "100.1.1.2:9"); err != nil || n.ID != "a" || n.Nombre != "mesa" {
+	if n, err := Quien(context.Background(), "100.1.1.2:9"); err != nil || n.ID != "a" || n.Name != "mesa" {
 		t.Errorf("%+v %v", n, err)
 	}
-	for estado, falta := range map[string]string{"NeedsLogin": FaltaSesion, "NeedsMachineAuth": FaltaAprobar, "Stopped": FaltaArrancar} {
+	for estado, missing := range map[string]string{"NeedsLogin": FaltaSesion, "NeedsMachineAuth": FaltaAprobar, "Stopped": FaltaArrancar} {
 		falso(t, `{"BackendState":"`+estado+`"}`, ``)
-		if c := MiCuenta(context.Background()); c.Falta != falta {
+		if c := MiCuenta(context.Background()); c.Missing != missing {
 			t.Errorf("%s: %+v", estado, c)
 		}
 	}
 	t.Setenv(envTailscale, "/no/existe")
-	if c := MiCuenta(context.Background()); c.Falta == "" {
+	if c := MiCuenta(context.Background()); c.Missing == "" {
 		t.Errorf("%+v", c)
 	}
 }

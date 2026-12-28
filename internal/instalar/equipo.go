@@ -44,7 +44,7 @@ func Servir(yo string, puerto func() int) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		nombre := regexp.MustCompile(`[^\p{L}\p{N} ._-]`).ReplaceAllString(sistema.Nombre(), "")
+		nombre := regexp.MustCompile(`[^\p{L}\p{N} ._-]`).ReplaceAllString(sistema.Name(), "")
 		_, _ = strings.NewReplacer("@BASE@", "http://"+r.Host, "@CLAVE@", yo, "@EQUIPO@", nombre).WriteString(w, guion)
 	})
 	for _, p := range programas.Plataformas {
@@ -80,17 +80,17 @@ func Destino() string {
 // Instalar pone este mismo programa en ~/.local/bin con su servicio. Lo llama el guion
 // de otro equipo (--desde http://…) o `make instalar` (--desde carpeta).
 func Instalar(args []string, _ bool) int {
-	desde, clave := "", ""
+	desde, key := "", ""
 	for i := 0; i+1 < len(args); i += 2 {
 		switch args[i] {
 		case "--desde":
 			desde = args[i+1]
 		case "--clave":
-			clave = args[i+1]
+			key = args[i+1]
 		}
 	}
 	remoto := strings.HasPrefix(desde, "http://")
-	if desde == "" || len(args)%2 != 0 || remoto != claveValida.MatchString(clave) {
+	if desde == "" || len(args)%2 != 0 || remoto != claveValida.MatchString(key) {
 		fmt.Fprintln(os.Stderr, "trun: para instalar en otro equipo usa la línea que da `trun link`; en este, `make instalar`")
 		return cliente.SalidaUso
 	}
@@ -98,14 +98,14 @@ func Instalar(args []string, _ bool) int {
 		fmt.Fprintln(os.Stderr, "trun: no se instala como root: repite con tu usuario, sin sudo")
 		return 1
 	}
-	if err := instalar(desde, clave, remoto); err != nil {
+	if err := instalar(desde, key, remoto); err != nil {
 		fmt.Fprintln(os.Stderr, "trun:", err)
 		return 1
 	}
 	return 0
 }
 
-func instalar(desde, clave string, remoto bool) error {
+func instalar(desde, key string, remoto bool) error {
 	// Primero todo lo que puede fallar por la red; después, los cambios.
 	var ps map[string][]byte
 	var err error
@@ -136,7 +136,7 @@ func instalar(desde, clave string, remoto bool) error {
 		return err
 	}
 	if remoto {
-		if err := config.EscribirAtomico(config.Ruta("instalador"), []byte(clave+"\n"), 0o600); err != nil {
+		if err := config.EscribirAtomico(config.Ruta("instalador"), []byte(key+"\n"), 0o600); err != nil {
 			return err
 		}
 	} else {
@@ -150,25 +150,25 @@ func instalar(desde, clave string, remoto bool) error {
 		return nil
 	}
 	pasos := []struct {
-		que string
-		f   func() (string, error)
+		what string
+		f    func() (string, error)
 	}{{"Configuración", crearConfig}, {"Servicio", func() (string, error) { return servicio(dest) }}}
 	if runtime.GOOS == "linux" {
 		pasos = append(pasos, struct {
-			que string
-			f   func() (string, error)
+			what string
+			f    func() (string, error)
 		}{"Sin sesión abierta", seguirSinSesion})
 	}
 	for _, p := range pasos {
 		d, err := p.f()
 		if err != nil {
-			return fmt.Errorf("%s: %w", strings.ToLower(p.que), err)
+			return fmt.Errorf("%s: %w", strings.ToLower(p.what), err)
 		}
 		bien := "✔"
-		if p.que == "Sin sesión abierta" && OrdenLinger() != "" {
+		if p.what == "Sin sesión abierta" && OrdenLinger() != "" {
 			bien = "!"
 		}
-		fmt.Printf("%s %s: %s\n", bien, p.que, d)
+		fmt.Printf("%s %s: %s\n", bien, p.what, d)
 	}
 	avisarPATH(dest)
 	fmt.Println("\nListo. Vuelve al otro equipo y vincúlalo con `trun link` o desde su panel.")

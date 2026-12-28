@@ -18,16 +18,16 @@ import (
 	"trun/internal/vincular"
 )
 
-func soloPersona(que string) int {
-	fmt.Fprintf(os.Stderr, "trun: %s solo puede hacerlo una persona: ejecuta `trun %s` tú en un terminal, o hazlo en el panel.\n", que, que)
+func soloPersona(what string) int {
+	fmt.Fprintf(os.Stderr, "trun: %s solo puede hacerlo una persona: ejecuta `trun %s` tú en un terminal, o hazlo en el panel.\n", what, what)
 	return cliente.SalidaUso
 }
 
 func situacion(v vincular.Vecino) string {
 	s := map[string]string{
 		vincular.EnWifi: "en tu misma wifi", vincular.EnTailscale: "por Tailscale", vincular.SinTrun: "todavía no tiene trun",
-		vincular.Apagado: "apagado", vincular.Vinculado: "ya vinculado", vincular.SinRespuesta: "no contesta: mira su cortafuegos",
-		vincular.MuyVieja: "su trun es demasiado viejo: instálalo otra vez", vincular.Cerrado: "no acepta: hay que vincularlo desde él",
+		vincular.Apagado: "apagado", vincular.Vinculado: "ya vinculado", vincular.NoReply: "no contesta: mira su cortafuegos",
+		vincular.MuyVieja: "su trun es demasiado viejo: instálalo otra vez", vincular.Closed: "no acepta: hay que vincularlo desde él",
 	}[v.Estado]
 	if len(v.Con) > 0 && v.SePuede() {
 		s += ", con " + enumerar(v.Con)
@@ -57,8 +57,8 @@ func vincularEquipos(a []string, _ bool) int {
 	if err != nil {
 		return fallo(err)
 	}
-	if vs.Falta != "" {
-		fmt.Println(vs.Falta + " Después repite `trun link`.")
+	if vs.Missing != "" {
+		fmt.Println(vs.Missing + " Después repite `trun link`.")
 		return 1
 	}
 	if n := actualizarViejos(); n >= 0 {
@@ -94,16 +94,16 @@ func vincularEquipos(a []string, _ bool) int {
 		return 0
 	}
 	fmt.Println()
-	ctx, fin := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer fin()
+	ctx, end := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer end()
 	pasos := map[string]vincular.Paso{}
 	var orden []string
 	nombres := map[string]string{}
 	for _, v := range vs.Equipos {
-		nombres[v.ID] = v.Nombre
+		nombres[v.ID] = v.Name
 	}
 	for _, id := range ids {
-		pasos[id] = vincular.Paso{ID: id, Nombre: nombres[id], Fase: vincular.FaseConectando}
+		pasos[id] = vincular.Paso{ID: id, Name: nombres[id], Fase: vincular.FaseConectando}
 		orden = append(orden, id)
 	}
 	var l lienzo
@@ -136,8 +136,8 @@ func vincularEquipos(a []string, _ bool) int {
 		if r.Detalle != "" {
 			fmt.Println(color(rojo, "× ") + mayuscula(r.Detalle) + ".")
 		}
-		if r.Aviso != "" {
-			fmt.Println(color(ambar, "! ") + r.Nombre + ": " + r.Aviso)
+		if r.Notice != "" {
+			fmt.Println(color(ambar, "! ") + r.Name + ": " + r.Notice)
 		}
 	}
 	if distintas {
@@ -148,17 +148,17 @@ func vincularEquipos(a []string, _ bool) int {
 	}
 	if e, err := foto(); err == nil {
 		n := 0
-		for _, m := range e.Maquinas {
+		for _, m := range e.Machines {
 			if m.Estado != daemon.Caida {
-				n += m.Presupuesto
+				n += m.Budget
 			}
 		}
-		fmt.Printf("\n%s%s\n", color(negrita, "Ya trabajan juntos. "), color(tenue, fmt.Sprintf("%d núcleos entre tus %d equipos.", n, len(e.Maquinas))))
+		fmt.Printf("\n%s%s\n", color(negrita, "Ya trabajan juntos. "), color(tenue, fmt.Sprintf("%d núcleos entre tus %d equipos.", n, len(e.Machines))))
 	}
 	var sin []string
 	for _, v := range vs.Equipos {
 		if v.Estado == vincular.SinTrun {
-			sin = append(sin, v.Nombre)
+			sin = append(sin, v.Name)
 		}
 	}
 	if len(sin) > 0 {
@@ -191,39 +191,39 @@ func cambiosDeNombre(c map[string]string) string {
 func lineaPaso(p vincular.Paso) string {
 	switch p.Fase {
 	case vincular.FaseHecho:
-		que := "vinculado"
+		what := "vinculado"
 		if p.Red != "" {
-			que = fmt.Sprintf("%s, %d ms", p.Red, p.MS)
+			what = fmt.Sprintf("%s, %d ms", p.Red, p.MS)
 		}
-		return color(verde, "✓ ") + fmt.Sprintf("%-20s ", p.Nombre) + color(tenue, que)
+		return color(verde, "✓ ") + fmt.Sprintf("%-20s ", p.Name) + color(tenue, what)
 	case vincular.FaseFallo:
-		return color(rojo, "× ") + fmt.Sprintf("%-20s ", p.Nombre) + color(tenue, "no se ha vinculado")
+		return color(rojo, "× ") + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "no se ha vinculado")
 	case vincular.FaseEspera:
-		return "· " + fmt.Sprintf("%-20s ", p.Nombre) + color(ambar, "Acéptalo en ese equipo: escribe allí `trun` o abre su panel")
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(ambar, "Acéptalo en ese equipo: escribe allí `trun` o abre su panel")
 	case vincular.FaseProbando:
-		return "· " + fmt.Sprintf("%-20s ", p.Nombre) + color(tenue, "probando la conexión…")
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "probando la conexión…")
 	case vincular.FaseVinculando:
-		return "· " + fmt.Sprintf("%-20s ", p.Nombre) + color(tenue, "vinculando…")
+		return "· " + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "vinculando…")
 	}
-	return "· " + fmt.Sprintf("%-20s ", p.Nombre) + color(tenue, "conectando…")
+	return "· " + fmt.Sprintf("%-20s ", p.Name) + color(tenue, "conectando…")
 }
 
 // elegirEquipos enseña la lista y deja marcar. ok es falso si se cancela; nil, si no hay
 // ninguno que se pueda vincular.
 func elegirEquipos(vs []vincular.Vecino) (ids []string, ok bool) {
 	ancho := 0
-	var libres []int
+	var free []int
 	for i, v := range vs {
-		ancho = max(ancho, len([]rune(v.Nombre)))
+		ancho = max(ancho, len([]rune(v.Name)))
 		if v.SePuede() {
-			libres = append(libres, i)
+			free = append(free, i)
 		}
 	}
-	fila := func(marca string, v vincular.Vecino) string {
-		return fmt.Sprintf("%s%-*s  ", marca, ancho, v.Nombre) + color(tenue, situacion(v))
+	fila := func(mark string, v vincular.Vecino) string {
+		return fmt.Sprintf("%s%-*s  ", mark, ancho, v.Name) + color(tenue, situacion(v))
 	}
 	sinTrun := slices.ContainsFunc(vs, func(v vincular.Vecino) bool { return v.Estado == vincular.SinTrun })
-	if len(libres) == 0 {
+	if len(free) == 0 {
 		for _, v := range vs {
 			fmt.Println(fila("  ", v))
 		}
@@ -242,22 +242,22 @@ func elegirEquipos(vs []vincular.Vecino) (ids []string, ok bool) {
 	}
 	defer t.cerrar()
 	marcados := map[int]bool{}
-	for _, i := range libres {
+	for _, i := range free {
 		marcados[i] = true
 	}
 	var l lienzo
 	sel := 0
-	aviso := ""
+	notice := ""
 	for {
 		var b strings.Builder
 		b.WriteString(color(negrita, "¿Qué equipos vinculamos?") + "\n")
 		for i, v := range vs {
 			if !v.SePuede() {
-				b.WriteString(color(apagadoC, fmt.Sprintf("    %-*s  %s", ancho, v.Nombre, situacion(v))) + "\n")
+				b.WriteString(color(apagadoC, fmt.Sprintf("    %-*s  %s", ancho, v.Name, situacion(v))) + "\n")
 				continue
 			}
 			m := "  "
-			if libres[sel] == i {
+			if free[sel] == i {
 				m = "› "
 			}
 			if marcados[i] {
@@ -268,23 +268,23 @@ func elegirEquipos(vs []vincular.Vecino) (ids []string, ok bool) {
 			b.WriteString(fila(m, v) + "\n")
 		}
 		b.WriteString(color(tenue, "  Espacio para marcar, Intro para seguir, Esc para salir") + "\n")
-		if aviso != "" {
-			b.WriteString(color(ambar, "  "+aviso) + "\n")
+		if notice != "" {
+			b.WriteString(color(ambar, "  "+notice) + "\n")
 		}
 		l.pintar(b.String())
 		k, _ := t.leer(0)
-		aviso = ""
+		notice = ""
 		switch k {
 		case arriba:
-			sel = (sel + len(libres) - 1) % len(libres)
+			sel = (sel + len(free) - 1) % len(free)
 		case abajo:
-			sel = (sel + 1) % len(libres)
+			sel = (sel + 1) % len(free)
 		case espacio:
-			marcados[libres[sel]] = !marcados[libres[sel]]
+			marcados[free[sel]] = !marcados[free[sel]]
 		case salir:
 			return nil, false
 		case intro:
-			for _, i := range libres {
+			for _, i := range free {
 				if marcados[i] {
 					ids = append(ids, vs[i].ID)
 				}
@@ -292,7 +292,7 @@ func elegirEquipos(vs []vincular.Vecino) (ids []string, ok bool) {
 			if len(ids) > 0 {
 				return ids, true
 			}
-			aviso = "Marca al menos uno."
+			notice = "Marca al menos uno."
 		}
 	}
 }
@@ -320,9 +320,9 @@ func actualizarViejos() int {
 	}
 	var ns []string
 	var ks []string
-	for _, m := range e.Maquinas {
+	for _, m := range e.Machines {
 		if m.Estado == daemon.OtraVersion {
-			ns, ks = append(ns, m.Nombre), append(ks, m.Clave)
+			ns, ks = append(ns, m.Name), append(ks, m.Key)
 		}
 	}
 	if len(ks) == 0 {
@@ -347,14 +347,14 @@ func actualizarViejos() int {
 		if e, err = foto(); err != nil {
 			continue
 		}
-		for _, m := range e.Maquinas {
-			if slices.Contains(ks, m.Clave) && m.Estado == daemon.OtraVersion && strings.HasPrefix(m.Aviso, "no se pudo") {
-				fmt.Printf("\r\x1b[K%s%s: %s.\n", color(rojo, "× "), m.Nombre, m.Aviso)
+		for _, m := range e.Machines {
+			if slices.Contains(ks, m.Key) && m.Estado == daemon.OtraVersion && strings.HasPrefix(m.Notice, "no se pudo") {
+				fmt.Printf("\r\x1b[K%s%s: %s.\n", color(rojo, "× "), m.Name, m.Notice)
 				return 1
 			}
 		}
-		if !slices.ContainsFunc(e.Maquinas, func(m daemon.EstadoMaquina) bool {
-			return slices.Contains(ks, m.Clave) && m.Estado != daemon.EnLinea && m.Estado != daemon.Frenada && m.Estado != daemon.SinUsar
+		if !slices.ContainsFunc(e.Machines, func(m daemon.EstadoMaquina) bool {
+			return slices.Contains(ks, m.Key) && m.Estado != daemon.EnLinea && m.Estado != daemon.HeldBack && m.Estado != daemon.SwitchedOff
 		}) {
 			fmt.Println("\r\x1b[K" + color(verde, "✓ ") + "Todos llevan la misma versión.")
 			return 0
@@ -376,29 +376,29 @@ func desvincular(a []string, _ bool) int {
 	if err != nil {
 		return fallo(err)
 	}
-	i := slices.IndexFunc(e.Maquinas, func(m daemon.EstadoMaquina) bool { return strings.EqualFold(m.Nombre, a[0]) })
+	i := slices.IndexFunc(e.Machines, func(m daemon.EstadoMaquina) bool { return strings.EqualFold(m.Name, a[0]) })
 	if i < 0 {
 		var ns []string
-		for _, m := range e.Maquinas {
-			ns = append(ns, m.Nombre)
+		for _, m := range e.Machines {
+			ns = append(ns, m.Name)
 		}
 		return fallo(fmt.Errorf("no hay ningún equipo que se llame %q; están: %s", a[0], strings.Join(ns, ", ")))
 	}
-	if len(e.Maquinas) < 2 {
+	if len(e.Machines) < 2 {
 		fmt.Println("Este equipo no está vinculado con ningún otro.")
 		return 0
 	}
-	m := e.Maquinas[i]
+	m := e.Machines[i]
 	if m.Yo {
-		fmt.Printf("«%s» es este equipo: saldrá del grupo y se quedará solo, con sus ajustes. Los demás siguen juntos.\n", m.Nombre)
+		fmt.Printf("«%s» es este equipo: saldrá del grupo y se quedará solo, con sus ajustes. Los demás siguen juntos.\n", m.Name)
 	} else {
-		fmt.Printf("«%s» se quita de todos tus equipos y no podrá volver a conectarse hasta que lo vincules otra vez.\n", m.Nombre)
+		fmt.Printf("«%s» se quita de todos tus equipos y no podrá volver a conectarse hasta que lo vincules otra vez.\n", m.Name)
 	}
 	// Se corta lo que corre en él para otros y lo suyo que corre en otros.
 	var en []string
-	for _, x := range e.Maquinas {
+	for _, x := range e.Machines {
 		for _, c := range x.Corren {
-			if x.Estado != daemon.Caida && (x.Clave == m.Clave) != (c.Origen == m.Clave) {
+			if x.Estado != daemon.Caida && (x.Key == m.Key) != (c.Origin == m.Key) {
 				en = append(en, fmt.Sprintf("%s de %s", c.Runner, c.Repo))
 			}
 		}
@@ -418,13 +418,13 @@ func desvincular(a []string, _ bool) int {
 		fmt.Println("No se ha cambiado nada.")
 		return 0
 	}
-	if err := cliente.Accion("desvincular", map[string]any{"equipo": m.Clave, "borrar": borrar}, nil); err != nil {
+	if err := cliente.Accion("desvincular", map[string]any{"equipo": m.Key, "borrar": borrar}, nil); err != nil {
 		return fallo(err)
 	}
 	if m.Yo {
 		fmt.Println("Este equipo ya no está en el grupo.")
 	} else if m.Estado == daemon.Caida {
-		fmt.Printf("Desvinculado. «%s» está sin conexión: se enterará cuando vuelva.\n", m.Nombre)
+		fmt.Printf("Desvinculado. «%s» está sin conexión: se enterará cuando vuelva.\n", m.Name)
 	} else {
 		fmt.Println("Desvinculado.")
 	}

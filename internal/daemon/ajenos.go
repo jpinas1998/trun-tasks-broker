@@ -41,9 +41,9 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 	if json.Unmarshal(c.Cuerpo, &x) != nil || x.Pedido == nil {
 		return
 	}
-	k := plan.Clave{Origen: e.Clave, ID: x.Corre.ID}
+	k := plan.Key{Origin: e.Key, ID: x.Corre.ID}
 	p := x.Pedido.plan(k.ID)
-	p.Origen = e.Clave
+	p.Origin = e.Key
 	var r daSitio
 	var a remoto.Anfitrion
 	var held []plan.Wait
@@ -60,34 +60,34 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 		r = daSitio{}
 		switch {
 		case d.ajenos[k] != nil:
-			r.Motivo = "todavía termina ese mismo trabajo"
+			r.Reason = "todavía termina ese mismo trabajo"
 		case d.entorno == nil:
-			r.Motivo, r.Espera, r.Cause = "está arrancando", true, plan.Wait{Cause: plan.CauseStopped}
+			r.Reason, r.Waits, r.Cause = "está arrancando", true, plan.Wait{Cause: plan.CauseStopped}
 		case d.pocoDisco():
-			r.Motivo, r.Cause = "tiene poco disco", plan.Wait{Cause: plan.CauseMachine}
+			r.Reason, r.Cause = "tiene poco disco", plan.Wait{Cause: plan.CauseMachine}
 		default:
 			d.ponerMaquinas()
 			if w := d.finishing(k, x); w != nil && time.Now().Before(limite) {
-				r.Motivo, r.Espera, r.Cause = "termina el trabajo anterior", true, *w
+				r.Reason, r.Waits, r.Cause = "termina el trabajo anterior", true, *w
 				break
 			}
-			g := d.plan.Ceder(p, time.Now())
-			r.Nucleos, r.Motivo, r.Espera, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
+			g := d.plan.Cede(p, time.Now())
+			r.Nucleos, r.Reason, r.Waits, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
 		}
 		if r.Nucleos > 0 {
 			d.serie++ // el nombre de la unidad de systemd no puede chocar con el de uno propio
 			lim := sistema.Limitar(d.cfg.SO, d.local.CPU, r.Nucleos, 1_000_000+d.serie)
 			r.Limite, r.Estreno = lim.Texto, d.sabe.estreno(x.Pedido)
-			x.Corre.Origen, x.Corre.Desde, x.Corre.Nucleos, x.Corre.Inicio = e.Clave, d.nombre(e.Clave), r.Nucleos, time.Now()
+			x.Corre.Origin, x.Corre.Desde, x.Corre.Nucleos, x.Corre.Inicio = e.Key, d.nombre(e.Key), r.Nucleos, time.Now()
 			d.ajenos[k] = &ajeno{x.Corre, e}
-			a = remoto.Anfitrion{Equipo: carpetaDe(x.Corre.Desde, e.Clave), Limite: lim, Hilos: d.cfg.SO.HilosBlasAUno, Entorno: d.entorno}
-			d.reg.Printf("#%d de %s: %d de %d núcleos, %s: %s [%s@%s %s]", k.ID, x.Corre.Desde, r.Nucleos, p.Pedidos, lim.Texto, x.Corre.Comando,
+			a = remoto.Anfitrion{Equipo: carpetaDe(x.Corre.Desde, e.Key), Limite: lim, Hilos: d.cfg.SO.HilosBlasAUno, Entorno: d.entorno}
+			d.reg.Printf("#%d de %s: %d de %d núcleos, %s: %s [%s@%s %s]", k.ID, x.Corre.Desde, r.Nucleos, p.Requested, lim.Texto, x.Corre.Comando,
 				x.Corre.Repo, x.Corre.Worktree, x.Corre.Runner)
 			d.contar()
 		}
 		d.mu.Unlock()
 		// Until the next look, the request is held for this.
-		if r.Nucleos > 0 || !r.Espera || time.Now().After(limite) {
+		if r.Nucleos > 0 || !r.Waits || time.Now().After(limite) {
 			break
 		}
 		cause = r.Cause
@@ -104,7 +104,7 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 	}
 	d.mu.Lock()
 	delete(d.ajenos, k)
-	d.plan.Quitar(k)
+	d.plan.Remove(k)
 	d.reg.Printf("#%d de %s: termina tras %s%s", k.ID, x.Corre.Desde, time.Since(t0).Round(time.Millisecond), siNo(err))
 	d.evaluar()
 	d.contar()
@@ -114,16 +114,16 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 // finishing is what holds back a job when the one that asks already gave another as done:
 // between two in a row there is a moment when the first is still closing here. Nil if nothing
 // does. Call it with d.mu held.
-func (d *Daemon) finishing(k plan.Clave, x pideSitio) *plan.Wait {
+func (d *Daemon) finishing(k plan.Key, x pideSitio) *plan.Wait {
 	for o, a := range d.ajenos {
-		if o.Origen != k.Origen || o == k || slices.Contains(x.Vivos, o.ID) {
+		if o.Origin != k.Origin || o == k || slices.Contains(x.Vivos, o.ID) {
 			continue
 		}
-		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origen, ID: o.ID, Project: a.corre.Proyecto}
-		if a.corre.Proyecto == x.Corre.Proyecto {
+		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origin, ID: o.ID, Project: a.corre.Project}
+		if a.corre.Project == x.Corre.Project {
 			return w
 		}
-		if d.local.Presupuesto-d.local.EnUso() < min(x.Pedido.Nucleos, d.local.Presupuesto) {
+		if d.local.Budget-d.local.InUse() < min(x.Pedido.Nucleos, d.local.Budget) {
 			w.Cause = plan.CauseCores
 			return w
 		}
@@ -191,19 +191,19 @@ func (d *Daemon) ejecutar(e *canal.Enlace, a remoto.Anfitrion) error {
 	return joinFin(err, c.Wait())
 }
 
-func joinFin(corte, fin error) error {
+func joinFin(corte, end error) error {
 	if corte != nil {
 		return corte
 	}
-	return fin
+	return end
 }
 
 var noNombre = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
 
 // carpetaDe es donde se guardan las copias de un equipo: con su nombre a la vista, pero
 // la misma aunque se lo cambien.
-func carpetaDe(nombre, clave string) string {
-	h := "-" + copia.Huella(clave)
+func carpetaDe(nombre, key string) string {
+	h := "-" + copia.Fingerprint(key)
 	es, _ := os.ReadDir(config.Ruta("work"))
 	for _, e := range es {
 		if strings.HasSuffix(e.Name(), h) {
@@ -230,7 +230,7 @@ func (d *Daemon) leyendoEntorno(ctx context.Context) {
 			}
 		}
 		d.mu.Unlock()
-		caps := sistema.Capacidades(proceso.Valor(env, "PATH"))
+		caps := sistema.Capabilities(proceso.Valor(env, "PATH"))
 		d.mu.Lock()
 		d.entorno = env
 		d.ponerCapacidades(caps)
@@ -255,7 +255,7 @@ func (d *Daemon) releerEntorno() {
 }
 
 func (d *Daemon) ponerCapacidades(caps []string) {
-	d.caps, d.local.Capacidades = caps, capacidades(caps)
+	d.caps, d.local.Capabilities = caps, capacidades(caps)
 }
 
 // capacidades separa el nombre de la versión: «python 3.12.4».
@@ -278,9 +278,9 @@ func (d *Daemon) mirarDisco() {
 	total, usada := sistema.Memoria()
 	d.mu.Lock()
 	d.ram = [2]int64{total, usada}
-	antes := d.pocoDisco()
+	before := d.pocoDisco()
 	d.disco = n
-	if d.pocoDisco() != antes {
+	if d.pocoDisco() != before {
 		d.reg.Printf("disco: %.1f GB libres", float64(n)/(1<<30))
 		d.contar()
 	}
@@ -298,7 +298,7 @@ func (d *Daemon) borrarCopias() {
 		}
 	}
 	for _, x := range []string{"work", "mirrors"} {
-		if err := copia.Quitar(config.Ruta(x)); err != nil {
+		if err := copia.Remove(config.Ruta(x)); err != nil {
 			d.reg.Printf("no se pudieron borrar todas las copias: %v", err)
 			return
 		}
@@ -315,7 +315,7 @@ func (d *Daemon) cancelarAjeno(equipo string, id int) error {
 	if d.red == nil || k == d.red.Yo() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		return d.cancelar(id, d.local.Nombre)
+		return d.cancelar(id, d.local.Name)
 	}
 	if err := d.red.Enviar(k, "cancela", id); err != nil {
 		return fmt.Errorf("no hay conexión con %s", equipo)
@@ -325,7 +325,7 @@ func (d *Daemon) cancelarAjeno(equipo string, id int) error {
 
 // cancelar con d.mu tomado. desde es el equipo donde se pide.
 func (d *Daemon) cancelar(id int, desde string) error {
-	t := d.trabajos[id]
+	t := d.jobs[id]
 	if t == nil {
 		return fmt.Errorf("#%d no está en cola ni en ejecución", id)
 	}
@@ -338,8 +338,8 @@ func (d *Daemon) cancelar(id int, desde string) error {
 // enUso son las copias que está usando un trabajo ahora. Con d.mu tomado.
 func (d *Daemon) enUso(carpeta string) bool {
 	for _, a := range d.ajenos {
-		_, raiz, _ := strings.Cut(a.corre.Carpeta, ":")
-		if strings.HasSuffix(carpeta, "-"+copia.Huella(raiz)) && strings.HasSuffix(filepath.Dir(carpeta), "-"+copia.Huella(a.corre.Origen)) {
+		_, raiz, _ := strings.Cut(a.corre.Folder, ":")
+		if strings.HasSuffix(carpeta, "-"+copia.Fingerprint(raiz)) && strings.HasSuffix(filepath.Dir(carpeta), "-"+copia.Fingerprint(a.corre.Origin)) {
 			return true
 		}
 	}
@@ -350,18 +350,18 @@ func (d *Daemon) enUso(carpeta string) bool {
 func (d *Daemon) apuntar(a Apunte) {
 	d.mu.Lock()
 	if a.Queda != "" {
-		d.sabe.Quedan[delComando(a.Proyecto, a.Huella)] = a.Queda
+		d.sabe.Quedan[delComando(a.Project, a.Fingerprint)] = a.Queda
 	}
-	if a.Queda != "" || a.Equipo == d.local.Clave {
+	if a.Queda != "" || a.Equipo == d.local.Key {
 		d.guardarSabe()
 	}
-	if l := d.lejos[a.Equipo]; l != nil && a.Marca != nil { // sin esperar a su próximo latido
-		m := *a.Marca
-		m.Cuando = time.Now()
-		l.estado.Marcas = append(l.estado.Marcas, m)
+	if l := d.lejos[a.Equipo]; l != nil && a.Mark != nil { // sin esperar a su próximo latido
+		m := *a.Mark
+		m.When = time.Now()
+		l.estado.Marks = append(l.estado.Marks, m)
 	}
 	d.mu.Unlock()
-	if d.red == nil || a.Equipo == "" || a.Equipo == d.red.Yo() || a.Marca == nil && !a.Bueno && !a.Instalo {
+	if d.red == nil || a.Equipo == "" || a.Equipo == d.red.Yo() || a.Mark == nil && !a.Bueno && !a.Instalo {
 		return
 	}
 	if err := d.red.Enviar(a.Equipo, "apunte", a); err != nil {
@@ -374,17 +374,17 @@ func (d *Daemon) aprender(a Apunte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.sabe.apuntar(a, time.Now())
-	if a.Marca != nil {
-		d.reg.Printf("este equipo queda marcado para %s: %s", a.Proyecto, a.Marca.Motivo)
+	if a.Mark != nil {
+		d.reg.Printf("este equipo queda marcado para %s: %s", a.Project, a.Mark.Reason)
 	}
 	d.guardarSabe()
 	d.contar()
 }
 
-func (d *Daemon) volverAProbar(proyecto string) {
+func (d *Daemon) volverAProbar(project string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.sabe.probar(proyecto)
+	d.sabe.probar(project)
 	d.guardarSabe()
 	d.releerEntorno()
 	d.contar()
@@ -399,33 +399,33 @@ func (d *Daemon) guardarSabe() {
 // desatascar suelta las reservas con un equipo que no tienen ya un trabajo detrás (las que
 // se están pidiendo ahora sí lo tienen), y le
 // dice cuáles siguen vivas (RF-56). Devuelve cuántas había aquí.
-func (d *Daemon) desatascar(clave string) (n int) {
+func (d *Daemon) desatascar(key string) (n int) {
 	d.mu.Lock()
 	vivos := []int{}
-	if m := d.plan.Maquina(clave); m != nil {
-		for _, p := range m.EnCurso() {
-			if t := d.trabajos[p.ID]; p.Origen == "" && t != nil && (t.vivo != nil || p.Reservando || m.Yo) {
+	if m := d.plan.Machine(key); m != nil {
+		for _, p := range m.Running() {
+			if t := d.jobs[p.ID]; p.Origin == "" && t != nil && (t.vivo != nil || p.Reserving || m.Yo) {
 				vivos = append(vivos, p.ID)
-			} else if d.ajenos[plan.Clave{Origen: p.Origen, ID: p.ID}] == nil {
-				d.plan.Quitar(plan.Clave{Origen: p.Origen, ID: p.ID})
+			} else if d.ajenos[plan.Key{Origin: p.Origin, ID: p.ID}] == nil {
+				d.plan.Remove(plan.Key{Origin: p.Origin, ID: p.ID})
 				n++
 			}
 		}
 	}
 	d.evaluar()
 	d.mu.Unlock()
-	if d.red != nil && clave != d.red.Yo() {
-		_ = d.red.Enviar(clave, "suelta", vivos)
+	if d.red != nil && key != d.red.Yo() {
+		_ = d.red.Enviar(key, "suelta", vivos)
 	}
 	return n
 }
 
 // soltarAtascados corta los trabajos de un equipo que él ya no reconoce.
-func (d *Daemon) soltarAtascados(clave string, vivos []int) {
+func (d *Daemon) soltarAtascados(key string, vivos []int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for k, a := range d.ajenos {
-		if k.Origen == clave && !slices.Contains(vivos, k.ID) {
+		if k.Origin == key && !slices.Contains(vivos, k.ID) {
 			d.reg.Printf("#%d de %s: reserva atascada, se suelta", k.ID, a.corre.Desde)
 			go a.e.Close()
 		}

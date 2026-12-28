@@ -31,7 +31,7 @@ const (
 
 // Elegir decide con cuál quedarse. Si hay que esperar, dice hasta cuándo como mucho
 // (0: hasta que pase algo). No tiene E/S ni reloj.
-func Elegir(is []Intento, ahora time.Duration) (cual int, hasta time.Duration) {
+func Elegir(is []Intento, now time.Duration) (cual int, until time.Duration) {
 	ts, tsAbre := Ninguno, pendiente
 	for i, x := range is {
 		if x.Falla {
@@ -65,10 +65,10 @@ func Elegir(is []Intento, ahora time.Duration) (cual int, hasta time.Duration) {
 		case tsAbre != pendiente:
 			plazo = tsAbre + margenWifi
 		}
-		if plazo == 0 || ahora < plazo {
+		if plazo == 0 || now < plazo {
 			vivos = true
-			if hasta == 0 || plazo != 0 && plazo > hasta {
-				hasta = plazo
+			if until == 0 || plazo != 0 && plazo > until {
+				until = plazo
 			}
 			if ts >= 0 || plazo == 0 {
 				ts = Esperar
@@ -79,7 +79,7 @@ func Elegir(is []Intento, ahora time.Duration) (cual int, hasta time.Duration) {
 	case ts >= 0:
 		return ts, 0
 	case ts == Esperar || vivos:
-		return Esperar, hasta
+		return Esperar, until
 	}
 	return Ninguno, 0
 }
@@ -88,10 +88,10 @@ func Elegir(is []Intento, ahora time.Duration) (cual int, hasta time.Duration) {
 var ErrSinRespuesta = errors.New("no contesta")
 
 type suceso struct {
-	i   int
-	que int // 0 abre, 1 valida, 2 falla
-	c   net.Conn
-	err error
+	i    int
+	what int // 0 abre, 1 valida, 2 falla
+	c    net.Conn
+	err  error
 }
 
 // Marcar prueba todas las direcciones a la vez y devuelve la mejor que supere
@@ -100,12 +100,12 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 	if len(dirs) == 0 {
 		return nil, "", ErrSinRespuesta
 	}
-	ctx, fin := context.WithTimeout(ctx, plazoTotal)
+	ctx, end := context.WithTimeout(ctx, plazoTotal)
 	t0 := time.Now()
 	ch := make(chan suceso, len(dirs)*2)
 	is := make([]Intento, len(dirs))
 	for i, d := range dirs {
-		is[i] = Intento{Red: Nombre(d), Abre: pendiente, Valida: pendiente}
+		is[i] = Intento{Red: Name(d), Abre: pendiente, Valida: pendiente}
 		go func() {
 			c, err := (&net.Dialer{}).DialContext(ctx, "tcp", d)
 			if err != nil {
@@ -124,7 +124,7 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 	}
 	abiertas, faltan := make([]net.Conn, len(dirs)), len(dirs)
 	recoger := func(s suceso) {
-		switch s.que {
+		switch s.what {
 		case 0:
 			is[s.i].Abre = time.Since(t0)
 		case 1:
@@ -138,7 +138,7 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 	// Al salir se cierran las que no se usan, también las que terminen después.
 	usar := Ninguno
 	defer func() {
-		fin()
+		end()
 		for i, c := range abiertas {
 			if c != nil && i != usar {
 				c.Close()
@@ -148,7 +148,7 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 			n := faltan
 			go func() {
 				for n > 0 {
-					if s := <-ch; s.que != 0 {
+					if s := <-ch; s.what != 0 {
 						n--
 						if s.c != nil {
 							s.c.Close()
@@ -158,22 +158,22 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 			}()
 		}
 	}()
-	var motivo error
+	var reason error
 	for {
-		cual, hasta := Elegir(is, time.Since(t0))
+		cual, until := Elegir(is, time.Since(t0))
 		if cual >= 0 {
 			usar = cual
 			return abiertas[cual], is[cual].Red, nil
 		}
 		if cual == Ninguno {
-			if motivo == nil {
-				motivo = ErrSinRespuesta
+			if reason == nil {
+				reason = ErrSinRespuesta
 			}
-			return nil, "", motivo
+			return nil, "", reason
 		}
-		espera := plazoTotal
-		if hasta > 0 {
-			espera = max(0, hasta-time.Since(t0))
+		waits := plazoTotal
+		if until > 0 {
+			waits = max(0, until-time.Since(t0))
 		}
 		select {
 		case s := <-ch:
@@ -181,10 +181,10 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 			if s.err != nil {
 				var red net.Error
 				if !errors.As(s.err, &red) { // un rechazo de la clave dice más que un «no contesta»
-					motivo = s.err
+					reason = s.err
 				}
 			}
-		case <-time.After(espera):
+		case <-time.After(waits):
 		case <-ctx.Done():
 			return nil, "", ErrSinRespuesta
 		}

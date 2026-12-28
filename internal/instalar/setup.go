@@ -66,12 +66,12 @@ func Setup(args []string, _ bool) int {
 		return 1
 	}
 	fallos := 0
-	paso := func(que string, f func() (string, error)) {
+	paso := func(what string, f func() (string, error)) {
 		if d, err := f(); err != nil {
 			fallos++
-			fmt.Printf("✖ %s: %v\n", que, err)
+			fmt.Printf("✖ %s: %v\n", what, err)
 		} else {
-			fmt.Printf("✔ %s: %s\n", que, d)
+			fmt.Printf("✔ %s: %s\n", what, d)
 		}
 	}
 	paso("Configuración", crearConfig)
@@ -292,7 +292,7 @@ func QuitarHook(ruta string) error {
 		return err
 	}
 	const donde = "hooks.PreToolUse"
-	antes := s
+	before := s
 	gs := gjson.Get(s, donde).Array()
 	for i := len(gs) - 1; i >= 0; i-- { // del final al principio: así no se mueven los que faltan
 		hs, quitados := gs[i].Get("hooks").Array(), 0
@@ -310,7 +310,7 @@ func QuitarHook(ruta string) error {
 			}
 		}
 	}
-	if s == antes {
+	if s == before {
 		return nil
 	}
 	for _, k := range []string{donde, "hooks"} {
@@ -329,14 +329,14 @@ func QuitarHook(ruta string) error {
 func PonerHook(ruta, orden string, timeouts bool) (string, error) {
 	partes := strings.TrimSuffix(orden, " hook")
 	orden = shell.Citar(partes) + " hook"
-	antes, habia, err := leerAjustes(ruta)
+	before, habia, err := leerAjustes(ruta)
 	if err != nil {
 		return "", err
 	}
-	s := antes
+	s := before
 	puesto := false
-	gjson.Get(s, "hooks.PreToolUse").ForEach(func(i, grupo gjson.Result) bool {
-		grupo.Get("hooks").ForEach(func(j, h gjson.Result) bool {
+	gjson.Get(s, "hooks.PreToolUse").ForEach(func(i, group gjson.Result) bool {
+		group.Get("hooks").ForEach(func(j, h gjson.Result) bool {
 			if c := h.Get("command").String(); deTrun(c) {
 				puesto = true
 				if c != orden {
@@ -358,7 +358,7 @@ func PonerHook(ruta, orden string, timeouts bool) (string, error) {
 		s, _ = sjson.Set(s, "env.BASH_DEFAULT_TIMEOUT_MS", "900000")
 		s, _ = sjson.Set(s, "env.BASH_MAX_TIMEOUT_MS", "3600000")
 	}
-	if s == antes {
+	if s == before {
 		return "ya estaba en " + ruta, nil
 	}
 	nota, err := escribirAjustes(ruta, s, habia)

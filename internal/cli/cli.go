@@ -120,9 +120,9 @@ func Main(args []string) int {
 		case "--local":
 			o.Local = true
 		case "--reason":
-			o.Motivo, ok = tomar()
-			o.Motivo = strings.TrimSpace(o.Motivo)
-			ok = ok && o.Motivo != ""
+			o.Reason, ok = tomar()
+			o.Reason = strings.TrimSpace(o.Reason)
+			ok = ok && o.Reason != ""
 		case "--no-rewrite":
 			o.SinReescrib = true
 		case "--dry-run":
@@ -153,7 +153,7 @@ func Main(args []string) int {
 	if o.Local && o.Host != "" {
 		return uso("--local y --host no se pueden usar juntos")
 	}
-	if o.Motivo != "" && !o.Local {
+	if o.Reason != "" && !o.Local {
 		return uso("--reason dice por qué se usa --local, y aquí falta --local")
 	}
 	if !o.Comando {
@@ -327,10 +327,10 @@ func logs(a []string, _ bool) int {
 	if err != nil {
 		return fallo(err)
 	}
-	if r.Trabajo.Log == "" {
-		return fallo(fmt.Errorf("#%d todavía no tiene salida (%s)", id, r.Trabajo.Estado))
+	if r.Job.Log == "" {
+		return fallo(fmt.Errorf("#%d todavía no tiene salida (%s)", id, r.Job.Estado))
 	}
-	f, err := os.Open(r.Trabajo.Log)
+	f, err := os.Open(r.Job.Log)
 	if os.IsNotExist(err) {
 		return fallo(fmt.Errorf("la salida de #%d ya caducó", id))
 	}
@@ -339,7 +339,7 @@ func logs(a []string, _ bool) int {
 	}
 	defer f.Close()
 	for {
-		acabado := !r.Trabajo.Fin.IsZero() // se mira antes de copiar para no perder el final
+		acabado := !r.Job.End.IsZero() // se mira antes de copiar para no perder el final
 		if _, err := io.Copy(os.Stdout, f); err != nil || !seguir || acabado {
 			return 0
 		}

@@ -61,10 +61,10 @@ func TestActualizaDesdeUnEchado(t *testing.T) {
 	c.vincula("a", "b")
 	largo := b.cmd("--cores", "1", "sh", "-c", "while [ ! -f sigue ]; do sleep 0.2; done; exit 9")
 	largo.Start()
-	b.hasta("en marcha", 5*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
-	a.terminal("link").espera("¿Sigo?", "s\n")
-	b.hasta("b tiene el programa y espera", 10*time.Second, func() bool { return strings.Contains(b.registro(), "actualización lista") })
-	b.terminal("unlink", "a").espera("copias de tu código", "n\n").espera("¿Sigo?", "s\n").fin()
+	b.until("en marcha", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
+	a.terminal("link").waits("¿Sigo?", "s\n")
+	b.until("b tiene el programa y espera", 10*time.Second, func() bool { return strings.Contains(b.registro(), "actualización lista") })
+	b.terminal("unlink", "a").waits("copias de tu código", "n\n").waits("¿Sigo?", "s\n").end()
 	b.escribir(filepath.Join(b.dir, "sigue"), "")
 	largo.Wait()
 	if n := largo.ProcessState.ExitCode(); n != 9 {
@@ -88,22 +88,22 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	c.vincula("a", "b", "c")
 	largo := b.cmd("--cores", "1", "sh", "-c", "while [ ! -f sigue ]; do sleep 0.2; done")
 	largo.Start()
-	b.hasta("en marcha", 5*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
-	z.hasta("c ve a b", 20*time.Second, func() bool { return z.otra("b").Estado == "otra_version" })
+	b.until("en marcha", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
+	z.until("c ve a b", 20*time.Second, func() bool { return z.otra("b").Estado == "otra_version" })
 	n, m := a.panel(), z.panel()
-	n.bien("POST", "/machines/"+n.clave("b")+"/update", nil, nil)
-	b.hasta("tiene el programa y espera", 10*time.Second, func() bool { return strings.Contains(b.registro(), "actualización lista") })
+	n.bien("POST", "/machines/"+n.key("b")+"/update", nil, nil)
+	b.until("tiene el programa y espera", 10*time.Second, func() bool { return strings.Contains(b.registro(), "actualización lista") })
 	q := b.panel()
-	q.bien("POST", "/machines/"+q.clave("a")+"/update", nil, nil) // con el mismo: ya está en ello
+	q.bien("POST", "/machines/"+q.key("a")+"/update", nil, nil) // con el mismo: ya está en ello
 	time.Sleep(500 * time.Millisecond)
-	if v := b.otra("a").Aviso; strings.Contains(v, "no se pudo") || strings.Contains(v, "otro equipo") {
+	if v := b.otra("a").Notice; strings.Contains(v, "no se pudo") || strings.Contains(v, "otro equipo") {
 		t.Errorf("b dice de a: %q", v)
 	}
-	m.bien("POST", "/machines/"+m.clave("b")+"/update", nil, nil)
-	z.hasta("a c se le contesta", 10*time.Second, func() bool { return strings.Contains(z.otra("b").Aviso, "ya se está actualizando") })
+	m.bien("POST", "/machines/"+m.key("b")+"/update", nil, nil)
+	z.until("a c se le contesta", 10*time.Second, func() bool { return strings.Contains(z.otra("b").Notice, "ya se está actualizando") })
 	b.escribir(filepath.Join(b.dir, "sigue"), "")
 	largo.Wait()
-	z.hasta("y al acabar, está al día", 30*time.Second, func() bool { return z.otra("b").Estado == "en_linea" && z.otra("b").Aviso == "" })
+	z.until("y al acabar, está al día", 30*time.Second, func() bool { return z.otra("b").Estado == "en_linea" && z.otra("b").Notice == "" })
 	if v := b.lleva(); !strings.HasSuffix(v, "+200") {
 		t.Errorf("b lleva %s", v)
 	}
@@ -117,12 +117,12 @@ func TestErrataAlReiniciar(t *testing.T) {
 	a, b := c.eq["a"], c.eq["b"]
 	valor := func(e *pc) string { return strings.TrimSpace(e.trun("config", "get", "admision.admit_spacing_s").out) }
 	a.trun("config", "set", "admision.admit_spacing_s", "1.5")
-	b.hasta("llega a b", 8*time.Second, func() bool { return valor(b) == "1.5" })
+	b.until("llega a b", 8*time.Second, func() bool { return valor(b) == "1.5" })
 	b.escribir(filepath.Join(b.home, "config.toml"), "[admision\nerrata")
 	b.apagar()
-	a.hasta("a ve que no está", 10*time.Second, func() bool { return a.otra("b").Estado == "caida" })
+	a.until("a ve que no está", 10*time.Second, func() bool { return a.otra("b").Estado == "caida" })
 	b.trun("status")
-	a.hasta("vuelve", 20*time.Second, func() bool { return a.otra("b").Estado == "en_linea" })
+	a.until("vuelve", 20*time.Second, func() bool { return a.otra("b").Estado == "en_linea" })
 	time.Sleep(time.Second)
 	if valor(a) != "1.5" {
 		t.Errorf("la errata de b ha devuelto a todos los ajustes viejos: %s", valor(a))
@@ -134,18 +134,18 @@ func TestDesvincularConTrabajos(t *testing.T) {
 	t.Parallel()
 	c, a := reparto(t, "a", "b", "c")
 	q := t.TempDir()
-	a.proyecto("web", map[string]string{"pytest.sh": lento(q, "a")})
+	a.project("web", map[string]string{"pytest.sh": lento(q, "a")})
 	copias := func(e *pc) int { r, _ := filepath.Glob(filepath.Join(e.home, "work", "*", "web*")); return len(r) }
 	corre := func() *exec.Cmd { x := a.en("web", "pytest"); x.Start(); return x }
 	for _, y := range []struct{ equipo, borrar string }{{"b", "s"}, {"c", "n"}} {
 		e := c.eq[y.equipo]
 		x := corre()
 		ps := apuntados(a.banco, filepath.Join(q, y.equipo))
-		a.hasta("a sabe que corre allí", 5*time.Second, func() bool { return strings.Contains(a.trun("status").out, "· "+y.equipo+" ·") })
+		a.until("a sabe que corre allí", 5*time.Second, func() bool { return strings.Contains(a.trun("status").out, "· "+y.equipo+" ·") })
 		if copias(e) != 1 {
 			t.Errorf("%s tendría que tener una copia", y.equipo)
 		}
-		cod, s := a.terminal("unlink", y.equipo).espera("copias de tu código", y.borrar+"\n").espera("¿Sigo?", "s\n").fin()
+		cod, s := a.terminal("unlink", y.equipo).waits("copias de tu código", y.borrar+"\n").waits("¿Sigo?", "s\n").end()
 		if cod != 0 {
 			t.Errorf("%d", cod)
 		}
@@ -155,7 +155,7 @@ func TestDesvincularConTrabajos(t *testing.T) {
 			x.Process.Signal(os.Interrupt)
 			x.Wait()
 			os.Remove(filepath.Join(q, "c"))
-			e.hasta("sin copias", 8*time.Second, func() bool { return copias(e) == 0 })
+			e.until("sin copias", 8*time.Second, func() bool { return copias(e) == 0 })
 			continue
 		}
 		x.Wait() // ya no queda otro: termina aquí
@@ -174,9 +174,9 @@ func TestAvisoTrasUnTrabajo(t *testing.T) {
 	c := nuevaCasa(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]
 	b.trun("status")
-	x := a.terminal("link").espera("Intro para seguir", "\r").espera("¿Los vinculo?", "s\n")
-	b.hasta("llega la petición", 10*time.Second, func() bool { return strings.Contains(b.trun("status").out, "quiere vincularse") })
-	_, s := b.terminal("sh", "-c", "exit 0").fin()
+	x := a.terminal("link").waits("Intro para seguir", "\r").waits("¿Los vinculo?", "s\n")
+	b.until("llega la petición", 10*time.Second, func() bool { return strings.Contains(b.trun("status").out, "quiere vincularse") })
+	_, s := b.terminal("sh", "-c", "exit 0").end()
 	contiene(t, s, "exit 0", "quiere vincularse")
 	if r := b.trun("sh", "-c", "exit 0"); strings.Contains(r.err, "quiere vincularse") {
 		t.Errorf("a un agente no se le dice: %s", r.err)

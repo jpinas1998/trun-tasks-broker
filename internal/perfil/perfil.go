@@ -23,12 +23,12 @@ const (
 
 // Regla es un perfil ya combinado: base + global + repo.
 type Regla struct {
-	Nombre      string
+	Name        string
 	Patrones    []string // propios del usuario
 	base        []string
 	Nucleos     int
 	Remoto      bool
-	Requiere    []string
+	Requires    []string
 	VueltaLocal string
 	Salidas     []string // lo que deja en el proyecto; nil si no lo dice
 	Repetir     bool     // un script que se puede lanzar dos veces
@@ -49,24 +49,24 @@ var orden = []string{Interactivo, Test, Build, Script}
 
 func reglasBase() map[string]*Regla {
 	return map[string]*Regla{
-		Interactivo: {Nombre: Interactivo, VueltaLocal: "permitir", base: []string{
+		Interactivo: {Name: Interactivo, VueltaLocal: "permitir", base: []string{
 			"next dev", "vite", "vite dev", "vite serve", "vite preview", "vitest watch", "vitest dev",
 			"flutter run", "flutter attach", "flutter emulators", "xcrun simctl", "emulator",
 			"npm start*", "npm run start*", "npm run dev*", "npm run *watch*",
 			"pnpm start*", "pnpm dev*", "pnpm run start*", "pnpm run dev*", "pnpm run *watch*",
 			"yarn start*", "yarn dev*", "yarn run start*", "yarn run dev*", "yarn run *watch*"}},
-		Test: {Nombre: Test, Nucleos: 2, Remoto: true, VueltaLocal: "permitir", base: []string{
+		Test: {Name: Test, Nucleos: 2, Remoto: true, VueltaLocal: "permitir", base: []string{
 			"pytest", "py.test", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test",
 			"npm test*", "npm t", "npm run test*", "pnpm test*", "pnpm t", "pnpm run test*", "yarn test*", "yarn run test*"}},
-		Build: {Nombre: Build, Nucleos: 4, Remoto: true, VueltaLocal: "permitir", base: []string{
+		Build: {Name: Build, Nucleos: 4, Remoto: true, VueltaLocal: "permitir", base: []string{
 			"next build", "tsc", "vue-tsc", "vite build", "flutter build",
 			"npm run build*", "pnpm build*", "pnpm run build*", "yarn build*", "yarn run build*"}},
-		Script: {Nombre: Script, Nucleos: 4, Remoto: true, VueltaLocal: "permitir"},
+		Script: {Name: Script, Nucleos: 4, Remoto: true, VueltaLocal: "permitir"},
 	}
 }
 
 // Reglas combina los perfiles base con los globales y los del repo.
-func Reglas(g config.Global, p *config.Proyecto) []Regla {
+func Reglas(g config.Global, p *config.Project) []Regla {
 	m := reglasBase()
 	nombres := slices.Clone(orden)
 	aplicar := func(ps map[string]config.Perfil) {
@@ -74,7 +74,7 @@ func Reglas(g config.Global, p *config.Proyecto) []Regla {
 		for n, c := range ps {
 			r := m[n]
 			if r == nil {
-				r = &Regla{Nombre: n, Nucleos: 4, Remoto: true, VueltaLocal: "permitir"}
+				r = &Regla{Name: n, Nucleos: 4, Remoto: true, VueltaLocal: "permitir"}
 				m[n] = r
 				nuevos = append(nuevos, n)
 			}
@@ -85,8 +85,8 @@ func Reglas(g config.Global, p *config.Proyecto) []Regla {
 			if c.Remoto != nil && n != Interactivo { // el interactivo nunca va a remoto
 				r.Remoto = *c.Remoto
 			}
-			if c.Requiere != nil {
-				r.Requiere = c.Requiere
+			if c.Requires != nil {
+				r.Requires = c.Requires
 			}
 			if c.VueltaLocal != "" {
 				r.VueltaLocal = c.VueltaLocal
@@ -114,7 +114,7 @@ func Reglas(g config.Global, p *config.Proyecto) []Regla {
 
 func Buscar(rs []Regla, nombre string) (Regla, bool) {
 	for _, r := range rs {
-		if r.Nombre == nombre {
+		if r.Name == nombre {
 			return r, true
 		}
 	}
@@ -161,7 +161,7 @@ func clasificar(rs []Regla, argv []string, cwd string, prof int) Clase {
 				d.idx, d.enNPM = -1, 0
 				return d
 			}
-			if d.Nombre == Interactivo {
+			if d.Name == Interactivo {
 				mejor = d
 				mejor.idx, mejor.enNPM = -1, 0
 			}
@@ -190,12 +190,12 @@ func clasificar(rs []Regla, argv []string, cwd string, prof int) Clase {
 	// interactivo se mira primero para no encolar servidores ni modos watch.
 	for _, r := range rs {
 		if coincide(r.Patrones) {
-			c.Regla, c.Pesado = r, r.Nombre != Interactivo
+			c.Regla, c.Pesado = r, r.Name != Interactivo
 			return c
 		}
 	}
 	for _, r := range rs {
-		if r.Nombre == Interactivo {
+		if r.Name == Interactivo {
 			if vigila(interno) || coincide(r.base) && !casa([]string{"vite", "build"}, normalizar(interno)) {
 				c.Regla = r
 				return c
@@ -602,17 +602,17 @@ func (c Clase) Ajustar(argv []string, n int) []string {
 	if c.idx >= len(argv) || base(argv[c.idx]) != c.Runner {
 		return argv
 	}
-	fin := len(argv)
+	end := len(argv)
 	if i := slices.Index(argv[c.idx:], "--"); i >= 0 {
-		fin = c.idx + i
+		end = c.idx + i
 	}
-	if f.sub != "" && !slices.Contains(argv[c.idx+1:fin], f.sub) || soloInforma(argv[c.idx:fin]) {
+	if f.sub != "" && !slices.Contains(argv[c.idx+1:end], f.sub) || soloInforma(argv[c.idx:end]) {
 		return argv
 	}
 	out := slices.Clone(argv[:c.idx+1])
 	hallado := false
-	for i := c.idx + 1; i < fin; i++ {
-		v, junto, si := f.leer(argv[:fin], i)
+	for i := c.idx + 1; i < end; i++ {
+		v, junto, si := f.leer(argv[:end], i)
 		if !si {
 			hallado = hallado || slices.Contains(f.excluye, argv[i])
 			out = append(out, argv[i])
@@ -629,5 +629,5 @@ func (c Clase) Ajustar(argv []string, n int) []string {
 	if !hallado && f.flag != "" {
 		out = append(out, f.flag+"="+strconv.Itoa(n))
 	}
-	return append(out, argv[fin:]...)
+	return append(out, argv[end:]...)
 }

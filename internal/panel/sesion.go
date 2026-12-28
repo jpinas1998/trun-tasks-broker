@@ -45,7 +45,7 @@ type llaves struct {
 	codigos  map[string]time.Time // huella → cuándo caduca
 	sesiones map[string]int64
 	token    string
-	fin      map[string][]chan struct{} // lo que hay que cortar al cerrar una sesión
+	end      map[string][]chan struct{} // lo que hay que cortar al cerrar una sesión
 }
 
 func huella(s string) string {
@@ -57,7 +57,7 @@ func rutaSesiones() string { return config.Ruta("sesiones.json") }
 func rutaToken() string    { return config.Ruta("token") }
 
 func abrirLlaves() (*llaves, error) {
-	l := &llaves{codigos: map[string]time.Time{}, sesiones: map[string]int64{}, fin: map[string][]chan struct{}{}}
+	l := &llaves{codigos: map[string]time.Time{}, sesiones: map[string]int64{}, end: map[string][]chan struct{}{}}
 	if b, err := os.ReadFile(rutaSesiones()); err == nil {
 		_ = json.Unmarshal(b, &l.sesiones)
 	}
@@ -81,10 +81,10 @@ func abrirLlaves() (*llaves, error) {
 func (l *llaves) codigo() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	ahora := time.Now()
-	maps.DeleteFunc(l.codigos, func(_ string, t time.Time) bool { return ahora.After(t) })
+	now := time.Now()
+	maps.DeleteFunc(l.codigos, func(_ string, t time.Time) bool { return now.After(t) })
 	c := rand.Text()
-	l.codigos[huella(c)] = ahora.Add(duraCodigo)
+	l.codigos[huella(c)] = now.Add(duraCodigo)
 	return c
 }
 
@@ -92,13 +92,13 @@ func (l *llaves) codigo() string {
 func (l *llaves) entrar(codigo string) (llave string, vence time.Time, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	h, ahora := huella(codigo), time.Now()
-	t, hay := l.codigos[h]
+	h, now := huella(codigo), time.Now()
+	t, present := l.codigos[h]
 	delete(l.codigos, h)
-	if !hay || ahora.After(t) {
+	if !present || now.After(t) {
 		return "", vence, false
 	}
-	maps.DeleteFunc(l.sesiones, func(_ string, v int64) bool { return v < ahora.UnixMilli() })
+	maps.DeleteFunc(l.sesiones, func(_ string, v int64) bool { return v < now.UnixMilli() })
 	for len(l.sesiones) >= maxSesion { // la más vieja deja sitio
 		vieja := ""
 		for k, v := range l.sesiones {
@@ -108,7 +108,7 @@ func (l *llaves) entrar(codigo string) (llave string, vence time.Time, ok bool) 
 		}
 		l.quitar(vieja)
 	}
-	llave, vence = rand.Text()+rand.Text(), ahora.Add(duraSesion)
+	llave, vence = rand.Text()+rand.Text(), now.Add(duraSesion)
 	l.sesiones[huella(llave)] = vence.UnixMilli()
 	return llave, vence, l.guardar() == nil
 }
@@ -121,10 +121,10 @@ func (l *llaves) guardar() error {
 // quitar con l.mu tomado.
 func (l *llaves) quitar(h string) {
 	delete(l.sesiones, h)
-	for _, c := range l.fin[h] {
+	for _, c := range l.end[h] {
 		close(c)
 	}
-	delete(l.fin, h)
+	delete(l.end, h)
 }
 
 func (l *llaves) salir(llave string) error {
@@ -140,18 +140,18 @@ func (l *llaves) alSalir(llave string) (c chan struct{}, olvidar func()) {
 	c = make(chan struct{})
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.fin[h] = append(l.fin[h], c)
+	l.end[h] = append(l.end[h], c)
 	return c, func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		for i, x := range l.fin[h] {
+		for i, x := range l.end[h] {
 			if x == c {
-				l.fin[h] = append(l.fin[h][:i], l.fin[h][i+1:]...)
+				l.end[h] = append(l.end[h][:i], l.end[h][i+1:]...)
 				break
 			}
 		}
-		if len(l.fin[h]) == 0 {
-			delete(l.fin, h)
+		if len(l.end[h]) == 0 {
+			delete(l.end, h)
 		}
 	}
 }

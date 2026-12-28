@@ -1,7 +1,7 @@
 // Package grupo guarda qué equipos están vinculados y lo que comparten: nombres,
 // orden, pausa y ajustes. Cada equipo tiene su copia y se juntan dato a dato, con
 // un contador por dato y sin mirar el reloj (0002, D-12). No tiene E/S.
-package grupo
+package group
 
 import (
 	"encoding/json"
@@ -13,20 +13,20 @@ import (
 
 // Marca ordena los cambios de un dato: gana el contador más alto y, a igualdad,
 // la clave del equipo que lo cambió.
-type Marca struct {
+type Mark struct {
 	N  int64  `json:"n"`
 	De string `json:"de,omitempty"`
 }
 
-func (a Marca) gana(b Marca) bool { return a.N > b.N || a.N == b.N && a.De > b.De }
+func (a Mark) gana(b Mark) bool { return a.N > b.N || a.N == b.N && a.De > b.De }
 
 // texto compara dos valores con la misma marca: pasa con lo que cada equipo traía
 // puesto antes de vincularse. Sin desempate, dos equipos se los cambiarían sin fin.
 func texto(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 type Dato[T any] struct {
-	V T     `json:"v"`
-	M Marca `json:"m"`
+	V T    `json:"v"`
+	M Mark `json:"m"`
 }
 
 func (d *Dato[T]) juntar(o Dato[T]) {
@@ -35,7 +35,7 @@ func (d *Dato[T]) juntar(o Dato[T]) {
 	}
 }
 
-func (d *Dato[T]) poner(v T, de string) { *d = Dato[T]{v, Marca{d.M.N + 1, de}} }
+func (d *Dato[T]) poner(v T, de string) { *d = Dato[T]{v, Mark{d.M.N + 1, de}} }
 
 // Ficha es lo que cada equipo dice de sí mismo; solo él la cambia.
 type Ficha struct {
@@ -49,14 +49,14 @@ type Ficha struct {
 // Equipo está en el grupo mientras Alta > Baja. La baja iguala al alta, así que
 // gana a cualquier otro cambio y solo la supera un alta nueva (R-17).
 type Equipo struct {
-	Clave  string       `json:"clave"`
+	Key    string       `json:"clave"`
 	Alta   int64        `json:"alta"`
 	Nace   int64        `json:"nace,omitempty"` // su grupo.json: si lo pierde, el alta vuelve a empezar
 	Baja   int64        `json:"baja,omitempty"`
-	Motivo string       `json:"motivo,omitempty"` // de la última baja
+	Reason string       `json:"motivo,omitempty"` // de la última baja
 	Borrar bool         `json:"borrar,omitempty"` // la baja pidió borrar las copias de código
 	Turno  int64        `json:"turno"`            // sitio en el orden de quien no se ha ordenado a mano
-	Nombre Dato[string] `json:"nombre"`
+	Name   Dato[string] `json:"nombre"`
 	Usar   Dato[bool]   `json:"usar"`
 	Ficha  Dato[Ficha]  `json:"ficha"`
 }
@@ -73,10 +73,10 @@ func (e *Equipo) Esta() bool { return e.Alta > e.Baja }
 func (e *Equipo) juntar(o *Equipo) {
 	switch {
 	case o.Baja > e.Baja:
-		e.Baja, e.Motivo, e.Borrar = o.Baja, o.Motivo, o.Borrar
+		e.Baja, e.Reason, e.Borrar = o.Baja, o.Reason, o.Borrar
 	case o.Baja == e.Baja:
-		if o.Motivo < e.Motivo && o.Motivo != "" || e.Motivo == "" {
-			e.Motivo = o.Motivo // «desvinculado» manda sobre «salida»
+		if o.Reason < e.Reason && o.Reason != "" || e.Reason == "" {
+			e.Reason = o.Reason // «desvinculado» manda sobre «salida»
 		}
 		e.Borrar = e.Borrar || o.Borrar
 	}
@@ -86,7 +86,7 @@ func (e *Equipo) juntar(o *Equipo) {
 		e.Turno = max(e.Turno, o.Turno)
 	}
 	e.Nace = max(e.Nace, o.Nace)
-	e.Nombre.juntar(o.Nombre)
+	e.Name.juntar(o.Name)
 	e.Usar.juntar(o.Usar)
 	e.Ficha.juntar(o.Ficha)
 }
@@ -102,15 +102,15 @@ type Union struct {
 	AltaA    int64    `json:"alta_a"`
 	Entran   []string `json:"entran,omitempty"` // los que cambiaron su orden y sus ajustes
 	Lado     []string `json:"lado,omitempty"`   // los que no la iniciaron: se les avisa
-	Cuando   int64    `json:"cuando"`
+	When     int64    `json:"cuando"`
 	Deshecha bool     `json:"deshecha,omitempty"`
 }
 
-func (u *Union) clave() string { return u.ID + "/" + strconv.Itoa(u.Copia) }
+func (u *Union) key() string { return u.ID + "/" + strconv.Itoa(u.Copia) }
 
 const (
-	EnOrden = "orden"
-	AlLibre = "libre"
+	EnOrden  = "orden"
+	ToFreest = "libre"
 )
 
 // Color de un proyecto en el panel, con su último uso para saber cuál ceder.
@@ -123,7 +123,7 @@ type Doc struct {
 	Equipos map[string]*Equipo `json:"equipos"`
 	Uniones map[string]*Union  `json:"uniones,omitempty"`
 	Orden   Dato[[]string]     `json:"orden"`
-	Modo    Dato[string]       `json:"modo"`
+	Mode    Dato[string]       `json:"modo"`
 	Pausa   Dato[bool]         `json:"pausa"`
 	// Confirmado son los ajustes de limpieza que una persona confirmó al bajarlos.
 	Confirmado Dato[map[string]Visto]  `json:"confirmado"`
@@ -132,10 +132,10 @@ type Doc struct {
 }
 
 // Nuevo es el grupo de un equipo solo.
-func Nuevo(clave, nombre string, f Ficha) *Doc {
-	return &Doc{Equipos: map[string]*Equipo{clave: {Clave: clave, Alta: 1, Turno: 1, Nombre: Dato[string]{nombre, Marca{0, clave}},
-		Usar: Dato[bool]{true, Marca{0, clave}}, Ficha: Dato[Ficha]{f, Marca{1, clave}}}},
-		Uniones: map[string]*Union{}, Modo: Dato[string]{V: EnOrden}, Ajustes: map[string]Dato[string]{}, Colores: map[string]Dato[Color]{}}
+func Nuevo(key, nombre string, f Ficha) *Doc {
+	return &Doc{Equipos: map[string]*Equipo{key: {Key: key, Alta: 1, Turno: 1, Name: Dato[string]{nombre, Mark{0, key}},
+		Usar: Dato[bool]{true, Mark{0, key}}, Ficha: Dato[Ficha]{f, Mark{1, key}}}},
+		Uniones: map[string]*Union{}, Mode: Dato[string]{V: EnOrden}, Ajustes: map[string]Dato[string]{}, Colores: map[string]Dato[Color]{}}
 }
 
 func (d *Doc) Clonar() *Doc {
@@ -159,10 +159,10 @@ func (d *Doc) completo() *Doc {
 	if d.Colores == nil {
 		d.Colores = map[string]Dato[Color]{}
 	}
-	maps.DeleteFunc(d.Equipos, func(k string, e *Equipo) bool { return e == nil || e.Clave != k })
-	maps.DeleteFunc(d.Uniones, func(k string, u *Union) bool { return u == nil || u.clave() != k })
-	if d.Modo.V == "" {
-		d.Modo.V = EnOrden
+	maps.DeleteFunc(d.Equipos, func(k string, e *Equipo) bool { return e == nil || e.Key != k })
+	maps.DeleteFunc(d.Uniones, func(k string, u *Union) bool { return u == nil || u.key() != k })
+	if d.Mode.V == "" {
+		d.Mode.V = EnOrden
 	}
 	return d
 }
@@ -194,7 +194,7 @@ func (d *Doc) Juntar(o *Doc) {
 		}
 	}
 	d.Orden.juntar(o.Orden)
-	d.Modo.juntar(o.Modo)
+	d.Mode.juntar(o.Mode)
 	d.Pausa.juntar(o.Pausa)
 	d.Confirmado.juntar(o.Confirmado)
 	juntarMapa(d.Ajustes, o.Ajustes)
@@ -214,8 +214,8 @@ func juntarMapa[T any](a, b map[string]Dato[T]) {
 }
 
 type nodo struct {
-	clave string
-	alta  int64
+	key  string
+	alta int64
 }
 
 // alcanza recorre las uniones vivas desde un equipo. Pasa por los dados de baja:
@@ -257,16 +257,16 @@ func (d *Doc) Miembros(yo string) []*Equipo {
 func (d *Doc) ordenar(yo string, vistos map[nodo]bool) []*Equipo {
 	var r []*Equipo
 	for n := range vistos {
-		if e := d.Equipos[n.clave]; e != nil && (n.clave == yo || e.Esta() && e.Alta == n.alta) && !slices.Contains(r, e) {
+		if e := d.Equipos[n.key]; e != nil && (n.key == yo || e.Esta() && e.Alta == n.alta) && !slices.Contains(r, e) {
 			r = append(r, e)
 		}
 	}
-	sitio := map[string]int{}
+	roomFor := map[string]int{}
 	for i, k := range d.Orden.V {
-		sitio[k] = i + 1
+		roomFor[k] = i + 1
 	}
 	slices.SortFunc(r, func(a, b *Equipo) int {
-		x, y := sitio[a.Clave], sitio[b.Clave]
+		x, y := roomFor[a.Key], roomFor[b.Key]
 		switch {
 		case x > 0 && y > 0:
 			return x - y
@@ -277,14 +277,14 @@ func (d *Doc) ordenar(yo string, vistos map[nodo]bool) []*Equipo {
 		case a.Turno != b.Turno:
 			return int(a.Turno - b.Turno)
 		}
-		return strings.Compare(a.Clave, b.Clave)
+		return strings.Compare(a.Key, b.Key)
 	})
 	return r
 }
 
-func (d *Doc) Miembro(yo, clave string) *Equipo {
+func (d *Doc) Miembro(yo, key string) *Equipo {
 	for _, e := range d.Miembros(yo) {
-		if e.Clave == clave {
+		if e.Key == key {
 			return e
 		}
 	}
@@ -295,21 +295,21 @@ func (d *Doc) Miembro(yo, clave string) *Equipo {
 // mismo sin conexión entre ellos, el segundo lleva un número.
 func (d *Doc) Nombres(yo string) map[string]string {
 	ms := slices.Clone(d.Miembros(yo))
-	slices.SortFunc(ms, func(a, b *Equipo) int { return strings.Compare(a.Clave, b.Clave) })
-	r, usados := map[string]string{}, map[string]bool{}
+	slices.SortFunc(ms, func(a, b *Equipo) int { return strings.Compare(a.Key, b.Key) })
+	r, used := map[string]string{}, map[string]bool{}
 	for _, e := range ms {
-		r[e.Clave] = libre(e.Nombre.V, usados)
-		usados[strings.ToLower(r[e.Clave])] = true
+		r[e.Key] = libre(e.Name.V, used)
+		used[strings.ToLower(r[e.Key])] = true
 	}
 	return r
 }
 
-func libre(n string, usados map[string]bool) string {
+func libre(n string, used map[string]bool) string {
 	if n == "" {
 		n = "equipo"
 	}
 	for i, x := 2, n; ; i++ {
-		if !usados[strings.ToLower(x)] {
+		if !used[strings.ToLower(x)] {
 			return x
 		}
 		x = n + " " + strconv.Itoa(i)
@@ -327,21 +327,21 @@ func (d *Doc) PorNombre(yo, nombre string) *Equipo {
 }
 
 // Renombrar cambia el nombre de un equipo; falso si ya lo usa otro del grupo.
-func (d *Doc) Renombrar(yo, clave, nombre string) bool {
+func (d *Doc) Renombrar(yo, key, nombre string) bool {
 	nombre = strings.TrimSpace(nombre)
-	e := d.Miembro(yo, clave)
+	e := d.Miembro(yo, key)
 	if e == nil || nombre == "" {
 		return false
 	}
-	if o := d.PorNombre(yo, nombre); o != nil && o.Clave != clave {
+	if o := d.PorNombre(yo, nombre); o != nil && o.Key != key {
 		return false
 	}
-	e.Nombre.poner(nombre, yo)
+	e.Name.poner(nombre, yo)
 	return true
 }
 
 func (d *Doc) Ordenar(yo string, claves []string) { d.Orden.poner(slices.Clone(claves), yo) }
-func (d *Doc) PonerModo(yo, modo string)          { d.Modo.poner(modo, yo) }
+func (d *Doc) PonerModo(yo, modo string)          { d.Mode.poner(modo, yo) }
 func (d *Doc) Pausar(yo string, si bool)          { d.Pausa.poner(si, yo) }
 
 // Visto es un ajuste que confirmó una persona. Vale para ese cambio y ninguno posterior, y
@@ -356,7 +356,7 @@ func (e *Equipo) estancia() [2]int64 { return [2]int64{e.Alta, e.Nace} }
 
 // Confirmar apunta que una persona ha visto lo que se borra con esos valores. Si alguno ya
 // no es el que hay, ese no se confirma. Lo confirmado antes sigue valiendo.
-func (d *Doc) Confirmar(yo string, vistos map[string]string) {
+func (d *Doc) Confirm(yo string, vistos map[string]string) {
 	c, estan := map[string]Visto{}, map[string][2]int64{}
 	for k, x := range d.Confirmado.V {
 		if x.Dato == d.Ajustes[k] {
@@ -364,7 +364,7 @@ func (d *Doc) Confirmar(yo string, vistos map[string]string) {
 		}
 	}
 	for _, e := range d.Miembros(yo) {
-		estan[e.Clave] = e.estancia()
+		estan[e.Key] = e.estancia()
 	}
 	for k, v := range vistos {
 		if a := d.Ajustes[k]; a.V == v {
@@ -394,24 +394,24 @@ func (d *Doc) sinConfirmar(llegan []string, de string) {
 
 // Confirmada es el valor que tiene ahora un ajuste, si una persona lo confirmó para ese
 // equipo; si no, vacío.
-func (d *Doc) Confirmada(clave, k string) string {
-	x, e := d.Confirmado.V[k], d.Equipos[clave]
-	if est, estaba := x.Estaban[clave]; !estaba || x.Dato != d.Ajustes[k] || e == nil || e.estancia() != est {
+func (d *Doc) Confirmada(key, k string) string {
+	x, e := d.Confirmado.V[k], d.Equipos[key]
+	if est, estaba := x.Estaban[key]; !estaba || x.Dato != d.Ajustes[k] || e == nil || e.estancia() != est {
 		return ""
 	}
 	return x.Dato.V
 }
 
-func (d *Doc) Usar(yo, clave string, si bool) {
-	if e := d.Miembro(yo, clave); e != nil {
+func (d *Doc) Usar(yo, key string, si bool) {
+	if e := d.Miembro(yo, key); e != nil {
 		e.Usar.poner(si, yo)
 	}
 }
 
-func (d *Doc) Ajustar(yo, clave, valor string) {
-	a := d.Ajustes[clave]
+func (d *Doc) Ajustar(yo, key, valor string) {
+	a := d.Ajustes[key]
 	a.poner(valor, yo)
-	d.Ajustes[clave] = a
+	d.Ajustes[key] = a
 }
 
 // Anunciar pone al día la ficha propia; dice si cambió algo.
@@ -427,9 +427,9 @@ func (d *Doc) Anunciar(yo string, f Ficha) bool {
 }
 
 // Quitar da de baja a un equipo del grupo.
-func (d *Doc) Quitar(clave, motivo string, borrar bool) {
-	if e := d.Equipos[clave]; e != nil && e.Esta() {
-		e.Baja, e.Motivo, e.Borrar = e.Alta, motivo, borrar
+func (d *Doc) Remove(key, reason string, borrar bool) {
+	if e := d.Equipos[key]; e != nil && e.Esta() {
+		e.Baja, e.Reason, e.Borrar = e.Alta, reason, borrar
 	}
 }
 
@@ -444,7 +444,7 @@ func (d *Doc) Vaciar(yo string) *Doc {
 
 // Rechazo es lo que se le dice a un equipo que ya no está (R-27).
 type Rechazo struct {
-	Motivo  string   `json:"motivo"`
+	Reason  string   `json:"motivo"`
 	Baja    int64    `json:"baja,omitempty"`
 	Borrar  bool     `json:"borrar,omitempty"`
 	Uniones []string `json:"uniones,omitempty"`
@@ -452,15 +452,15 @@ type Rechazo struct {
 
 // PorQue dice por qué una clave no es del grupo de yo. ok es falso si no se la
 // conoce de nada: entonces no se le contesta.
-func (d *Doc) PorQue(yo, clave string) (r Rechazo, ok bool) {
-	e := d.Equipos[clave]
+func (d *Doc) PorQue(yo, key string) (r Rechazo, ok bool) {
+	e := d.Equipos[key]
 	switch {
-	case e == nil || d.Miembro(yo, clave) != nil:
+	case e == nil || d.Miembro(yo, key) != nil:
 		return r, false
 	case !e.Esta():
-		return Rechazo{Motivo: e.Motivo, Baja: e.Baja, Borrar: e.Borrar}, true
+		return Rechazo{Reason: e.Reason, Baja: e.Baja, Borrar: e.Borrar}, true
 	}
-	r.Motivo = Deshecha
+	r.Reason = Deshecha
 	for _, u := range d.Uniones {
 		if u.Deshecha && !slices.Contains(r.Uniones, u.ID) {
 			r.Uniones = append(r.Uniones, u.ID)
@@ -481,26 +481,26 @@ func (d *Doc) Deshacer(id string) (habia bool) {
 }
 
 // Antes es lo que un equipo recupera si se deshace la vinculación por la que entró.
-type Antes struct {
+type Before struct {
 	Orden   []string          `json:"orden"`
-	Modo    string            `json:"modo"`
+	Mode    string            `json:"modo"`
 	Pausa   bool              `json:"pausa"`
 	Ajustes map[string]string `json:"ajustes"`
 }
 
-func (d *Doc) Foto() Antes {
+func (d *Doc) Foto() Before {
 	// El orden, solo si alguien lo puso: devolver uno que nadie eligió contaría luego
 	// como un cambio suyo.
-	a := Antes{Orden: slices.Clone(d.Orden.V), Modo: d.Modo.V, Pausa: d.Pausa.V, Ajustes: map[string]string{}}
+	a := Before{Orden: slices.Clone(d.Orden.V), Mode: d.Mode.V, Pausa: d.Pausa.V, Ajustes: map[string]string{}}
 	for k, v := range d.Ajustes {
 		a.Ajustes[k] = v.V
 	}
 	return a
 }
 
-func (d *Doc) Recuperar(yo string, a Antes) {
+func (d *Doc) Recuperar(yo string, a Before) {
 	d.Ordenar(yo, a.Orden)
-	d.PonerModo(yo, a.Modo)
+	d.PonerModo(yo, a.Mode)
 	d.Pausar(yo, a.Pausa)
 	for k, v := range a.Ajustes {
 		d.Ajustar(yo, k, v)

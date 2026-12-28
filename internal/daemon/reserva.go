@@ -29,8 +29,8 @@ type pideSitio struct {
 
 type daSitio struct {
 	Nucleos int      `json:"nucleos"`
-	Motivo  string   `json:"motivo,omitempty"`
-	Espera  bool     `json:"espera,omitempty"` // solo falta la pausa entre dos trabajos
+	Reason  string   `json:"motivo,omitempty"`
+	Waits   bool     `json:"espera,omitempty"` // solo falta la pausa entre dos trabajos
 	Limite  string   `json:"limite,omitempty"`
 	Estreno *Estreno `json:"estreno,omitempty"`
 
@@ -52,23 +52,23 @@ func seenFrom(yo, other string, w plan.Wait) plan.Wait {
 }
 
 // reservar pide sitio al equipo que ha elegido el planificador. Sin d.mu.
-func (d *Daemon) reservar(t *trabajo, clave string) {
+func (d *Daemon) reservar(t *trabajo, key string) {
 	d.mu.Lock()
 	p, id := *t.pedido, t.reg.ID
-	p.Carpeta = d.red.Yo() + ":" + p.Carpeta // la misma ruta en dos equipos son dos carpetas
-	x := pideSitio{Pedido: &p, Corre: Corre{ID: id, Proyecto: p.Proyecto, Carpeta: p.Carpeta, Repo: t.reg.Repo, Worktree: t.reg.Worktree,
+	p.Folder = d.red.Yo() + ":" + p.Folder // la misma ruta en dos equipos son dos carpetas
+	x := pideSitio{Pedido: &p, Corre: Corre{ID: id, Project: p.Project, Folder: p.Folder, Repo: t.reg.Repo, Worktree: t.reg.Worktree,
 		Runner: t.reg.Runner, Comando: t.reg.CmdOriginal}}
-	for n, o := range d.trabajos {
-		if n != id && o.plan.Maquina == clave && (o.vivo != nil || o.plan.Reservando) {
+	for n, o := range d.jobs {
+		if n != id && o.plan.Machine == key && (o.vivo != nil || o.plan.Reserving) {
 			x.Vivos = append(x.Vivos, n)
 		}
 	}
 	b, _ := json.Marshal(x)
 	d.mu.Unlock()
 
-	ctx, fin := context.WithTimeout(context.Background(), plazoSitio)
-	defer fin()
-	e, err := d.red.Abrir(ctx, clave, vincular.Cabecera{Tipo: "trabajo", Cuerpo: b})
+	ctx, end := context.WithTimeout(context.Background(), plazoSitio)
+	defer end()
+	e, err := d.red.Abrir(ctx, key, vincular.Cabecera{Tipo: "trabajo", Cuerpo: b})
 	var r daSitio
 	if err == nil {
 		err = e.Recibir(&r, plazoSitio+esperaSitio)
@@ -76,57 +76,57 @@ func (d *Daemon) reservar(t *trabajo, clave string) {
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	ahora := time.Now()
-	r.Cause = seenFrom(d.local.Clave, clave, r.Cause)
+	now := time.Now()
+	r.Cause = seenFrom(d.local.Key, key, r.Cause)
 	for i := range r.Held {
-		r.Held[i] = seenFrom(d.local.Clave, clave, r.Held[i])
+		r.Held[i] = seenFrom(d.local.Key, key, r.Held[i])
 	}
-	m := d.plan.Maquina(clave)
-	if d.trabajos[id] != t || !t.plan.Reservando || t.plan.Maquina != clave || m == nil || err != nil || r.Nucleos < 1 {
+	m := d.plan.Machine(key)
+	if d.jobs[id] != t || !t.plan.Reserving || t.plan.Machine != key || m == nil || err != nil || r.Nucleos < 1 {
 		if e != nil {
 			e.Close()
 		}
-		if d.trabajos[id] != t || !t.plan.Reservando || t.plan.Maquina != clave {
+		if d.jobs[id] != t || !t.plan.Reserving || t.plan.Machine != key {
 			return // se canceló mientras
 		}
-		nombre := clave
+		nombre := key
 		if m != nil {
-			nombre = m.Nombre
+			nombre = m.Name
 		}
-		hasta, motivo := ahora.Add(sinPedir), nombre+" no puede ahora: "+r.Motivo
+		until, reason := now.Add(sinPedir), nombre+" no puede ahora: "+r.Reason
 		switch {
 		case err != nil:
-			hasta, motivo = ahora.Add(sinLlamar), nombre+" no contesta"
+			until, reason = now.Add(sinLlamar), nombre+" no contesta"
 			d.reg.Printf("#%d: %s no contesta: %v", id, nombre, err)
-		case r.Espera:
-			hasta = ahora // se le espera: el orden no cambia por la pausa entre dos trabajos (R-2)
+		case r.Waits:
+			until = now // se le espera: el orden no cambia por la pausa entre dos trabajos (R-2)
 		}
-		d.plan.Rechazar(t.plan, plan.Refusal{Reason: motivo, Cause: r.Cause, Held: r.Held, Until: hasta}, ahora)
+		d.plan.Refuse(t.plan, plan.Refusal{Reason: reason, Cause: r.Cause, Held: r.Held, Until: until}, now)
 		d.evaluar()
 		return
 	}
-	d.plan.Confirmar(t.plan, r.Nucleos, r.Held, ahora)
+	d.plan.Confirm(t.plan, r.Nucleos, r.Held, now)
 	t.vivo = e.Vivo()
 	d.admitir(t, m, sistema.Limite{Texto: r.Limite}, e.Red, r.Estreno)
 	d.evaluar()
 }
 
 // admitir se lo dice a quien lo lanzó. Con d.mu tomado.
-func (d *Daemon) admitir(t *trabajo, m *plan.Maquina, lim sistema.Limite, red string, est *Estreno) {
-	p, ahora := t.plan, time.Now()
-	t.reg.Maquina, t.reg.Clave, t.reg.Red, t.reg.NucleosConcedidos, t.reg.LimiteSO = m.Nombre, m.Clave, red, p.Concedidos, lim.Texto
-	t.reg.Estado, t.reg.Inicio = "ejecutando", ahora
-	d.reg.Printf("#%d admitido en %s con %d de %d núcleos pedidos, %s, tras %s: %s [%s@%s %s]", p.ID, m.Nombre, p.Concedidos, p.Pedidos,
-		lim.Texto, ahora.Sub(p.Encolado).Round(time.Millisecond), p.Asignado, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
-	t.cx.enviar(Mensaje{T: "admit", ID: p.ID, Maquina: m.Nombre, Clave: m.Clave, Fuera: !m.Yo, Red: red, Nucleos: p.Concedidos, Motivo: p.Asignado,
-		CPU: m.CPU, Limite: &lim, Aviso: p.Aviso, Ultimo: p.Ultimo, Antes: p.Antes, Estreno: est, Avisos: d.avisos(), SinAqui: p.Falta(d.local)})
+func (d *Daemon) admitir(t *trabajo, m *plan.Machine, lim sistema.Limite, red string, est *Estreno) {
+	p, now := t.plan, time.Now()
+	t.reg.Machine, t.reg.Key, t.reg.Red, t.reg.NucleosConcedidos, t.reg.LimiteSO = m.Name, m.Key, red, p.Granted, lim.Texto
+	t.reg.Estado, t.reg.Inicio = "ejecutando", now
+	d.reg.Printf("#%d admitido en %s con %d de %d núcleos pedidos, %s, tras %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
+		lim.Texto, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
+	t.cx.enviar(Mensaje{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Fuera: !m.Yo, Red: red, Nucleos: p.Granted, Reason: p.Assigned,
+		CPU: m.CPU, Limite: &lim, Notice: p.Notice, Last: p.Last, Before: p.Before, Estreno: est, Avisos: d.avisos(), NotHere: p.Missing(d.local)})
 	d.contar()
 }
 
 // tunel lleva los bytes entre el cliente y el equipo que ejecuta. No los mira.
 func (d *Daemon) tunel(c *conexion, id int) {
 	d.mu.Lock()
-	t := d.trabajos[id]
+	t := d.jobs[id]
 	if t == nil || t.vivo == nil {
 		d.mu.Unlock()
 		c.enviar(Mensaje{T: "error", Codigo: "LEASE_EXPIRED", Error: "la reserva ya no está"})
@@ -145,13 +145,13 @@ func (d *Daemon) tunel(c *conexion, id int) {
 	cortado := err != nil && t.vivo == v // si no, la cerró este equipo al acabar
 	d.mu.Unlock()
 	if cortado {
-		d.reg.Printf("#%d: se cortó con %s: %v", id, t.reg.Maquina, err)
+		d.reg.Printf("#%d: se cortó con %s: %v", id, t.reg.Machine, err)
 	}
 	v.Close()
 }
 
 // soltar cierra la reserva que tenga en otro equipo. Con d.mu tomado.
-func (t *trabajo) soltar() {
+func (t *trabajo) release() {
 	if t.vivo != nil {
 		go t.vivo.Close()
 		t.vivo = nil
@@ -161,52 +161,52 @@ func (t *trabajo) soltar() {
 // otraVez devuelve a la cola un trabajo que ya salió: se cortó, allí faltaba algo o hay
 // que comprobarlo aquí. Con d.mu tomado.
 func (d *Daemon) otraVez(t *trabajo, p *Pedido) {
-	t.soltar()
+	t.release()
 	t.pedido, t.pid = p, 0
 	p.poner(t.plan)
 	t.reg.Estado, t.posicion = "en_cola", -1
-	d.plan.Devolver(t.plan)
-	d.reg.Printf("#%d vuelve a la cola: comprobar aquí %v, sin %d equipos", t.reg.ID, p.Comprueba, len(p.Evita))
+	d.plan.Requeue(t.plan)
+	d.reg.Printf("#%d vuelve a la cola: comprobar aquí %v, sin %d equipos", t.reg.ID, p.Recheck, len(p.Avoid))
 	d.evaluar()
 }
 
 // ponerMaquinas pasa al planificador lo último que se sabe de cada equipo, en el orden
 // del grupo. Con d.mu tomado.
 func (d *Daemon) ponerMaquinas() {
-	d.local.Marcas = d.sabe.Marcas
-	d.plan.Espera = time.Duration(d.cfg.Admision.EsperaEquipoS * float64(time.Second))
+	d.local.Marks = d.sabe.Marks
+	d.plan.Waits = time.Duration(d.cfg.Admision.EsperaEquipoS * float64(time.Second))
 	if d.red == nil {
 		return
 	}
-	d.plan.AlLibre = d.red.Doc().Modo.V == grupo.AlLibre
-	var ms []*plan.Maquina
+	d.plan.ToFreest = d.red.Doc().Mode.V == group.ToFreest
+	var ms []*plan.Machine
 	for _, e := range d.maquinas() {
-		m := d.plan.Maquina(e.Clave)
+		m := d.plan.Machine(e.Key)
 		if m == nil {
-			m = &plan.Maquina{Clave: e.Clave}
-			d.plan.Anadir(m)
+			m = &plan.Machine{Key: e.Key}
+			d.plan.Add(m)
 		}
-		m.Nombre, m.SinUsar = e.Nombre, !e.Usar
+		m.Name, m.SwitchedOff = e.Name, !e.Usar
 		ms = append(ms, m)
 		if e.Yo {
 			continue
 		}
-		m.Presupuesto, m.CPU, m.Frenada, m.NoRecibe, m.Marcas, m.Capacidades = e.Presupuesto, e.CPU, e.Frenada, e.NoRecibe, e.Marcas, capacidades(e.Capacidades)
+		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capacidades(e.Capabilities)
 		m.Offline = false
 		switch e.Estado {
 		case Caida:
-			m.NoRecibe, m.Offline = "sin conexión", true
+			m.NotTaking, m.Offline = "sin conexión", true
 		case OtraVersion:
-			m.NoRecibe = "lleva otra versión de trun"
+			m.NotTaking = "lleva otra versión de trun"
 		}
-		m.Ajenos = nil
+		m.Guests = nil
 		for _, c := range e.Corren {
-			if c.Origen != d.local.Clave { // los de aquí ya se cuentan
-				m.Ajenos = append(m.Ajenos, &plan.Trabajo{ID: c.ID, Origen: c.Origen, Proyecto: c.Proyecto, Carpeta: c.Carpeta, Concedidos: c.Nucleos})
+			if c.Origin != d.local.Key { // los de aquí ya se cuentan
+				m.Guests = append(m.Guests, &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Nucleos})
 			}
 		}
 	}
-	d.plan.Maquinas = ms
+	d.plan.Machines = ms
 }
 
 // contar avisa a los demás de que algo ha cambiado aquí, sin esperar al latido.

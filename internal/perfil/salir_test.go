@@ -23,7 +23,7 @@ func casa1(t *testing.T, fs map[string]string) string {
 func TestNoSale(t *testing.T) {
 	d := casa1(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","test:snap":"vitest run -u","test:rama":"jest --changedSince=main","test:mira":"jest --watch","test:ve":"vitest watch",
 		"pretest:pre":"eslint --fix .","test:pre":"jest","lint":"eslint src"}}`, "web/a.test.ts": ""})
-	casos := []struct{ cmd, porque string }{
+	casos := []struct{ cmd, why string }{
 		{"vitest run", ""}, {"npm test", ""}, {"npm test -- src/a", ""}, {"npm run lint", ""},
 		{"vitest run -u", "reescribe"}, {"jest --updateSnapshot", "reescribe"}, {"npm test -- -u", "reescribe"}, {"pytest --snapshot-update", "reescribe"},
 		{"npx playwright test --update-snapshots=all", "reescribe"}, {"flutter test --update-goldens", "reescribe"},
@@ -52,8 +52,8 @@ func TestNoSale(t *testing.T) {
 	for _, c := range casos {
 		s := shell.Segmentos(c.cmd)
 		vars, argv := Asignaciones(s[0].Palabras)
-		if m := NoSale(argv, vars, d, d); (m == "") != (c.porque == "") || !strings.Contains(m, c.porque) {
-			t.Errorf("%-45s → %q, se esperaba %q", c.cmd, m, c.porque)
+		if m := NoSale(argv, vars, d, d); (m == "") != (c.why == "") || !strings.Contains(m, c.why) {
+			t.Errorf("%-45s → %q, se esperaba %q", c.cmd, m, c.why)
 		}
 	}
 	if m := NoSale([]string{"pytest", "../src"}, nil, d+"/web", d); m != "" {
@@ -121,7 +121,7 @@ func TestDependenciasYHerramientas(t *testing.T) {
 		if in != c.instala || en != c.en {
 			t.Errorf("%s en %s instala %q en %q", c.cmd, c.dir, in, en)
 		}
-		if h := strings.Join(Herramientas(argv, cwd, ds), " "); h != c.usa {
+		if h := strings.Join(Tools(argv, cwd, ds), " "); h != c.usa {
 			t.Errorf("%s en %s usa %q, no %q", c.cmd, c.dir, h, c.usa)
 		}
 	}

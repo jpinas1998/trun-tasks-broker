@@ -35,7 +35,7 @@ func (g *Global) politica() (*string, string) {
 
 var politicas = map[string]string{CederAuto: "auto", CederDiscreto: "background", CederPotencia: "none"}
 
-func numero(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+func number(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 // Compartidos saca de la configuración los ajustes comunes.
 func (g Global) Compartidos() map[string]string {
@@ -48,9 +48,9 @@ func (g Global) Compartidos() map[string]string {
 	}
 	vez, _ := json.Marshal(g.Admision.Concurrencia)
 	return map[string]string{
-		AjusteCPU:     fmt.Sprintf("[%s,%s]", numero(g.Admision.CPUHigh), numero(g.Admision.CPULow)),
+		AjusteCPU:     fmt.Sprintf("[%s,%s]", number(g.Admision.CPUHigh), number(g.Admision.CPULow)),
 		AjusteALaVez:  string(vez),
-		AjustePausa:   numero(g.Admision.AdmitSpacingS),
+		AjustePausa:   number(g.Admision.AdmitSpacingS),
 		AjusteCeder:   ceder,
 		AjusteSalidas: strconv.Itoa(g.Limpieza.LogTTLDays),
 		AjusteCopias:  strconv.Itoa(g.Limpieza.WorkTTLDays),
@@ -65,7 +65,7 @@ func (g Global) claves(ajuste, valor string) ([][2]string, error) {
 		if json.Unmarshal([]byte(valor), &p) != nil || len(p) != 2 {
 			return nil, fmt.Errorf("los límites de CPU son dos números")
 		}
-		return [][2]string{{"admision.cpu_high", numero(p[0])}, {"admision.cpu_low", numero(p[1])}}, nil
+		return [][2]string{{"admision.cpu_high", number(p[0])}, {"admision.cpu_low", number(p[1])}}, nil
 	case AjusteALaVez:
 		return [][2]string{{"admision.concurrencia", valor}}, nil
 	case AjustePausa:
@@ -86,15 +86,15 @@ func (g Global) claves(ajuste, valor string) ([][2]string, error) {
 }
 
 // Probar dice cómo queda la configuración en uso con esos ajustes comunes, sin guardar nada.
-func (g Global) Probar(ajustes map[string]string) (Global, error) {
+func (g Global) Try(ajustes map[string]string) (Global, error) {
 	n, _, err := g.probar(ajustes)
 	return n, err
 }
 
 func (g Global) probar(ajustes map[string]string) (n Global, cs [][2]string, err error) {
-	ahora := g.Compartidos()
+	now := g.Compartidos()
 	for k, v := range ajustes {
-		if ahora[k] == v {
+		if now[k] == v {
 			continue
 		}
 		c, err := g.claves(k, v)

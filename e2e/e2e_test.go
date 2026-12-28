@@ -56,7 +56,7 @@ type banco struct {
 
 // nuevo prepara un TRUN_HOME propio. La CPU no frena, para que el resultado no
 // dependa de lo ocupada que esté la máquina.
-func nuevo(t *testing.T, cfg string) *banco {
+func newOne(t *testing.T, cfg string) *banco {
 	t.Helper()
 	h, err := os.MkdirTemp(cmp.Or(os.Getenv("TRUN_E2E_TMP"), "/tmp"), "trun") // la ruta de un socket Unix no puede ser larga
 	if err != nil {
@@ -149,16 +149,16 @@ func correr(c *exec.Cmd) salida {
 func (b *banco) trun(args ...string) salida { return correr(b.cmd(args...)) }
 
 func (b *banco) estado() (e struct {
-	EnCurso []struct {
+	Running []struct {
 		ID int
 	} `json:"en_curso"`
-	Cola []struct {
+	Queue []struct {
 		ID     int
-		Motivo string
-	}
-	Maquinas []struct {
-		EnUso int `json:"nucleos_en_uso"`
-	}
+		Reason string `json:"motivo"`
+	} `json:"cola"`
+	Machines []struct {
+		InUse int `json:"nucleos_en_uso"`
+	} `json:"maquinas"`
 	Recientes []struct {
 		ID     int
 		Estado string
@@ -173,12 +173,12 @@ func (b *banco) estado() (e struct {
 	return e
 }
 
-func (b *banco) hasta(que string, max time.Duration, f func() bool) time.Duration {
+func (b *banco) until(what string, max time.Duration, f func() bool) time.Duration {
 	b.t.Helper()
 	t0 := time.Now()
 	for !f() {
 		if time.Since(t0) > max {
-			b.t.Fatalf("%s: no ocurrió en %s", que, max)
+			b.t.Fatalf("%s: no ocurrió en %s", what, max)
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
@@ -189,7 +189,7 @@ func vivo(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
 func pidDe(b *banco, f string) int {
 	var pid int
-	b.hasta("arranque de "+f, 10*time.Second, func() bool {
+	b.until("arranque de "+f, 10*time.Second, func() bool {
 		s, _ := os.ReadFile(filepath.Join(b.dir, f))
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(s)))
 		return pid > 0
@@ -208,13 +208,13 @@ func contiene(t *testing.T, s string, partes ...string) {
 
 func TestCA01Transparente(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	py := []string{"python3", "-c", "import sys; print('x'); print('y', file=sys.stderr); sys.exit(3)"}
-	r, solo := b.trun(py...), correr(exec.Command(py[0], py[1:]...))
-	if r.out != solo.out || r.cod != 3 {
-		t.Errorf("out=%q cod=%d, esperado %q y 3", r.out, r.cod, solo.out)
+	r, only := b.trun(py...), correr(exec.Command(py[0], py[1:]...))
+	if r.out != only.out || r.cod != 3 {
+		t.Errorf("out=%q cod=%d, esperado %q y 3", r.out, r.cod, only.out)
 	}
-	if limpio := regexp.MustCompile(`(?m)^\[trun\].*\n`).ReplaceAllString(r.err, ""); limpio != solo.err {
+	if limpio := regexp.MustCompile(`(?m)^\[trun\].*\n`).ReplaceAllString(r.err, ""); limpio != only.err {
 		t.Errorf("stderr %q", limpio)
 	}
 	contiene(t, r.err, "[trun] ▶ #1 script", "[trun] ■ #1 exit 3")
@@ -239,7 +239,7 @@ func TestCA01Transparente(t *testing.T) {
 
 func TestCA03MismoRepo(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 4\n")
+	b := newOne(t, "presupuesto = 4\n")
 	git := func(a ...string) {
 		c := exec.Command("git", append([]string{"-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"}, a...)...)
 		c.Dir = b.dir
@@ -252,12 +252,12 @@ func TestCA03MismoRepo(t *testing.T) {
 	git("-C", "api", "commit", "-q", "--allow-empty", "-m", "x")
 	git("-C", "api", "worktree", "add", "-q", "../api-2")
 	git("init", "-q", "otro")
-	marca := func(n string) string {
+	mark := func(n string) string {
 		return fmt.Sprintf("echo %s+ >> %s/orden; sleep 0.7; echo %s- >> %s/orden", n, b.dir, n, b.dir)
 	}
 	var cs []*exec.Cmd
 	for _, x := range [][2]string{{"api", "a"}, {"api-2", "b"}, {"otro", "c"}} {
-		c := b.en(x[0], "--cores", "1", "sh", "-c", marca(x[1]))
+		c := b.en(x[0], "--cores", "1", "sh", "-c", mark(x[1]))
 		c.Start()
 		cs = append(cs, c)
 		time.Sleep(150 * time.Millisecond)
@@ -280,7 +280,7 @@ func TestCA03MismoRepo(t *testing.T) {
 
 func TestCA04ClienteMuerto(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 2\n")
+	b := newOne(t, "presupuesto = 2\n")
 	// El trabajo deja un nieto en otro grupo de procesos, que ignora SIGTERM.
 	b.escribir(filepath.Join(b.dir, "a", "hijo.py"), `import os,subprocess,time
 p=subprocess.Popen(["sh","-c","trap '' TERM; echo $$ > ../nieto; while :; do sleep 0.2; done"], process_group=0)
@@ -291,15 +291,15 @@ time.sleep(60)`)
 	hijo, nieto := pidDe(b, "hijo"), pidDe(b, "nieto")
 	cola := b.en("b", "--cores", "2", "true")
 	cola.Start()
-	b.hasta("segundo en cola", 5*time.Second, func() bool { return len(b.estado().Cola) == 1 })
+	b.until("segundo en cola", 5*time.Second, func() bool { return len(b.estado().Queue) == 1 })
 	cola.Process.Kill()
 	cola.Wait()
-	if d := b.hasta("cola vacía", 2*time.Second, func() bool { return len(b.estado().Cola) == 0 }); d > 2*time.Second {
+	if d := b.until("cola vacía", 2*time.Second, func() bool { return len(b.estado().Queue) == 0 }); d > 2*time.Second {
 		t.Errorf("tardó %s", d)
 	}
 	corre.Process.Kill()
 	corre.Wait()
-	d := b.hasta("núcleos libres", 2*time.Second, func() bool { return b.estado().Maquinas[0].EnUso == 0 })
+	d := b.until("núcleos libres", 2*time.Second, func() bool { return b.estado().Machines[0].InUse == 0 })
 	t.Logf("núcleos liberados en %s", d.Round(time.Millisecond))
 	if vivo(hijo) || vivo(nieto) {
 		t.Errorf("siguen vivos: hijo=%v nieto=%v", vivo(hijo), vivo(nieto))
@@ -309,7 +309,7 @@ time.sleep(60)`)
 // Lo que se ejecuta es exactamente lo que se pidió: ni systemd ni nadie toca los $.
 func TestComandoIntacto(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	r := b.trun("sh", "-c", `echo "$0" '$HOME ${HOME} $$ %h \n'; [ $$ -gt 1 ] && echo "${VACIA:-sí}"`, "a b")
 	if r.out != "a b $HOME ${HOME} $$ %h \\n\nsí\n" && r.out != "a b $HOME ${HOME} $$ %h \n\nsí\n" {
 		t.Errorf("%q", r.out)
@@ -318,7 +318,7 @@ func TestComandoIntacto(t *testing.T) {
 
 func TestCA05Timeout(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	r := b.trun("--timeout", "1", "sh", "-c", "echo $$ > pid; sleep 60 & wait")
 	if r.cod != 124 || r.d > 5*time.Second {
 		t.Errorf("cod=%d en %s", r.cod, r.d)
@@ -335,11 +335,11 @@ func TestCA05Timeout(t *testing.T) {
 
 func TestCA06MaxEspera(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 1\n")
+	b := newOne(t, "presupuesto = 1\n")
 	o := b.en("a", "sleep", "30")
 	o.Start()
 	defer func() { o.Process.Signal(syscall.SIGTERM); o.Wait() }()
-	b.hasta("en marcha", 5*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
+	b.until("en marcha", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
 	r := correr(b.en("b", "--max-wait", "1", "true"))
 	if r.cod != 75 || r.d < time.Second || r.d > 2500*time.Millisecond {
 		t.Errorf("cod=%d en %s", r.cod, r.d)
@@ -349,12 +349,12 @@ func TestCA06MaxEspera(t *testing.T) {
 
 func TestCA07Daemon(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "") // parado: lo arranca
+	b := newOne(t, "") // parado: lo arranca
 	if r := b.trun("echo", "hola"); r.out != "hola\n" || r.cod != 0 || strings.Contains(r.err, "DAEMON_UNAVAILABLE") {
 		t.Errorf("%+v", r)
 	}
 	// Roto: alguien tiene el cerrojo y acepta conexiones, pero no contesta.
-	b = nuevo(t, "")
+	b = newOne(t, "")
 	f, _ := os.Create(filepath.Join(b.home, "trund.lock"))
 	defer f.Close()
 	syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
@@ -376,20 +376,20 @@ func TestCA07Daemon(t *testing.T) {
 // Si trund muere con un trabajo en marcha, el trabajo sigue y se vuelve a contar.
 func TestReinicioDelDaemon(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 2\n")
+	b := newOne(t, "presupuesto = 2\n")
 	c := b.en("a", "--cores", "2", "sh", "-c", "sleep 8; exit 7")
 	c.Start()
-	b.hasta("en marcha", 5*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
+	b.until("en marcha", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
 	b.trun("status")
 	r := b.trun("status", "--json")
 	pid, _ := strconv.Atoi(regexp.MustCompile(`"pid": (\d+)`).FindStringSubmatch(r.out)[1])
 	syscall.Kill(pid, syscall.SIGKILL)
-	b.hasta("readopción", 8*time.Second, func() bool { e := b.estado(); return len(e.EnCurso) == 1 && e.Maquinas[0].EnUso == 2 })
+	b.until("readopción", 8*time.Second, func() bool { e := b.estado(); return len(e.Running) == 1 && e.Machines[0].InUse == 2 })
 	c.Wait()
 	if c.ProcessState.ExitCode() != 7 {
 		t.Errorf("exit %d", c.ProcessState.ExitCode())
 	}
-	b.hasta("cierre", 2*time.Second, func() bool { return len(b.estado().EnCurso) == 0 })
+	b.until("cierre", 2*time.Second, func() bool { return len(b.estado().Running) == 0 })
 	if e := b.estado(); e.Recientes[0].Estado != "fallido" || e.Recientes[0].Exit != 7 {
 		t.Errorf("%+v", e.Recientes)
 	}
@@ -399,17 +399,17 @@ func TestReinicioDelDaemon(t *testing.T) {
 // proyecto; y un trabajo que ya no existe no detiene la cola.
 func TestReinicioNoAdelanta(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 4\n")
+	b := newOne(t, "presupuesto = 4\n")
 	marcas := filepath.Join(b.dir, "marcas")
 	guion := func(n string, s int) string {
 		return fmt.Sprintf("echo entra %s >> %s; sleep %d; echo sale %s >> %s", n, marcas, s, n, marcas)
 	}
 	uno := b.en("a", "--cores", "1", "sh", "-c", guion("uno", 5))
 	uno.Start()
-	b.hasta("en marcha", 5*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
+	b.until("en marcha", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
 	dos := b.en("a", "--cores", "1", "sh", "-c", guion("dos", 0))
 	dos.Start()
-	b.hasta("en cola", 5*time.Second, func() bool { return len(b.estado().Cola) == 1 })
+	b.until("en cola", 5*time.Second, func() bool { return len(b.estado().Queue) == 1 })
 	b.apagar()
 	b.trun("status")
 	uno.Wait()
@@ -420,19 +420,19 @@ func TestReinicioNoAdelanta(t *testing.T) {
 
 	tres := b.en("a", "sleep", "60")
 	tres.Start()
-	b.hasta("corre", 5*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
+	b.until("corre", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
 	b.apagar()
 	syscall.Kill(tres.Process.Pid, syscall.SIGKILL)
 	tres.Wait()
-	antes := time.Now()
-	if r := b.trun("true"); r.cod != 0 || time.Since(antes) > 9*time.Second {
-		t.Errorf("tarda %s: %+v", time.Since(antes), r)
+	before := time.Now()
+	if r := b.trun("true"); r.cod != 0 || time.Since(before) > 9*time.Second {
+		t.Errorf("tarda %s: %+v", time.Since(before), r)
 	}
 }
 
 func TestCA10Setup(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	cfg := filepath.Join(b.dir, "claude")
 	real := filepath.Join(b.dir, "real", "settings.json")
 	b.escribir(real, `{
@@ -479,7 +479,7 @@ func TestCA10Setup(t *testing.T) {
 
 func TestCA17y18Resultados(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	salidaDe := func(n string) string {
 		s, err := os.ReadFile("../internal/resultado/testdata/" + n + ".txt")
 		if err != nil {
@@ -518,7 +518,7 @@ func TestCA17y18Resultados(t *testing.T) {
 }
 
 func TestCA23Sobrecoste(t *testing.T) {
-	b := nuevo(t, "") // sin t.Parallel: mide tiempos
+	b := newOne(t, "") // sin t.Parallel: mide tiempos
 	b.trun("true")
 	var ds []time.Duration
 	for range 100 {
@@ -535,7 +535,7 @@ func TestCA23Sobrecoste(t *testing.T) {
 
 func TestTareasYAnidado(t *testing.T) { // RF-12 y RF-33
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 1\n")
+	b := newOne(t, "presupuesto = 1\n")
 	b.escribir(filepath.Join(b.dir, ".trun.toml"), fmt.Sprintf(`
 [tarea.saluda]
 run = "echo hola {args} fin"
@@ -557,31 +557,31 @@ run = "echo uno && %s echo dos $TRUN_CORES"
 
 func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 	t.Parallel()
-	b := nuevo(t, "presupuesto = 1\n")
+	b := newOne(t, "presupuesto = 1\n")
 	b.escribir(filepath.Join(b.dir, "bin", "pytest"), "#!/bin/sh\n") // aquí solo se simula
 	b.env = append(b.env, "PATH="+filepath.Join(b.dir, "bin")+":"+os.Getenv("PATH"))
 	b.trun("pause")
 	c := b.en("a", "sh", "-c", "echo corriendo; sleep 30")
 	c.Start()
-	b.hasta("en pausa", 5*time.Second, func() bool {
+	b.until("en pausa", 5*time.Second, func() bool {
 		e := b.estado()
-		return len(e.Cola) == 1 && strings.Contains(e.Cola[0].Motivo, "pausa")
+		return len(e.Queue) == 1 && strings.Contains(e.Queue[0].Reason, "pausa")
 	})
 	b.trun("resume")
-	b.hasta("reanudada", 3*time.Second, func() bool { return len(b.estado().EnCurso) == 1 })
+	b.until("reanudada", 3*time.Second, func() bool { return len(b.estado().Running) == 1 })
 	d := b.en("b", "true")
 	d.Start()
 	e := b.en("c", "true")
 	time.Sleep(200 * time.Millisecond)
 	e.Start()
-	b.hasta("dos en cola", 5*time.Second, func() bool { return len(b.estado().Cola) == 2 })
-	ultimo := b.estado().Cola[1].ID
-	b.trun("bump", strconv.Itoa(ultimo))
-	if x := b.estado().Cola[0].ID; x != ultimo {
+	b.until("dos en cola", 5*time.Second, func() bool { return len(b.estado().Queue) == 2 })
+	last := b.estado().Queue[1].ID
+	b.trun("bump", strconv.Itoa(last))
+	if x := b.estado().Queue[0].ID; x != last {
 		t.Errorf("bump: el primero es #%d", x)
 	}
 	contiene(t, b.trun("--dry-run", "pytest", "-n", "auto").err, "esperaría en cola", "pytest -n 1")
-	b.hasta("log", 3*time.Second, func() bool { return b.trun("logs", "1").out == "corriendo\n" })
+	b.until("log", 3*time.Second, func() bool { return b.trun("logs", "1").out == "corriendo\n" })
 	b.trun("cancel", "1")
 	c.Wait()
 	if x := c.ProcessState.ExitCode(); x != 143 {
@@ -601,7 +601,7 @@ func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 
 func TestSenales(t *testing.T) { // RF-10
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	for _, s := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		f := fmt.Sprintf("pid%d", s)
 		c := b.cmd("python3", "-c", "import os,time,signal\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\nopen('"+f+"','w').write(str(os.getpid()))\ntime.sleep(60)")
@@ -618,16 +618,16 @@ func TestSenales(t *testing.T) { // RF-10
 // En un terminal, el comando también ve un terminal y Ctrl-C le llega.
 func TestTerminal(t *testing.T) {
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	c := b.cmd("python3", "-c", "import sys,time\nprint([f.isatty() for f in (sys.stdin,sys.stdout,sys.stderr)], flush=True)\nprint(input()[::-1], flush=True)\ntime.sleep(60)")
 	p, err := pty.Start(c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var o bytes.Buffer
-	fin := make(chan struct{})
-	espera := func(s string) {
-		b.hasta(s, 10*time.Second, func() bool { return strings.Contains(o.String(), s) })
+	end := make(chan struct{})
+	waits := func(s string) {
+		b.until(s, 10*time.Second, func() bool { return strings.Contains(o.String(), s) })
 	}
 	go func() {
 		buf := make([]byte, 4096)
@@ -635,26 +635,26 @@ func TestTerminal(t *testing.T) {
 			n, err := p.Read(buf)
 			o.Write(buf[:n])
 			if err != nil {
-				close(fin)
+				close(end)
 				return
 			}
 		}
 	}()
-	espera("[True, True, True]")
+	waits("[True, True, True]")
 	p.Write([]byte("abc\n"))
-	espera("cba")
+	waits("cba")
 	p.Write([]byte{3})
 	err = c.Wait()
 	if c.ProcessState.ExitCode() != 130 && c.ProcessState.ExitCode() != 1 {
 		t.Errorf("Ctrl-C → %v\n%s", err, o.String())
 	}
-	<-fin
+	<-end
 	contiene(t, o.String(), "KeyboardInterrupt")
 }
 
 func TestSecretosFueraDeDisco(t *testing.T) { // RNF-12 y RNF-14
 	t.Parallel()
-	b := nuevo(t, "")
+	b := newOne(t, "")
 	uno, dos := strings.Repeat("ab", 8), strings.Repeat("cd", 8)
 	b.env = append(b.env, "OTRO_TOKEN="+dos)
 	r := b.trun("API_KEY="+uno, "sh", "-c", "env; echo $API_KEY $OTRO_TOKEN")

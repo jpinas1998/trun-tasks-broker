@@ -26,7 +26,7 @@ func res(ok, mal, om int, fallos ...string) *resultado.Resumen {
 }
 
 func una(estado string, r *resultado.Resumen) *pasada {
-	p := &pasada{estado: estado, res: r, adm: daemon.Mensaje{Maquina: "nuc"}}
+	p := &pasada{estado: estado, res: r, adm: daemon.Mensaje{Machine: "nuc"}}
 	if estado == "fallido" {
 		p.cod = 1
 	}
@@ -35,7 +35,7 @@ func una(estado string, r *resultado.Resumen) *pasada {
 
 // R-20 y R-27: cuándo lo de aquí es mejor que lo de allí, y cuándo no se puede saber.
 func TestMejorAqui(t *testing.T) {
-	e := &ejecucion{clase: perfil.Clase{Regla: perfil.Regla{Nombre: perfil.Test}}}
+	e := &ejecucion{clase: perfil.Clase{Regla: perfil.Regla{Name: perfil.Test}}}
 	con := func(p *pasada, cod int, huella string) *pasada { p.cod, p.huella = cod, huella; return p }
 	for n, c := range map[string]struct {
 		alli, aqui *pasada
@@ -71,12 +71,12 @@ func TestSoloEse(t *testing.T) {
 	for _, c := range []struct {
 		runner string
 		r      *resultado.Resumen
-		solo   bool
+		only   bool
 	}{
 		{"playwright", nil, true}, {"vitest", nil, true}, {"django", nil, true}, {"vitest", res(0, 0, 0), true},
 		{"vitest", res(5, 1, 0, "a"), false}, {"django", res(5, 1, 0, "a"), false}, {"flutter", nil, false}, {"next", nil, false},
 	} {
-		if s := soloEse(c.runner, c.r); s != c.solo {
+		if s := soloEse(c.runner, c.r); s != c.only {
 			t.Errorf("%s %+v: %v", c.runner, c.r, s)
 		}
 	}
@@ -107,7 +107,7 @@ func TestUsaDeAqui(t *testing.T) {
 func TestLineaPropuesta(t *testing.T) {
 	raiz := t.TempDir()
 	_ = os.Mkdir(filepath.Join(raiz, "web"), 0o755)
-	e := &ejecucion{raiz: resuelta(raiz), proy: &config.Proyecto{Raiz: filepath.Join(raiz, "web")}}
+	e := &ejecucion{raiz: resuelta(raiz), proy: &config.Project{Raiz: filepath.Join(raiz, "web")}}
 	var v struct{ Incluir []string }
 	l := e.enToml([]string{"web/.env.test", `web/con "comillas"`, ".env"})
 	if _, err := toml.Decode("incluir = "+l, &v); err != nil || !slices.Equal(v.Incluir, []string{".env.test", `con "comillas"`, "../.env"}) {
@@ -118,26 +118,26 @@ func TestLineaPropuesta(t *testing.T) {
 // Qué basta para no fiarse de lo que salió allí.
 func TestDuda(t *testing.T) {
 	prueba := func(nombre string, repite, conocidas bool) *ejecucion {
-		return &ejecucion{repite: repite, conocidas: conocidas, salidas: []string{".next"}, clase: perfil.Clase{Regla: perfil.Regla{Nombre: nombre}}}
+		return &ejecucion{repite: repite, conocidas: conocidas, salidas: []string{".next"}, clase: perfil.Clase{Regla: perfil.Regla{Name: nombre}}}
 	}
-	con := func(p *pasada, est daemon.Estreno, f remoto.Fin) *pasada { p.adm.Estreno, p.rem = &est, f; return p }
+	con := func(p *pasada, est daemon.Estreno, f remoto.End) *pasada { p.adm.Estreno, p.rem = &est, f; return p }
 	estrenado := daemon.Estreno{Pasado: true, Omitidos: 3}
 	for n, c := range map[string]struct {
 		e    *ejecucion
 		p    *pasada
 		duda bool
 	}{
-		"falla sin estrenar":       {prueba("test", true, false), con(una("fallido", res(0, 1, 0)), daemon.Estreno{}, remoto.Fin{}), true},
-		"falla estrenado":          {prueba("test", true, false), con(una("fallido", res(0, 1, 0)), estrenado, remoto.Fin{}), false},
-		"pasa sin estrenar":        {prueba("test", true, false), con(una("ok", res(1, 0, 0)), daemon.Estreno{}, remoto.Fin{}), false},
-		"los omitidos de siempre":  {prueba("test", true, false), con(una("ok", res(1, 0, 3)), estrenado, remoto.Fin{}), false},
-		"uno más":                  {prueba("test", true, false), con(una("ok", res(1, 0, 4)), estrenado, remoto.Fin{}), true},
-		"ninguno":                  {prueba("test", true, false), con(una("ok", res(0, 0, 0)), estrenado, remoto.Fin{}), true},
-		"un script no se repite":   {prueba("script", false, false), con(una("fallido", nil), daemon.Estreno{}, remoto.Fin{}), false},
-		"build bien":               {prueba("build", true, true), con(una("ok", nil), daemon.Estreno{}, remoto.Fin{Ignorados: []string{".next/"}}), false},
-		"build sin su carpeta":     {prueba("build", true, true), con(una("ok", nil), estrenado, remoto.Fin{Faltan: []string{".next"}}), true},
-		"build con otra carpeta":   {prueba("build", true, true), con(una("ok", nil), estrenado, remoto.Fin{Ignorados: []string{"fuera/"}}), true},
-		"build con lo que declara": {prueba("build", true, false), con(una("ok", nil), estrenado, remoto.Fin{Ignorados: []string{"fuera/"}}), false},
+		"falla sin estrenar":       {prueba("test", true, false), con(una("fallido", res(0, 1, 0)), daemon.Estreno{}, remoto.End{}), true},
+		"falla estrenado":          {prueba("test", true, false), con(una("fallido", res(0, 1, 0)), estrenado, remoto.End{}), false},
+		"pasa sin estrenar":        {prueba("test", true, false), con(una("ok", res(1, 0, 0)), daemon.Estreno{}, remoto.End{}), false},
+		"los omitidos de siempre":  {prueba("test", true, false), con(una("ok", res(1, 0, 3)), estrenado, remoto.End{}), false},
+		"uno más":                  {prueba("test", true, false), con(una("ok", res(1, 0, 4)), estrenado, remoto.End{}), true},
+		"ninguno":                  {prueba("test", true, false), con(una("ok", res(0, 0, 0)), estrenado, remoto.End{}), true},
+		"un script no se repite":   {prueba("script", false, false), con(una("fallido", nil), daemon.Estreno{}, remoto.End{}), false},
+		"build bien":               {prueba("build", true, true), con(una("ok", nil), daemon.Estreno{}, remoto.End{Ignorados: []string{".next/"}}), false},
+		"build sin su carpeta":     {prueba("build", true, true), con(una("ok", nil), estrenado, remoto.End{StillMissing: []string{".next"}}), true},
+		"build con otra carpeta":   {prueba("build", true, true), con(una("ok", nil), estrenado, remoto.End{Ignorados: []string{"fuera/"}}), true},
+		"build con lo que declara": {prueba("build", true, false), con(una("ok", nil), estrenado, remoto.End{Ignorados: []string{"fuera/"}}), false},
 	} {
 		c.e.s = NuevaSalida(false, true)
 		if d := c.e.duda(c.p); (d != "") != c.duda {
@@ -189,7 +189,7 @@ func (d *dos) Write(b []byte) (int, error) { d.a.Write(b); return d.b.Write(b) }
 // R-18: lo que vuelve no se nombra como ausente.
 func TestQuedaron(t *testing.T) {
 	e := &ejecucion{salidas: []string{".next", "out/*.js"}, informes: []string{"r.xml", "coverage/"}}
-	p := &pasada{rem: remoto.Fin{Cambiados: []string{"src/a.ts"}, Nuevos: []string{"r.xml", "snap/", "coverage/x"}, Ignorados: []string{".next/", "out/a.js", "fuera/"}}}
+	p := &pasada{rem: remoto.End{Cambiados: []string{"src/a.ts"}, Nuevos: []string{"r.xml", "snap/", "coverage/x"}, Ignorados: []string{".next/", "out/a.js", "fuera/"}}}
 	if r := p.quedaron(e, false); !slices.Equal(r, []string{"src/a.ts", "snap"}) {
 		t.Error(r)
 	}

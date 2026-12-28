@@ -54,11 +54,11 @@ func AddWait(ws []Wait, w Wait) []Wait {
 	return ws
 }
 
-func waitFor(c Cause, o *Trabajo) Wait {
+func waitFor(c Cause, o *Job) Wait {
 	if o == nil {
 		return Wait{Cause: c}
 	}
-	return Wait{Cause: c, From: o.Origen, ID: o.ID, Project: o.Proyecto}
+	return Wait{Cause: c, From: o.Origin, ID: o.ID, Project: o.Project}
 }
 
 // inherited tells whether the job ahead is not waiting for room: the one behind waits for the
@@ -66,7 +66,7 @@ func waitFor(c Cause, o *Trabajo) Wait {
 func (c Cause) inherited() bool { return c == CausePause || c == CauseReply || c == CauseStopped }
 
 // tally adds the time since the last call to the cause it had then.
-func (t *Trabajo) tally(now time.Time) {
+func (t *Job) tally(now time.Time) {
 	if t.since.IsZero() {
 		t.since = now
 		return
@@ -85,7 +85,7 @@ func (t *Trabajo) tally(now time.Time) {
 }
 
 // answered closes a request to another machine: the time it was held for is not reply time.
-func (t *Trabajo) answered(now time.Time, held []Wait) {
+func (t *Job) answered(now time.Time, held []Wait) {
 	t.tally(now)
 	left := now.Sub(t.askedAt).Milliseconds()
 	for _, w := range held {
@@ -97,26 +97,26 @@ func (t *Trabajo) answered(now time.Time, held []Wait) {
 }
 
 // busiest is the job with the most cores on a machine.
-func (m *Maquina) busiest() *Trabajo {
-	ts := m.todos()
+func (m *Machine) busiest() *Job {
+	ts := m.every()
 	if len(ts) == 0 {
 		return nil
 	}
-	return slices.MaxFunc(ts, func(a, b *Trabajo) int { return cmp.Compare(a.Concedidos, b.Concedidos) })
+	return slices.MaxFunc(ts, func(a, b *Job) int { return cmp.Compare(a.Granted, b.Granted) })
 }
 
 // wasted tells why a waiting job does not run on the first machine that has free the cores it
 // would give it. Empty if none has.
-func (p *Plan) wasted(t *Trabajo, taken map[string]*Trabajo, now time.Time) string {
+func (p *Plan) wasted(t *Job, taken map[string]*Job, now time.Time) string {
 	if t.Cause.Cause.inherited() {
 		return ""
 	}
-	for _, m := range p.Maquinas {
-		n := min(t.Pedidos, m.Presupuesto)
-		if m.Offline || m.SinUsar || m.Frenada || n < 1 || m.Presupuesto-m.EnUso() < n {
+	for _, m := range p.Machines {
+		n := min(t.Requested, m.Budget)
+		if m.Offline || m.SwitchedOff || m.HeldBack || n < 1 || m.Budget-m.InUse() < n {
 			continue
 		}
-		return t.whyNot(m, taken[m.Clave] != nil, now)
+		return t.whyNot(m, taken[m.Key] != nil, now)
 	}
 	return ""
 }
@@ -124,33 +124,33 @@ func (p *Plan) wasted(t *Trabajo, taken map[string]*Trabajo, now time.Time) stri
 var causeText = map[Cause]string{CauseResource: "uses the same as another job", CauseFolder: "uses the same folder as another job"}
 
 // whyNot is the reason without names or numbers: it is added up with that of other jobs.
-func (t *Trabajo) whyNot(m *Maquina, taken bool, now time.Time) string {
+func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 	switch {
-	case t.Comprueba && !m.Yo:
+	case t.Recheck && !m.Yo:
 		return "repeated where it was launched"
-	case t.Host != "" && m.Clave != t.Host:
+	case t.Host != "" && m.Key != t.Host:
 		return "asked for a machine with --host"
-	case t.Aqui == PorOrden && !m.Yo:
+	case t.Here == ByOrder && !m.Yo:
 		return "can only run here: " + cmp.Or(t.LocalReason, "--local")
-	case t.Aqui != "" && !m.Yo:
-		return "can only run here: " + t.Aqui
-	case t.Prohibir && m.Yo:
+	case t.Here != "" && !m.Yo:
+		return "can only run here: " + t.Here
+	case t.Forbid && m.Yo:
 		return "cannot run where it was launched"
-	case t.Evita[m.Clave] != "":
-		return t.Evita[m.Clave]
-	case m.NoRecibe != "":
-		return m.NoRecibe
+	case t.Avoid[m.Key] != "":
+		return t.Avoid[m.Key]
+	case m.NotTaking != "":
+		return m.NotTaking
 	}
-	if f := t.Falta(m); f != "" {
+	if f := t.Missing(m); f != "" {
 		return "missing " + f
 	}
-	if k := t.marca(m, now); k != nil {
-		return k.Motivo
+	if k := t.mark(m, now); k != nil {
+		return k.Reason
 	}
 	c := CauseTurn
-	if o := ocupa(m, t); o != nil {
+	if o := occupies(m, t); o != nil {
 		c = occupiedCause(t, o)
-	} else if r, ok := t.rechazos[m.Clave]; ok && !taken && now.Before(r.hasta) {
+	} else if r, ok := t.refusals[m.Key]; ok && !taken && now.Before(r.until) {
 		c = r.cause.Cause
 	}
 	return cmp.Or(causeText[c], "waits behind another job")

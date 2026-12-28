@@ -37,9 +37,9 @@ const (
 )
 
 type trabajo struct {
-	reg     historial.Trabajo
+	reg     historial.Job
 	pedido  *Pedido
-	plan    *plan.Trabajo
+	plan    *plan.Job
 	cx      *conexion
 	vivo    *canal.Vivo // la reserva en el equipo que lo ejecuta, si no es este
 	pid     int
@@ -47,7 +47,7 @@ type trabajo struct {
 
 	posicion int // la última que se dijo; -1, ninguna
 	avisado  time.Time
-	motivo   string // último motivo registrado
+	reason   string // último motivo registrado
 }
 
 type conexion struct {
@@ -71,21 +71,21 @@ type Daemon struct {
 	mu       sync.Mutex
 	cfg      config.Global
 	plan     *plan.Plan
-	local    *plan.Maquina
+	local    *plan.Machine
 	caps     []string
-	trabajos map[int]*trabajo
+	jobs     map[int]*trabajo
 	hist     *historial.DB
 	ultimoID int // solo si no hay historial
 	reg      *registro
 	cpu      sistema.CPU
-	fin      chan struct{}
+	end      chan struct{}
 	arranque time.Time
 
 	red         *vincular.Gestor // nil si la conexión entre equipos no pudo prepararse
 	lejos       map[string]*lejano
 	fallosAct   map[string]string // por qué no se pudo actualizar con cada equipo
 	actuando    map[string]bool   // con cuáles se está actualizando
-	ajenos      map[plan.Clave]*ajeno
+	ajenos      map[plan.Key]*ajeno
 	serie       int
 	sabe        *sabe
 	entorno     []string // lo que ve el terminal de la persona; nil hasta que se lee
@@ -132,12 +132,12 @@ func Servir() error {
 		return nil // ya hay otro trund en marcha
 	}
 
-	d := &Daemon{fichas: map[string]chan int{}, caidas: map[string]caida{}, trabajos: map[int]*trabajo{}, plan: &plan.Plan{}, fin: make(chan struct{}), arranque: time.Now(), lejos: map[string]*lejano{},
-		fallosAct: map[string]string{}, actuando: map[string]bool{}, ajenos: map[plan.Clave]*ajeno{}, sabe: leerSabe(), disco: -1, cambio: make(chan struct{}, 1), releer: make(chan struct{}, 1),
+	d := &Daemon{fichas: map[string]chan int{}, caidas: map[string]caida{}, jobs: map[int]*trabajo{}, plan: &plan.Plan{}, end: make(chan struct{}), arranque: time.Now(), lejos: map[string]*lejano{},
+		fallosAct: map[string]string{}, actuando: map[string]bool{}, ajenos: map[plan.Key]*ajeno{}, sabe: leerSabe(), disco: -1, cambio: make(chan struct{}, 1), releer: make(chan struct{}, 1),
 		reg: &registro{ruta: config.Ruta("daemon.log")}, cpu: sistema.CPU{Ventana: time.Second}}
-	d.local = &plan.Maquina{Nombre: sistema.Nombre(), Yo: true}
+	d.local = &plan.Machine{Name: sistema.Name(), Yo: true}
 	d.ponerCapacidades(sistema.Presentes(os.Getenv("PATH"))) // hasta que se lea el entorno del terminal
-	d.plan.Anadir(d.local)
+	d.plan.Add(d.local)
 	d.mirarDisco()
 	d.recargar()
 	d.leerDias()
@@ -165,19 +165,19 @@ func Servir() error {
 	d.ajustarDias()
 	if d.hist != nil {
 		d.mu.Lock()
-		if d.faltan, err = d.hist.EnMarcha(d.local.Clave); err != nil {
+		if d.faltan, err = d.hist.EnMarcha(d.local.Key); err != nil {
 			d.reg.Printf("no se sabe qué estaba en marcha: %v", err)
 		}
-		d.plan.Faltan = len(d.faltan) > 0
+		d.plan.StillMissing = len(d.faltan) > 0
 		d.mu.Unlock()
 	}
 	go d.leyendoEntorno(ctx)
 	go func() { // al arrancar hay cosas más urgentes
-		for espera := time.Minute; ; espera = 24 * time.Hour {
+		for waits := time.Minute; ; waits = 24 * time.Hour {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(espera):
+			case <-time.After(waits):
 				d.limpiarCopias(ctx)
 			}
 		}
@@ -200,7 +200,7 @@ func Servir() error {
 	if Panel != nil {
 		d.abrirPanel = Panel(ctx, d)
 	}
-	d.reg.Printf("trund %s en marcha: %s, %d núcleos para trun", version.Completa(), d.local.Nombre, d.local.Presupuesto)
+	d.reg.Printf("trund %s en marcha: %s, %d núcleos para trun", version.Completa(), d.local.Name, d.local.Budget)
 
 	senales := make(chan os.Signal, 1)
 	signal.Notify(senales, syscall.SIGTERM, syscall.SIGINT)
@@ -243,7 +243,7 @@ func Servir() error {
 			}
 			if n == vuelven {
 				d.mu.Lock()
-				d.plan.Faltan = false
+				d.plan.StillMissing = false
 				d.mu.Unlock()
 				d.cerrarHuerfanos()
 			}
@@ -258,7 +258,7 @@ func Servir() error {
 			d.reg.Printf("trund termina")
 			d.alParar()
 			return nil
-		case <-d.fin:
+		case <-d.end:
 			d.reg.Printf("trund termina a petición")
 			return nil
 		}
@@ -273,7 +273,7 @@ func (d *Daemon) cerrarHuerfanos() {
 		return
 	}
 	d.mu.Lock()
-	n, err := d.hist.Huerfanos(slices.Collect(maps.Keys(d.trabajos)))
+	n, err := d.hist.Huerfanos(slices.Collect(maps.Keys(d.jobs)))
 	if n > 0 {
 		d.reg.Printf("historial: %d a medias que no han vuelto", n)
 		d.terminados++
@@ -299,11 +299,11 @@ func (d *Daemon) alParar() {
 func (d *Daemon) medir() bool {
 	c := d.cpu.Medir()
 	if c >= 0 {
-		antes := d.local.Frenada
-		d.plan.MedirCPU(d.local, c)
+		before := d.local.HeldBack
+		d.plan.MeasureCPU(d.local, c)
 		d.apuntarCPU(c, time.Now())
-		if d.local.Frenada != antes {
-			d.reg.Printf("CPU al %.0f %%: admisión %s", c, map[bool]string{true: "frenada", false: "abierta"}[d.local.Frenada])
+		if d.local.HeldBack != before {
+			d.reg.Printf("CPU al %.0f %%: admisión %s", c, map[bool]string{true: "frenada", false: "abierta"}[d.local.HeldBack])
 		}
 	}
 	return c >= 0
@@ -312,47 +312,47 @@ func (d *Daemon) medir() bool {
 // usar pone en marcha una configuración. Con d.mu tomado, o antes de servir.
 func (d *Daemon) usar(g config.Global) {
 	d.cfg = g
-	d.local.Presupuesto = g.NucleosPresupuesto(config.Logicos())
-	d.plan.U = plan.Umbrales{Alto: g.Admision.CPUHigh, Bajo: g.Admision.CPULow,
-		Separacion: time.Duration(g.Admision.AdmitSpacingS * float64(time.Second))}
+	d.local.Budget = g.NucleosPresupuesto(config.Logicos())
+	d.plan.U = plan.Thresholds{High: g.Admision.CPUHigh, Low: g.Admision.CPULow,
+		Spacing: time.Duration(g.Admision.AdmitSpacingS * float64(time.Second))}
 }
 
 // evaluar admite lo que quepa y avisa a los que esperan. Con d.mu tomado.
 func (d *Daemon) evaluar() {
-	ahora := time.Now()
+	now := time.Now()
 	d.ponerMaquinas()
-	for _, p := range d.plan.Evaluar(ahora) {
-		t := d.trabajos[p.ID]
+	for _, p := range d.plan.Evaluate(now) {
+		t := d.jobs[p.ID]
 		switch {
-		case p.Fin != "":
-			d.reg.Printf("#%d no corre: %s, %s", p.ID, p.Fin, p.Motivo)
-			t.cx.enviar(Mensaje{T: "none", ID: p.ID, Codigo: p.Fin, Motivo: p.Motivo})
-		case p.Reservando:
-			go d.reservar(t, p.Maquina)
+		case p.End != "":
+			d.reg.Printf("#%d no corre: %s, %s", p.ID, p.End, p.Reason)
+			t.cx.enviar(Mensaje{T: "none", ID: p.ID, Codigo: p.End, Reason: p.Reason})
+		case p.Reserving:
+			go d.reservar(t, p.Machine)
 		default:
-			d.admitir(t, d.local, sistema.Limitar(d.cfg.SO, d.local.CPU, p.Concedidos, p.ID), "", nil)
+			d.admitir(t, d.local, sistema.Limitar(d.cfg.SO, d.local.CPU, p.Granted, p.ID), "", nil)
 		}
 	}
-	for i, p := range d.plan.Cola {
-		t := d.trabajos[p.ID]
+	for i, p := range d.plan.Queue {
+		t := d.jobs[p.ID]
 		pos := i + 1
-		if p.Reservando {
+		if p.Reserving {
 			// Pedir sitio tarda milisegundos: solo se dice que se ha recibido el encargo.
-			if pos = 0; t.posicion >= 0 && ahora.Sub(t.avisado) < avisarCola {
+			if pos = 0; t.posicion >= 0 && now.Sub(t.avisado) < avisarCola {
 				continue
 			}
-		} else if p.Motivo != t.motivo {
-			t.motivo = p.Motivo
-			d.reg.Printf("#%d espera (%d en la cola): %s", p.ID, i+1, p.Motivo)
+		} else if p.Reason != t.reason {
+			t.reason = p.Reason
+			d.reg.Printf("#%d espera (%d en la cola): %s", p.ID, i+1, p.Reason)
 		}
-		if t.posicion != pos || ahora.Sub(t.avisado) >= avisarCola {
-			t.posicion, t.avisado = pos, ahora
-			t.cx.enviar(Mensaje{T: "queued", ID: p.ID, Posicion: pos, Motivo: p.Motivo, CPU: d.local.CPU, EnCurso: d.resumenEnCurso()})
+		if t.posicion != pos || now.Sub(t.avisado) >= avisarCola {
+			t.posicion, t.avisado = pos, now
+			t.cx.enviar(Mensaje{T: "queued", ID: p.ID, Posicion: pos, Reason: p.Reason, CPU: d.local.CPU, Running: d.resumenEnCurso()})
 		}
 	}
 }
 
-func (d *Daemon) avisos() []vincular.Aviso {
+func (d *Daemon) avisos() []vincular.Notice {
 	if d.red == nil {
 		return nil
 	}
@@ -360,23 +360,23 @@ func (d *Daemon) avisos() []vincular.Aviso {
 }
 
 // enCurso son los trabajos lanzados desde aquí que ya corren, donde sea.
-func (d *Daemon) enCurso() (r []historial.Trabajo) {
-	for _, t := range d.trabajos {
-		if t.plan.Concedidos > 0 && !t.plan.Reservando {
+func (d *Daemon) enCurso() (r []historial.Job) {
+	for _, t := range d.jobs {
+		if t.plan.Granted > 0 && !t.plan.Reserving {
 			r = append(r, t.reg)
 		}
 	}
-	slices.SortFunc(r, func(a, b historial.Trabajo) int { return a.ID - b.ID })
+	slices.SortFunc(r, func(a, b historial.Job) int { return a.ID - b.ID })
 	return r
 }
 
 func (d *Daemon) resumenEnCurso() []string {
 	var r []string
-	varios := len(d.plan.Maquinas) > 1
+	varios := len(d.plan.Machines) > 1
 	for _, t := range d.enCurso() {
 		s := fmt.Sprintf("#%d %s %s@%s", t.ID, t.Runner, t.Repo, t.Worktree)
 		if varios {
-			s += " en " + t.Maquina
+			s += " en " + t.Machine
 		}
 		r = append(r, s)
 	}
@@ -405,7 +405,7 @@ func (d *Daemon) atender(c *conexion) {
 		}
 		d.mu.Lock()
 		switch {
-		case m.T == "run" && mio == nil && m.Trabajo != nil && m.Pedido != nil:
+		case m.T == "run" && mio == nil && m.Job != nil && m.Pedido != nil:
 			mio = d.encolar(c, m)
 		case m.T == "phase" && mio != nil:
 			if mio.reg.Estado = m.Fase; m.PID > 0 {
@@ -449,18 +449,18 @@ func (d *Daemon) atender(c *conexion) {
 }
 
 // Anotar pone en un trabajo lo que cuenta su «done».
-func (m Mensaje) Anotar(r *historial.Trabajo) {
+func (m Mensaje) Anotar(r *historial.Job) {
 	r.Estado, r.ExitCode, r.Tests = m.Estado, &m.Exit, m.Tests
 	if m.Tests != nil {
 		r.Runner = m.Tests.Runner
 	}
-	x := m.Trabajo
+	x := m.Job
 	if x == nil {
 		return
 	}
 	r.SyncMS, r.DepsMS, r.VueltaLocal, r.Instantanea, r.Relanzado, r.Repetido, r.Recorrido = x.SyncMS, x.DepsMS, x.VueltaLocal, x.Instantanea, x.Relanzado, x.Repetido, x.Recorrido
-	if x.Clave != "" && x.Clave != r.Clave { // vale lo de otro equipo, no la última ejecución
-		r.Clave, r.Maquina, r.Red, r.Inicio, r.Fin, r.NucleosConcedidos, r.LimiteSO, r.CmdFinal = x.Clave, x.Maquina, x.Red, x.Inicio, x.Fin, x.NucleosConcedidos, x.LimiteSO, x.CmdFinal
+	if x.Key != "" && x.Key != r.Key { // vale lo de otro equipo, no la última ejecución
+		r.Key, r.Machine, r.Red, r.Inicio, r.End, r.NucleosConcedidos, r.LimiteSO, r.CmdFinal = x.Key, x.Machine, x.Red, x.Inicio, x.End, x.NucleosConcedidos, x.LimiteSO, x.CmdFinal
 	}
 }
 
@@ -504,7 +504,7 @@ func (d *Daemon) sinCerrojo(ctx context.Context, c *conexion, m Mensaje) bool {
 		if d.errorConfig != "" {
 			r = Mensaje{T: "error", Error: d.errorConfig}
 		}
-		d.reg.Printf("configuración recargada: %d núcleos, CPU %.0f–%.0f %%", d.local.Presupuesto, d.plan.U.Bajo, d.plan.U.Alto)
+		d.reg.Printf("configuración recargada: %d núcleos, CPU %.0f–%.0f %%", d.local.Budget, d.plan.U.Low, d.plan.U.High)
 		d.mu.Unlock()
 		c.enviar(r)
 	default:
@@ -524,45 +524,45 @@ func (c *conexion) responder(v any, err error) {
 }
 
 // planear pasa un pedido al planificador, con lo que suele durar (R-4).
-func (d *Daemon) planear(id int, p *Pedido) *plan.Trabajo {
+func (d *Daemon) planear(id int, p *Pedido) *plan.Job {
 	t := p.plan(id)
-	if d.hist != nil && d.cfg.Admision.LocalPreference > 0 && len(d.plan.Maquinas) > 1 {
-		dura, ok := d.hist.Habitual(p.Proyecto, p.Huella)
-		t.Corto = ok && dura.Seconds() < d.cfg.Admision.LocalPreference
+	if d.hist != nil && d.cfg.Admision.LocalPreference > 0 && len(d.plan.Machines) > 1 {
+		dura, ok := d.hist.Habitual(p.Project, p.Fingerprint)
+		t.Short = ok && dura.Seconds() < d.cfg.Admision.LocalPreference
 	}
 	return t
 }
 
 func (d *Daemon) encolar(c *conexion, m Mensaje) *trabajo {
-	t := &trabajo{reg: *m.Trabajo, pedido: m.Pedido, cx: c, posicion: -1}
+	t := &trabajo{reg: *m.Job, pedido: m.Pedido, cx: c, posicion: -1}
 	t.reg.Relanzar = m.Relanzar
-	if m.Adoptar {
-		if t.reg.ID == 0 || d.trabajos[t.reg.ID] != nil {
+	if m.Adopt {
+		if t.reg.ID == 0 || d.jobs[t.reg.ID] != nil {
 			return nil
 		}
 		t.plan = m.Pedido.plan(t.reg.ID)
-		t.plan.Concedidos = t.reg.NucleosConcedidos
+		t.plan.Granted = t.reg.NucleosConcedidos
 		t.pid, t.arranco = m.PID, proc.Inicio(m.PID)
-		d.trabajos[t.reg.ID] = t
-		d.plan.Adoptar(t.plan, d.local)
+		d.jobs[t.reg.ID] = t
+		d.plan.Adopt(t.plan, d.local)
 		d.reg.Printf("#%d readoptado tras reiniciar trund", t.reg.ID)
 		d.faltan = slices.DeleteFunc(d.faltan, func(id int) bool { return id == t.reg.ID })
-		if d.plan.Faltan && len(d.faltan) == 0 {
-			d.plan.Faltan = false
+		if d.plan.StillMissing && len(d.faltan) == 0 {
+			d.plan.StillMissing = false
 			d.evaluar()
 		}
 		d.guardar(t) // si ya se había dado por terminado, vuelve a estar abierto
 		d.contar()
 		return t
 	}
-	t.reg.Estado, t.reg.Encolado = "en_cola", time.Now()
+	t.reg.Estado, t.reg.QueuedAt = "en_cola", time.Now()
 	if d.hist == nil || d.hist.Crear(&t.reg) != nil {
 		d.ultimoID--
 		t.reg.ID = d.ultimoID // negativo: no choca con los del historial
 	}
 	t.plan = d.planear(t.reg.ID, m.Pedido)
-	d.trabajos[t.reg.ID] = t
-	d.plan.Encolar(t.plan)
+	d.jobs[t.reg.ID] = t
+	d.plan.Enqueue(t.plan)
 	d.evaluar()
 	d.contar()
 	if ch := d.fichas[m.Ficha]; ch != nil {
@@ -570,7 +570,7 @@ func (d *Daemon) encolar(c *conexion, m Mensaje) *trabajo {
 		ch <- t.reg.ID
 	}
 	if d.red != nil && !m.Pedido.Suelto {
-		go d.red.Colorear(m.Pedido.Proyecto)
+		go d.red.Colorear(m.Pedido.Project)
 	}
 	return t
 }
@@ -585,15 +585,15 @@ func (d *Daemon) guardar(t *trabajo) (err error) {
 }
 
 func (d *Daemon) cerrar(t *trabajo, estado string) error {
-	if t.reg.Estado = estado; t.reg.Fin.IsZero() {
-		t.reg.Fin = time.Now()
+	if t.reg.Estado = estado; t.reg.End.IsZero() {
+		t.reg.End = time.Now()
 	}
-	if t.reg.Inicio.IsZero() && len(t.reg.Recorrido) == 0 && t.motivo != "" {
-		t.reg.Recorrido = []historial.Etapa{{Fase: "espera", MS: t.reg.Fin.Sub(t.reg.Encolado).Milliseconds(), Texto: t.motivo}}
+	if t.reg.Inicio.IsZero() && len(t.reg.Recorrido) == 0 && t.reason != "" {
+		t.reg.Recorrido = []historial.Etapa{{Fase: "espera", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), Texto: t.reason}}
 	}
-	t.soltar()
-	d.plan.Quitar(plan.Clave{ID: t.reg.ID})
-	delete(d.trabajos, t.reg.ID)
+	t.release()
+	d.plan.Remove(plan.Key{ID: t.reg.ID})
+	delete(d.jobs, t.reg.ID)
 	err := d.guardar(t)
 	codigo := "—"
 	if t.reg.ExitCode != nil {
@@ -619,10 +619,10 @@ func (d *Daemon) responder(m Mensaje) Mensaje {
 		}
 		d.ponerMaquinas()
 		p := d.planear(0, m.Pedido)
-		maq, n, motivo := d.plan.Probar(p, time.Now())
-		r := Mensaje{T: "ok", Motivo: motivo, CPU: d.local.CPU, Nucleos: min(p.Pedidos, d.local.Presupuesto)}
+		maq, n, reason := d.plan.Try(p, time.Now())
+		r := Mensaje{T: "ok", Reason: reason, CPU: d.local.CPU, Nucleos: min(p.Requested, d.local.Budget)}
 		if maq != nil {
-			r.Maquina, r.Nucleos, r.Clave, r.CPU, r.Fuera = maq.Nombre, n, maq.Clave, maq.CPU, !maq.Yo
+			r.Machine, r.Nucleos, r.Key, r.CPU, r.Fuera = maq.Name, n, maq.Key, maq.CPU, !maq.Yo
 		}
 		if !r.Fuera {
 			l := sistema.Limitar(d.cfg.SO, d.local.CPU, r.Nucleos, 0)
@@ -631,20 +631,20 @@ func (d *Daemon) responder(m Mensaje) Mensaje {
 		return r
 	case "hello":
 		// --host acepta el nombre sin distinguir mayúsculas (0002, R-14).
-		r := Mensaje{T: "ok", Maquina: d.local.Nombre, Clave: d.local.Clave}
+		r := Mensaje{T: "ok", Machine: d.local.Name, Key: d.local.Key}
 		if m.Host != "" {
 			k, err := d.equipo(m.Host)
 			if err != nil {
-				return Mensaje{T: "error", Codigo: plan.SinCapacidad, Error: err.Error()}
+				return Mensaje{T: "error", Codigo: plan.NoCapable, Error: err.Error()}
 			}
-			r.Clave, r.Fuera = k, k != d.local.Clave
+			r.Key, r.Fuera = k, k != d.local.Key
 		}
 		if d.red != nil {
 			r.Otros = len(d.red.Doc().Miembros(d.red.Yo())) - 1
 		}
 		if m.Pedido != nil {
-			r.Queda = d.sabe.Quedan[delComando(m.Pedido.Proyecto, m.Pedido.Huella)]
-			r.SinAqui = m.Pedido.plan(0).Falta(d.local)
+			r.Queda = d.sabe.Quedan[delComando(m.Pedido.Project, m.Pedido.Fingerprint)]
+			r.NotHere = m.Pedido.plan(0).Missing(d.local)
 		}
 		return r
 	case "stats":
@@ -657,38 +657,38 @@ func (d *Daemon) responder(m Mensaje) Mensaje {
 		}
 		return Mensaje{T: "ok", Filas: f}
 	case "job":
-		if t := d.trabajos[m.ID]; t != nil {
-			return Mensaje{T: "ok", Trabajo: &t.reg}
+		if t := d.jobs[m.ID]; t != nil {
+			return Mensaje{T: "ok", Job: &t.reg}
 		}
 		if d.hist != nil {
 			if t, _ := d.hist.Uno(m.ID); t != nil {
-				return Mensaje{T: "ok", Trabajo: t}
+				return Mensaje{T: "ok", Job: t}
 			}
 		}
 		return Mensaje{T: "error", Error: fmt.Sprintf("no existe el trabajo #%d", m.ID)}
 	case "cancel":
-		if err := d.cancelar(m.ID, d.local.Nombre); err != nil {
+		if err := d.cancelar(m.ID, d.local.Name); err != nil {
 			return Mensaje{T: "error", Error: err.Error()}
 		}
 		return Mensaje{T: "ok"}
 	case "bump":
-		if !d.plan.Subir(m.ID) {
+		if !d.plan.Bump(m.ID) {
 			return Mensaje{T: "error", Error: fmt.Sprintf("#%d no está en la cola", m.ID)}
 		}
 		d.reg.Printf("#%d pasa al principio de la cola", m.ID)
 		d.evaluar()
 		return Mensaje{T: "ok"}
 	case "pause", "resume":
-		d.plan.Pausada = m.T == "pause"
-		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Pausada])
+		d.plan.Paused = m.T == "pause"
+		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Paused])
 		d.evaluar()
 		return Mensaje{T: "ok"}
 	case "stop":
 		select {
-		case <-d.fin:
+		case <-d.end:
 		default:
 			d.guardarVistos() // antes de contestar: después ya no escribe nada
-			close(d.fin)
+			close(d.end)
 		}
 		return Mensaje{T: "ok"}
 	}
@@ -696,16 +696,16 @@ func (d *Daemon) responder(m Mensaje) Mensaje {
 }
 
 func (d *Daemon) estado() *Estado {
-	e := &Estado{Version: version.Completa(), PID: os.Getpid(), Pausada: d.plan.Pausada, EnCurso: append([]historial.Trabajo{}, d.enCurso()...), Cola: []EnCola{},
-		Maquinas: d.maquinas(), Config: d.errorConfig}
+	e := &Estado{Version: version.Completa(), PID: os.Getpid(), Paused: d.plan.Paused, Running: append([]historial.Job{}, d.enCurso()...), Queue: []EnCola{},
+		Machines: d.maquinas(), Config: d.errorConfig}
 	if d.red != nil {
-		e.Modo, e.Avisos = d.red.Doc().Modo.V, d.red.Avisos()
+		e.Mode, e.Avisos = d.red.Doc().Mode.V, d.red.Avisos()
 		if _, err := d.red.Puerto(); err != nil {
 			e.Puerto = err.Error()
 		}
 	}
-	for i, p := range d.plan.Cola {
-		e.Cola = append(e.Cola, EnCola{d.trabajos[p.ID].reg, i + 1, p.Motivo})
+	for i, p := range d.plan.Queue {
+		e.Queue = append(e.Queue, EnCola{d.jobs[p.ID].reg, i + 1, p.Reason})
 	}
 	if d.hist != nil {
 		e.Recientes, _ = d.hist.Recientes(5)

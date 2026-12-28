@@ -89,13 +89,13 @@ func leerSalida(ruta string, lineas int) (*Salida, error) {
 	// Contar las líneas de 200 MB tarda una décima: se lee entero, pero solo se guarda el final.
 	total, tam := 0, int64(0)
 	buf := make([]byte, 1<<20)
-	ultimo := byte('\n')
+	last := byte('\n')
 	for {
 		n, err := f.Read(buf)
 		if n > 0 {
 			total += bytes.Count(buf[:n], []byte{'\n'})
 			tam += int64(n)
-			ultimo = buf[n-1]
+			last = buf[n-1]
 		}
 		if err == io.EOF {
 			break
@@ -104,7 +104,7 @@ func leerSalida(ruta string, lineas int) (*Salida, error) {
 			return nil, err
 		}
 	}
-	if ultimo != '\n' {
+	if last != '\n' {
 		total++
 	}
 	desde := max(0, tam-maxCola)
@@ -134,13 +134,13 @@ func leerSalida(ruta string, lineas int) (*Salida, error) {
 }
 
 // buscarSalida mira en toda la salida, sin distinguir mayúsculas.
-func buscarSalida(ctx context.Context, ruta, que string) (*Hallazgos, error) {
+func buscarSalida(ctx context.Context, ruta, what string) (*Hallazgos, error) {
 	f, err := os.Open(ruta)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	que = strings.ToLower(que)
+	what = strings.ToLower(what)
 	r := &Hallazgos{Lineas: []Hallazgo{}}
 	b := bufio.NewReaderSize(f, 1<<20)
 	for n := 1; ; n++ {
@@ -166,7 +166,7 @@ func buscarSalida(ctx context.Context, ruta, que string) (*Hallazgos, error) {
 		if n%10000 == 0 && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if t := Limpia(strings.TrimSuffix(string(l), "\n")); strings.Contains(strings.ToLower(t), que) {
+		if t := Limpia(strings.TrimSuffix(string(l), "\n")); strings.Contains(strings.ToLower(t), what) {
 			if r.Total++; len(r.Lineas) < maxHallazgos {
 				r.Lineas = append(r.Lineas, Hallazgo{n, cortar(t)})
 			}
@@ -179,7 +179,7 @@ type seguida struct {
 	ctx   context.Context
 	f     *os.File
 	sigue func() bool
-	fin   bool
+	end   bool
 }
 
 func (s *seguida) Read(b []byte) (int, error) {
@@ -191,11 +191,11 @@ func (s *seguida) Read(b []byte) (int, error) {
 		if err != nil && err != io.EOF {
 			return 0, err
 		}
-		if s.fin {
+		if s.end {
 			return 0, io.EOF
 		}
 		if !s.sigue() {
-			s.fin = true // una vuelta más: lo último pudo escribirse justo antes
+			s.end = true // una vuelta más: lo último pudo escribirse justo antes
 			continue
 		}
 		select {
