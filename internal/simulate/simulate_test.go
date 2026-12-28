@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+var slow bool // with -race, how long it takes says nothing
+
 var store = flag.Bool("store", false, "writes the result of today in stored.json")
 
 // CA-14: with `go test ./internal/simulate -store` the new result is taken as good, and the spec
@@ -21,7 +23,7 @@ func TestTheWaitDoesNotGetWorse(t *testing.T) {
 	}
 	t0 := time.Now()
 	is := Run(h)
-	if d := time.Since(t0); d > 10*time.Second {
+	if d := time.Since(t0); d > 10*time.Second && !slow {
 		t.Errorf("it takes %s", d)
 	} else {
 		t.Logf("%d jobs in %s: %+v", len(h.Jobs), d, is)
