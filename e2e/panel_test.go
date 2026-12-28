@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"trun/internal/history"
 )
 
 // Criteria of 0004 through the API the browser uses, with the token `trun panel` gives it.
@@ -480,7 +482,8 @@ func TestPanelLive(t *testing.T) {
 	a.project("p", map[string]string{"pytest.sh": passes})
 	a.launches("p", "--host", "b", "pytest").es(t, "on b", 0)
 	var cs struct {
-		Today struct {
+		Summary history.Summary `json:"summary"`
+		Today   struct {
 			Jobs  int `json:"jobs"`
 			Peers []struct {
 				Key string `json:"key"`
@@ -494,7 +497,8 @@ func TestPanelLive(t *testing.T) {
 			p = b.panel()
 		}
 		e.until("the figures of "+e.name, 5*time.Second, func() bool { p.fine("GET", "/stats", nil, &cs); return cs.Today.Jobs >= 3 })
-		if cs.Today.Jobs != 3 || cs.Today.Peers[0].Key != kb || cs.Today.Peers[0].N != 2 {
+		e.until("the summary of "+e.name, 10*time.Second, func() bool { p.fine("GET", "/stats", nil, &cs); return cs.Summary.Now.Jobs >= 3 })
+		if cs.Today.Jobs != 3 || cs.Today.Peers[0].Key != kb || cs.Today.Peers[0].N != 2 || len(cs.Summary.Goals) != 3 {
 			t.Errorf("on %s: %+v", e.name, cs)
 		}
 	}

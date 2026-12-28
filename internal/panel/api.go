@@ -389,12 +389,23 @@ func today() time.Time {
 // accounts are those of History: what spends the most in some days and how today is going
 // (R-10).
 func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
-	rows, err := p.d.Stats(time.Now().AddDate(0, 0, -min(max(integer(r, "days", 7), 1), 365)))
+	days := min(max(integer(r, "days", 7), 1), 365)
+	rows, err := p.d.Stats(time.Now().AddDate(0, 0, -days))
+	if err != nil {
+		fails(w, err)
+		return
+	}
+	summary, err := p.d.Summary(days) // how the split is going (0005, R-8)
 	if err != nil {
 		fails(w, err)
 		return
 	}
 	ts, err := p.d.Finished(history.Filter{Since: today()})
+	if err != nil {
+		fails(w, err)
+		return
+	}
+	now, err := p.d.Stats(today())
 	if err != nil {
 		fails(w, err)
 		return
@@ -415,7 +426,6 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 		if t.Bad() {
 			bad++
 		}
-		waits += max(0, t.StartedAt.Sub(t.QueuedAt).Seconds())
 		k := cmp.Or(t.Key, t.From, p.d.Self())
 		i := slices.IndexFunc(ks, func(h doneCh) bool { return h.Key == k })
 		if i < 0 {
@@ -425,10 +435,10 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 		ks[i].N++
 	}
 	slices.SortStableFunc(ks, func(a, b doneCh) int { return b.N - a.N })
-	if len(ts) > 0 {
-		waits /= float64(len(ts))
+	for _, f := range now { // the wait that was measured: without what it ran elsewhere before being repeated
+		waits += f.WaitS * float64(f.Runs) / float64(max(1, len(ts)))
 	}
-	reply(w, object{"rows": rows, "today": object{"jobs": len(ts), "failures": bad, "wait_s": waits, "peers": ks}})
+	reply(w, object{"rows": rows, "summary": summary, "today": object{"jobs": len(ts), "failures": bad, "wait_s": waits, "peers": ks}})
 }
 
 // Bar is a job on a machine, in the timeline.
