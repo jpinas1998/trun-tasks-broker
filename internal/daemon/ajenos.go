@@ -46,23 +46,33 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 	p.Origen = e.Clave
 	var r daSitio
 	var a remoto.Anfitrion
+	var held []plan.Wait
+	var cause plan.Wait
+	last := time.Now()
 	for limite := time.Now().Add(esperaSitio); ; time.Sleep(50 * time.Millisecond) {
 		d.mu.Lock()
+		if n := time.Since(last).Milliseconds(); n > 0 {
+			last = last.Add(time.Duration(n) * time.Millisecond)
+			if cause.MS = n; cause.Cause != "" {
+				held = plan.AddWait(held, cause)
+			}
+		}
 		r = daSitio{}
 		switch {
 		case d.ajenos[k] != nil:
 			r.Motivo = "todavía termina ese mismo trabajo"
 		case d.entorno == nil:
-			r.Motivo, r.Espera = "está arrancando", true
+			r.Motivo, r.Espera, r.Cause = "está arrancando", true, plan.Wait{Cause: plan.CauseStopped}
 		case d.pocoDisco():
-			r.Motivo = "tiene poco disco"
+			r.Motivo, r.Cause = "tiene poco disco", plan.Wait{Cause: plan.CauseMachine}
 		default:
 			d.ponerMaquinas()
-			if d.terminando(k, x) && time.Now().Before(limite) {
-				r.Motivo, r.Espera = "termina el trabajo anterior", true
+			if w := d.finishing(k, x); w != nil && time.Now().Before(limite) {
+				r.Motivo, r.Espera, r.Cause = "termina el trabajo anterior", true, *w
 				break
 			}
-			r.Nucleos, r.Motivo, r.Espera = d.plan.Ceder(p, time.Now())
+			g := d.plan.Ceder(p, time.Now())
+			r.Nucleos, r.Motivo, r.Espera, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
 		}
 		if r.Nucleos > 0 {
 			d.serie++ // el nombre de la unidad de systemd no puede chocar con el de uno propio
@@ -76,10 +86,13 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 			d.contar()
 		}
 		d.mu.Unlock()
+		// Until the next look, the request is held for this.
 		if r.Nucleos > 0 || !r.Espera || time.Now().After(limite) {
 			break
 		}
+		cause = r.Cause
 	}
+	r.Held = held
 	if r.Nucleos < 1 {
 		_ = e.Enviar(r)
 		return
@@ -98,16 +111,24 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 	d.mu.Unlock()
 }
 
-// terminando dice si estorba un trabajo que quien pide ya da por acabado: entre dos
-// seguidos hay un momento en que aquí aún se cierra el primero. Con d.mu tomado.
-func (d *Daemon) terminando(k plan.Clave, x pideSitio) bool {
+// finishing is what holds back a job when the one that asks already gave another as done:
+// between two in a row there is a moment when the first is still closing here. Nil if nothing
+// does. Call it with d.mu held.
+func (d *Daemon) finishing(k plan.Clave, x pideSitio) *plan.Wait {
 	for o, a := range d.ajenos {
-		if o.Origen == k.Origen && o != k && !slices.Contains(x.Vivos, o.ID) &&
-			(a.corre.Proyecto == x.Corre.Proyecto || d.local.Presupuesto-d.local.EnUso() < min(x.Pedido.Nucleos, d.local.Presupuesto)) {
-			return true
+		if o.Origen != k.Origen || o == k || slices.Contains(x.Vivos, o.ID) {
+			continue
+		}
+		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origen, ID: o.ID, Project: a.corre.Proyecto}
+		if a.corre.Proyecto == x.Corre.Proyecto {
+			return w
+		}
+		if d.local.Presupuesto-d.local.EnUso() < min(x.Pedido.Nucleos, d.local.Presupuesto) {
+			w.Cause = plan.CauseCores
+			return w
 		}
 	}
-	return false
+	return nil
 }
 
 func siNo(err error) string {

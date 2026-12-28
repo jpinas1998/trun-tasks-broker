@@ -33,6 +33,22 @@ type daSitio struct {
 	Espera  bool     `json:"espera,omitempty"` // solo falta la pausa entre dos trabajos
 	Limite  string   `json:"limite,omitempty"`
 	Estreno *Estreno `json:"estreno,omitempty"`
+
+	Cause plan.Wait   `json:"cause,omitzero"` // why not (0005, R-4)
+	Held  []plan.Wait `json:"held,omitempty"` // how long the request was held, by cause
+}
+
+// seenFrom names the jobs in an answer as this machine does: the other one leaves out the
+// owner of its own jobs, and here that means the ones launched here.
+func seenFrom(yo, other string, w plan.Wait) plan.Wait {
+	switch {
+	case w.ID == 0:
+	case w.From == "":
+		w.From = other
+	case w.From == yo:
+		w.From = ""
+	}
+	return w
 }
 
 // reservar pide sitio al equipo que ha elegido el planificador. Sin d.mu.
@@ -61,6 +77,10 @@ func (d *Daemon) reservar(t *trabajo, clave string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	ahora := time.Now()
+	r.Cause = seenFrom(d.local.Clave, clave, r.Cause)
+	for i := range r.Held {
+		r.Held[i] = seenFrom(d.local.Clave, clave, r.Held[i])
+	}
 	m := d.plan.Maquina(clave)
 	if d.trabajos[id] != t || !t.plan.Reservando || t.plan.Maquina != clave || m == nil || err != nil || r.Nucleos < 1 {
 		if e != nil {
@@ -81,11 +101,11 @@ func (d *Daemon) reservar(t *trabajo, clave string) {
 		case r.Espera:
 			hasta = ahora // se le espera: el orden no cambia por la pausa entre dos trabajos (R-2)
 		}
-		d.plan.Rechazar(t.plan, motivo, hasta)
+		d.plan.Rechazar(t.plan, plan.Refusal{Reason: motivo, Cause: r.Cause, Held: r.Held, Until: hasta}, ahora)
 		d.evaluar()
 		return
 	}
-	d.plan.Confirmar(t.plan, r.Nucleos)
+	d.plan.Confirmar(t.plan, r.Nucleos, r.Held, ahora)
 	t.vivo = e.Vivo()
 	d.admitir(t, m, sistema.Limite{Texto: r.Limite}, e.Red, r.Estreno)
 	d.evaluar()
@@ -172,9 +192,10 @@ func (d *Daemon) ponerMaquinas() {
 			continue
 		}
 		m.Presupuesto, m.CPU, m.Frenada, m.NoRecibe, m.Marcas, m.Capacidades = e.Presupuesto, e.CPU, e.Frenada, e.NoRecibe, e.Marcas, capacidades(e.Capacidades)
+		m.Offline = false
 		switch e.Estado {
 		case Caida:
-			m.NoRecibe = "sin conexión"
+			m.NoRecibe, m.Offline = "sin conexión", true
 		case OtraVersion:
 			m.NoRecibe = "lleva otra versión de trun"
 		}

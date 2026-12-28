@@ -53,7 +53,7 @@ func va(t *testing.T, p *Plan, x *Trabajo) string {
 	p.Encolar(x)
 	for _, s := range p.Evaluar(t0) {
 		if s.Reservando {
-			p.Confirmar(s, s.Concedidos)
+			p.Confirmar(s, s.Concedidos, nil, t0)
 		}
 	}
 	if x.Fin != "" {
@@ -416,32 +416,33 @@ func TestCeder(t *testing.T) {
 		x.Origen, x.Carpeta = o, o+":/p"
 		return x
 	}
-	if n, _, _ := p.Ceder(de("a", 1, 3), t0); n != 3 {
-		t.Fatal(n)
+	if c := p.Ceder(de("a", 1, 3), t0); c.Cores != 3 {
+		t.Fatal(c)
 	}
-	if n, q, e := p.Ceder(de("b", 1, 3), t0); n != 0 || !e {
-		t.Errorf("%d %s %v", n, q, e)
+	if c := p.Ceder(de("b", 1, 3), t0); c.Cores != 0 || !c.Retry || c.Cause.Cause != CausePause {
+		t.Errorf("%+v", c)
 	}
-	if n, _, _ := p.Ceder(de("b", 1, 3), t0.Add(time.Second)); n != 1 {
-		t.Error(n)
+	if c := p.Ceder(de("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
+		t.Error(c)
 	}
-	if n, q, e := p.Ceder(de("c", 1, 1), t0.Add(2*time.Second)); n != 0 || e || !strings.Contains(q, "sin núcleos") {
-		t.Errorf("%d %s", n, q)
+	if c := p.Ceder(de("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "sin núcleos") ||
+		c.Cause != (Wait{Cause: CauseCores, From: "a", ID: 1, Project: "a-p"}) {
+		t.Errorf("%+v", c)
 	}
 	p.Quitar(Clave{"a", 1})
 	p.Encolar(tr(1, "mío", 4)) // lo suyo, que ya esperaba, va antes
 	p.Evaluar(t0.Add(1500 * time.Millisecond))
-	if n, q, _ := p.Ceder(de("c", 1, 1), t0.Add(1600*time.Millisecond)); n != 0 {
-		t.Errorf("%d %s", n, q)
+	if c := p.Ceder(de("c", 1, 1), t0.Add(1600*time.Millisecond)); c.Cores != 0 || c.Cause.Cause != CauseTurn {
+		t.Errorf("%+v", c)
 	}
 	p.Quitar(Clave{"", 1})
 	m.SinUsar = true
 	x := de("c", 2, 1)
-	if n, _, _ := p.Ceder(x, t0.Add(time.Minute)); n != 0 {
+	if c := p.Ceder(x, t0.Add(time.Minute)); c.Cores != 0 || c.Cause.Cause != CauseMachine {
 		t.Error("con «Usar» apagado")
 	}
 	x.Host = "nuc"
-	if n, _, _ := p.Ceder(x, t0.Add(time.Minute)); n != 1 {
+	if c := p.Ceder(x, t0.Add(time.Minute)); c.Cores != 1 {
 		t.Error("--host manda sobre «Usar»")
 	}
 
@@ -452,7 +453,7 @@ func TestCeder(t *testing.T) {
 	if len(s) != 1 || s[0].Maquina != "nuc" || !y.Reservando {
 		t.Fatalf("%+v", s)
 	}
-	q.Rechazar(y, "sin núcleos libres en nuc", t0.Add(2*time.Second))
+	q.Rechazar(y, Refusal{Reason: "sin núcleos libres en nuc", Until: t0.Add(2 * time.Second)}, t0)
 	if s = q.Evaluar(t0); len(s) != 1 || s[0].Maquina != "pc" {
 		t.Errorf("%+v", s)
 	}
@@ -542,7 +543,7 @@ func TestInvariantes(t *testing.T) {
 			}
 			return n + len(p.Cola)
 		}
-		ahora, hechos := t0, 0
+		ahora, hechos, arrived := t0, 0, map[int]time.Time{}
 		for id := 1; id <= 60 || quedan() > 0; id++ {
 			for _, m := range ms {
 				p.MedirCPU(m, 10)
@@ -554,12 +555,18 @@ func TestInvariantes(t *testing.T) {
 				}
 			}
 			ahora = ahora.Add(time.Second)
+			if id <= 60 {
+				arrived[id] = ahora
+			}
 			for _, s := range p.Evaluar(ahora) {
 				switch {
 				case s.Reservando && r.Intn(3) == 0:
-					p.Rechazar(s, "no", ahora.Add(2*time.Second))
+					p.Rechazar(s, Refusal{Reason: "no", Until: ahora.Add(2 * time.Second)}, ahora)
 				case s.Reservando:
-					p.Confirmar(s, s.Concedidos)
+					p.Confirmar(s, s.Concedidos, nil, ahora)
+				}
+				if e, c := total(s.Waited), total(s.WithRoom); s.Maquina != "" && e != ahora.Sub(arrived[s.ID]) || c > e { // 0005, R-4
+					t.Fatalf("semilla %d: #%d waited %s but the causes are %+v", semilla, s.ID, ahora.Sub(arrived[s.ID]), s.Waited)
 				}
 			}
 			for _, m := range ms {
