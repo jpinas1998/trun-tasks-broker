@@ -19,18 +19,31 @@ import (
 type part struct {
 	word    []string // from the real program, without wrappers
 	dir     string
-	environ string // the venv or .venv folder it names, relative to dir
+	environ string   // the venv or .venv folder it names, relative to dir
+	vars    []string // the NAME=value it is launched with, also through env or a sh -c around it
 }
 
 // parts unfolds a command: what is inside a `sh -c` and inside npm scripts, with their pre and
 // post. The arguments of `npm test -- -u` reach the last command.
 func parts(argv []string, cwd string, prof int) (ps []part) {
-	argv, _ = withoutAssignments(argv)
+	vars, argv := Assignments(argv)
 	if len(argv) == 0 || prof > 5 {
 		return nil
 	}
 	n := unwrap(argv)
-	a := argv[min(n[len(n)-1], len(argv)-1):]
+	last := min(n[len(n)-1], len(argv)-1)
+	a := argv[last:]
+	vars = slices.Clone(vars)
+	for _, x := range argv[:last] { // env X=1, cross-env X=1
+		if isAssignment(x) {
+			vars = append(vars, x)
+		}
+	}
+	defer func() {
+		for i := range ps {
+			ps[i].vars = append(slices.Clone(vars), ps[i].vars...) // the innermost one holds
+		}
+	}()
 	environ := ""
 	for _, k := range n {
 		if environ == "" && k < len(argv) {
@@ -49,7 +62,7 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 		line = scriptOf(dir, name)
 	}
 	if line == "" {
-		return []part{{a, cwd, environ}}
+		return []part{{word: a, dir: cwd, environ: environ}}
 	}
 	extra := slices.DeleteFunc(slices.Clone(a[k+1:]), func(x string) bool { return x == "--" })
 	ps = append(ofLine(scriptOf(dir, "pre"+name), dir, prof), ofLine(line, dir, prof)...)
