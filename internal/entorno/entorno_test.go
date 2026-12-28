@@ -12,7 +12,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == "entorno" {
-		if err := Escribir(os.Args[2]); err != nil {
+		if err := WriteFile(os.Args[2]); err != nil {
 			panic(err)
 		}
 		return
@@ -30,7 +30,7 @@ func TestLeer(t *testing.T) { // R-17
 	if err := os.WriteFile(filepath.Join(h, ".bash_profile"), []byte(perfil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env, err := Leer(context.Background(), yo)
+	env, err := Read1(context.Background(), yo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestLeer(t *testing.T) { // R-17
 		t.Fatal(err)
 	}
 	t0 := time.Now()
-	if _, err := Leer(context.Background(), yo); err == nil || time.Since(t0) > plazo+2*time.Second {
+	if _, err := Read1(context.Background(), yo); err == nil || time.Since(t0) > plazo+2*time.Second {
 		t.Errorf("%v tras %s", err, time.Since(t0))
 	}
 }

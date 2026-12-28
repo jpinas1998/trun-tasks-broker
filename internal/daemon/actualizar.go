@@ -23,32 +23,32 @@ import (
 
 // oferta describe un programa que se va a mandar.
 type oferta struct {
-	Plataforma string `json:"plataforma"`
-	Version    string `json:"version,omitempty"`
-	Bytes      int64  `json:"bytes,omitempty"`
-	Suma       string `json:"suma,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Platform string `json:"plataforma"`
+	Version  string `json:"version,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	Sum      string `json:"suma,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // darPrograma manda a otro equipo del grupo el programa de un sistema.
-func (d *Daemon) darPrograma(e *canal.Enlace, c vincular.Cabecera) {
+func (d *Daemon) darPrograma(e *canal.Conn, c vincular.Header) {
 	defer e.Close()
 	var o oferta
-	if json.Unmarshal(c.Cuerpo, &o) != nil {
+	if json.Unmarshal(c.Body, &o) != nil {
 		return
 	}
-	b, err := programas.Leer(o.Plataforma)
+	b, err := programas.Read1(o.Platform)
 	if err != nil {
-		_ = e.Enviar(oferta{Error: err.Error()})
+		_ = e.Send(oferta{Error: err.Error()})
 		return
 	}
-	o.Version, o.Bytes, o.Suma = version.Completa(), int64(len(b)), programas.Suma(b)
-	if e.Enviar(o) != nil {
+	o.Version, o.Bytes, o.Sum = version.Full(), int64(len(b)), programas.Sum(b)
+	if e.Send(o) != nil {
 		return
 	}
-	v := e.Vivo()
+	v := e.Live()
 	if _, err := v.Write(b); err == nil {
-		_ = v.CerrarEscritura()
+		_ = v.EndWrite()
 		_, _ = io.Copy(io.Discard, v) // espera a que el otro lo tenga
 	}
 }
@@ -56,27 +56,27 @@ func (d *Daemon) darPrograma(e *canal.Enlace, c vincular.Cabecera) {
 func (d *Daemon) pedirPrograma(key, plataforma string) (b []byte, ver string, err error) {
 	ctx, end := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer end()
-	c, _ := json.Marshal(oferta{Plataforma: plataforma})
-	e, err := d.red.Abrir(ctx, key, vincular.Cabecera{Tipo: "programa", Cuerpo: c})
+	c, _ := json.Marshal(oferta{Platform: plataforma})
+	e, err := d.red.Open(ctx, key, vincular.Header{Kind: "programa", Body: c})
 	if err != nil {
 		return nil, "", err
 	}
 	defer e.Close()
 	var o oferta
-	if err := e.Recibir(&o, canal.Silencio); err != nil {
+	if err := e.Receive(&o, canal.Silence); err != nil {
 		return nil, "", err
 	}
 	if o.Error != "" {
 		return nil, "", errors.New(o.Error)
 	}
-	if o.Bytes <= 0 || o.Bytes > programas.Maximo {
+	if o.Bytes <= 0 || o.Bytes > programas.Maximum {
 		return nil, "", errors.New("el programa no tiene un tamaño creíble")
 	}
 	b = make([]byte, o.Bytes)
-	if _, err := io.ReadFull(e.Vivo(), b); err != nil {
+	if _, err := io.ReadFull(e.Live(), b); err != nil {
 		return nil, "", err
 	}
-	if programas.Suma(b) != o.Suma {
+	if programas.Sum(b) != o.Sum {
 		return nil, "", errors.New("el programa llegó dañado")
 	}
 	return b, o.Version, nil
@@ -85,19 +85,19 @@ func (d *Daemon) pedirPrograma(key, plataforma string) (b []byte, ver string, er
 // actualizar pone de acuerdo a este equipo y a otro: el más viejo toma el programa del
 // más nuevo, nunca al revés (R-13).
 func (d *Daemon) actualizar(key string) error {
-	s := d.red.Situacion(key)
+	s := d.red.Situation(key)
 	switch {
 	case key == d.red.Yo():
 		return errors.New("elige otro equipo: este se actualiza desde uno más nuevo")
-	case !s.Conectado:
+	case !s.Connected:
 		return errors.New("no está conectado")
 	}
-	switch version.Comparar(version.Completa(), s.Version) {
+	switch version.Compare(version.Full(), s.Version) {
 	case 0:
 		return nil
 	case 1:
 		d.empiezaActualizar(key)
-		if err := d.red.Enviar(key, "actualizate", nil); err != nil {
+		if err := d.red.Send(key, "actualizate", nil); err != nil {
 			d.falloActualizar(key, err.Error())
 			return err
 		}
@@ -147,7 +147,7 @@ func (d *Daemon) ponerseAlDia(key string, pedido bool) {
 	if err != nil {
 		d.falloActualizar(key, err.Error())
 		if pedido {
-			_ = d.red.Enviar(key, "no_actualizado", err.Error())
+			_ = d.red.Send(key, "no_actualizado", err.Error())
 		}
 	}
 }
@@ -161,20 +161,20 @@ func (d *Daemon) renovar(key string) error {
 		return err
 	}
 	nuevos, nueva := map[string][]byte{}, ""
-	for _, p := range programas.Plataformas {
+	for _, p := range programas.Platforms {
 		b, v, err := d.pedirPrograma(key, p)
 		if err != nil {
-			if p == programas.Esta() {
+			if p == programas.Is() {
 				return err
 			}
 			continue // el otro no lo tiene: se queda el que haya
 		}
-		if version.Comparar(v, version.Completa()) <= 0 {
-			return fmt.Errorf("su versión (%s) no es más nueva que esta (%s)", v, version.Completa())
+		if version.Compare(v, version.Full()) <= 0 {
+			return fmt.Errorf("su versión (%s) no es más nueva que esta (%s)", v, version.Full())
 		}
 		nuevos[p], nueva = b, v
 	}
-	propio := nuevos[programas.Esta()]
+	propio := nuevos[programas.Is()]
 	if propio == nil {
 		return errors.New("no tiene el programa para este sistema")
 	}
@@ -185,7 +185,7 @@ func (d *Daemon) renovar(key string) error {
 	d.mu.Unlock()
 	// Lo que mandó un equipo que ya no está vinculado no se instala.
 	echado := func() error {
-		if d.red.Doc().Miembro(d.red.Yo(), key) == nil {
+		if d.red.Doc().Member(d.red.Yo(), key) == nil {
 			return errors.New("ya no está vinculado")
 		}
 		return nil
@@ -206,10 +206,10 @@ func (d *Daemon) renovar(key string) error {
 	if err := echado(); err != nil {
 		return err
 	}
-	if err := config.EscribirAtomico(exe, propio, 0o755); err != nil {
+	if err := config.WriteAtomic(exe, propio, 0o755); err != nil {
 		return err
 	}
-	_ = programas.Guardar(nuevos, nueva)
+	_ = programas.Save(nuevos, nueva)
 	d.reg.Printf("programa actualizado: trund se reinicia con él")
 	// Se sustituye a sí mismo: sirve igual como servicio o suelto, y los clientes que
 	// esperan vuelven a pedir turno.

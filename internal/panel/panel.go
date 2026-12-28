@@ -26,7 +26,7 @@ import (
 //go:embed web
 var web embed.FS
 
-func init() { daemon.Panel = Servir }
+func init() { daemon.Panel = ServeAll }
 
 type panel struct {
 	d   *daemon.Daemon
@@ -43,7 +43,7 @@ type panel struct {
 
 // Servir atiende hasta que acaba ctx. Si el puerto está ocupado, sigue intentándolo: trun
 // funciona igual sin panel.
-func Servir(ctx context.Context, d *daemon.Daemon) func() (string, error) {
+func ServeAll(ctx context.Context, d *daemon.Daemon) func() (string, error) {
 	l, err := abrirLlaves()
 	if err != nil {
 		d.Log("el panel no se puede abrir: %v", err)
@@ -74,7 +74,7 @@ func (p *panel) escuchar(listo chan struct{}) {
 	var oye net.Listener
 	before, dicho := 0, ""
 	for {
-		if n := p.d.PuertoPanel(); n != before {
+		if n := p.d.PanelPort(); n != before {
 			newOne, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", n))
 			p.mu.Lock()
 			switch {
@@ -87,7 +87,7 @@ func (p *panel) escuchar(listo chan struct{}) {
 				p.d.Log("panel en http://127.0.0.1:%d", n)
 			case errors.Is(err, syscall.EADDRINUSE):
 				q := ""
-				if x := sistema.QuienEscucha(n); x != "" {
+				if x := sistema.WhoListens(n); x != "" {
 					q = " por " + x
 				}
 				p.ocupado = fmt.Sprintf("el puerto %d, el del panel, está ocupado%s. Cierra ese programa o elige otro con `trun config set panel.puerto %d`", n, q, n+100)
@@ -165,14 +165,14 @@ func (p *panel) deAqui(r *http.Request) bool {
 // estaticos sirve las pantallas. No llevan ningún dato: por eso no piden la sesión.
 func (p *panel) estaticos(m *http.ServeMux) {
 	raiz, _ := fs.Sub(web, "web")
-	mark := `"` + version.Completa() + `"`
+	mark := `"` + version.Full() + `"`
 	fichero := func(w http.ResponseWriter, r *http.Request, n string) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("ETag", mark)
 		http.ServeFileFS(w, r, raiz, n)
 	}
 	html, _ := fs.ReadFile(raiz, "panel.html")
-	html = bytes.Replace(html, []byte("VERSION"), []byte(version.Completa()), 1) // para saber si se ha quedado vieja
+	html = bytes.Replace(html, []byte("VERSION"), []byte(version.Full()), 1) // para saber si se ha quedado vieja
 	inicio := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -207,16 +207,16 @@ func fallar(w http.ResponseWriter, estado int, codigo, texto string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": texto, "codigo": codigo})
 }
 
-var estados = map[string]int{daemon.NoEsta: http.StatusNotFound, daemon.Borrada: http.StatusGone, daemon.SinConexion: http.StatusServiceUnavailable}
+var estados = map[string]int{daemon.NotThere: http.StatusNotFound, daemon.Deleted: http.StatusGone, daemon.SinConexion: http.StatusServiceUnavailable}
 
 // falla traduce un error del servicio a HTTP.
 func falla(w http.ResponseWriter, err error) {
-	var f *daemon.Fallo
+	var f *daemon.Failure
 	switch {
-	case errors.Is(err, daemon.ErrPersona):
+	case errors.Is(err, daemon.ErrPerson):
 		fallar(w, http.StatusForbidden, "persona", "esto solo puede hacerlo una persona, desde el panel o un terminal")
-	case errors.As(err, &f) && estados[f.Codigo] != 0:
-		fallar(w, estados[f.Codigo], f.Codigo, f.Texto)
+	case errors.As(err, &f) && estados[f.Code] != 0:
+		fallar(w, estados[f.Code], f.Code, f.TextLine)
 	default:
 		fallar(w, http.StatusBadRequest, "", err.Error())
 	}

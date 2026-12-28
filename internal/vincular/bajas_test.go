@@ -21,7 +21,7 @@ import (
 
 func pareja(t *testing.T) *casa {
 	c := nueva(t, "a", "b")
-	if r := c.vincula("a", "b"); r[0].Fase != FaseHecho {
+	if r := c.vincula("a", "b"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	c.waits("b", "a b")
@@ -32,28 +32,28 @@ func (c *casa) cae(n, visto string) {
 	c.t.Helper()
 	k := c.eq[n].Yo()
 	c.eq[n].parar()
-	c.until(visto+" ve caer a "+n, 5*time.Second, func() bool { return !c.eq[visto].Situacion(k).Conectado })
+	c.until(visto+" ve caer a "+n, 5*time.Second, func() bool { return !c.eq[visto].Situation(k).Connected })
 }
 
 func (c *casa) dir(n string) []string {
-	return []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(c.eq[n].n.Puerto))}
+	return []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(c.eq[n].n.Port))}
 }
 
 // suplanta para el gestor de n y habla con su clave a mano, como un programa modificado.
-func (c *casa) suplanta(n, con string) (*canal.Enlace, *canal.Identidad) {
+func (c *casa) suplanta(n, con string) (*canal.Conn, *canal.Identity) {
 	c.t.Helper()
 	c.cae(n, con)
-	id, err := canal.Identificar(filepath.Join(c.eq[n].Dir, "clave"))
+	id, err := canal.Identify(filepath.Join(c.eq[n].Dir, "clave"))
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	e, err := id.Marcar(context.Background(), c.dir(con), c.eq[con].Yo())
+	e, err := id.MarkIt(context.Background(), c.dir(con), c.eq[con].Yo())
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	e.Enviar(Cabecera{Tipo: tipoControl})
-	e.Enviar(Msj{T: "latido", N: 1, Version: "1"})
-	c.until("entra", 5*time.Second, func() bool { return c.eq[con].Situacion(c.eq[n].Yo()).Conectado })
+	e.Send(Header{Kind: tipoControl})
+	e.Send(Msj{T: "latido", N: 1, Version: "1"})
+	c.until("entra", 5*time.Second, func() bool { return c.eq[con].Situation(c.eq[n].Yo()).Connected })
 	return e, id
 }
 
@@ -65,14 +65,14 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 	e, _ := c.suplanta("b", "a")
 	a.Remove(kb, false)
 	for m := (Msj{}); m.T != "baja"; {
-		if err := e.Recibir(&m, 5*time.Second); err != nil {
+		if err := e.Receive(&m, 5*time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}
 	d := a.Doc()
-	d.Equipos[kb].Alta = d.Equipos[kb].Baja + 1
-	d.Uniones["x/0"] = &group.Union{ID: "x", De: a.Yo(), A: kb, AltaDe: d.Equipos[a.Yo()].Alta, AltaA: d.Equipos[kb].Alta}
-	e.Enviar(Msj{T: "grupo", Doc: d})
+	d.Peers[kb].Joined = d.Peers[kb].Removal + 1
+	d.Unions["x/0"] = &group.Union{ID: "x", De: a.Yo(), A: kb, JoinFrom: d.Peers[a.Yo()].Joined, JoinTo: d.Peers[kb].Joined}
+	e.Send(Msj{T: "grupo", Doc: d})
 	time.Sleep(700 * time.Millisecond)
 	if ve := c.ve("a"); ve != "a" {
 		t.Errorf("a ve [%s]", ve)
@@ -85,18 +85,18 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 	c := pareja(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()
 	var atendidas atomic.Int64
-	a.Atender = func(e *canal.Enlace, _ Cabecera) { atendidas.Add(1); _, _ = io.Copy(e, e); e.Close() }
+	a.Serve = func(e *canal.Conn, _ Header) { atendidas.Add(1); _, _ = io.Copy(e, e); e.Close() }
 	uno := make([]byte, 1)
 	_, id := c.suplanta("b", "a")
-	abrir := func() *canal.Enlace {
-		e, err := id.Marcar(context.Background(), c.dir("a"), a.Yo())
+	abrir := func() *canal.Conn {
+		e, err := id.MarkIt(context.Background(), c.dir("a"), a.Yo())
 		if err != nil {
 			t.Fatal(err)
 		}
 		return e
 	}
 	e, tarde := abrir(), abrir() // la segunda saluda antes de la baja y pide después
-	e.Enviar(Cabecera{Tipo: "trabajo"})
+	e.Send(Header{Kind: "trabajo"})
 	e.Write([]byte("0"))
 	if _, err := io.ReadFull(e, uno); err != nil {
 		t.Fatal(err)
@@ -107,9 +107,9 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 	if _, err := io.ReadFull(e, uno); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("el trabajo abierto sigue: %v", err)
 	}
-	tarde.Enviar(Cabecera{Tipo: "trabajo"})
+	tarde.Send(Header{Kind: "trabajo"})
 	var m Msj // si a no había terminado el saludo, le contesta que ya no está
-	if err := tarde.Recibir(&m, 2*time.Second); err == nil && m.T != "baja" || errors.Is(err, os.ErrDeadlineExceeded) {
+	if err := tarde.Receive(&m, 2*time.Second); err == nil && m.T != "baja" || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("la conexión que ya había saludado sigue: %+v %v", m, err)
 	}
 	if n := atendidas.Load(); n != 1 {
@@ -141,11 +141,11 @@ func TestRevincularSinEnterarse(t *testing.T) {
 	c.eq["c"].parar()
 	c.eq["c"].fuera.Store(true)
 	c.arrancar("a", dirA)
-	c.until("a se entera", 10*time.Second, func() bool { return c.eq["a"].Situacion(c.eq["b"].Yo()).Ajeno })
-	if vs := c.elegir("a", "b"); !vs[0].SePuede() {
+	c.until("a se entera", 10*time.Second, func() bool { return c.eq["a"].Situation(c.eq["b"].Yo()).Guest })
+	if vs := c.elegir("a", "b"); !vs[0].CanBe() {
 		t.Fatalf("%+v", vs)
 	}
-	if r := c.vincula("a", "b"); r[0].Fase != FaseHecho {
+	if r := c.vincula("a", "b"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	if len(strings.Fields(c.ve("b"))) != 3 {
@@ -160,13 +160,13 @@ func TestNoEntranOtros(t *testing.T) {
 	vs := c.elegir("a", "b")
 	c.vincula("b", "c")
 	go func() {
-		for len(c.eq["b"].Avisos()) == 0 {
+		for len(c.eq["b"].Notices()) == 0 {
 			time.Sleep(20 * time.Millisecond)
 		}
-		c.eq["b"].Responder(c.eq["b"].Avisos()[0].ID, true)
+		c.eq["b"].Answer(c.eq["b"].Notices()[0].ID, true)
 	}()
-	r := c.eq["a"].Vincular(context.Background(), vs, func(Paso) {})
-	if r[0].Fase != FaseFallo || !strings.Contains(r[0].Detalle, "vuelve a mirar la lista") || c.ve("a") != "a" || len(strings.Fields(c.ve("b"))) != 2 {
+	r := c.eq["a"].Link(context.Background(), vs, func(Step) {})
+	if r[0].Phase != PhaseFailed || !strings.Contains(r[0].Detail, "vuelve a mirar la lista") || c.ve("a") != "a" || len(strings.Fields(c.ve("b"))) != 2 {
 		t.Errorf("%+v; a ve [%s], b ve [%s]", r, c.ve("a"), c.ve("b"))
 	}
 }
@@ -175,13 +175,13 @@ func TestNoEntranOtros(t *testing.T) {
 func TestTailscaleParadoEnLosDos(t *testing.T) {
 	t.Parallel()
 	c := pareja(t)
-	c.missing = red.FaltaArrancar
+	c.missing = red.NeedsStart
 	for _, x := range [][2]string{{"a", "b"}, {"b", "a"}} {
 		c.eq[x[0]].mirarRed(true)
 	}
 	time.Sleep(300 * time.Millisecond)
 	for _, x := range [][2]string{{"a", "b"}, {"b", "a"}} {
-		if ds := c.eq[x[0]].Doc().Equipos[c.eq[x[1]].Yo()].Ficha.V.Direcciones; !slices.ContainsFunc(ds, red.DeTailscale) {
+		if ds := c.eq[x[0]].Doc().Peers[c.eq[x[1]].Yo()].Card.V.Addresses; !slices.ContainsFunc(ds, red.OfTailscale) {
 			t.Errorf("%s ya solo sabe %v", x[0], ds)
 		}
 	}
@@ -200,12 +200,12 @@ func TestAjustesQueTraia(t *testing.T) {
 	c.vincula("a", "c")
 	c.arrancar("d", dir)
 	c.until("todos con los de a", 10*time.Second, func() bool {
-		return !slices.ContainsFunc([]string{"a", "b", "c", "d"}, func(n string) bool { return c.eq[n].Doc().Ajustes["cpu"].V != "[60,50]" })
+		return !slices.ContainsFunc([]string{"a", "b", "c", "d"}, func(n string) bool { return c.eq[n].Doc().Settings["cpu"].V != "[60,50]" })
 	})
 	time.Sleep(500 * time.Millisecond)
 	var n atomic.Int64
 	c.eq["a"].mu.Lock()
-	c.eq["a"].AlCambiar = func() { n.Add(1) }
+	c.eq["a"].OnChange = func() { n.Add(1) }
 	c.eq["a"].mu.Unlock()
 	time.Sleep(1500 * time.Millisecond)
 	if n.Load() > 0 {
@@ -228,12 +228,12 @@ func TestSinPresentar(t *testing.T) {
 	c.waits("a", "a")
 	c.eq["a"].parar()
 	c.arrancar("c", dir)
-	c.until("b se da cuenta", 40*time.Second, func() bool { return c.eq["b"].Situacion(kc).Ajeno })
-	if r := c.vincula("b", "c"); r[0].Fase != FaseHecho {
+	c.until("b se da cuenta", 40*time.Second, func() bool { return c.eq["b"].Situation(kc).Guest })
+	if r := c.vincula("b", "c"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	c.waits("c", c.ve("b"))
-	if c.eq["c"].reconoce(c.eq["a"].Yo()) != canal.DeBaja || c.eq["b"].Situacion(kc).Ajeno {
+	if c.eq["c"].reconoce(c.eq["a"].Yo()) != canal.OfRemoval || c.eq["b"].Situation(kc).Guest {
 		t.Error("c sigue aceptando al echado")
 	}
 }
@@ -250,7 +250,7 @@ func TestSalirPresentando(t *testing.T) {
 	c.waits("b", "a c b")
 	c.eq["a"].Remove(c.eq["a"].Yo(), false)
 	c.waits("b", "c b")
-	if av := c.eq["b"].Avisos(); len(av) != 1 || av[0].Quien != "a" { // quien lo vinculó ya no está
+	if av := c.eq["b"].Notices(); len(av) != 1 || av[0].Who != "a" { // quien lo vinculó ya no está
 		t.Errorf("%+v", av)
 	}
 	c.arrancar("c", dir)
@@ -264,7 +264,7 @@ func TestGrupoPerdido(t *testing.T) {
 	c.cae("b", "a")
 	os.WriteFile(filepath.Join(dir, "grupo.json"), []byte("{roto"), 0o600)
 	c.arrancar("b", dir)
-	if r := c.vincula("a", "b"); r[0].Fase != FaseHecho {
+	if r := c.vincula("a", "b"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	c.waits("b", "a b")
@@ -275,7 +275,7 @@ func TestGrupoPerdido(t *testing.T) {
 	c.cae("b", "a")
 	os.Remove(filepath.Join(dir, "grupo.json"))
 	os.Mkdir(filepath.Join(dir, "grupo.json"), 0o700)
-	if err := (&Gestor{Dir: dir, Name: "b", Log: func(string, ...any) {}}).Preparar(context.Background(), 1, nil, nil); err == nil {
+	if err := (&Manager{Dir: dir, Name: "b", Log: func(string, ...any) {}}).Prepare(context.Background(), 1, nil, nil); err == nil {
 		t.Error("empieza solo aunque no pueda leer su grupo")
 	}
 }
@@ -287,11 +287,11 @@ func TestBajaAntigua(t *testing.T) {
 	b := c.eq["b"]
 	c.eq["a"].Remove(b.Yo(), false)
 	c.waits("b", "b")
-	vieja := group.Rechazo{Reason: group.Desvinculado, Baja: b.Doc().Equipos[b.Yo()].Baja}
+	vieja := group.Rejection{Reason: group.Unlinked, Removal: b.Doc().Peers[b.Yo()].Removal}
 	c.vincula("a", "b")
 	c.waits("b", "a b")
 	e, _ := c.suplanta("a", "b")
-	e.Enviar(Msj{T: "baja", Rechazo: &vieja})
+	e.Send(Msj{T: "baja", Rejection: &vieja})
 	time.Sleep(500 * time.Millisecond)
 	if c.ve("b") != "a b" {
 		t.Errorf("b ve [%s]", c.ve("b"))
@@ -308,20 +308,20 @@ func TestSeCortaAMitad(t *testing.T) {
 	vs := c.elegir("a", "b")
 	dir, doc, nombre := c.eq["b"].Dir, c.eq["b"].presentarse(), c.eq["b"].Yo()
 	c.eq["b"].parar()
-	id, _ := canal.Identificar(filepath.Join(dir, "clave"))
-	s := &canal.Servidor{ID: id, Reconoce: func(string) canal.Trato { return canal.Desconocida }, Quien: c.eq["b"].Quien,
-		Atender: func(e *canal.Enlace) {
+	id, _ := canal.Identify(filepath.Join(dir, "clave"))
+	s := &canal.Server{ID: id, Recognizes: func(string) canal.Treatment { return canal.Unknown }, Who: c.eq["b"].Who,
+		Serve: func(e *canal.Conn) {
 			var m Msj
-			for e.Recibir(&m, time.Second) == nil && m.T != "hecho" {
+			for e.Receive(&m, time.Second) == nil && m.T != "hecho" {
 				if m.T == "vincular" {
-					e.Enviar(Msj{T: "acepto", Presente: doc})
+					e.Send(Msj{T: "acepto", Present: doc})
 				}
 			}
 			e.Close()
 		}}
-	defer s.Escuchar(nil)
-	c.until("ocupa su sitio", 5*time.Second, func() bool { return s.Escuchar(c.dir("b")) == nil })
-	if r := c.eq["a"].Vincular(context.Background(), vs, func(Paso) {}); r[0].Fase != FaseFallo || c.ve("a") != "a" {
+	defer s.Listen(nil)
+	c.until("ocupa su sitio", 5*time.Second, func() bool { return s.Listen(c.dir("b")) == nil })
+	if r := c.eq["a"].Link(context.Background(), vs, func(Step) {}); r[0].Phase != PhaseFailed || c.ve("a") != "a" {
 		t.Errorf("%+v; a ve [%s] (b es %s)", r, c.ve("a"), nombre)
 	}
 }
@@ -330,12 +330,12 @@ func TestSeCortaAMitad(t *testing.T) {
 func TestNadieAcepta(t *testing.T) {
 	t.Parallel()
 	c := nueva(t, "a", "b")
-	if c.eq["b"].Plazo != 5*time.Minute {
-		t.Errorf("espera %s", c.eq["b"].Plazo)
+	if c.eq["b"].Deadline != 5*time.Minute {
+		t.Errorf("espera %s", c.eq["b"].Deadline)
 	}
-	c.eq["b"].Plazo = 300 * time.Millisecond
-	r := c.eq["a"].Vincular(context.Background(), c.elegir("a", "b"), func(Paso) {})
-	if r[0].Fase != FaseFallo || len(c.eq["b"].Avisos()) != 0 || c.ve("a") != "a" {
+	c.eq["b"].Deadline = 300 * time.Millisecond
+	r := c.eq["a"].Link(context.Background(), c.elegir("a", "b"), func(Step) {})
+	if r[0].Phase != PhaseFailed || len(c.eq["b"].Notices()) != 0 || c.ve("a") != "a" {
 		t.Errorf("%+v", r)
 	}
 }
@@ -349,24 +349,24 @@ func TestMarcaElOtro(t *testing.T) {
 	b.mu.Lock()
 	b.Local = func(p int) red.Local {
 		r := l(p)
-		r.Direcciones = []string{"[::1]:1"}
+		r.Addresses = []string{"[::1]:1"}
 		return r
 	}
 	b.mu.Unlock()
 	b.mirarRed(true)
 	c.until("a sabe la nueva", 5*time.Second, func() bool {
-		return slices.Contains(a.Doc().Equipos[b.Yo()].Ficha.V.Direcciones, "[::1]:1")
+		return slices.Contains(a.Doc().Peers[b.Yo()].Card.V.Addresses, "[::1]:1")
 	})
-	c.until("control por la wifi", 5*time.Second, func() bool { return a.Situacion(b.Yo()).Red == red.Wifi })
+	c.until("control por la wifi", 5*time.Second, func() bool { return a.Situation(b.Yo()).Network == red.Wifi })
 	visto := make(chan string, 1)
-	b.Atender = func(e *canal.Enlace, h Cabecera) { visto <- e.Red + " " + h.Tipo; e.Close() }
-	e, err := a.Abrir(context.Background(), b.Yo(), Cabecera{Tipo: "copia"})
+	b.Serve = func(e *canal.Conn, h Header) { visto <- e.Network + " " + h.Kind; e.Close() }
+	e, err := a.Open(context.Background(), b.Yo(), Header{Kind: "copia"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	if v := <-visto; e.Red != red.Wifi || v != red.Wifi+" copia" {
-		t.Errorf("por %s; allí, %s", e.Red, v)
+	if v := <-visto; e.Network != red.Wifi || v != red.Wifi+" copia" {
+		t.Errorf("por %s; allí, %s", e.Network, v)
 	}
 }
 
@@ -379,15 +379,15 @@ func TestVariosALaVez(t *testing.T) {
 			t.Parallel()
 			c := nuevaRara(t, "c", "a", "b", "c", "d")
 			vs := c.elegir("a", "b", "c", "d")
-			p := c.eq["a"].Previo(vs)
-			if p.AjustesDe != "c" {
-				t.Errorf("dice que serán los de %s", p.AjustesDe)
+			p := c.eq["a"].Previous(vs)
+			if p.SettingsOf != "c" {
+				t.Errorf("dice que serán los de %s", p.SettingsOf)
 			}
-			end := make(chan []Paso)
-			go func() { end <- c.eq["a"].Vincular(context.Background(), vs, func(Paso) {}) }()
+			end := make(chan []Step)
+			go func() { end <- c.eq["a"].Link(context.Background(), vs, func(Step) {}) }()
 			acepta := func(n string) {
-				c.until(n+" pregunta", 5*time.Second, func() bool { return len(c.eq[n].Avisos()) > 0 })
-				c.eq[n].Responder(c.eq[n].Avisos()[0].ID, true)
+				c.until(n+" pregunta", 5*time.Second, func() bool { return len(c.eq[n].Notices()) > 0 })
+				c.eq[n].Answer(c.eq[n].Notices()[0].ID, true)
 			}
 			acepta(first)
 			c.until("entra el primero", 5*time.Second, func() bool { return len(strings.Fields(c.ve("a"))) == 2 })
@@ -398,8 +398,8 @@ func TestVariosALaVez(t *testing.T) {
 			}
 			<-end
 			for _, n := range []string{"a", "b", "c", "d"} {
-				c.waits(n, strings.Join(p.Equipos, " "))
-				if v := c.eq[n].Doc().Ajustes["cpu"].V; v != "[60,50]" {
+				c.waits(n, strings.Join(p.Peers, " "))
+				if v := c.eq[n].Doc().Settings["cpu"].V; v != "[60,50]" {
 					t.Errorf("%s tiene %s", n, v)
 				}
 			}
@@ -413,19 +413,19 @@ func TestDosQueYaEstabanJuntos(t *testing.T) {
 	c := nueva(t, "a", "b", "d")
 	c.vincula("b", "d")
 	c.waits("d", "b d")
-	c.eq["d"].CerrarAviso(c.eq["d"].Avisos()[0].ID)
+	c.eq["d"].DismissNotice(c.eq["d"].Notices()[0].ID)
 	go func() {
-		for len(c.eq["b"].Avisos()) == 0 || len(c.eq["d"].Avisos()) == 0 {
+		for len(c.eq["b"].Notices()) == 0 || len(c.eq["d"].Notices()) == 0 {
 			time.Sleep(20 * time.Millisecond)
 		}
-		c.eq["b"].Responder(c.eq["b"].Avisos()[0].ID, true)
+		c.eq["b"].Answer(c.eq["b"].Notices()[0].ID, true)
 	}()
-	r := c.eq["a"].Vincular(context.Background(), c.elegir("a", "b", "d"), func(Paso) {})
-	if r[0].Fase != FaseHecho || r[1].Fase != FaseHecho {
+	r := c.eq["a"].Link(context.Background(), c.elegir("a", "b", "d"), func(Step) {})
+	if r[0].Phase != PhaseDone || r[1].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	c.until("se retira la pregunta", 5*time.Second, func() bool {
-		return !slices.ContainsFunc(c.eq["d"].Avisos(), func(x Notice) bool { return x.Tipo == AvisoSolicitud })
+		return !slices.ContainsFunc(c.eq["d"].Notices(), func(x Notice) bool { return x.Kind == NoticeRequest })
 	})
 }
 
@@ -434,22 +434,22 @@ func TestDosQueYaEstabanJuntos(t *testing.T) {
 func TestDeshacerDevuelveLosAjustes(t *testing.T) {
 	t.Parallel()
 	c := nuevaRara(t, "a", "a", "b")
-	cpu := func(n string) string { return c.eq[n].Doc().Ajustes["cpu"].V }
+	cpu := func(n string) string { return c.eq[n].Doc().Settings["cpu"].V }
 	suyos := cpu("b")
 	c.vincula("a", "b")
 	c.until("b con los de a", 5*time.Second, func() bool { return cpu("b") == "[60,50]" })
-	c.eq["b"].NoHeSidoYo(c.eq["b"].Avisos()[0].Union)
+	c.eq["b"].WasNotMe(c.eq["b"].Notices()[0].Union)
 	c.waits("a", "a")
 	if cpu("b") != suyos || cpu("a") != "[60,50]" {
 		t.Errorf("b=%s a=%s", cpu("b"), cpu("a"))
 	}
 	c.eq["a"].parar() // un intento que falla no lo vuelve a abrir
-	c.eq["b"].Vincular(context.Background(), []Vecino{{ID: "id-a", Name: "a", nodo: red.Nodo{EnLinea: true, IPs: []string{"127.0.0.1"}, Puerto: 1}}}, func(Paso) {})
+	c.eq["b"].Link(context.Background(), []Neighbour{{ID: "id-a", Name: "a", nodo: red.PeerNode{OnlineState: true, IPs: []string{"127.0.0.1"}, Port: 1}}}, func(Step) {})
 	if !c.eq["b"].presentarse().Closed {
 		t.Error("un intento fallido lo ha vuelto a abrir")
 	}
 	c.arrancar("a", c.eq["a"].Dir)
-	if r := c.vincula("b", "a"); r[0].Fase != FaseHecho {
+	if r := c.vincula("b", "a"); r[0].Phase != PhaseDone {
 		t.Fatalf("%+v", r)
 	}
 	if cpu("b") != "[60,50]" || c.eq["b"].presentarse().Closed {
@@ -469,5 +469,5 @@ func TestVolverAProbar(t *testing.T) { // R-21
 	a.mu.Lock()
 	avisar(a.persigue[kb])
 	a.mu.Unlock()
-	c.until("vuelve", 3*time.Second, func() bool { return a.Situacion(kb).Conectado })
+	c.until("vuelve", 3*time.Second, func() bool { return a.Situation(kb).Connected })
 }

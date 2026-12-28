@@ -18,26 +18,26 @@ const (
 	Test        = "test"
 	Build       = "build"
 	Script      = "script"
-	Interactivo = "interactivo"
+	Interactive = "interactivo"
 )
 
 // Regla es un perfil ya combinado: base + global + repo.
-type Regla struct {
-	Name        string
-	Patrones    []string // propios del usuario
-	base        []string
-	Nucleos     int
-	Remoto      bool
-	Requires    []string
-	VueltaLocal string
-	Salidas     []string // lo que deja en el proyecto; nil si no lo dice
-	Repetir     bool     // un script que se puede lanzar dos veces
+type Rule struct {
+	Name          string
+	Patterns      []string // propios del usuario
+	base          []string
+	Cores         int
+	Remote        bool
+	Requires      []string
+	LocalFallback string
+	Outputs       []string // lo que deja en el proyecto; nil si no lo dice
+	Repeat        bool     // un script que se puede lanzar dos veces
 }
 
 // Clase es el resultado de clasificar un comando.
-type Clase struct {
-	Regla
-	Pesado  bool   // coincide con un perfil test, build, script o propio
+type Class struct {
+	Rule
+	Heavy   bool   // coincide con un perfil test, build, script o propio
 	Runner  string // pytest, vitest, jest, playwright, flutter, dart… o el binario
 	idx     int    // posición del runner en argv
 	enNPM   int    // posición tras la que se añaden flags en `npm test`; 0 si no aplica
@@ -45,86 +45,86 @@ type Clase struct {
 	propios bool   // el script de package.json ya fija sus workers
 }
 
-var orden = []string{Interactivo, Test, Build, Script}
+var orden = []string{Interactive, Test, Build, Script}
 
-func reglasBase() map[string]*Regla {
-	return map[string]*Regla{
-		Interactivo: {Name: Interactivo, VueltaLocal: "permitir", base: []string{
+func reglasBase() map[string]*Rule {
+	return map[string]*Rule{
+		Interactive: {Name: Interactive, LocalFallback: "permitir", base: []string{
 			"next dev", "vite", "vite dev", "vite serve", "vite preview", "vitest watch", "vitest dev",
 			"flutter run", "flutter attach", "flutter emulators", "xcrun simctl", "emulator",
 			"npm start*", "npm run start*", "npm run dev*", "npm run *watch*",
 			"pnpm start*", "pnpm dev*", "pnpm run start*", "pnpm run dev*", "pnpm run *watch*",
 			"yarn start*", "yarn dev*", "yarn run start*", "yarn run dev*", "yarn run *watch*"}},
-		Test: {Name: Test, Nucleos: 2, Remoto: true, VueltaLocal: "permitir", base: []string{
+		Test: {Name: Test, Cores: 2, Remote: true, LocalFallback: "permitir", base: []string{
 			"pytest", "py.test", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test",
 			"npm test*", "npm t", "npm run test*", "pnpm test*", "pnpm t", "pnpm run test*", "yarn test*", "yarn run test*"}},
-		Build: {Name: Build, Nucleos: 4, Remoto: true, VueltaLocal: "permitir", base: []string{
+		Build: {Name: Build, Cores: 4, Remote: true, LocalFallback: "permitir", base: []string{
 			"next build", "tsc", "vue-tsc", "vite build", "flutter build",
 			"npm run build*", "pnpm build*", "pnpm run build*", "yarn build*", "yarn run build*"}},
-		Script: {Name: Script, Nucleos: 4, Remoto: true, VueltaLocal: "permitir"},
+		Script: {Name: Script, Cores: 4, Remote: true, LocalFallback: "permitir"},
 	}
 }
 
 // Reglas combina los perfiles base con los globales y los del repo.
-func Reglas(g config.Global, p *config.Project) []Regla {
+func Rules(g config.Global, p *config.Project) []Rule {
 	m := reglasBase()
 	nombres := slices.Clone(orden)
-	aplicar := func(ps map[string]config.Perfil) {
+	aplicar := func(ps map[string]config.Profile) {
 		var nuevos []string
 		for n, c := range ps {
 			r := m[n]
 			if r == nil {
-				r = &Regla{Name: n, Nucleos: 4, Remoto: true, VueltaLocal: "permitir"}
+				r = &Rule{Name: n, Cores: 4, Remote: true, LocalFallback: "permitir"}
 				m[n] = r
 				nuevos = append(nuevos, n)
 			}
-			r.Patrones = append(slices.Clone(c.Patrones), r.Patrones...)
-			if c.Nucleos != nil {
-				r.Nucleos = *c.Nucleos
+			r.Patterns = append(slices.Clone(c.Patterns), r.Patterns...)
+			if c.Cores != nil {
+				r.Cores = *c.Cores
 			}
-			if c.Remoto != nil && n != Interactivo { // el interactivo nunca va a remoto
-				r.Remoto = *c.Remoto
+			if c.Remote != nil && n != Interactive { // el interactivo nunca va a remoto
+				r.Remote = *c.Remote
 			}
 			if c.Requires != nil {
 				r.Requires = c.Requires
 			}
-			if c.VueltaLocal != "" {
-				r.VueltaLocal = c.VueltaLocal
+			if c.LocalFallback != "" {
+				r.LocalFallback = c.LocalFallback
 			}
-			if c.Salidas != nil {
-				r.Salidas = c.Salidas
+			if c.Outputs != nil {
+				r.Outputs = c.Outputs
 			}
-			if c.Repetir != nil {
-				r.Repetir = *c.Repetir
+			if c.Repeat != nil {
+				r.Repeat = *c.Repeat
 			}
 		}
 		slices.Sort(nuevos)
 		nombres = append(nombres, nuevos...)
 	}
-	aplicar(g.Perfiles)
+	aplicar(g.Profiles)
 	if p != nil {
-		aplicar(p.Perfiles)
+		aplicar(p.Profiles)
 	}
-	rs := make([]Regla, 0, len(nombres))
+	rs := make([]Rule, 0, len(nombres))
 	for _, n := range nombres {
 		rs = append(rs, *m[n])
 	}
 	return rs
 }
 
-func Buscar(rs []Regla, nombre string) (Regla, bool) {
+func Find(rs []Rule, nombre string) (Rule, bool) {
 	for _, r := range rs {
 		if r.Name == nombre {
 			return r, true
 		}
 	}
-	return Regla{}, false
+	return Rule{}, false
 }
 
 // Clasificar reconoce el comando. Si no coincide con ningún perfil devuelve
 // `script` con Pesado=false: quien escribe `trun algo` ya ha decidido que pesa,
 // pero el hook no debe bloquearlo.
-func Clasificar(rs []Regla, argv []string, cwd string) Clase {
+func Classify(rs []Rule, argv []string, cwd string) Class {
 	argv, quitadas := sinAsignaciones(argv)
 	c := clasificar(rs, argv, cwd, 0)
 	c.idx += quitadas
@@ -134,9 +134,9 @@ func Clasificar(rs []Regla, argv []string, cwd string) Clase {
 	return c
 }
 
-func clasificar(rs []Regla, argv []string, cwd string, prof int) Clase {
-	script, _ := Buscar(rs, Script)
-	c := Clase{Regla: script}
+func clasificar(rs []Rule, argv []string, cwd string, prof int) Class {
+	script, _ := Find(rs, Script)
+	c := Class{Rule: script}
 	if len(argv) == 0 {
 		return c
 	}
@@ -154,14 +154,14 @@ func clasificar(rs []Regla, argv []string, cwd string, prof int) Clase {
 	// sh -c "…": el trabajo está dentro del texto.
 	if t, ok := textoShell(interno); ok && prof < 3 {
 		mejor := c
-		for _, s := range shell.Segmentos(t) {
-			ps, _ := sinAsignaciones(s.Palabras)
+		for _, s := range shell.Segments(t) {
+			ps, _ := sinAsignaciones(s.Words)
 			d := clasificar(rs, ps, cwd, prof+1)
-			if d.Pesado {
+			if d.Heavy {
 				d.idx, d.enNPM = -1, 0
 				return d
 			}
-			if d.Name == Interactivo {
+			if d.Name == Interactive {
 				mejor = d
 				mejor.idx, mejor.enNPM = -1, 0
 			}
@@ -189,21 +189,21 @@ func clasificar(rs []Regla, argv []string, cwd string, prof int) Clase {
 	// Los patrones del usuario mandan sobre los base; dentro de cada nivel, el
 	// interactivo se mira primero para no encolar servidores ni modos watch.
 	for _, r := range rs {
-		if coincide(r.Patrones) {
-			c.Regla, c.Pesado = r, r.Name != Interactivo
+		if coincide(r.Patterns) {
+			c.Rule, c.Heavy = r, r.Name != Interactive
 			return c
 		}
 	}
 	for _, r := range rs {
-		if r.Name == Interactivo {
+		if r.Name == Interactive {
 			if vigila(interno) || coincide(r.base) && !casa([]string{"vite", "build"}, normalizar(interno)) {
-				c.Regla = r
+				c.Rule = r
 				return c
 			}
 			continue
 		}
 		if coincide(r.base) {
-			c.Regla, c.Pesado = r, true
+			c.Rule, c.Heavy = r, true
 			return c
 		}
 	}
@@ -243,7 +243,7 @@ func sinAsignaciones(argv []string) ([]string, int) {
 }
 
 // Asignaciones separa los VAR=valor iniciales del comando.
-func Asignaciones(argv []string) (vars, cmd []string) {
+func Assignments(argv []string) (vars, cmd []string) {
 	cmd, n := sinAsignaciones(argv)
 	return argv[:n], cmd
 }
@@ -267,7 +267,7 @@ var valorNPM = []string{"--prefix", "-C", "--dir", "--cwd", "--filter", "-F", "-
 
 // Envoltorios da las posiciones de argv donde empieza un comando: la primera y lo que va
 // detrás de `env`, `timeout` y similares.
-func Envoltorios(argv []string) []int { return desenvolver(argv) }
+func Wrappers(argv []string) []int { return desenvolver(argv) }
 
 // desenvolver devuelve las posiciones de argv donde empieza un comando, desde
 // el envoltorio más externo hasta el runner real (RF-29).
@@ -474,7 +474,7 @@ func guion(a []string, cwd string) (dir, nombre string, k int) {
 }
 
 // resolverNPM averigua qué runner hay detrás de `npm test` leyendo package.json.
-func (c *Clase) resolverNPM(a []string, ini int, cwd string) {
+func (c *Class) resolverNPM(a []string, ini int, cwd string) {
 	dir, nombre, k := guion(a, cwd)
 	linea := ""
 	if k > 0 {
@@ -483,12 +483,12 @@ func (c *Clase) resolverNPM(a []string, ini int, cwd string) {
 	if linea == "" {
 		return
 	}
-	segs := shell.Segmentos(linea)
+	segs := shell.Segments(linea)
 	if len(segs) == 0 {
 		return
 	}
 	// Los argumentos extra de `npm test` llegan al último comando del script.
-	ps, _ := sinAsignaciones(segs[len(segs)-1].Palabras)
+	ps, _ := sinAsignaciones(segs[len(segs)-1].Words)
 	if len(ps) == 0 {
 		return
 	}
@@ -584,7 +584,7 @@ func acotar(v string, n int) string {
 
 // Ajustar devuelve el comando con los workers limitados a n (RF-26). Lo que va
 // detrás de `--` no se toca (RF-28).
-func (c Clase) Ajustar(argv []string, n int) []string {
+func (c Class) Adjust(argv []string, n int) []string {
 	f, ok := workers[c.Runner]
 	if !ok || c.idx < 0 {
 		return argv

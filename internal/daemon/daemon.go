@@ -38,10 +38,10 @@ const (
 
 type trabajo struct {
 	reg     historial.Job
-	pedido  *Pedido
+	pedido  *Request
 	plan    *plan.Job
 	cx      *conexion
-	vivo    *canal.Vivo // la reserva en el equipo que lo ejecuta, si no es este
+	vivo    *canal.Live // la reserva en el equipo que lo ejecuta, si no es este
 	pid     int
 	arranco int64 // marca de inicio de pid, por si el sistema lo reutiliza
 
@@ -55,7 +55,7 @@ type conexion struct {
 	mu sync.Mutex
 }
 
-func (c *conexion) enviar(m Mensaje) {
+func (c *conexion) enviar(m Msg) {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return
@@ -81,7 +81,7 @@ type Daemon struct {
 	end      chan struct{}
 	arranque time.Time
 
-	red         *vincular.Gestor // nil si la conexión entre equipos no pudo prepararse
+	red         *vincular.Manager // nil si la conexión entre equipos no pudo prepararse
 	lejos       map[string]*lejano
 	fallosAct   map[string]string // por qué no se pudo actualizar con cada equipo
 	actuando    map[string]bool   // con cuáles se está actualizando
@@ -93,15 +93,15 @@ type Daemon struct {
 	cambio      chan struct{}
 	releer      chan struct{} // el entorno del terminal, sin esperar a la hora
 	limpiando   sync.Mutex
-	vistos      []vincular.Vecino // la última lista de equipos que se pueden vincular
-	renovando   string            // con cuál, si se está cambiando este programa
-	ajustes     sync.Mutex        // antes que mu: un cambio del panel no se cruza con la lectura de config.toml
-	marcaConfig string            // cómo estaba config.toml la última vez que se leyó
+	vistos      []vincular.Neighbour // la última lista de equipos que se pueden vincular
+	renovando   string               // con cuál, si se está cambiando este programa
+	ajustes     sync.Mutex           // antes que mu: un cambio del panel no se cruza con la lectura de config.toml
+	marcaConfig string               // cómo estaba config.toml la última vez que se leyó
 	errorConfig string
 	leida       map[string]string // los ajustes comunes que dice config.toml
 
 	dias       [2]int // los que se usan para limpiar salidas y copias (0004, R-25)
-	limpieza   *Limpieza
+	limpieza   *Cleanup
 	hora       horaCPU
 	ram        [2]int64
 	claude     Claude
@@ -115,15 +115,15 @@ type Daemon struct {
 	abrirPanel func() (string, error)
 }
 
-func Socket() string { return config.Ruta("trun.sock") }
+func Socket() string { return config.Path("trun.sock") }
 
 // Servir arranca trund y no vuelve hasta que se le pide parar.
-func Servir() error {
+func ServeAll() error {
 	syscall.Umask(0o077)
-	if err := os.MkdirAll(config.Ruta("logs"), 0o700); err != nil {
+	if err := os.MkdirAll(config.Path("logs"), 0o700); err != nil {
 		return err
 	}
-	cerrojo, err := os.OpenFile(config.Ruta("trund.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	cerrojo, err := os.OpenFile(config.Path("trund.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -134,9 +134,9 @@ func Servir() error {
 
 	d := &Daemon{fichas: map[string]chan int{}, caidas: map[string]caida{}, jobs: map[int]*trabajo{}, plan: &plan.Plan{}, end: make(chan struct{}), arranque: time.Now(), lejos: map[string]*lejano{},
 		fallosAct: map[string]string{}, actuando: map[string]bool{}, ajenos: map[plan.Key]*ajeno{}, sabe: leerSabe(), disco: -1, cambio: make(chan struct{}, 1), releer: make(chan struct{}, 1),
-		reg: &registro{ruta: config.Ruta("daemon.log")}, cpu: sistema.CPU{Ventana: time.Second}}
+		reg: &registro{ruta: config.Path("daemon.log")}, cpu: sistema.CPU{Window: time.Second}}
 	d.local = &plan.Machine{Name: sistema.Name(), Yo: true}
-	d.ponerCapacidades(sistema.Presentes(os.Getenv("PATH"))) // hasta que se lea el entorno del terminal
+	d.ponerCapacidades(sistema.PresentOnes(os.Getenv("PATH"))) // hasta que se lea el entorno del terminal
 	d.plan.Add(d.local)
 	d.mirarDisco()
 	d.recargar()
@@ -145,14 +145,14 @@ func Servir() error {
 	d.leerCerrados()
 	// Dos medidas antes de aceptar nada: sin ellas el primer trabajo se admitiría
 	// creyendo que la CPU está libre.
-	d.cpu.Medir()
+	d.cpu.Measure()
 	for i := 0; i < 10 && !d.medir(); i++ {
 		time.Sleep(150 * time.Millisecond)
 	}
-	if d.hist, err = historial.Abrir(); err != nil {
+	if d.hist, err = historial.Open(); err != nil {
 		d.reg.Printf("sin historial: %v", err)
 	} else {
-		defer d.hist.Cerrar()
+		defer d.hist.Shut()
 	}
 
 	ctx, parar := context.WithCancel(context.Background())
@@ -165,7 +165,7 @@ func Servir() error {
 	d.ajustarDias()
 	if d.hist != nil {
 		d.mu.Lock()
-		if d.faltan, err = d.hist.EnMarcha(d.local.Key); err != nil {
+		if d.faltan, err = d.hist.StillRunning(d.local.Key); err != nil {
 			d.reg.Printf("no se sabe qué estaba en marcha: %v", err)
 		}
 		d.plan.StillMissing = len(d.faltan) > 0
@@ -183,7 +183,7 @@ func Servir() error {
 		}
 	}()
 	go func() {
-		if err := programas.GuardarPropio(); err != nil {
+		if err := programas.SaveOwn(); err != nil {
 			d.reg.Printf("no se pudo guardar el programa para otros equipos: %v", err)
 		}
 	}()
@@ -200,7 +200,7 @@ func Servir() error {
 	if Panel != nil {
 		d.abrirPanel = Panel(ctx, d)
 	}
-	d.reg.Printf("trund %s en marcha: %s, %d núcleos para trun", version.Completa(), d.local.Name, d.local.Budget)
+	d.reg.Printf("trund %s en marcha: %s, %d núcleos para trun", version.Full(), d.local.Name, d.local.Budget)
 
 	senales := make(chan os.Signal, 1)
 	signal.Notify(senales, syscall.SIGTERM, syscall.SIGINT)
@@ -229,11 +229,11 @@ func Servir() error {
 			d.mu.Lock()
 			d.medir()
 			d.evaluar()
-			editado := n%4 == 0 && marcaDe(config.Ruta("config.toml")) != d.marcaConfig
+			editado := n%4 == 0 && marcaDe(config.Path("config.toml")) != d.marcaConfig
 			if n%4 == 0 && len(d.cerrados) > 0 {
 				d.avisosPanel(d.maquinas()) // olvida los cerrados que ya se han arreglado
 			}
-			pendiente := n%120 == 0 && d.limpieza != nil && d.limpieza.Pide != nil
+			pendiente := n%120 == 0 && d.limpieza != nil && d.limpieza.Asks != nil
 			d.mu.Unlock()
 			if editado {
 				d.recargar()
@@ -273,7 +273,7 @@ func (d *Daemon) cerrarHuerfanos() {
 		return
 	}
 	d.mu.Lock()
-	n, err := d.hist.Huerfanos(slices.Collect(maps.Keys(d.jobs)))
+	n, err := d.hist.Orphans(slices.Collect(maps.Keys(d.jobs)))
 	if n > 0 {
 		d.reg.Printf("historial: %d a medias que no han vuelto", n)
 		d.terminados++
@@ -297,7 +297,7 @@ func (d *Daemon) alParar() {
 
 // medir dice si hubo una medida nueva; si no, se queda la anterior.
 func (d *Daemon) medir() bool {
-	c := d.cpu.Medir()
+	c := d.cpu.Measure()
 	if c >= 0 {
 		before := d.local.HeldBack
 		d.plan.MeasureCPU(d.local, c)
@@ -312,9 +312,9 @@ func (d *Daemon) medir() bool {
 // usar pone en marcha una configuración. Con d.mu tomado, o antes de servir.
 func (d *Daemon) usar(g config.Global) {
 	d.cfg = g
-	d.local.Budget = g.NucleosPresupuesto(config.Logicos())
-	d.plan.U = plan.Thresholds{High: g.Admision.CPUHigh, Low: g.Admision.CPULow,
-		Spacing: time.Duration(g.Admision.AdmitSpacingS * float64(time.Second))}
+	d.local.Budget = g.CoresBudget(config.Logical())
+	d.plan.U = plan.Thresholds{High: g.Admission.CPUHigh, Low: g.Admission.CPULow,
+		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second))}
 }
 
 // evaluar admite lo que quepa y avisa a los que esperan. Con d.mu tomado.
@@ -326,11 +326,11 @@ func (d *Daemon) evaluar() {
 		switch {
 		case p.End != "":
 			d.reg.Printf("#%d no corre: %s, %s", p.ID, p.End, p.Reason)
-			t.cx.enviar(Mensaje{T: "none", ID: p.ID, Codigo: p.End, Reason: p.Reason})
+			t.cx.enviar(Msg{T: "none", ID: p.ID, Code: p.End, Reason: p.Reason})
 		case p.Reserving:
 			go d.reservar(t, p.Machine)
 		default:
-			d.admitir(t, d.local, sistema.Limitar(d.cfg.SO, d.local.CPU, p.Granted, p.ID), "", nil)
+			d.admitir(t, d.local, sistema.Limiting(d.cfg.SO, d.local.CPU, p.Granted, p.ID), "", nil)
 		}
 	}
 	for i, p := range d.plan.Queue {
@@ -347,7 +347,7 @@ func (d *Daemon) evaluar() {
 		}
 		if t.posicion != pos || now.Sub(t.avisado) >= avisarCola {
 			t.posicion, t.avisado = pos, now
-			t.cx.enviar(Mensaje{T: "queued", ID: p.ID, Posicion: pos, Reason: p.Reason, CPU: d.local.CPU, Running: d.resumenEnCurso()})
+			t.cx.enviar(Msg{T: "queued", ID: p.ID, Position: pos, Reason: p.Reason, CPU: d.local.CPU, Running: d.resumenEnCurso()})
 		}
 	}
 }
@@ -356,7 +356,7 @@ func (d *Daemon) avisos() []vincular.Notice {
 	if d.red == nil {
 		return nil
 	}
-	return d.red.Avisos()
+	return d.red.Notices()
 }
 
 // enCurso son los trabajos lanzados desde aquí que ya corren, donde sea.
@@ -391,9 +391,9 @@ func (d *Daemon) atender(c *conexion) {
 	s := bufio.NewScanner(c)
 	s.Buffer(make([]byte, 64<<10), 8<<20)
 	for s.Scan() {
-		var m Mensaje
+		var m Msg
 		if err := json.Unmarshal(s.Bytes(), &m); err != nil {
-			c.enviar(Mensaje{T: "error", Error: "mensaje no válido"})
+			c.enviar(Msg{T: "error", Error: "mensaje no válido"})
 			continue
 		}
 		if m.T == "tunnel" && mio == nil {
@@ -405,23 +405,23 @@ func (d *Daemon) atender(c *conexion) {
 		}
 		d.mu.Lock()
 		switch {
-		case m.T == "run" && mio == nil && m.Job != nil && m.Pedido != nil:
+		case m.T == "run" && mio == nil && m.Job != nil && m.Request != nil:
 			mio = d.encolar(c, m)
 		case m.T == "phase" && mio != nil:
-			if mio.reg.Estado = m.Fase; m.PID > 0 {
-				mio.pid, mio.arranco = m.PID, proc.Inicio(m.PID)
+			if mio.reg.State = m.Phase; m.PID > 0 {
+				mio.pid, mio.arranco = m.PID, proc.StartedAt(m.PID)
 			}
 			if m.CmdFinal != "" {
 				mio.reg.CmdFinal, mio.reg.Log = m.CmdFinal, m.Log
 			}
 			d.guardar(mio)
 			d.contar()
-		case m.T == "again" && mio != nil && m.Pedido != nil:
-			d.otraVez(mio, m.Pedido)
+		case m.T == "again" && mio != nil && m.Request != nil:
+			d.otraVez(mio, m.Request)
 		case m.T == "done" && mio != nil:
-			m.Anotar(&mio.reg)
-			r := Mensaje{T: "noted"}
-			if err := d.cerrar(mio, m.Estado); err != nil {
+			m.Record(&mio.reg)
+			r := Msg{T: "noted"}
+			if err := d.cerrar(mio, m.State); err != nil {
 				r.Error = err.Error() // se está parando: lo apuntará el cliente
 			}
 			mio = nil
@@ -439,8 +439,8 @@ func (d *Daemon) atender(c *conexion) {
 	d.mu.Lock()
 	pid, arranco := mio.pid, mio.arranco
 	d.mu.Unlock()
-	if pid > 0 && (proc.Inicio(pid) == arranco || proc.Inicio(pid) == 0) {
-		proc.Terminar(pid, time.Second)
+	if pid > 0 && (proc.StartedAt(pid) == arranco || proc.StartedAt(pid) == 0) {
+		proc.Terminate(pid, time.Second)
 	}
 	d.mu.Lock()
 	d.reg.Printf("#%d: el cliente desapareció", mio.reg.ID)
@@ -449,8 +449,8 @@ func (d *Daemon) atender(c *conexion) {
 }
 
 // Anotar pone en un trabajo lo que cuenta su «done».
-func (m Mensaje) Anotar(r *historial.Job) {
-	r.Estado, r.ExitCode, r.Tests = m.Estado, &m.Exit, m.Tests
+func (m Msg) Record(r *historial.Job) {
+	r.State, r.ExitCode, r.Tests = m.State, &m.Exit, m.Tests
 	if m.Tests != nil {
 		r.Runner = m.Tests.Runner
 	}
@@ -458,33 +458,33 @@ func (m Mensaje) Anotar(r *historial.Job) {
 	if x == nil {
 		return
 	}
-	r.SyncMS, r.DepsMS, r.VueltaLocal, r.Instantanea, r.Relanzado, r.Repetido, r.Recorrido = x.SyncMS, x.DepsMS, x.VueltaLocal, x.Instantanea, x.Relanzado, x.Repetido, x.Recorrido
+	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
 	if x.Key != "" && x.Key != r.Key { // vale lo de otro equipo, no la última ejecución
-		r.Key, r.Machine, r.Red, r.Inicio, r.End, r.NucleosConcedidos, r.LimiteSO, r.CmdFinal = x.Key, x.Machine, x.Red, x.Inicio, x.End, x.NucleosConcedidos, x.LimiteSO, x.CmdFinal
+		r.Key, r.Machine, r.Network, r.StartedAt, r.End, r.CoresGranted, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.StartedAt, x.End, x.CoresGranted, x.OSLimit, x.CmdFinal
 	}
 }
 
 // sinCerrojo atiende lo que habla con otros equipos o cambia el grupo: puede tardar y
 // no debe parar la cola.
-func (d *Daemon) sinCerrojo(ctx context.Context, c *conexion, m Mensaje) bool {
+func (d *Daemon) sinCerrojo(ctx context.Context, c *conexion, m Msg) bool {
 	switch m.T {
 	case "accion":
 		go func() {
-			v, err := d.accion(ctx, m.Accion, m.Cuerpo, m.Persona)
+			v, err := d.accion(ctx, m.Action, m.Body, m.Person)
 			c.responder(v, err)
 		}()
 	case "link":
 		go func() {
-			var x Eleccion
-			_ = json.Unmarshal(m.Cuerpo, &x)
-			r, err := d.vincular(ctx, x.IDs, m.Persona, func(p vincular.Paso) { c.enviar(Mensaje{T: "step", Paso: &p}) })
+			var x Choice
+			_ = json.Unmarshal(m.Body, &x)
+			r, err := d.vincular(ctx, x.IDs, m.Person, func(p vincular.Step) { c.enviar(Msg{T: "step", Step: &p}) })
 			c.responder(r, err)
 		}()
 	case "mark":
-		if m.Apunte != nil {
-			d.apuntar(*m.Apunte)
+		if m.Learned != nil {
+			d.apuntar(*m.Learned)
 		}
-		c.enviar(Mensaje{T: "ok"})
+		c.enviar(Msg{T: "ok"})
 	case "cancel":
 		if m.Host == "" {
 			return false
@@ -494,15 +494,15 @@ func (d *Daemon) sinCerrojo(ctx context.Context, c *conexion, m Mensaje) bool {
 		if d.red == nil {
 			return false
 		}
-		d.red.Pausar(m.T == "pause")
-		c.enviar(Mensaje{T: "ok"})
+		d.red.PauseAll(m.T == "pause")
+		c.enviar(Msg{T: "ok"})
 	case "reload":
 		d.recargar()
 		d.releerEntorno()
 		d.mu.Lock()
-		r := Mensaje{T: "ok"}
+		r := Msg{T: "ok"}
 		if d.errorConfig != "" {
-			r = Mensaje{T: "error", Error: d.errorConfig}
+			r = Msg{T: "error", Error: d.errorConfig}
 		}
 		d.reg.Printf("configuración recargada: %d núcleos, CPU %.0f–%.0f %%", d.local.Budget, d.plan.U.Low, d.plan.U.High)
 		d.mu.Unlock()
@@ -514,35 +514,35 @@ func (d *Daemon) sinCerrojo(ctx context.Context, c *conexion, m Mensaje) bool {
 }
 
 func (c *conexion) responder(v any, err error) {
-	r := Mensaje{T: "ok"}
+	r := Msg{T: "ok"}
 	if err != nil {
-		r = Mensaje{T: "error", Error: err.Error()}
+		r = Msg{T: "error", Error: err.Error()}
 	} else if v != nil {
-		r.Cuerpo, _ = json.Marshal(v)
+		r.Body, _ = json.Marshal(v)
 	}
 	c.enviar(r)
 }
 
 // planear pasa un pedido al planificador, con lo que suele durar (R-4).
-func (d *Daemon) planear(id int, p *Pedido) *plan.Job {
+func (d *Daemon) planear(id int, p *Request) *plan.Job {
 	t := p.plan(id)
-	if d.hist != nil && d.cfg.Admision.LocalPreference > 0 && len(d.plan.Machines) > 1 {
-		dura, ok := d.hist.Habitual(p.Project, p.Fingerprint)
-		t.Short = ok && dura.Seconds() < d.cfg.Admision.LocalPreference
+	if d.hist != nil && d.cfg.Admission.LocalPreference > 0 && len(d.plan.Machines) > 1 {
+		dura, ok := d.hist.Usual(p.Project, p.Fingerprint)
+		t.Short = ok && dura.Seconds() < d.cfg.Admission.LocalPreference
 	}
 	return t
 }
 
-func (d *Daemon) encolar(c *conexion, m Mensaje) *trabajo {
-	t := &trabajo{reg: *m.Job, pedido: m.Pedido, cx: c, posicion: -1}
-	t.reg.Relanzar = m.Relanzar
+func (d *Daemon) encolar(c *conexion, m Msg) *trabajo {
+	t := &trabajo{reg: *m.Job, pedido: m.Request, cx: c, posicion: -1}
+	t.reg.Relaunch = m.Relaunch
 	if m.Adopt {
 		if t.reg.ID == 0 || d.jobs[t.reg.ID] != nil {
 			return nil
 		}
-		t.plan = m.Pedido.plan(t.reg.ID)
-		t.plan.Granted = t.reg.NucleosConcedidos
-		t.pid, t.arranco = m.PID, proc.Inicio(m.PID)
+		t.plan = m.Request.plan(t.reg.ID)
+		t.plan.Granted = t.reg.CoresGranted
+		t.pid, t.arranco = m.PID, proc.StartedAt(m.PID)
 		d.jobs[t.reg.ID] = t
 		d.plan.Adopt(t.plan, d.local)
 		d.reg.Printf("#%d readoptado tras reiniciar trund", t.reg.ID)
@@ -555,29 +555,29 @@ func (d *Daemon) encolar(c *conexion, m Mensaje) *trabajo {
 		d.contar()
 		return t
 	}
-	t.reg.Estado, t.reg.QueuedAt = "en_cola", time.Now()
-	if d.hist == nil || d.hist.Crear(&t.reg) != nil {
+	t.reg.State, t.reg.QueuedAt = "en_cola", time.Now()
+	if d.hist == nil || d.hist.Create(&t.reg) != nil {
 		d.ultimoID--
 		t.reg.ID = d.ultimoID // negativo: no choca con los del historial
 	}
-	t.plan = d.planear(t.reg.ID, m.Pedido)
+	t.plan = d.planear(t.reg.ID, m.Request)
 	d.jobs[t.reg.ID] = t
 	d.plan.Enqueue(t.plan)
 	d.evaluar()
 	d.contar()
-	if ch := d.fichas[m.Ficha]; ch != nil {
-		delete(d.fichas, m.Ficha)
+	if ch := d.fichas[m.Card]; ch != nil {
+		delete(d.fichas, m.Card)
 		ch <- t.reg.ID
 	}
-	if d.red != nil && !m.Pedido.Suelto {
-		go d.red.Colorear(m.Pedido.Project)
+	if d.red != nil && !m.Request.Loose {
+		go d.red.Colour(m.Request.Project)
 	}
 	return t
 }
 
 func (d *Daemon) guardar(t *trabajo) (err error) {
 	if d.hist != nil {
-		if err = d.hist.Guardar(&t.reg); err != nil {
+		if err = d.hist.Save(&t.reg); err != nil {
 			d.reg.Printf("#%d no se pudo guardar: %v", t.reg.ID, err)
 		}
 	}
@@ -585,11 +585,11 @@ func (d *Daemon) guardar(t *trabajo) (err error) {
 }
 
 func (d *Daemon) cerrar(t *trabajo, estado string) error {
-	if t.reg.Estado = estado; t.reg.End.IsZero() {
+	if t.reg.State = estado; t.reg.End.IsZero() {
 		t.reg.End = time.Now()
 	}
-	if t.reg.Inicio.IsZero() && len(t.reg.Recorrido) == 0 && t.reason != "" {
-		t.reg.Recorrido = []historial.Etapa{{Fase: "espera", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), Texto: t.reason}}
+	if t.reg.StartedAt.IsZero() && len(t.reg.Journey) == 0 && t.reason != "" {
+		t.reg.Journey = []historial.Stage{{Phase: "espera", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
 	}
 	t.release()
 	d.plan.Remove(plan.Key{ID: t.reg.ID})
@@ -603,86 +603,86 @@ func (d *Daemon) cerrar(t *trabajo, estado string) error {
 	d.terminados++
 	d.evaluar()
 	d.contar()
-	if !t.reg.Inicio.IsZero() { // lo que no llegó a empezar no se cuenta (R-10)
+	if !t.reg.StartedAt.IsZero() { // lo que no llegó a empezar no se cuenta (R-10)
 		go d.anunciar()
 	}
 	return err
 }
 
-func (d *Daemon) responder(m Mensaje) Mensaje {
+func (d *Daemon) responder(m Msg) Msg {
 	switch m.T {
 	case "status":
-		return Mensaje{T: "ok", Todo: d.estado()}
+		return Msg{T: "ok", All: d.estado()}
 	case "dry":
-		if m.Pedido == nil {
+		if m.Request == nil {
 			break
 		}
 		d.ponerMaquinas()
-		p := d.planear(0, m.Pedido)
+		p := d.planear(0, m.Request)
 		maq, n, reason := d.plan.Try(p, time.Now())
-		r := Mensaje{T: "ok", Reason: reason, CPU: d.local.CPU, Nucleos: min(p.Requested, d.local.Budget)}
+		r := Msg{T: "ok", Reason: reason, CPU: d.local.CPU, Cores: min(p.Requested, d.local.Budget)}
 		if maq != nil {
-			r.Machine, r.Nucleos, r.Key, r.CPU, r.Fuera = maq.Name, n, maq.Key, maq.CPU, !maq.Yo
+			r.Machine, r.Cores, r.Key, r.CPU, r.Away = maq.Name, n, maq.Key, maq.CPU, !maq.Yo
 		}
-		if !r.Fuera {
-			l := sistema.Limitar(d.cfg.SO, d.local.CPU, r.Nucleos, 0)
-			r.Limite = &l
+		if !r.Away {
+			l := sistema.Limiting(d.cfg.SO, d.local.CPU, r.Cores, 0)
+			r.Limit = &l
 		}
 		return r
 	case "hello":
 		// --host acepta el nombre sin distinguir mayúsculas (0002, R-14).
-		r := Mensaje{T: "ok", Machine: d.local.Name, Key: d.local.Key}
+		r := Msg{T: "ok", Machine: d.local.Name, Key: d.local.Key}
 		if m.Host != "" {
 			k, err := d.equipo(m.Host)
 			if err != nil {
-				return Mensaje{T: "error", Codigo: plan.NoCapable, Error: err.Error()}
+				return Msg{T: "error", Code: plan.NoCapable, Error: err.Error()}
 			}
-			r.Key, r.Fuera = k, k != d.local.Key
+			r.Key, r.Away = k, k != d.local.Key
 		}
 		if d.red != nil {
-			r.Otros = len(d.red.Doc().Miembros(d.red.Yo())) - 1
+			r.Others = len(d.red.Doc().Members(d.red.Yo())) - 1
 		}
-		if m.Pedido != nil {
-			r.Queda = d.sabe.Quedan[delComando(m.Pedido.Project, m.Pedido.Fingerprint)]
-			r.NotHere = m.Pedido.plan(0).Missing(d.local)
+		if m.Request != nil {
+			r.Stays = d.sabe.Stay[delComando(m.Request.Project, m.Request.Fingerprint)]
+			r.NotHere = m.Request.plan(0).Missing(d.local)
 		}
 		return r
 	case "stats":
 		if d.hist == nil {
-			return Mensaje{T: "error", Error: "no hay historial"}
+			return Msg{T: "error", Error: "no hay historial"}
 		}
-		f, err := d.hist.Estadisticas(time.Now().AddDate(0, 0, -max(1, m.Dias)))
+		f, err := d.hist.Stats(time.Now().AddDate(0, 0, -max(1, m.Days)))
 		if err != nil {
-			return Mensaje{T: "error", Error: err.Error()}
+			return Msg{T: "error", Error: err.Error()}
 		}
-		return Mensaje{T: "ok", Filas: f}
+		return Msg{T: "ok", Rows: f}
 	case "job":
 		if t := d.jobs[m.ID]; t != nil {
-			return Mensaje{T: "ok", Job: &t.reg}
+			return Msg{T: "ok", Job: &t.reg}
 		}
 		if d.hist != nil {
 			if t, _ := d.hist.Uno(m.ID); t != nil {
-				return Mensaje{T: "ok", Job: t}
+				return Msg{T: "ok", Job: t}
 			}
 		}
-		return Mensaje{T: "error", Error: fmt.Sprintf("no existe el trabajo #%d", m.ID)}
+		return Msg{T: "error", Error: fmt.Sprintf("no existe el trabajo #%d", m.ID)}
 	case "cancel":
 		if err := d.cancelar(m.ID, d.local.Name); err != nil {
-			return Mensaje{T: "error", Error: err.Error()}
+			return Msg{T: "error", Error: err.Error()}
 		}
-		return Mensaje{T: "ok"}
+		return Msg{T: "ok"}
 	case "bump":
 		if !d.plan.Bump(m.ID) {
-			return Mensaje{T: "error", Error: fmt.Sprintf("#%d no está en la cola", m.ID)}
+			return Msg{T: "error", Error: fmt.Sprintf("#%d no está en la cola", m.ID)}
 		}
 		d.reg.Printf("#%d pasa al principio de la cola", m.ID)
 		d.evaluar()
-		return Mensaje{T: "ok"}
+		return Msg{T: "ok"}
 	case "pause", "resume":
 		d.plan.Paused = m.T == "pause"
 		d.reg.Printf("cola %s", map[bool]string{true: "en pausa", false: "reanudada"}[d.plan.Paused])
 		d.evaluar()
-		return Mensaje{T: "ok"}
+		return Msg{T: "ok"}
 	case "stop":
 		select {
 		case <-d.end:
@@ -690,25 +690,25 @@ func (d *Daemon) responder(m Mensaje) Mensaje {
 			d.guardarVistos() // antes de contestar: después ya no escribe nada
 			close(d.end)
 		}
-		return Mensaje{T: "ok"}
+		return Msg{T: "ok"}
 	}
-	return Mensaje{T: "error", Error: "petición desconocida: " + m.T}
+	return Msg{T: "error", Error: "petición desconocida: " + m.T}
 }
 
-func (d *Daemon) estado() *Estado {
-	e := &Estado{Version: version.Completa(), PID: os.Getpid(), Paused: d.plan.Paused, Running: append([]historial.Job{}, d.enCurso()...), Queue: []EnCola{},
+func (d *Daemon) estado() *State {
+	e := &State{Version: version.Full(), PID: os.Getpid(), Paused: d.plan.Paused, Running: append([]historial.Job{}, d.enCurso()...), Queue: []InQueue{},
 		Machines: d.maquinas(), Config: d.errorConfig}
 	if d.red != nil {
-		e.Mode, e.Avisos = d.red.Doc().Mode.V, d.red.Avisos()
-		if _, err := d.red.Puerto(); err != nil {
-			e.Puerto = err.Error()
+		e.Mode, e.Notices = d.red.Doc().Mode.V, d.red.Notices()
+		if _, err := d.red.Port(); err != nil {
+			e.Port = err.Error()
 		}
 	}
 	for i, p := range d.plan.Queue {
-		e.Queue = append(e.Queue, EnCola{d.jobs[p.ID].reg, i + 1, p.Reason})
+		e.Queue = append(e.Queue, InQueue{d.jobs[p.ID].reg, i + 1, p.Reason})
 	}
 	if d.hist != nil {
-		e.Recientes, _ = d.hist.Recientes(5)
+		e.Recent, _ = d.hist.Recent(5)
 	}
 	return e
 }

@@ -19,12 +19,12 @@ import (
 	"trun/internal/texto"
 )
 
-func foto() (*daemon.Estado, error) {
-	r, err := cliente.Consultar(daemon.Mensaje{T: "status"})
+func foto() (*daemon.State, error) {
+	r, err := cliente.Ask(daemon.Msg{T: "status"})
 	if err != nil {
 		return nil, err
 	}
-	return r.Todo, nil
+	return r.All, nil
 }
 
 func status(a []string, js bool) int {
@@ -86,11 +86,11 @@ func barra(pct float64) string {
 	return strings.Repeat("█", n) + strings.Repeat("░", 10-n)
 }
 
-func pintar(e *daemon.Estado, w int) string {
+func pintar(e *daemon.State, w int) string {
 	var b strings.Builder
 	linea := func(f string, a ...any) { b.WriteString(recortar(fmt.Sprintf(f, a...), w) + "\n") }
 	for _, m := range e.Machines {
-		if m.Estado == daemon.Caida || m.Estado == daemon.OtraVersion {
+		if m.State == daemon.Down || m.State == daemon.OtherVersion {
 			linea("%s  %s", m.Name, textoEstado(m))
 			continue
 		}
@@ -112,11 +112,11 @@ func pintar(e *daemon.Estado, w int) string {
 			linea("  ⚠ no recibe %s de %s: %s", cmp.Or(x.Runner, "trabajos"), x.Project, x.Reason)
 		}
 	}
-	for _, a := range e.Avisos {
-		linea("⚠ %s %s", cliente.TextoAviso(a), cliente.QueHacer(a))
+	for _, a := range e.Notices {
+		linea("⚠ %s %s", cliente.NoticeText(a), cliente.WhatToDo(a))
 	}
-	if e.Puerto != "" {
-		linea("⚠ Los demás equipos no pueden conectar con este: %s", e.Puerto)
+	if e.Port != "" {
+		linea("⚠ Los demás equipos no pueden conectar con este: %s", e.Port)
 	}
 	if e.Config != "" {
 		linea("⚠ config.toml tiene un error y siguen los ajustes de antes: %s", e.Config)
@@ -130,43 +130,43 @@ func pintar(e *daemon.Estado, w int) string {
 		donde = func(m string) string { return " · " + m }
 	}
 	for _, t := range e.Running {
-		linea("  #%-5d %-8s %s%s · %s · %s · %s · %s", t.ID, texto.Duracion(time.Since(t.Inicio)), quien(t), donde(t.Machine),
-			texto.Plural(t.NucleosConcedidos, "núcleo", "núcleos"), t.LimiteSO, t.Origin, t.CmdOriginal)
+		linea("  #%-5d %-8s %s%s · %s · %s · %s · %s", t.ID, texto.Duration(time.Since(t.StartedAt)), quien(t), donde(t.Machine),
+			texto.Plural(t.CoresGranted, "núcleo", "núcleos"), t.OSLimit, t.Origin, t.CmdOriginal)
 	}
 	ajenos := deOtros(e)
 	for _, c := range ajenos {
-		linea("  %s %-8s %s · %s@%s · %s · %s · %s", c.id, texto.Duracion(time.Since(c.Inicio)), c.Runner, c.Repo, c.Worktree, c.en,
-			texto.Plural(c.Nucleos, "núcleo", "núcleos"), c.Comando)
+		linea("  %s %-8s %s · %s@%s · %s · %s · %s", c.id, texto.Duration(time.Since(c.StartedAt)), c.Runner, c.Repo, c.Worktree, c.en,
+			texto.Plural(c.Cores, "núcleo", "núcleos"), c.CommandLine)
 	}
 	if len(e.Running)+len(ajenos) == 0 {
 		linea("  Nada en ejecución")
 	}
 	linea("\nEN COLA")
 	for _, t := range e.Queue {
-		linea("  %d. #%-4d %-8s %s · %s", t.Posicion, t.ID, texto.Duracion(time.Since(t.QueuedAt)), quien(t.Job), t.Reason)
+		linea("  %d. #%-4d %-8s %s · %s", t.Position, t.ID, texto.Duration(time.Since(t.QueuedAt)), quien(t.Job), t.Reason)
 	}
 	if len(e.Queue) == 0 {
 		linea("  Nada en cola")
 	}
-	if len(e.Recientes) > 0 {
+	if len(e.Recent) > 0 {
 		linea("\nRECIENTES")
-		for _, t := range e.Recientes {
+		for _, t := range e.Recent {
 			cod := "—"
 			if t.ExitCode != nil {
 				cod = strconv.Itoa(*t.ExitCode)
 			}
 			d := "—"
-			if !t.Inicio.IsZero() {
-				d = texto.Duracion(t.End.Sub(t.Inicio))
+			if !t.StartedAt.IsZero() {
+				d = texto.Duration(t.End.Sub(t.StartedAt))
 			}
-			linea("  #%-5d %-8s %s%s · %s, exit %s%s", t.ID, d, quien(t), donde(t.Machine), t.Estado, cod, recuento(t))
+			linea("  #%-5d %-8s %s%s · %s, exit %s%s", t.ID, d, quien(t), donde(t.Machine), t.State, cod, recuento(t))
 		}
 	}
 	return b.String()
 }
 
 // deOtros son los trabajos en marcha que no se lanzaron desde aquí, corran donde corran.
-func deOtros(e *daemon.Estado) (r []ajeno) {
+func deOtros(e *daemon.State) (r []ajeno) {
 	yo := ""
 	for _, m := range e.Machines {
 		if m.Yo {
@@ -174,12 +174,12 @@ func deOtros(e *daemon.Estado) (r []ajeno) {
 		}
 	}
 	for _, m := range e.Machines {
-		if m.Estado == daemon.Caida {
+		if m.State == daemon.Down {
 			continue
 		}
-		for _, c := range m.Corren {
+		for _, c := range m.RunningJobs {
 			if c.Origin != yo {
-				r = append(r, ajeno{c, fmt.Sprintf("%s/%d", c.Desde, c.ID), m.Name})
+				r = append(r, ajeno{c, fmt.Sprintf("%s/%d", c.Since, c.ID), m.Name})
 			}
 		}
 	}
@@ -187,16 +187,16 @@ func deOtros(e *daemon.Estado) (r []ajeno) {
 }
 
 type ajeno struct {
-	daemon.Corre
+	daemon.RunningJob
 	id, en string // con el id se puede cancelar desde aquí
 }
 
 // porRed dice por dónde se habla con otro equipo (0002, R-24).
-func porRed(m daemon.EstadoMaquina) string {
-	if m.Red == "" {
+func porRed(m daemon.MachineState) string {
+	if m.Network == "" {
 		return ""
 	}
-	return fmt.Sprintf("  ·  %s, %d ms", m.Red, max(1, int(m.MS+0.5)))
+	return fmt.Sprintf("  ·  %s, %d ms", m.Network, max(1, int(m.MS+0.5)))
 }
 
 func quien(t historial.Job) string {
@@ -207,7 +207,7 @@ func recuento(t historial.Job) string {
 	if t.Tests == nil {
 		return ""
 	}
-	return fmt.Sprintf(" · %s, %s", texto.Plural(t.Tests.OK, "aprobado", "aprobados"), texto.Plural(t.Tests.Fallidos, "fallido", "fallidos"))
+	return fmt.Sprintf(" · %s, %s", texto.Plural(t.Tests.OK, "aprobado", "aprobados"), texto.Plural(t.Tests.Failed, "fallido", "fallidos"))
 }
 
 func stats(a []string, js bool) int {
@@ -221,23 +221,23 @@ func stats(a []string, js bool) int {
 			dias = n
 		}
 	}
-	r, err := cliente.Consultar(daemon.Mensaje{T: "stats", Dias: dias})
+	r, err := cliente.Ask(daemon.Msg{T: "stats", Days: dias})
 	if err != nil {
 		return fallo(err)
 	}
 	if js || slices.Contains(a, "--json") {
-		return enJSON(r.Filas)
+		return enJSON(r.Rows)
 	}
-	if len(r.Filas) == 0 {
+	if len(r.Rows) == 0 {
 		fmt.Printf("Sin trabajos en los últimos %s.\n", texto.Plural(dias, "día", "días"))
 		return 0
 	}
 	fmt.Printf("Últimos %s, de más a menos CPU\n\n", texto.Plural(dias, "día", "días"))
 	fmt.Printf("%-24s %-12s %6s %9s %9s %9s %8s %9s\n", "REPO", "RUNNER", "VECES", "MEDIA", "MÁXIMO", "ESPERA", "FALLOS", "HORAS CPU")
-	s := func(f float64) string { return texto.Duracion(time.Duration(f * float64(time.Second))) }
-	for _, f := range r.Filas {
-		fmt.Printf("%-24s %-12s %6d %9s %9s %9s %6.0f %% %9s\n", recortar(f.Repo, 24), recortar(f.Runner, 12), f.Ejecuciones,
-			s(f.MediaS), s(f.MaximoS), s(f.EsperaS), f.FallosPct, texto.Decimal(f.HorasCPU))
+	s := func(f float64) string { return texto.Duration(time.Duration(f * float64(time.Second))) }
+	for _, f := range r.Rows {
+		fmt.Printf("%-24s %-12s %6d %9s %9s %9s %6.0f %% %9s\n", recortar(f.Repo, 24), recortar(f.Runner, 12), f.Runs,
+			s(f.MeanS), s(f.MaxS), s(f.WaitS), f.FailuresPct, texto.Decimal(f.ReservedHours))
 	}
 	return 0
 }

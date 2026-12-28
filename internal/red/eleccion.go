@@ -17,51 +17,51 @@ const (
 
 // Intento es una conexión que se está probando. Los tiempos cuentan desde el
 // principio; pendiente si aún no ha pasado.
-type Intento struct {
-	Red    string
-	Abre   time.Duration
-	Valida time.Duration
-	Falla  bool
+type Attempt struct {
+	Network string
+	Opens   time.Duration
+	Valid   time.Duration
+	Fails   bool
 }
 
 const (
-	Esperar = -1
-	Ninguno = -2
+	WaitUntil = -1
+	None      = -2
 )
 
 // Elegir decide con cuál quedarse. Si hay que esperar, dice hasta cuándo como mucho
 // (0: hasta que pase algo). No tiene E/S ni reloj.
-func Elegir(is []Intento, now time.Duration) (cual int, until time.Duration) {
-	ts, tsAbre := Ninguno, pendiente
+func Choose(is []Attempt, now time.Duration) (cual int, until time.Duration) {
+	ts, tsAbre := None, pendiente
 	for i, x := range is {
-		if x.Falla {
+		if x.Fails {
 			continue
 		}
-		if x.Red == Wifi && x.Valida != pendiente {
+		if x.Network == Wifi && x.Valid != pendiente {
 			return i, 0
 		}
-		if x.Red != Wifi {
-			if x.Abre != pendiente && (tsAbre == pendiente || x.Abre < tsAbre) {
-				tsAbre = x.Abre
+		if x.Network != Wifi {
+			if x.Opens != pendiente && (tsAbre == pendiente || x.Opens < tsAbre) {
+				tsAbre = x.Opens
 			}
-			if x.Valida != pendiente && (ts < 0 || x.Valida < is[ts].Valida) {
+			if x.Valid != pendiente && (ts < 0 || x.Valid < is[ts].Valid) {
 				ts = i
 			}
 		}
 	}
 	vivos := false
 	for _, x := range is {
-		if x.Falla {
+		if x.Fails {
 			continue
 		}
-		if x.Red != Wifi {
+		if x.Network != Wifi {
 			vivos = true
 			continue
 		}
 		plazo := time.Duration(0) // sin Tailscale abierto, a la wifi se la espera
 		switch {
-		case x.Abre != pendiente && (tsAbre == pendiente || x.Abre <= tsAbre+margenWifi):
-			plazo = x.Abre + margenClave
+		case x.Opens != pendiente && (tsAbre == pendiente || x.Opens <= tsAbre+margenWifi):
+			plazo = x.Opens + margenClave
 		case tsAbre != pendiente:
 			plazo = tsAbre + margenWifi
 		}
@@ -71,21 +71,21 @@ func Elegir(is []Intento, now time.Duration) (cual int, until time.Duration) {
 				until = plazo
 			}
 			if ts >= 0 || plazo == 0 {
-				ts = Esperar
+				ts = WaitUntil
 			}
 		}
 	}
 	switch {
 	case ts >= 0:
 		return ts, 0
-	case ts == Esperar || vivos:
-		return Esperar, until
+	case ts == WaitUntil || vivos:
+		return WaitUntil, until
 	}
-	return Ninguno, 0
+	return None, 0
 }
 
 // ErrSinRespuesta: el equipo no contesta por ninguna red.
-var ErrSinRespuesta = errors.New("no contesta")
+var ErrNoReply = errors.New("no contesta")
 
 type suceso struct {
 	i    int
@@ -96,16 +96,16 @@ type suceso struct {
 
 // Marcar prueba todas las direcciones a la vez y devuelve la mejor que supere
 // validar, que comprueba la clave. Las demás se cierran.
-func Marcar(ctx context.Context, dirs []string, validar func(context.Context, net.Conn) (net.Conn, error)) (net.Conn, string, error) {
+func MarkIt(ctx context.Context, dirs []string, validar func(context.Context, net.Conn) (net.Conn, error)) (net.Conn, string, error) {
 	if len(dirs) == 0 {
-		return nil, "", ErrSinRespuesta
+		return nil, "", ErrNoReply
 	}
 	ctx, end := context.WithTimeout(ctx, plazoTotal)
 	t0 := time.Now()
 	ch := make(chan suceso, len(dirs)*2)
-	is := make([]Intento, len(dirs))
+	is := make([]Attempt, len(dirs))
 	for i, d := range dirs {
-		is[i] = Intento{Red: Name(d), Abre: pendiente, Valida: pendiente}
+		is[i] = Attempt{Network: Name(d), Opens: pendiente, Valid: pendiente}
 		go func() {
 			c, err := (&net.Dialer{}).DialContext(ctx, "tcp", d)
 			if err != nil {
@@ -126,17 +126,17 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 	recoger := func(s suceso) {
 		switch s.what {
 		case 0:
-			is[s.i].Abre = time.Since(t0)
+			is[s.i].Opens = time.Since(t0)
 		case 1:
-			is[s.i].Valida, abiertas[s.i] = time.Since(t0), s.c
+			is[s.i].Valid, abiertas[s.i] = time.Since(t0), s.c
 			faltan--
 		case 2:
-			is[s.i].Falla = true
+			is[s.i].Fails = true
 			faltan--
 		}
 	}
 	// Al salir se cierran las que no se usan, también las que terminen después.
-	usar := Ninguno
+	usar := None
 	defer func() {
 		end()
 		for i, c := range abiertas {
@@ -160,14 +160,14 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 	}()
 	var reason error
 	for {
-		cual, until := Elegir(is, time.Since(t0))
+		cual, until := Choose(is, time.Since(t0))
 		if cual >= 0 {
 			usar = cual
-			return abiertas[cual], is[cual].Red, nil
+			return abiertas[cual], is[cual].Network, nil
 		}
-		if cual == Ninguno {
+		if cual == None {
 			if reason == nil {
-				reason = ErrSinRespuesta
+				reason = ErrNoReply
 			}
 			return nil, "", reason
 		}
@@ -186,7 +186,7 @@ func Marcar(ctx context.Context, dirs []string, validar func(context.Context, ne
 			}
 		case <-time.After(waits):
 		case <-ctx.Done():
-			return nil, "", ErrSinRespuesta
+			return nil, "", ErrNoReply
 		}
 	}
 }

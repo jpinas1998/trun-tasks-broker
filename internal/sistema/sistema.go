@@ -34,7 +34,7 @@ func Name() string {
 // CPU mide el uso total como media de la última ventana.
 type CPU struct {
 	muestras []muestra
-	Ventana  time.Duration
+	Window   time.Duration
 }
 
 type muestra struct {
@@ -43,7 +43,7 @@ type muestra struct {
 }
 
 // Medir devuelve el % de CPU total de la ventana; -1 si aún no hay datos.
-func (c *CPU) Medir() float64 {
+func (c *CPU) Measure() float64 {
 	// Núcleo a núcleo: el contador total de macOS a veces se repite durante un
 	// segundo entero (medido), y parecería que no hay carga.
 	ts, err := cpu.Times(true)
@@ -56,7 +56,7 @@ func (c *CPU) Medir() float64 {
 		libre += x.Idle + x.Iowait
 	}
 	c.muestras = append(c.muestras, muestra{time.Now(), total, libre})
-	for len(c.muestras) > 2 && time.Since(c.muestras[1].t) >= c.Ventana {
+	for len(c.muestras) > 2 && time.Since(c.muestras[1].t) >= c.Window {
 		c.muestras = c.muestras[1:]
 	}
 	a, b := c.muestras[0], c.muestras[len(c.muestras)-1]
@@ -68,18 +68,18 @@ func (c *CPU) Medir() float64 {
 
 // Limite describe cómo se lanza un trabajo: el texto que ve el usuario y el
 // prefijo que lo aplica.
-type Limite struct {
-	Texto   string   `json:"texto"`
-	Prefijo []string `json:"prefijo,omitempty"`
+type Limit struct {
+	TextLine string   `json:"texto"`
+	Prefix   []string `json:"prefijo,omitempty"`
 }
 
-func Limitar(so config.SO, cpuAhora float64, cores, id int) Limite {
-	bajo := Limite{fmt.Sprintf("nice %d", so.Nice), []string{"nice", "-n", fmt.Sprint(so.Nice)}}
+func Limiting(so config.SO, cpuAhora float64, cores, id int) Limit {
+	bajo := Limit{fmt.Sprintf("nice %d", so.Nice), []string{"nice", "-n", fmt.Sprint(so.Nice)}}
 	if runtime.GOOS == "darwin" {
-		fondo := Limite{"taskpolicy -b", []string{"/usr/sbin/taskpolicy", "-b"}}
-		switch so.MacPolitica {
+		fondo := Limit{"taskpolicy -b", []string{"/usr/sbin/taskpolicy", "-b"}}
+		switch so.MacPolicy {
 		case "none":
-			return Limite{Texto: "sin límite"}
+			return Limit{TextLine: "sin límite"}
 		case "nice":
 			return bajo
 		case "background":
@@ -90,13 +90,13 @@ func Limitar(so config.SO, cpuAhora float64, cores, id int) Limite {
 		}
 		return bajo
 	}
-	switch so.LinuxPolitica {
+	switch so.LinuxPolicy {
 	case "none":
-		return Limite{Texto: "sin límite"}
+		return Limit{TextLine: "sin límite"}
 	case "nice":
 		return bajo
 	}
-	if !HaySystemd() {
+	if !HasSystemd() {
 		return bajo
 	}
 	q := fmt.Sprintf("CPUQuota=%d%%", cores*100)
@@ -105,7 +105,7 @@ func Limitar(so config.SO, cpuAhora float64, cores, id int) Limite {
 	if expande() {
 		p = append(p, "--expand-environment=no")
 	}
-	return Limite{q, append(p, "-p", q, "-p", "CPUWeight=20", "--")}
+	return Limit{q, append(p, "-p", q, "-p", "CPUWeight=20", "--")}
 }
 
 // expande: los systemd recientes sustituyen por su cuenta los $ del comando, y trun no
@@ -116,7 +116,7 @@ var expande = sync.OnceValue(func() bool {
 })
 
 // HaySystemd comprueba que hay un systemd de usuario al que pedir un cgroup.
-func HaySystemd() bool {
+func HasSystemd() bool {
 	if _, err := exec.LookPath("systemd-run"); err != nil {
 		return false
 	}
@@ -139,7 +139,7 @@ var herramientas = []struct{ programa, nombre string }{{"python3", "python"}, {"
 
 // Anuncia dice si los equipos cuentan que tienen esa herramienta: cuando la instalan, los
 // demás se enteran.
-func Anuncia(nombre string) bool {
+func Announces(nombre string) bool {
 	return slices.ContainsFunc(herramientas, func(h struct{ programa, nombre string }) bool { return h.nombre == nombre })
 }
 
@@ -153,7 +153,7 @@ var reVersion = regexp.MustCompile(`\d+(?:\.\d+)+`)
 func Capabilities(ruta string) []string { return capacidades(ruta, true) }
 
 // Presentes es lo mismo sin preguntar las versiones: es inmediato.
-func Presentes(ruta string) []string { return capacidades(ruta, false) }
+func PresentOnes(ruta string) []string { return capacidades(ruta, false) }
 
 func capacidades(ruta string, versiones bool) []string {
 	so := runtime.GOOS
@@ -190,7 +190,7 @@ func capacidades(ruta string, versiones bool) []string {
 }
 
 // DiscoLibre de donde está una ruta, en bytes; -1 si no se sabe.
-func DiscoLibre(ruta string) int64 {
+func FreeDisk(ruta string) int64 {
 	var s syscall.Statfs_t
 	if syscall.Statfs(ruta, &s) != nil {
 		return -1
@@ -200,7 +200,7 @@ func DiscoLibre(ruta string) int64 {
 
 // QuienEscucha dice qué programa tiene abierto un puerto TCP. Vacío si no se sabe: el
 // de otro usuario no siempre se puede ver.
-func QuienEscucha(puerto int) string {
+func WhoListens(puerto int) string {
 	orden, dato := []string{"lsof", "-nP", fmt.Sprintf("-iTCP:%d", puerto), "-sTCP:LISTEN", "-Fpc"}, reLsof
 	if runtime.GOOS == "linux" {
 		orden, dato = []string{"ss", "-Hltnp", fmt.Sprintf("sport = :%d", puerto)}, reSs

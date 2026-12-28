@@ -30,23 +30,23 @@ var sugerencias = map[string]string{
 
 // Salida escribe los mensajes de trun por stderr, como texto o como JSON por
 // línea (RF-66). Nunca toca la salida del comando.
-type Salida struct {
-	JSON    bool
-	Callada bool
-	w       io.Writer
+type Output struct {
+	JSON  bool
+	Quiet bool
+	w     io.Writer
 }
 
-func NuevaSalida(js, callada bool) *Salida {
-	return &Salida{JSON: js, Callada: callada, w: os.Stderr}
+func NewOutput(js, callada bool) *Output {
+	return &Output{JSON: js, Quiet: callada, w: os.Stderr}
 }
 
 type campos map[string]any
 
-func (s *Salida) fase(fase string, c campos, f string, a ...any) {
-	s.emitir(fase, c, s.Callada, f, a...)
+func (s *Output) fase(fase string, c campos, f string, a ...any) {
+	s.emitir(fase, c, s.Quiet, f, a...)
 }
 
-func (s *Salida) emitir(fase string, c campos, callar bool, f string, a ...any) {
+func (s *Output) emitir(fase string, c campos, callar bool, f string, a ...any) {
 	if s.JSON {
 		if c == nil {
 			c = campos{}
@@ -62,12 +62,12 @@ func (s *Salida) emitir(fase string, c campos, callar bool, f string, a ...any) 
 }
 
 // Aviso y Error se ven aunque se pida --quiet.
-func (s *Salida) Notice(codigo, detalle string) {
+func (s *Output) Notice(codigo, detalle string) {
 	s.emitir("aviso", campos{"codigo": codigo, "detalle": detalle, "sugerencia": sugerencias[codigo]}, false,
 		"⚠ %s: %s (%s)", codigo, detalle, sugerencias[codigo])
 }
 
-func (s *Salida) Error(codigo, detalle string) {
+func (s *Output) Error(codigo, detalle string) {
 	s.emitir("error", campos{"codigo": codigo, "detalle": detalle, "sugerencia": sugerencias[codigo]}, false,
 		"✖ %s: %s (%s)", codigo, detalle, sugerencias[codigo])
 }

@@ -71,16 +71,16 @@ func entornoDe(prog string) string {
 }
 
 func deLinea(linea, dir string, prof int) (ps []parte) {
-	for _, s := range shell.Segmentos(linea) {
-		if len(s.Palabras) == 2 && s.Palabras[0] == "cd" {
-			if d := s.Palabras[1]; filepath.IsAbs(d) {
+	for _, s := range shell.Segments(linea) {
+		if len(s.Words) == 2 && s.Words[0] == "cd" {
+			if d := s.Words[1]; filepath.IsAbs(d) {
 				dir = d
 			} else {
 				dir = filepath.Join(dir, d)
 			}
 			continue
 		}
-		ps = append(ps, partes(s.Palabras, dir, prof+1)...)
+		ps = append(ps, partes(s.Words, dir, prof+1)...)
 	}
 	return ps
 }
@@ -94,7 +94,7 @@ var (
 func option(x string) string { n, _, _ := strings.Cut(x, "="); return n }
 
 // NoSale dice por qué un comando se queda donde se lanza; vacío si puede salir (R-8).
-func NoSale(argv, vars []string, cwd, raiz string) string {
+func StaysHere(argv, vars []string, cwd, raiz string) string {
 	for _, x := range slices.Concat(vars, argv) {
 		if f := deFuera(x, cwd, raiz); f != "" {
 			return "nombra una ruta de fuera del proyecto: " + f
@@ -219,7 +219,7 @@ func dentro(ruta, raiz string) bool {
 }
 
 // Exige dice qué sistema necesita el comando, si solo puede ser uno (R-3).
-func Exige(argv []string, cwd string) (r []string) {
+func Needs(argv []string, cwd string) (r []string) {
 	for _, o := range partes(argv, cwd, 0) {
 		w := normalizar(o.pal)
 		if w[0] == "xcodebuild" || w[0] == "xcrun" || w[0] == "flutter" && len(w) > 2 && w[1] == "build" && slices.Contains([]string{"ios", "ipa", "macos", "ios-framework"}, w[2]) {
@@ -246,11 +246,11 @@ var lockfiles = []struct {
 }
 
 // Dependencia es una instalación que hace falta antes de correr.
-type Dependencia struct {
-	Dir         string   `json:"dir"` // dentro del proyecto
-	Lockfiles   []string `json:"lockfiles"`
-	Instalar    []string `json:"instalar"`
-	Herramienta string   `json:"herramienta,omitempty"`
+type Dependency struct {
+	Dir       string   `json:"dir"` // dentro del proyecto
+	Lockfiles []string `json:"lockfiles"`
+	Install   []string `json:"instalar"`
+	ToolName  string   `json:"herramienta,omitempty"`
 }
 
 var lenguajes = map[string]string{"pytest": "python", "python": "python", "django": "python", "flutter": "dart", "dart": "dart",
@@ -259,7 +259,7 @@ var lenguajes = map[string]string{"pytest": "python", "python": "python", "djang
 
 // Dependencias busca los lockfiles que le tocan al comando, desde su carpeta hacia arriba.
 // Si no hay ninguno, vale la lista de dependencias del propio proyecto.
-func Dependencias(argv []string, cwd, raiz string) (ds []Dependencia) {
+func Dependencies(argv []string, cwd, raiz string) (ds []Dependency) {
 	vistos := map[string]bool{}
 	ps := partes(argv, cwd, 0)
 	entorno := entornoDelProyecto(ps, raiz)
@@ -272,13 +272,13 @@ func Dependencias(argv []string, cwd, raiz string) (ds []Dependencia) {
 			continue
 		}
 		vistos[l] = true
-		if d := subir(dir, raiz, func(dir string) *Dependencia { return conLockfile(l, dir) }); d != nil {
+		if d := subir(dir, raiz, func(dir string) *Dependency { return conLockfile(l, dir) }); d != nil {
 			ds = append(ds, *d)
-		} else if d := subir(dir, raiz, func(dir string) *Dependencia { return sinLockfile(l, dir, entorno) }); d != nil {
+		} else if d := subir(dir, raiz, func(dir string) *Dependency { return sinLockfile(l, dir, entorno) }); d != nil {
 			ds = append(ds, *d)
 		}
 		if n := len(ds); n > 0 && l == "dart" && base(o.pal[0]) == "dart" {
-			ds[n-1].Instalar, ds[n-1].Herramienta = []string{"dart", "pub", "get"}, "dart"
+			ds[n-1].Install, ds[n-1].ToolName = []string{"dart", "pub", "get"}, "dart"
 		}
 	}
 	return ds
@@ -299,7 +299,7 @@ func entornoDelProyecto(ps []parte, raiz string) string {
 	return ""
 }
 
-func subir(dir, raiz string, mira func(string) *Dependencia) *Dependencia {
+func subir(dir, raiz string, mira func(string) *Dependency) *Dependency {
 	for d := dir; dentro(d, raiz); d = filepath.Dir(d) {
 		if x := mira(d); x != nil {
 			rel, _ := filepath.Rel(raiz, d)
@@ -315,15 +315,15 @@ func subir(dir, raiz string, mira func(string) *Dependencia) *Dependencia {
 
 func esta(dir, f string) bool { _, err := os.Stat(filepath.Join(dir, f)); return err == nil }
 
-func conLockfile(l, dir string) *Dependencia {
+func conLockfile(l, dir string) *Dependency {
 	for _, k := range lockfiles {
 		if k.para == l && esta(dir, k.fichero) {
-			x := &Dependencia{Lockfiles: []string{k.fichero}, Instalar: k.instalar, Herramienta: k.herramienta}
+			x := &Dependency{Lockfiles: []string{k.fichero}, Install: k.instalar, ToolName: k.herramienta}
 			if k.fichero == "yarn.lock" && esta(dir, ".yarnrc.yml") { // las versiones nuevas cambian la opción
-				x.Instalar = []string{"yarn", "install", "--immutable"}
+				x.Install = []string{"yarn", "install", "--immutable"}
 			}
 			if k.herramienta == "npm" {
-				x.Instalar = conSuNpm(dir, k.instalar)
+				x.Install = conSuNpm(dir, k.instalar)
 			}
 			return x
 		}
@@ -338,19 +338,19 @@ var versionExacta = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`)
 // `engine-strict` no se instala (R-14).
 func conSuNpm(dir string, orden []string) []string {
 	var p struct {
-		Gestor  string          `json:"packageManager"`
-		Motores json.RawMessage `json:"engines"` // hay quien no pone un objeto
+		Manager string          `json:"packageManager"`
+		Engines json.RawMessage `json:"engines"` // hay quien no pone un objeto
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil || json.Unmarshal(b, &p) != nil {
 		return orden
 	}
-	v, es := strings.CutPrefix(p.Gestor, "npm@")
+	v, es := strings.CutPrefix(p.Manager, "npm@")
 	if v, _, _ = strings.Cut(v, "+"); !es { // detrás del + va su huella
 		var m struct {
 			Npm string `json:"npm"`
 		}
-		_ = json.Unmarshal(p.Motores, &m)
+		_ = json.Unmarshal(p.Engines, &m)
 		v = m.Npm
 	}
 	if !versionExacta.MatchString(v) {
@@ -359,28 +359,28 @@ func conSuNpm(dir string, orden []string) []string {
 	return append([]string{"npm", "exec", "--yes", "--", "npm@" + v}, orden[1:]...)
 }
 
-func sinLockfile(l, dir, entorno string) *Dependencia {
+func sinLockfile(l, dir, entorno string) *Dependency {
 	switch {
 	case l == "node" && esta(dir, "package.json"):
-		return &Dependencia{Lockfiles: []string{"package.json"}, Instalar: conSuNpm(dir, []string{"npm", "install", "--no-package-lock", "--no-audit", "--no-fund"}), Herramienta: "npm"}
+		return &Dependency{Lockfiles: []string{"package.json"}, Install: conSuNpm(dir, []string{"npm", "install", "--no-package-lock", "--no-audit", "--no-fund"}), ToolName: "npm"}
 	case l == "dart" && esta(dir, "pubspec.yaml"):
-		return &Dependencia{Lockfiles: []string{"pubspec.yaml"}, Instalar: []string{"flutter", "pub", "get"}, Herramienta: "flutter"}
+		return &Dependency{Lockfiles: []string{"pubspec.yaml"}, Install: []string{"flutter", "pub", "get"}, ToolName: "flutter"}
 	case l == "python":
 		rs, _ := filepath.Glob(filepath.Join(literalGlob(dir), "requirements*.txt"))
 		if len(rs) == 0 {
 			return nil
 		}
-		x := &Dependencia{Herramienta: "python"}
+		x := &Dependency{ToolName: "python"}
 		venv := ".venv"
 		if rel, err := filepath.Rel(dir, entorno); err == nil && filepath.IsLocal(rel) {
-			venv = shell.Citar(filepath.ToSlash(rel))
+			venv = shell.Quote(filepath.ToSlash(rel))
 		}
 		linea := "python3 -m venv " + venv + " && " + venv + "/bin/python -m pip install -q --disable-pip-version-check"
 		for _, r := range rs {
 			x.Lockfiles = append(x.Lockfiles, filepath.Base(r))
-			linea += " -r " + shell.Citar(filepath.Base(r))
+			linea += " -r " + shell.Quote(filepath.Base(r))
 		}
-		x.Instalar = []string{"/bin/sh", "-c", linea}
+		x.Install = []string{"/bin/sh", "-c", linea}
 		return x
 	}
 	return nil
@@ -391,7 +391,7 @@ func literalGlob(n string) string {
 }
 
 // Herramientas son los programas que usa el comando y que un equipo puede no tener (R-3).
-func Tools(argv []string, cwd string, ds []Dependencia) (r []string) {
+func Tools(argv []string, cwd string, ds []Dependency) (r []string) {
 	pon := func(h string) {
 		if h != "" && !slices.Contains(r, h) {
 			r = append(r, h)
@@ -418,7 +418,7 @@ func Tools(argv []string, cwd string, ds []Dependencia) (r []string) {
 		}
 	}
 	for _, d := range ds {
-		pon(d.Herramienta)
+		pon(d.ToolName)
 	}
 	return r
 }
@@ -428,7 +428,7 @@ var sinEmitir = regexp.MustCompile(`"noEmit"\s*:\s*true`)
 // Deja dice qué carpetas deja un build o un script en el proyecto, según lo que trun
 // conoce, relativas a la raíz. sabe es falso si hay algo que no reconoce (R-9). tipos
 // indica que solo comprueba tipos: no lee .env ni deja nada.
-func Deja(argv []string, cwd, raiz string) (salidas []string, sabe, tipos bool) {
+func Leaves(argv []string, cwd, raiz string) (salidas []string, sabe, tipos bool) {
 	ps := partes(argv, cwd, 0)
 	if len(ps) == 0 {
 		return nil, false, false
@@ -516,7 +516,7 @@ func valorDe(w []string, n string) string {
 
 // Informes son los ficheros que el propio comando pide que se escriban (R-18), relativos
 // a la raíz: --junitxml, --outputFile y los de cobertura. Una carpeta acaba en /.
-func Informes(argv []string, cwd, raiz string) (r []string) {
+func Reports(argv []string, cwd, raiz string) (r []string) {
 	for _, o := range partes(argv, cwd, 0) {
 		pon := func(f string) {
 			if f == "" {

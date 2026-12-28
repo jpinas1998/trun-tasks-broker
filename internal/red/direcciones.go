@@ -34,7 +34,7 @@ func propias(ips []string) {
 }
 
 // DeTailscale dice si una dirección es de Tailscale; las demás son la red local.
-func DeTailscale(host string) bool {
+func OfTailscale(host string) bool {
 	h, _ := puertoDe(host)
 	a, err := netip.ParseAddr(strings.Trim(h, "[]"))
 	if err != nil {
@@ -50,7 +50,7 @@ func DeTailscale(host string) bool {
 }
 
 func Name(direccion string) string {
-	if DeTailscale(direccion) {
+	if OfTailscale(direccion) {
 		return Tailscale
 	}
 	return Wifi
@@ -58,14 +58,14 @@ func Name(direccion string) string {
 
 // Local es la red en la que está este equipo ahora.
 type Local struct {
-	Direcciones []string `json:"direcciones,omitempty"` // con su puerto, sin las de Tailscale
-	Rangos      []string `json:"rangos,omitempty"`
-	Router      string   `json:"router,omitempty"` // su dirección física
+	Addresses []string `json:"direcciones,omitempty"` // con su puerto, sin las de Tailscale
+	Ranges    []string `json:"rangos,omitempty"`
+	Router    string   `json:"router,omitempty"` // su dirección física
 }
 
 // AquiLocal mira las interfaces. Las de Docker, máquinas virtuales y túneles no
 // sirven para llegar desde otro equipo.
-func AquiLocal(puerto int) Local {
+func HereLocal(puerto int) Local {
 	if f := os.Getenv(envPruebas); f != "" {
 		var l Local
 		b, _ := os.ReadFile(f)
@@ -81,17 +81,17 @@ func AquiLocal(puerto int) Local {
 		as, _ := i.Addrs()
 		for _, a := range as {
 			p, err := netip.ParsePrefix(a.String())
-			if err != nil || !p.Addr().Is4() || p.Addr().IsLinkLocalUnicast() || p.Bits() >= mascaraHost || DeTailscale(p.Addr().String()) {
+			if err != nil || !p.Addr().Is4() || p.Addr().IsLinkLocalUnicast() || p.Bits() >= mascaraHost || OfTailscale(p.Addr().String()) {
 				continue
 			}
-			l.Direcciones = append(l.Direcciones, net.JoinHostPort(p.Addr().String(), strconv.Itoa(puerto)))
-			l.Rangos = append(l.Rangos, p.Masked().String())
+			l.Addresses = append(l.Addresses, net.JoinHostPort(p.Addr().String(), strconv.Itoa(puerto)))
+			l.Ranges = append(l.Ranges, p.Masked().String())
 		}
 	}
-	if len(l.Direcciones) > 0 {
+	if len(l.Addresses) > 0 {
 		l.Router = router()
 		if n := nombreLocal(); n != "" {
-			l.Direcciones = append(l.Direcciones, net.JoinHostPort(n, strconv.Itoa(puerto)))
+			l.Addresses = append(l.Addresses, net.JoinHostPort(n, strconv.Itoa(puerto)))
 		}
 	}
 	return l
@@ -114,15 +114,15 @@ func nombreLocal() string {
 }
 
 // MismaRed exige el mismo rango y el mismo router. Si no se sabe, no se afirma (R-12).
-func (l Local) MismaRed(o Local) bool {
-	return l.Router != "" && l.Router == o.Router && slices.ContainsFunc(l.Rangos, func(r string) bool { return slices.Contains(o.Rangos, r) })
+func (l Local) SameNetwork(o Local) bool {
+	return l.Router != "" && l.Router == o.Router && slices.ContainsFunc(l.Ranges, func(r string) bool { return slices.Contains(o.Ranges, r) })
 }
 
 // EnRangoLocal dice si una dirección cae en una de las redes de este equipo.
-func (l Local) EnRangoLocal(direccion string) bool {
+func (l Local) InLocalRange(direccion string) bool {
 	h, _ := puertoDe(direccion)
 	a, err := netip.ParseAddr(h)
-	return err == nil && slices.ContainsFunc(l.Rangos, func(r string) bool {
+	return err == nil && slices.ContainsFunc(l.Ranges, func(r string) bool {
 		p, err := netip.ParsePrefix(r)
 		return err == nil && p.Contains(a.Unmap())
 	})

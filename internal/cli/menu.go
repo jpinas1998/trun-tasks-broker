@@ -29,7 +29,7 @@ const (
 )
 
 func color(c, s string) string {
-	if os.Getenv("NO_COLOR") != "" || !proceso.EsTTY(os.Stdout) {
+	if os.Getenv("NO_COLOR") != "" || !proceso.IsTTY(os.Stdout) {
 		return s
 	}
 	return "\x1b[" + c + "m" + s + "\x1b[0m"
@@ -192,9 +192,9 @@ func cortarVisible(s string, max int) string {
 
 // menuCorto es `trun` a secas (0002, R-25).
 func menuCorto() int {
-	if !cliente.Persona() {
+	if !cliente.Person() {
 		fmt.Print(ayuda)
-		return cliente.SalidaUso
+		return cliente.ExitUsage
 	}
 	contestarAvisos()
 	sel := 0
@@ -245,7 +245,7 @@ func menuCorto() int {
 		case 0:
 			top(nil, false)
 		case 1:
-			if n := vincularEquipos(nil, false); n == cliente.SalidaUso {
+			if n := vincularEquipos(nil, false); n == cliente.ExitUsage {
 				return n
 			}
 			pausaTecla()
@@ -258,7 +258,7 @@ func menuCorto() int {
 				if e.Paused {
 					t = "resume"
 				}
-				_, err = cliente.Consultar(daemon.Mensaje{T: t})
+				_, err = cliente.Ask(daemon.Msg{T: t})
 			}
 			if err != nil {
 				return fallo(err)
@@ -288,11 +288,11 @@ func pausaTecla() {
 }
 
 // resumenEquipos pinta un cuadrado por núcleo, como el panel.
-func resumenEquipos(e *daemon.Estado) string {
+func resumenEquipos(e *daemon.State) string {
 	var b strings.Builder
 	n, free, ancho := len(e.Running), 0, 0
 	for _, m := range e.Machines {
-		if m.Estado == daemon.EnLinea {
+		if m.State == daemon.OnlineState {
 			free += m.Budget - m.InUse
 		}
 		ancho = max(ancho, len([]rune(m.Name)))
@@ -315,7 +315,7 @@ func resumenEquipos(e *daemon.Estado) string {
 	b.WriteString("\n")
 	for i, m := range e.Machines {
 		nombre := fmt.Sprintf("%-*s  ", ancho, m.Name)
-		if m.Estado == daemon.Caida || m.Estado == daemon.OtraVersion {
+		if m.State == daemon.Down || m.State == daemon.OtherVersion {
 			b.WriteString(color(apagadoC, fmt.Sprintf("%-3d%s%s", i+1, nombre, textoEstado(m))) + "\n")
 			continue
 		}
@@ -331,18 +331,18 @@ func resumenEquipos(e *daemon.Estado) string {
 }
 
 // textoEstado es lo que hay que saber de un equipo, si hay algo.
-func textoEstado(m daemon.EstadoMaquina) string {
-	switch m.Estado {
-	case daemon.Caida:
-		if m.Desde == 0 {
+func textoEstado(m daemon.MachineState) string {
+	switch m.State {
+	case daemon.Down:
+		if m.Since == 0 {
 			return "sin conexión"
 		}
-		t := time.UnixMilli(m.Desde)
+		t := time.UnixMilli(m.Since)
 		if t.YearDay() != time.Now().YearDay() || time.Since(t) > 24*time.Hour {
 			return "sin conexión desde el " + t.Format("2/1 a las 15:04")
 		}
 		return "sin conexión desde las " + t.Format("15:04")
-	case daemon.OtraVersion:
+	case daemon.OtherVersion:
 		return "lleva otra versión de trun: repite `trun link` para actualizar el más viejo"
 	case daemon.HeldBack:
 		return "CPU ocupada: espera"
@@ -369,7 +369,7 @@ func ordenar() {
 		return
 	}
 	defer t.cerrar()
-	modos := []string{group.EnOrden, group.ToFreest}
+	modos := []string{group.InOrder, group.ToFreest}
 	modo := 0
 	if e.Mode == group.ToFreest {
 		modo = 1
@@ -420,7 +420,7 @@ func ordenar() {
 				ks = append(ks, m.Key)
 			}
 			l.borrar()
-			if err := cliente.Accion("orden", map[string]any{"equipos": ks, "modo": modos[modo]}, nil); err != nil {
+			if err := cliente.Action("orden", map[string]any{"equipos": ks, "modo": modos[modo]}, nil); err != nil {
 				fallo(err)
 			}
 			return
@@ -434,28 +434,28 @@ func contestarAvisos() {
 	if err != nil {
 		return
 	}
-	for _, a := range e.Avisos {
-		fmt.Println(cliente.TextoAviso(a))
-		cerrar := func() error { return cliente.Accion("cerrar_aviso", map[string]any{"id": a.ID}, nil) }
+	for _, a := range e.Notices {
+		fmt.Println(cliente.NoticeText(a))
+		cerrar := func() error { return cliente.Action("cerrar_aviso", map[string]any{"id": a.ID}, nil) }
 		var err error
-		switch a.Tipo {
-		case vincular.AvisoSolicitud:
+		switch a.Kind {
+		case vincular.NoticeRequest:
 			fmt.Println(color(tenue, permisos))
 			si, ok := preguntar("¿Lo aceptas?", "s", "n")
 			if !ok {
 				return
 			}
-			err = cliente.Accion("responder", map[string]any{"id": a.ID, "si": si == "s"}, nil)
+			err = cliente.Action("responder", map[string]any{"id": a.ID, "si": si == "s"}, nil)
 			if err == nil && si == "s" {
 				fmt.Println(color(verde, "✓ ") + "Aceptado. Se vincula en un momento.")
 			}
-		case vincular.AvisoVinculado:
+		case vincular.NoticeLinked:
 			r, ok := preguntar("Intro si has sido tú. Si no, escribe «no» y se deshace.", "", "no")
 			if !ok {
 				return
 			}
 			if r == "no" {
-				if err = cliente.Accion("deshacer", map[string]any{"id": a.Union}, nil); err == nil {
+				if err = cliente.Action("deshacer", map[string]any{"id": a.Union}, nil); err == nil {
 					fmt.Println("Deshecho. Nadie podrá vincularse con este equipo hasta que lo hagas tú desde él.")
 				}
 			} else {

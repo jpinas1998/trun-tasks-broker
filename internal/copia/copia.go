@@ -155,19 +155,19 @@ func Fingerprint(s string) string {
 
 // Origen es la carpeta que se copia.
 type Origin struct {
-	Raiz    string
-	Comun   string   // la carpeta .git que comparten sus worktrees; vacía sin git
-	Incluir []string // ignorados por git que el proyecto pide copiar
-	Almacen string   // dónde se guarda el repositorio propio
+	Root    string
+	Common  string   // la carpeta .git que comparten sus worktrees; vacía sin git
+	Include []string // ignorados por git que el proyecto pide copiar
+	Store   string   // dónde se guarda el repositorio propio
 }
 
-func (o Origin) git() git { return git{o.Almacen, o.Raiz} }
+func (o Origin) git() git { return git{o.Store, o.Root} }
 
 // Foto es una copia lista para mandar.
-type Foto struct {
-	Commit  string
-	Excluye string // lo que aquí se ignora por fuera de los .gitignore
-	Rama    string // la de aquí, `refs/heads/…`; vacía si la carpeta no usa git
+type Snapshot struct {
+	Commit   string
+	Excludes string // lo que aquí se ignora por fuera de los .gitignore
+	Branch   string // la de aquí, `refs/heads/…`; vacía si la carpeta no usa git
 }
 
 const sinRama = "refs/heads/trun" // la de una carpeta con git que no está en ninguna
@@ -178,23 +178,23 @@ func (o Origin) own(ctx context.Context, args ...string) ([]byte, error) {
 
 func (o Origin) suyoCon(ctx context.Context, entrada io.Reader, args ...string) ([]byte, error) {
 	c := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false"}, args...)...)
-	c.Dir, c.Env = o.Raiz, sinGit(os.Environ())
+	c.Dir, c.Env = o.Root, sinGit(os.Environ())
 	return correr(c, entrada)
 }
 
 // Dentro busca otros repositorios en la carpeta: los ajenos impiden que salga, y los
 // worktrees propios simplemente no se copian (R-8). También mira en lo que git ignora: no
 // viaja, y si dentro hay tests, allí faltarían sin que nada fallara.
-func (o Origin) Dentro(ctx context.Context) (ajenos, propios []string, err error) {
+func (o Origin) Inside(ctx context.Context) (ajenos, propios []string, err error) {
 	pon := func(n string) {
-		if o.Comun != "" && o.esMio(filepath.Join(o.Raiz, n)) {
+		if o.Common != "" && o.esMio(filepath.Join(o.Root, n)) {
 			propios = append(propios, n)
 		} else {
 			ajenos = append(ajenos, n)
 		}
 	}
-	if o.Comun == "" {
-		o.repositorios(o.Raiz, pon)
+	if o.Common == "" {
+		o.repositorios(o.Root, pon)
 		return ajenos, nil, nil
 	}
 	type res struct {
@@ -221,13 +221,13 @@ func (o Origin) Dentro(ctx context.Context) (ajenos, propios []string, err error
 		}
 	}
 	for _, n := range ceros(nuevos.b) { // git no entra en otro repositorio: lo da con barra final
-		if n = strings.TrimSuffix(n, "/"); esCarpeta(filepath.Join(o.Raiz, n)) {
+		if n = strings.TrimSuffix(n, "/"); esCarpeta(filepath.Join(o.Root, n)) {
 			pon(n)
 		}
 	}
 	for _, n := range ceros(ignorados.b) {
-		if strings.HasSuffix(n, "/") && !EsCache(n) {
-			o.repositorios(filepath.Join(o.Raiz, filepath.FromSlash(n)), pon)
+		if strings.HasSuffix(n, "/") && !IsCache(n) {
+			o.repositorios(filepath.Join(o.Root, filepath.FromSlash(n)), pon)
 		}
 	}
 	return ajenos, propios, nil
@@ -240,16 +240,16 @@ func (o Origin) repositorios(dir string, pon func(string)) {
 		if remain--; remain < 0 {
 			return fs.SkipAll
 		}
-		if err != nil || !d.IsDir() || ruta == o.Raiz {
+		if err != nil || !d.IsDir() || ruta == o.Root {
 			return nil
 		}
-		if EsCache(filepath.ToSlash(ruta)) && !o.viajaSinGit(d.Name()) {
+		if IsCache(filepath.ToSlash(ruta)) && !o.viajaSinGit(d.Name()) {
 			return fs.SkipDir
 		}
 		if !lacks(ruta, ".git") {
 			return nil
 		}
-		if rel, err := filepath.Rel(o.Raiz, ruta); err == nil {
+		if rel, err := filepath.Rel(o.Root, ruta); err == nil {
 			pon(filepath.ToSlash(rel))
 		}
 		return fs.SkipDir
@@ -258,8 +258,8 @@ func (o Origin) repositorios(dir string, pon func(string)) {
 
 // ConRepo dice si en una carpeta del proyecto, o dentro de ella, hay un repositorio: el de
 // gh-pages en `dist`, por ejemplo. Sustituirla lo borraría.
-func (o Origin) ConRepo(carpeta string) (present bool) {
-	o.repositorios(filepath.Join(o.Raiz, filepath.FromSlash(carpeta)), func(string) { present = true })
+func (o Origin) WithRepo(carpeta string) (present bool) {
+	o.repositorios(filepath.Join(o.Root, filepath.FromSlash(carpeta)), func(string) { present = true })
 	return present
 }
 
@@ -280,16 +280,16 @@ func (o Origin) esMio(dir string) bool {
 	if r, err := filepath.EvalSymlinks(gd); err == nil {
 		gd = r
 	}
-	return filepath.Dir(gd) == filepath.Join(o.Comun, "worktrees")
+	return filepath.Dir(gd) == filepath.Join(o.Common, "worktrees")
 }
 
 // excluye junta lo que aquí se ignora por fuera de los .gitignore de la carpeta.
 func (o Origin) excluye(ctx context.Context) string {
-	if o.Comun == "" {
+	if o.Common == "" {
 		return strings.Join(o.sinGitIgnora(), "\n") + "\n"
 	}
 	var s strings.Builder
-	if b, err := os.ReadFile(filepath.Join(o.Comun, "info", "exclude")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(o.Common, "info", "exclude")); err == nil {
 		s.Write(b)
 		s.WriteByte('\n')
 	}
@@ -318,57 +318,57 @@ func (o Origin) sinGitIgnora() []string {
 // viajaSinGit: una carpeta que con git se sabría si es del proyecto. `target` solo es una
 // caché si lo compila Cargo o Maven.
 func (o Origin) viajaSinGit(n string) bool {
-	if o.Comun != "" || !slices.Contains(dudosas, n) {
+	if o.Common != "" || !slices.Contains(dudosas, n) {
 		return false
 	}
-	return n != "target" || !lacks(o.Raiz, "Cargo.toml") && !lacks(o.Raiz, "pom.xml")
+	return n != "target" || !lacks(o.Root, "Cargo.toml") && !lacks(o.Root, "pom.xml")
 }
 
 func lacks(dir, n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
 
 // Fotografiar guarda la carpeta tal como está ahora. No escribe nada en ella ni en su
 // repositorio.
-func (o Origin) Fotografiar(ctx context.Context) (Foto, error) {
+func (o Origin) TakeSnapshot(ctx context.Context) (Snapshot, error) {
 	g := o.git()
 	release, err := g.cerrojo(ctx)
 	if err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	defer release()
-	ajenos, propios, err := o.Dentro(ctx)
+	ajenos, propios, err := o.Inside(ctx)
 	if err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	if len(ajenos) > 0 {
-		return Foto{}, fmt.Errorf("tiene otro repositorio dentro (%s)", ajenos[0])
+		return Snapshot{}, fmt.Errorf("tiene otro repositorio dentro (%s)", ajenos[0])
 	}
-	f := Foto{Excluye: o.excluye(ctx)}
-	if o.Comun != "" {
+	f := Snapshot{Excludes: o.excluye(ctx)}
+	if o.Common != "" {
 		b, _ := o.own(ctx, "symbolic-ref", "-q", "HEAD") // falla si no está en ninguna rama
-		f.Rama = cmp.Or(strings.TrimSpace(string(b)), sinRama)
+		f.Branch = cmp.Or(strings.TrimSpace(string(b)), sinRama)
 	}
-	ex := f.Excluye
+	ex := f.Excludes
 	for _, n := range propios {
 		ex += "/" + literal(n) + "/\n"
 	}
 	if err := g.preparar(ctx, ex); err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	fuerza, err := o.aLaFuerza(ctx)
 	if err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	// Lo que se copió otra vez y ahora se ignora deja de viajar.
 	sobran, err := g.lista(ctx, "ls-files", "-c", "-i", "--exclude-standard")
 	if err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	sobran = slices.DeleteFunc(sobran, func(n string) bool { return fuerza[n] })
 	if err := g.quitar(ctx, sobran); err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	if _, err := g.hacer(ctx, "add", "-A"); err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	if len(fuerza) > 0 {
 		var ns []string
@@ -377,20 +377,20 @@ func (o Origin) Fotografiar(ctx context.Context) (Foto, error) {
 		}
 		slices.Sort(ns)
 		if _, err := correr(g.orden(ctx, "update-index", "--add", "--remove", "-z", "--stdin"), aCeros(ns)); err != nil {
-			return Foto{}, err
+			return Snapshot{}, err
 		}
 	}
 	if runtime.GOOS != "linux" {
 		if err := g.soloExactos(ctx); err != nil {
-			return Foto{}, err
+			return Snapshot{}, err
 		}
 	}
 	b, err := g.hacer(ctx, "write-tree")
 	if err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	if b, err = g.hacer(ctx, "commit-tree", "-m", "trun", strings.TrimSpace(string(b))); err != nil {
-		return Foto{}, err
+		return Snapshot{}, err
 	}
 	f.Commit = strings.TrimSpace(string(b))
 	return f, nil
@@ -407,22 +407,22 @@ func (g git) quitar(ctx context.Context, ns []string) error {
 // aLaFuerza es lo que viaja aunque se ignore: lo que git ya sigue y lo declarado.
 func (o Origin) aLaFuerza(ctx context.Context) (map[string]bool, error) {
 	r := map[string]bool{}
-	if o.Comun != "" {
+	if o.Common != "" {
 		b, err := o.own(ctx, "ls-files", "-c", "-i", "--exclude-standard", "-z")
 		if err != nil {
 			return nil, err
 		}
 		for _, n := range ceros(b) {
-			if n = nombreReal(o.Raiz, n); n != "" {
+			if n = nombreReal(o.Root, n); n != "" {
 				r[n] = true
 			}
 		}
 	}
-	for _, p := range o.Incluir {
+	for _, p := range o.Include {
 		if p = filepath.FromSlash(p); !filepath.IsLocal(p) || slices.Contains(strings.Split(p, string(filepath.Separator)), ".git") {
 			continue // de fuera del proyecto, o del repositorio: nunca
 		}
-		present, err := filepath.Glob(filepath.Join(literalGlob(o.Raiz), p))
+		present, err := filepath.Glob(filepath.Join(literalGlob(o.Root), p))
 		if err != nil {
 			return nil, fmt.Errorf("[copia] incluir: %q no es un patrón válido", p)
 		}
@@ -431,8 +431,8 @@ func (o Origin) aLaFuerza(ctx context.Context) (map[string]bool, error) {
 				if err != nil || d.Name() == ".git" {
 					return fs.SkipDir
 				}
-				if rel, err := filepath.Rel(o.Raiz, ruta); err == nil && filepath.IsLocal(rel) && !d.IsDir() && (d.Type().IsRegular() || d.Type()&fs.ModeSymlink != 0) {
-					if n := nombreReal(o.Raiz, filepath.ToSlash(rel)); n != "" {
+				if rel, err := filepath.Rel(o.Root, ruta); err == nil && filepath.IsLocal(rel) && !d.IsDir() && (d.Type().IsRegular() || d.Type()&fs.ModeSymlink != 0) {
+					if n := nombreReal(o.Root, filepath.ToSlash(rel)); n != "" {
 						r[n] = true
 					}
 				}
@@ -519,16 +519,16 @@ func literalGlob(n string) string {
 }
 
 // Tiene dice si aquí se conserva una copia anterior, para mandar solo lo que cambia.
-func (o Origin) Tiene(ctx context.Context, commit string) bool {
+func (o Origin) Has(ctx context.Context, commit string) bool {
 	if commit == "" || strings.HasPrefix(commit, "-") {
 		return false
 	}
-	_, err := git{dir: o.Almacen}.hacer(ctx, "cat-file", "-e", commit+"^{commit}")
+	_, err := git{dir: o.Store}.hacer(ctx, "cat-file", "-e", commit+"^{commit}")
 	return err == nil
 }
 
 // Empaquetar escribe lo que le falta a quien ya tiene base; sin base, todo.
-func (o Origin) Empaquetar(ctx context.Context, commit, base string, w io.Writer) error {
+func (o Origin) Pack(ctx context.Context, commit, base string, w io.Writer) error {
 	args, pide := []string{"pack-objects", "--revs", "--stdout", "-q", "--delta-base-offset"}, commit+"\n"
 	if base != "" {
 		// --shallow: las copias no tienen padre, y sin esto git no compara con la anterior.
@@ -536,7 +536,7 @@ func (o Origin) Empaquetar(ctx context.Context, commit, base string, w io.Writer
 	} else {
 		args = append(args, "--window=0") // entera: comparar ficheros entre sí tarda más de lo que ahorra
 	}
-	c := git{dir: o.Almacen}.orden(ctx, args...)
+	c := git{dir: o.Store}.orden(ctx, args...)
 	var mal bytes.Buffer
 	c.Stdin, c.Stdout, c.Stderr = strings.NewReader(pide), w, &mal
 	if err := c.Run(); err != nil {
@@ -546,19 +546,19 @@ func (o Origin) Empaquetar(ctx context.Context, commit, base string, w io.Writer
 }
 
 // Entregada apunta qué copia tiene un equipo, para que la limpieza no la borre.
-func (o Origin) Entregada(ctx context.Context, equipo, commit string) error {
-	_, err := git{dir: o.Almacen}.hacer(ctx, "update-ref", "refs/trun/"+Fingerprint(equipo), commit)
+func (o Origin) Delivered(ctx context.Context, equipo, commit string) error {
+	_, err := git{dir: o.Store}.hacer(ctx, "update-ref", "refs/trun/"+Fingerprint(equipo), commit)
 	return err
 }
 
 // Pesa suma lo que ocupa una carpeta sin git, sin lo que no se copia, y para en cuanto
 // pasa del máximo.
-func (o Origin) Pesa(maximo int64) (total int64) {
-	_ = filepath.WalkDir(o.Raiz, func(ruta string, d fs.DirEntry, err error) error {
+func (o Origin) Weighs(maximo int64) (total int64) {
+	_ = filepath.WalkDir(o.Root, func(ruta string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if ruta != o.Raiz && EsCache(filepath.ToSlash(ruta)) && !o.viajaSinGit(d.Name()) {
+		if ruta != o.Root && IsCache(filepath.ToSlash(ruta)) && !o.viajaSinGit(d.Name()) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}

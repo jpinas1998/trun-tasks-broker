@@ -93,7 +93,7 @@ func TestPantallasSinNadaDeFuera(t *testing.T) {
 // El token se vuelve a hacer si el fichero se estropea.
 func TestTokenRoto(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	if err := config.EscribirAtomico(rutaToken(), []byte("\n"), 0o600); err != nil {
+	if err := config.WriteAtomic(rutaToken(), []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := abrirLlaves(); err != nil || len(l.token) < 40 {
@@ -108,8 +108,8 @@ func TestEnDirecto(t *testing.T) {
 		lee    io.Reader
 		quiero trozo
 	}{
-		"acaba":    {strings.NewReader("hola\nadi"), trozo{Texto: "hola", Resto: "adi", Lineas: 1, Termina: true}},
-		"se cortó": {io.MultiReader(strings.NewReader("hola\n"), iotest.ErrReader(io.ErrUnexpectedEOF)), trozo{Falla: true}},
+		"acaba":    {strings.NewReader("hola\nadi"), trozo{TextLine: "hola", Rest: "adi", Lines: 1, Ends: true}},
+		"se cortó": {io.MultiReader(strings.NewReader("hola\n"), iotest.ErrReader(io.ErrUnexpectedEOF)), trozo{Fails: true}},
 	} {
 		var ult trozo
 		enDirecto(t.Context(), x.lee, func(y trozo) { ult = y })

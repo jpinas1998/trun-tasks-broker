@@ -36,4 +36,4 @@ Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una 
 - Vincular, desvincular y borrar son de una persona: ningún camino nuevo los deja a un agente (0002, R-6).
 - `internal/plan` y `internal/grupo` no tienen E/S ni reloj propio: lo que deciden se prueba allí.
 - Nada se guarda en disco sin pasar por `texto.Censor` (RNF-14).
-- Un proceso se termina con `proc.Terminar`, que alcanza a los nietos; nunca con un `kill` suelto.
+- Un proceso se termina con `proc.Terminate`, que alcanza a los nietos; nunca con un `kill` suelto.

@@ -26,10 +26,10 @@ func TestDe(t *testing.T) {
 	if a != (Repo{filepath.Join(api, ".git"), api, "api", "principal"}) {
 		t.Errorf("%+v", a)
 	}
-	if b != (Repo{a.Comun, filepath.Join(d, "api-login"), "api", "api-login"}) {
+	if b != (Repo{a.Common, filepath.Join(d, "api-login"), "api", "api-login"}) {
 		t.Errorf("el worktree debe compartir repo: %+v", b)
 	}
-	if s := De(filepath.Join(d, "suelto")); s.Arbol != "sin git" || s.Name != "suelto" {
+	if s := De(filepath.Join(d, "suelto")); s.Tree != "sin git" || s.Name != "suelto" {
 		t.Errorf("%+v", s)
 	}
 }

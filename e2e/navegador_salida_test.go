@@ -60,7 +60,7 @@ func TestNavegadorSalida(t *testing.T) {
 	y := b.en("cosas", "--local", "--cores", "1", "sh", "-c", guion("dos"))
 	y.Start()
 	pidDeRuta(b.banco, present("dos"))
-	a.until("se ve", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 })
+	a.until("se ve", 10*time.Second, func() bool { return len(n.foto().Jobs) == 1 })
 	p = ch.abre(n, "/trabajos/"+kb+"/1", 1280, false)
 	crece(p, "desde el otro equipo")
 	for _, e := range c.eq {
@@ -70,14 +70,14 @@ func TestNavegadorSalida(t *testing.T) {
 	for _, e := range c.eq {
 		e.wifi.abrir(t)
 	}
-	a.until("vuelve", 30*time.Second, func() bool { return a.otra("b").Estado != "caida" && len(n.foto().Trabajos) == 1 })
+	a.until("vuelve", 30*time.Second, func() bool { return a.otra("b").State != "caida" && len(n.foto().Jobs) == 1 })
 	time.Sleep(3 * time.Second)
 	crece(p, "tras el corte")
 	// Y si trund se reinicia, mirándolo desde el otro equipo o recargando en ese momento.
 	q2 := ch.abre(b.panel(), "/trabajos/"+kb+"/1", 1280, false)
 	crece(q2, "en su equipo")
 	b.apagar()
-	a.until("caída", 20*time.Second, func() bool { return a.otra("b").Estado == "caida" })
+	a.until("caída", 20*time.Second, func() bool { return a.otra("b").State == "caida" })
 	b.trun("status")
 	q2.cdp("Page.reload", mm{}, nil)
 	p.until("se sabe que sigue", "document.querySelector('h1').innerText.includes('Lleva')")

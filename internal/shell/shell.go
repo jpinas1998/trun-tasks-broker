@@ -6,9 +6,9 @@ package shell
 import "strings"
 
 // Segmento es un comando simple dentro de una línea.
-type Segmento struct {
-	Inicio   int      // posición en bytes de la primera palabra en la línea original
-	Palabras []string // palabras sin comillas; las redirecciones no se incluyen
+type Segment struct {
+	StartedAt int      // posición en bytes de la primera palabra en la línea original
+	Words     []string // palabras sin comillas; las redirecciones no se incluyen
 }
 
 type heredoc struct {
@@ -19,12 +19,12 @@ type heredoc struct {
 type analizador struct {
 	src  string
 	i    int
-	segs []Segmento
+	segs []Segment
 }
 
 // Segmentos devuelve los comandos simples de la línea, incluidos los de
 // subshells y sustituciones de comandos.
-func Segmentos(src string) []Segmento {
+func Segments(src string) []Segment {
 	a := &analizador{src: src}
 	for a.i < len(a.src) {
 		a.lista(0)
@@ -34,19 +34,19 @@ func Segmentos(src string) []Segmento {
 
 // Dividir separa una línea sencilla en palabras. Devuelve false si contiene
 // algo que necesite un shell de verdad (operadores, variables, globs…).
-func Dividir(src string) ([]string, bool) {
+func Split(src string) ([]string, bool) {
 	if strings.ContainsAny(src, "\n|&;<>()$`*?[]{}~#!") {
 		return nil, false
 	}
-	s := Segmentos(src)
+	s := Segments(src)
 	if len(s) != 1 {
 		return nil, false
 	}
-	return s[0].Palabras, true
+	return s[0].Words, true
 }
 
 // Citar escribe una palabra de forma segura para sh.
-func Citar(p string) string {
+func Quote(p string) string {
 	if p != "" && strings.IndexFunc(p, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-./=:,@%+", r))
 	}) < 0 {
@@ -56,10 +56,10 @@ func Citar(p string) string {
 }
 
 // Unir escribe una lista de palabras como línea de shell.
-func Unir(args []string) string {
+func Join(args []string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
-		q[i] = Citar(a)
+		q[i] = Quote(a)
 	}
 	return strings.Join(q, " ")
 }
@@ -76,12 +76,12 @@ func (a *analizador) lista(end byte) {
 		present   bool // hay una palabra en curso
 		citada    bool // la palabra en curso lleva comillas
 		iniPal    int
-		seg       Segmento
+		seg       Segment
 		saltar    bool // la siguiente palabra es el destino de una redirección
 		esperaDoc *heredoc
 		docs      []heredoc
 	)
-	seg.Inicio = -1
+	seg.StartedAt = -1
 	abrir := func() {
 		if !present {
 			present, iniPal = true, a.i
@@ -105,21 +105,21 @@ func (a *analizador) lista(end byte) {
 			saltar = false
 			return
 		}
-		if len(seg.Palabras) == 0 && !eraCitada && reservadas[p] {
+		if len(seg.Words) == 0 && !eraCitada && reservadas[p] {
 			return
 		}
-		if len(seg.Palabras) == 0 {
-			seg.Inicio = iniPal
+		if len(seg.Words) == 0 {
+			seg.StartedAt = iniPal
 		}
-		seg.Palabras = append(seg.Palabras, p)
+		seg.Words = append(seg.Words, p)
 	}
 	cortar := func() {
 		cerrar()
 		saltar = false
-		if len(seg.Palabras) > 0 {
+		if len(seg.Words) > 0 {
 			a.segs = append(a.segs, seg)
 		}
-		seg = Segmento{Inicio: -1}
+		seg = Segment{StartedAt: -1}
 	}
 
 	for a.i < len(a.src) {

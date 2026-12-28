@@ -15,15 +15,15 @@ import (
 )
 
 // AvisoPanel es lo que sale arriba del panel, de uno en uno (0004, R-18).
-type AvisoPanel struct {
-	ID      string `json:"id"`
-	Tipo    string `json:"tipo"`
-	Texto   string `json:"texto"`
-	Detalle string `json:"detalle,omitempty"`
-	Equipo  string `json:"equipo,omitempty"`  // clave
-	Job     string `json:"trabajo,omitempty"` // equipo/número
-	Orden   string `json:"orden,omitempty"`   // para copiarla
-	Union   string `json:"union,omitempty"`
+type PanelNotice struct {
+	ID       string `json:"id"`
+	Kind     string `json:"tipo"`
+	TextLine string `json:"texto"`
+	Detail   string `json:"detalle,omitempty"`
+	Peer     string `json:"equipo,omitempty"`  // clave
+	Job      string `json:"trabajo,omitempty"` // equipo/número
+	Order    string `json:"orden,omitempty"`   // para copiarla
+	Union    string `json:"union,omitempty"`
 }
 
 // caida es un equipo que se perdió con trabajos de otros a medias.
@@ -34,7 +34,7 @@ type caida struct {
 	mas   int
 }
 
-func rutaCerrados() string { return config.Ruta("avisos.json") }
+func rutaCerrados() string { return config.Path("avisos.json") }
 
 func (d *Daemon) leerCerrados() {
 	d.cerrados = map[string]bool{}
@@ -49,7 +49,7 @@ func (d *Daemon) leerCerrados() {
 // guardarCerrados con d.mu tomado.
 func (d *Daemon) guardarCerrados() {
 	b, _ := json.Marshal(slices.Sorted(maps.Keys(d.cerrados)))
-	if err := config.EscribirAtomico(rutaCerrados(), b, 0o600); err != nil {
+	if err := config.WriteAtomic(rutaCerrados(), b, 0o600); err != nil {
 		d.reg.Printf("no se pudieron guardar los avisos cerrados: %v", err)
 	}
 }
@@ -58,7 +58,7 @@ func (d *Daemon) guardarCerrados() {
 func (d *Daemon) seCae(key string) {
 	delete(d.actuando, key)
 	c := caida{desde: time.Now()}
-	for _, x := range d.lejos[key].estado.Corren {
+	for _, x := range d.lejos[key].estado.RunningJobs {
 		if x.Origin == key {
 			continue // lo lanzó él: no se sabe si sigue
 		}
@@ -76,88 +76,88 @@ func (d *Daemon) vuelve(key string) { delete(d.caidas, key) }
 
 // avisosPanel son los que no ha cerrado nadie, el más grave primero. Cerrado, uno no vuelve
 // por el mismo hecho: si depende de un estado, se olvida al verlo arreglado. Con d.mu tomado.
-func (d *Daemon) avisosPanel(ms []EstadoMaquina) []AvisoPanel {
-	r := []AvisoPanel{}
+func (d *Daemon) avisosPanel(ms []MachineState) []PanelNotice {
+	r := []PanelNotice{}
 	before := len(d.cerrados)
-	poner := func(a AvisoPanel) {
+	poner := func(a PanelNotice) {
 		if !d.cerrados[a.ID] {
 			r = append(r, a)
 		}
 	}
-	segun := func(si bool, a AvisoPanel) {
+	segun := func(si bool, a PanelNotice) {
 		if si {
 			poner(a)
 		} else {
 			delete(d.cerrados, a.ID)
 		}
 	}
-	for _, tipo := range []string{vincular.AvisoVinculado, vincular.AvisoSolicitud, vincular.AvisoDesvinculado} {
+	for _, tipo := range []string{vincular.NoticeLinked, vincular.NoticeRequest, vincular.NoticeUnlinked} {
 		for _, a := range d.avisos() {
-			if a.Tipo != tipo {
+			if a.Kind != tipo {
 				continue
 			}
-			x := AvisoPanel{ID: a.ID, Tipo: tipo, Equipo: a.Equipo, Union: a.Union}
+			x := PanelNotice{ID: a.ID, Kind: tipo, Peer: a.Peer, Union: a.Union}
 			switch tipo {
-			case vincular.AvisoVinculado:
-				x.Texto, x.Detalle = "Este equipo se ha vinculado con "+a.Quien, "Lo has pedido desde allí, con tu cuenta."
-			case vincular.AvisoSolicitud:
-				x.Texto, x.Detalle = a.Quien+" quiere vincularse con este equipo", "Es de tu cuenta. Podría ejecutar trabajos aquí."
-			case vincular.AvisoDesvinculado:
-				x.Texto, x.Detalle = "Han desvinculado este equipo", "Fue desde otro de los tuyos. Se queda solo, con sus ajustes."
+			case vincular.NoticeLinked:
+				x.TextLine, x.Detail = "Este equipo se ha vinculado con "+a.Who, "Lo has pedido desde allí, con tu cuenta."
+			case vincular.NoticeRequest:
+				x.TextLine, x.Detail = a.Who+" quiere vincularse con este equipo", "Es de tu cuenta. Podría ejecutar trabajos aquí."
+			case vincular.NoticeUnlinked:
+				x.TextLine, x.Detail = "Han desvinculado este equipo", "Fue desde otro de los tuyos. Se queda solo, con sus ajustes."
 			}
 			poner(x)
 		}
 	}
-	segun(d.errorConfig != "", AvisoPanel{ID: "config", Tipo: "config", Texto: "config.toml tiene un error", Detalle: "Siguen los ajustes que había. " + d.errorConfig})
+	segun(d.errorConfig != "", PanelNotice{ID: "config", Kind: "config", TextLine: "config.toml tiene un error", Detail: "Siguen los ajustes que había. " + d.errorConfig})
 	others, responden := 0, 0
 	for _, m := range ms {
 		if m.Yo {
 			continue
 		}
 		others++
-		if m.Estado != Caida {
+		if m.State != Down {
 			responden++
 		}
-		if c, ok := d.caidas[m.Key]; ok && m.Estado == Caida {
+		if c, ok := d.caidas[m.Key]; ok && m.State == Down {
 			texto, what, cual := " se desconectó a mitad de un trabajo", "", ""
 			if c.mas > 1 {
 				texto, what = fmt.Sprintf(" se desconectó a mitad de %d trabajos", c.mas), "trun relanza los tests y los builds. Un script, no."
 			} else {
 				what, cual = d.queFue(c, ms), fmt.Sprintf("%s/%d", c.de, c.id)
 			}
-			poner(AvisoPanel{ID: fmt.Sprintf("caida:%s:%d", m.Key, c.desde.UnixMilli()), Tipo: "caida", Equipo: m.Key, Texto: m.Name + texto,
-				Detalle: what, Job: cual})
+			poner(PanelNotice{ID: fmt.Sprintf("caida:%s:%d", m.Key, c.desde.UnixMilli()), Kind: "caida", Peer: m.Key, TextLine: m.Name + texto,
+				Detail: what, Job: cual})
 		}
 	}
 	for _, m := range ms {
-		if m.Yo || m.Estado == Caida {
+		if m.Yo || m.State == Down {
 			continue
 		}
-		v := AvisoPanel{ID: "version:" + m.Key, Tipo: "version", Equipo: m.Key, Texto: m.Name + " tiene otra versión de trun", Detalle: "No recibirá trabajos hasta que esté al día."}
+		v := PanelNotice{ID: "version:" + m.Key, Kind: "version", Peer: m.Key, TextLine: m.Name + " tiene otra versión de trun", Detail: "No recibirá trabajos hasta que esté al día."}
 		if f := d.fallosAct[m.Key]; f != "" {
-			v.Detalle = "No se pudo actualizar: " + f
+			v.Detail = "No se pudo actualizar: " + f
 		} else if d.actuando[m.Key] {
-			v.Detalle = "Actualizando. Se aplica cuando acabe lo que haya en marcha."
+			v.Detail = "Actualizando. Se aplica cuando acabe lo que haya en marcha."
 		}
-		segun(m.Estado == OtraVersion, v)
+		segun(m.State == OtherVersion, v)
 	}
 	if time.Since(d.arranque) > 20*time.Second || responden > 0 { // al arrancar aún no ha dado tiempo a conectar
-		segun(others > 0 && responden == 0, AvisoPanel{ID: "nadie", Tipo: "nadie", Texto: "Ningún otro equipo responde", Detalle: "Todo corre en este hasta que vuelvan."})
+		segun(others > 0 && responden == 0, PanelNotice{ID: "nadie", Kind: "nadie", TextLine: "Ningún otro equipo responde", Detail: "Todo corre en este hasta que vuelvan."})
 	}
 	for _, m := range ms {
-		if !m.Yo && m.Estado != Caida && m.Red != "" {
-			segun(m.Red == red.Tailscale && m.Notice != "" && m.Estado != OtraVersion, AvisoPanel{ID: "tailscale:" + m.Key, Tipo: "tailscale", Equipo: m.Key,
-				Texto: "Con " + m.Name + " se va por Tailscale", Detalle: m.Notice})
+		if !m.Yo && m.State != Down && m.Network != "" {
+			segun(m.Network == red.Tailscale && m.Notice != "" && m.State != OtherVersion, PanelNotice{ID: "tailscale:" + m.Key, Kind: "tailscale", Peer: m.Key,
+				TextLine: "Con " + m.Name + " se va por Tailscale", Detail: m.Notice})
 		}
 	}
 	for _, m := range ms {
-		if m.Estado != Caida {
+		if m.State != Down {
 			quien, donde := m.Name, "ejecuta allí: "
 			if m.Yo {
 				quien, donde = "trun", "ejecuta aquí: "
 			}
-			segun(m.SinSesion != "", AvisoPanel{ID: "sesion:" + m.Key, Tipo: "sesion", Equipo: m.Key, Texto: quien + " se para al cerrar la sesión",
-				Detalle: "Para que siga, " + donde + m.SinSesion, Orden: m.SinSesion})
+			segun(m.NoSession != "", PanelNotice{ID: "sesion:" + m.Key, Kind: "sesion", Peer: m.Key, TextLine: quien + " se para al cerrar la sesión",
+				Detail: "Para que siga, " + donde + m.NoSession, Order: m.NoSession})
 		}
 	}
 	if len(d.cerrados) != before {
@@ -167,9 +167,9 @@ func (d *Daemon) avisosPanel(ms []EstadoMaquina) []AvisoPanel {
 }
 
 // queFue cuenta en qué ha quedado el trabajo que se cortó.
-func (d *Daemon) queFue(c caida, ms []EstadoMaquina) string {
+func (d *Daemon) queFue(c caida, ms []MachineState) string {
 	for _, m := range ms {
-		ls := m.Lanzados
+		ls := m.LaunchedJobs
 		if m.Yo {
 			ls = d.lanzados()
 		}
@@ -178,7 +178,7 @@ func (d *Daemon) queFue(c caida, ms []EstadoMaquina) string {
 				continue
 			}
 			for _, o := range ms {
-				if o.Key == l.Equipo && l.Estado != "en_cola" {
+				if o.Key == l.Peer && l.State != "en_cola" {
 					return "trun lo ha relanzado en " + o.Name + "."
 				}
 			}
@@ -190,7 +190,7 @@ func (d *Daemon) queFue(c caida, ms []EstadoMaquina) string {
 
 func (d *Daemon) cerrarAviso(id string) {
 	if d.red != nil {
-		d.red.CerrarAviso(id)
+		d.red.DismissNotice(id)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -6,7 +6,7 @@ SISTEMAS := darwin-arm64 linux-amd64 linux-arm64
 # Con cambios sin commitear vale la hora de ahora: cada compilación es más nueva que la
 # anterior, y así se sabe a qué equipo hay que actualizar.
 FECHA := $(shell if [ -z "$$(git status --porcelain 2>/dev/null)" ]; then git log -1 --format=%ct 2>/dev/null; else date +%s; fi)
-FLAGS := -trimpath -ldflags "-s -w -X trun/internal/version.Fecha=$(FECHA)"
+FLAGS := -trimpath -ldflags "-s -w -X trun/internal/version.Date=$(FECHA)"
 
 .PHONY: todo instalar probar e2e-remoto e2e-equipos e2e-panel e2e-resto $(SISTEMAS)
 

@@ -71,7 +71,7 @@ func Main(args []string) int {
 		return servir()
 	}
 	args = args[1:]
-	o := cliente.Opciones{JSON: os.Getenv("TRUN_FORMAT") == "json", MaxEspera: -1}
+	o := cliente.Options{JSON: os.Getenv("TRUN_FORMAT") == "json", MaxWait: -1}
 	i := 0
 	for ; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
 		nombre, valor, junto := strings.Cut(args[i], "=")
@@ -93,28 +93,28 @@ func Main(args []string) int {
 		ok := true
 		switch nombre {
 		case "--":
-			o.Comando = true
+			o.CommandLine = true
 		case "-h", "--help":
 			fmt.Print(ayuda)
 			return 0
 		case "--version":
 			if len(args) > i+1 && args[i+1] == "--completa" {
-				fmt.Println("trun " + version.Completa())
+				fmt.Println("trun " + version.Full())
 			} else {
-				fmt.Println("trun " + version.Corta(version.Completa()))
+				fmt.Println("trun " + version.Cuts(version.Full()))
 			}
 			return 0
 		case "--cores":
 			var v string
 			if v, ok = tomar(); ok {
 				n, err := strconv.Atoi(v)
-				o.Nucleos, ok = n, err == nil && n > 0
+				o.Cores, ok = n, err == nil && n > 0
 			}
 		case "--timeout":
 			o.Timeout, ok = segundos()
 			ok = ok && o.Timeout > 0
 		case "--max-wait":
-			o.MaxEspera, ok = segundos()
+			o.MaxWait, ok = segundos()
 		case "--host":
 			o.Host, ok = tomar()
 		case "--local":
@@ -124,31 +124,31 @@ func Main(args []string) int {
 			o.Reason = strings.TrimSpace(o.Reason)
 			ok = ok && o.Reason != ""
 		case "--no-rewrite":
-			o.SinReescrib = true
+			o.NoRewrite = true
 		case "--dry-run":
-			o.Simular = true
+			o.DryRun = true
 		case "--json":
 			o.JSON = true
 		case "--quiet":
-			o.Callada = true
+			o.Quiet = true
 		default:
 			return uso("opción desconocida: " + args[i])
 		}
 		if !ok {
 			return uso("valor no válido para " + nombre)
 		}
-		if o.Comando {
+		if o.CommandLine {
 			i++
 			break
 		}
 	}
 	args = args[i:]
 	if len(args) == 0 {
-		if o == (cliente.Opciones{MaxEspera: -1}) {
+		if o == (cliente.Options{MaxWait: -1}) {
 			return menuCorto()
 		}
 		fmt.Print(ayuda)
-		return cliente.SalidaUso
+		return cliente.ExitUsage
 	}
 	if o.Local && o.Host != "" {
 		return uso("--local y --host no se pueden usar juntos")
@@ -156,22 +156,22 @@ func Main(args []string) int {
 	if o.Reason != "" && !o.Local {
 		return uso("--reason dice por qué se usa --local, y aquí falta --local")
 	}
-	if !o.Comando {
+	if !o.CommandLine {
 		if f, ok := comandos[args[0]]; ok {
 			return f(args[1:], o.JSON)
 		}
 	}
-	return cliente.Ejecutar(o, args)
+	return cliente.Execute(o, args)
 }
 
 func hayOtros() bool {
-	r, err := cliente.Consultar(daemon.Mensaje{T: "hello"})
-	return err == nil && r.Otros > 0
+	r, err := cliente.Ask(daemon.Msg{T: "hello"})
+	return err == nil && r.Others > 0
 }
 
 func uso(s string) int {
 	fmt.Fprintf(os.Stderr, "trun: %s\nPrueba `trun --help`.\n", s)
-	return cliente.SalidaUso
+	return cliente.ExitUsage
 }
 
 func fallo(err error) int {
@@ -184,7 +184,7 @@ var comandos map[string]func([]string, bool) int
 func init() {
 	accion := func(t, hecho string) func([]string, bool) int {
 		return func([]string, bool) int {
-			if _, err := cliente.Consultar(daemon.Mensaje{T: t}); err != nil {
+			if _, err := cliente.Ask(daemon.Msg{T: t}); err != nil {
 				return fallo(err)
 			}
 			fmt.Println(hecho)
@@ -197,7 +197,7 @@ func init() {
 			if err != nil {
 				return uso(err.Error())
 			}
-			if _, err := cliente.Consultar(daemon.Mensaje{T: t, ID: id}); err != nil {
+			if _, err := cliente.Ask(daemon.Msg{T: t, ID: id}); err != nil {
 				return fallo(err)
 			}
 			fmt.Printf(hecho+"\n", id)
@@ -222,15 +222,15 @@ func init() {
 		"entorno":  leerEntorno,
 		"setup":    instalar.Setup,
 		"doctor":   instalar.Doctor,
-		"instalar": instalar.Instalar,
-		"hook":     func([]string, bool) int { return hook.Ejecutar(os.Stdin, os.Stderr, hayOtros) },
+		"instalar": instalar.Install,
+		"hook":     func([]string, bool) int { return hook.Execute(os.Stdin, os.Stderr, hayOtros) },
 		"daemon":   func([]string, bool) int { return servir() },
 		"help":     func([]string, bool) int { fmt.Print(ayuda); return 0 },
 	}
 }
 
 func servir() int {
-	if err := daemon.Servir(); err != nil {
+	if err := daemon.ServeAll(); err != nil {
 		return fallo(err)
 	}
 	return 0
@@ -256,27 +256,27 @@ func enJSON(v any) int {
 
 func tareas(_ []string, js bool) int {
 	cwd, _ := os.Getwd()
-	p, err := config.CargarProyecto(cwd)
+	p, err := config.LoadProject(cwd)
 	if err != nil {
 		return fallo(err)
 	}
-	if p == nil || len(p.Tareas) == 0 {
+	if p == nil || len(p.Tasks) == 0 {
 		fmt.Println("Este repo no define tareas en .trun.toml.")
 		return 0
 	}
 	if js {
-		return enJSON(p.Tareas)
+		return enJSON(p.Tasks)
 	}
 	var ns []string
 	ancho := 0
-	for n := range p.Tareas {
+	for n := range p.Tasks {
 		ns = append(ns, n)
 		ancho = max(ancho, len(n))
 	}
 	slices.Sort(ns)
 	for _, n := range ns {
-		t := p.Tareas[n]
-		fmt.Printf("%-*s  %s\n%*s  %s\n", ancho, n, t.Descripcion, ancho, "", t.Run)
+		t := p.Tasks[n]
+		fmt.Printf("%-*s  %s\n%*s  %s\n", ancho, n, t.Summary, ancho, "", t.Run)
 	}
 	return 0
 }
@@ -284,9 +284,9 @@ func tareas(_ []string, js bool) int {
 func configurar(a []string, _ bool) int {
 	switch {
 	case len(a) == 0 || a[0] == "get" && len(a) == 1:
-		b, err := os.ReadFile(config.Ruta("config.toml"))
+		b, err := os.ReadFile(config.Path("config.toml"))
 		if os.IsNotExist(err) {
-			b, err = config.DePartida(), nil
+			b, err = config.Baseline(), nil
 		}
 		if err != nil {
 			return fallo(err)
@@ -294,17 +294,17 @@ func configurar(a []string, _ bool) int {
 		fmt.Print(string(b))
 		return 0
 	case a[0] == "get":
-		v, err := config.Valor(a[1])
+		v, err := config.ValueOf(a[1])
 		if err != nil {
 			return fallo(err)
 		}
 		fmt.Println(v)
 		return 0
 	case a[0] == "set" && len(a) == 3:
-		if err := config.Fijar(a[1], a[2]); err != nil {
+		if err := config.Set(a[1], a[2]); err != nil {
 			return fallo(err)
 		}
-		if _, err := cliente.Consultar(daemon.Mensaje{T: "reload"}); err != nil {
+		if _, err := cliente.Ask(daemon.Msg{T: "reload"}); err != nil {
 			return fallo(fmt.Errorf("guardado, pero trund no responde: %w", err))
 		}
 		fmt.Printf("%s = %s, ya aplicado.\n", a[1], a[2])
@@ -323,12 +323,12 @@ func logs(a []string, _ bool) int {
 	if err != nil {
 		return uso(err.Error())
 	}
-	r, err := cliente.Consultar(daemon.Mensaje{T: "job", ID: id})
+	r, err := cliente.Ask(daemon.Msg{T: "job", ID: id})
 	if err != nil {
 		return fallo(err)
 	}
 	if r.Job.Log == "" {
-		return fallo(fmt.Errorf("#%d todavía no tiene salida (%s)", id, r.Job.Estado))
+		return fallo(fmt.Errorf("#%d todavía no tiene salida (%s)", id, r.Job.State))
 	}
 	f, err := os.Open(r.Job.Log)
 	if os.IsNotExist(err) {
@@ -344,7 +344,7 @@ func logs(a []string, _ bool) int {
 			return 0
 		}
 		time.Sleep(300 * time.Millisecond)
-		if r, err = cliente.Consultar(daemon.Mensaje{T: "job", ID: id}); err != nil {
+		if r, err = cliente.Ask(daemon.Msg{T: "job", ID: id}); err != nil {
 			return fallo(err)
 		}
 	}

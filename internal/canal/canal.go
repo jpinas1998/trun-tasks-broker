@@ -23,64 +23,64 @@ const (
 	protoNuevo  = "trun-vincular/1" // primer contacto: solo por Tailscale y de la misma cuenta
 	plazoSaludo = 5 * time.Second
 
-	Latido   = 5 * time.Second  // RF-50
-	Silencio = 15 * time.Second // sin nada en este tiempo, se da por perdida
+	Heartbeat = 5 * time.Second  // RF-50
+	Silence   = 15 * time.Second // sin nada en este tiempo, se da por perdida
 
 	maxLinea = 16 << 20
 )
 
 // Trato es lo que se hace con una clave que llama.
-type Trato int
+type Treatment int
 
 const (
-	Desconocida Trato = iota // se corta sin decirle nada
-	DeBaja                   // solo se le dice que ya no está
-	Miembro
+	Unknown   Treatment = iota // se corta sin decirle nada
+	OfRemoval                  // solo se le dice que ya no está
+	Member
 )
 
 // Enlace es una conexión con otro equipo, ya con su clave comprobada.
-type Enlace struct {
+type Conn struct {
 	net.Conn
-	Key   string
-	Red   string // red.Wifi o red.Tailscale
-	Trato Trato
-	Nuevo bool     // primer contacto
-	Nodo  red.Nodo // quién es según Tailscale, en el primer contacto
+	Key       string
+	Network   string // red.Wifi o red.Tailscale
+	Treatment Treatment
+	New       bool         // primer contacto
+	PeerNode  red.PeerNode // quién es según Tailscale, en el primer contacto
 
-	AlCerrar func()
-	r        *bufio.Reader
-	mu       sync.Mutex
+	OnClose func()
+	r       *bufio.Reader
+	mu      sync.Mutex
 }
 
-func nuevoEnlace(c net.Conn, key string) *Enlace {
-	return &Enlace{Conn: c, Key: key, Red: red.Name(c.RemoteAddr().String()), r: bufio.NewReaderSize(c, 64<<10)}
+func nuevoEnlace(c net.Conn, key string) *Conn {
+	return &Conn{Conn: c, Key: key, Network: red.Name(c.RemoteAddr().String()), r: bufio.NewReaderSize(c, 64<<10)}
 }
 
-func (e *Enlace) Read(b []byte) (int, error) { return e.r.Read(b) }
+func (e *Conn) Read(b []byte) (int, error) { return e.r.Read(b) }
 
-func (e *Enlace) Close() error {
-	if e.AlCerrar != nil {
-		e.AlCerrar()
+func (e *Conn) Close() error {
+	if e.OnClose != nil {
+		e.OnClose()
 	}
 	return e.Conn.Close()
 }
 
 // Enviar manda un mensaje: una línea JSON.
-func (e *Enlace) Enviar(v any) error {
+func (e *Conn) Send(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	_ = e.SetWriteDeadline(time.Now().Add(Silencio))
+	_ = e.SetWriteDeadline(time.Now().Add(Silence))
 	_, err = e.Conn.Write(append(b, '\n'))
 	_ = e.SetWriteDeadline(time.Time{})
 	return err
 }
 
 // Recibir lee un mensaje, con un plazo si plazo > 0.
-func (e *Enlace) Recibir(v any, plazo time.Duration) error {
+func (e *Conn) Receive(v any, plazo time.Duration) error {
 	if plazo > 0 {
 		_ = e.SetReadDeadline(time.Now().Add(plazo))
 		defer e.SetReadDeadline(time.Time{})
@@ -101,13 +101,13 @@ func (e *Enlace) Recibir(v any, plazo time.Duration) error {
 	}
 }
 
-func (id *Identidad) config() *tls.Config {
+func (id *Identity) config() *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{id.cert}, SessionTicketsDisabled: true}
 }
 
 // saludar hace de cliente. esperada es la clave que tiene que tener el otro; vacía,
 // la que tenga (primer contacto, por Tailscale).
-func (id *Identidad) saludar(ctx context.Context, c net.Conn, esperada, proto string) (*Enlace, error) {
+func (id *Identity) saludar(ctx context.Context, c net.Conn, esperada, proto string) (*Conn, error) {
 	cfg := id.config()
 	cfg.InsecureSkipVerify = true // no hay autoridades: se compara la clave, justo debajo
 	cfg.NextProtos = []string{proto}
@@ -131,10 +131,10 @@ func (id *Identidad) saludar(ctx context.Context, c net.Conn, esperada, proto st
 }
 
 // Marcar conecta con un equipo del grupo por la mejor red que responda.
-func (id *Identidad) Marcar(ctx context.Context, dirs []string, key string) (*Enlace, error) {
+func (id *Identity) MarkIt(ctx context.Context, dirs []string, key string) (*Conn, error) {
 	var mu sync.Mutex
-	es := map[net.Conn]*Enlace{}
-	c, _, err := red.Marcar(ctx, dirs, func(ctx context.Context, c net.Conn) (net.Conn, error) {
+	es := map[net.Conn]*Conn{}
+	c, _, err := red.MarkIt(ctx, dirs, func(ctx context.Context, c net.Conn) (net.Conn, error) {
 		e, err := id.saludar(ctx, c, key, protocolo)
 		if err != nil {
 			return nil, err
@@ -153,8 +153,8 @@ func (id *Identidad) Marcar(ctx context.Context, dirs []string, key string) (*En
 }
 
 // MarcarNuevo hace el primer contacto con un equipo que no está en el grupo.
-func (id *Identidad) MarcarNuevo(ctx context.Context, dir string) (*Enlace, error) {
-	if !red.DeTailscale(dir) {
+func (id *Identity) DialNew(ctx context.Context, dir string) (*Conn, error) {
+	if !red.OfTailscale(dir) {
 		return nil, errors.New("el primer contacto es solo por Tailscale")
 	}
 	c, err := (&net.Dialer{Timeout: plazoSaludo}).DialContext(ctx, "tcp", dir)
@@ -166,30 +166,30 @@ func (id *Identidad) MarcarNuevo(ctx context.Context, dir string) (*Enlace, erro
 		c.Close()
 		var plazo net.Error
 		if ctx.Err() == nil && !(errors.As(err, &plazo) && plazo.Timeout()) {
-			err = fmt.Errorf("%w (%v)", ErrRechazo, err)
+			err = fmt.Errorf("%w (%v)", ErrRefused, err)
 		}
 	}
 	return e, err
 }
 
 // ErrRechazo: hay alguien en esa dirección, pero no acepta la conexión.
-var ErrRechazo = errors.New("no acepta la conexión")
+var ErrRefused = errors.New("no acepta la conexión")
 
 // Servidor atiende el puerto de trun. El primer byte dice si es TLS o el instalador.
-type Servidor struct {
-	ID        *Identidad
-	Reconoce  func(key string) Trato
-	Quien     func(ctx context.Context, remota string) (red.Nodo, error)
-	Atender   func(*Enlace)
-	Instalar  http.Handler
-	mu        sync.Mutex
-	escuchas  map[string]net.Listener
-	web       chan net.Conn
-	webServir sync.Once
+type Server struct {
+	ID         *Identity
+	Recognizes func(key string) Treatment
+	Who        func(ctx context.Context, remota string) (red.PeerNode, error)
+	Serve      func(*Conn)
+	Install    http.Handler
+	mu         sync.Mutex
+	escuchas   map[string]net.Listener
+	web        chan net.Conn
+	webServir  sync.Once
 }
 
 // Escuchar abre las direcciones de dirs y cierra las demás.
-func (s *Servidor) Escuchar(dirs []string) error {
+func (s *Server) Listen(dirs []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.escuchas == nil {
@@ -217,7 +217,7 @@ func (s *Servidor) Escuchar(dirs []string) error {
 	return fallo
 }
 
-func (s *Servidor) aceptar(l net.Listener) {
+func (s *Server) aceptar(l net.Listener) {
 	for {
 		c, err := l.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -246,7 +246,7 @@ func (c *conPrimero) Read(b []byte) (int, error) {
 	return c.Conn.Read(b)
 }
 
-func (s *Servidor) recibir(c net.Conn) {
+func (s *Server) recibir(c net.Conn) {
 	remota := c.RemoteAddr().String()
 	_ = c.SetDeadline(time.Now().Add(plazoSaludo))
 	b := make([]byte, 1)
@@ -256,11 +256,11 @@ func (s *Servidor) recibir(c net.Conn) {
 	}
 	p := &conPrimero{c, b}
 	if b[0] != 0x16 { // no es un saludo TLS: el instalador, si es de la cuenta
-		if s.Instalar == nil || !red.DeTailscale(remota) {
+		if s.Install == nil || !red.OfTailscale(remota) {
 			c.Close()
 			return
 		}
-		if _, err := s.Quien(context.Background(), remota); err != nil {
+		if _, err := s.Who(context.Background(), remota); err != nil {
 			c.Close()
 			return
 		}
@@ -268,7 +268,7 @@ func (s *Servidor) recibir(c net.Conn) {
 		s.servirWeb(p)
 		return
 	}
-	e := &Enlace{}
+	e := &Conn{}
 	cfg := s.ID.config()
 	cfg.ClientAuth = tls.RequireAnyClientCert
 	// Antes de contestar nada: qué viene a hacer y, si es un primer contacto, si es tuyo.
@@ -283,20 +283,20 @@ func (s *Servidor) recibir(c net.Conn) {
 				if err != nil {
 					return err
 				}
-				if e.Key, e.Trato = k, s.Reconoce(k); e.Trato == Desconocida {
+				if e.Key, e.Treatment = k, s.Recognizes(k); e.Treatment == Unknown {
 					return errors.New("clave desconocida")
 				}
 				return nil
 			}
-		case slices.Contains(h.SupportedProtos, protoNuevo) && red.DeTailscale(remota):
-			n, err := s.Quien(h.Context(), remota)
+		case slices.Contains(h.SupportedProtos, protoNuevo) && red.OfTailscale(remota):
+			n, err := s.Who(h.Context(), remota)
 			if err != nil {
 				return nil, err
 			}
 			x.NextProtos = []string{protoNuevo}
 			x.VerifyConnection = func(cs tls.ConnectionState) (err error) {
 				e.Key, err = claveDe(cs)
-				e.Nuevo, e.Nodo = true, n
+				e.New, e.PeerNode = true, n
 				return err
 			}
 		default:
@@ -311,28 +311,28 @@ func (s *Servidor) recibir(c net.Conn) {
 	}
 	_ = c.SetDeadline(time.Time{})
 	n := nuevoEnlace(t, e.Key)
-	n.Trato, n.Nuevo, n.Nodo = e.Trato, e.Nuevo, e.Nodo
-	s.Atender(n)
+	n.Treatment, n.New, n.PeerNode = e.Treatment, e.New, e.PeerNode
+	s.Serve(n)
 }
 
-type escuchaWeb struct{ s *Servidor }
+type escuchaWeb struct{ s *Server }
 
 func (w escuchaWeb) Accept() (net.Conn, error) { return <-w.s.web, nil }
 func (w escuchaWeb) Close() error              { return nil }
 func (w escuchaWeb) Addr() net.Addr            { return &net.TCPAddr{} }
 
-func (s *Servidor) servirWeb(c net.Conn) {
+func (s *Server) servirWeb(c net.Conn) {
 	s.webServir.Do(func() {
 		s.web = make(chan net.Conn)
-		go (&http.Server{Handler: s.Instalar, ReadHeaderTimeout: plazoSaludo, IdleTimeout: plazoSaludo}).Serve(escuchaWeb{s})
+		go (&http.Server{Handler: s.Install, ReadHeaderTimeout: plazoSaludo, IdleTimeout: plazoSaludo}).Serve(escuchaWeb{s})
 	})
 	s.web <- c
 }
 
 // Vivo lleva un flujo de bytes por un enlace sin dejar que muera en silencio: cada
 // lado manda un latido, y quien lleva Silencio sin recibir nada lo da por cortado.
-type Vivo struct {
-	e     *Enlace
+type Live struct {
+	e     *Conn
 	mu    sync.Mutex
 	resto int // lo que falta por leer del trozo en curso
 	end   chan struct{}
@@ -346,10 +346,10 @@ const (
 	maxTramo = 64 << 10
 )
 
-func (e *Enlace) Vivo() *Vivo {
-	v := &Vivo{e: e, end: make(chan struct{})}
+func (e *Conn) Live() *Live {
+	v := &Live{e: e, end: make(chan struct{})}
 	go func() {
-		t := time.NewTicker(Latido)
+		t := time.NewTicker(Heartbeat)
 		defer t.Stop()
 		for {
 			select {
@@ -365,7 +365,7 @@ func (e *Enlace) Vivo() *Vivo {
 	return v
 }
 
-func (v *Vivo) tramo(tipo byte, b []byte) error {
+func (v *Live) tramo(tipo byte, b []byte) error {
 	c := make([]byte, 5, 5+len(b))
 	c[0] = tipo
 	binary.BigEndian.PutUint32(c[1:], uint32(len(b)))
@@ -375,7 +375,7 @@ func (v *Vivo) tramo(tipo byte, b []byte) error {
 	return err
 }
 
-func (v *Vivo) Write(b []byte) (n int, err error) {
+func (v *Live) Write(b []byte) (n int, err error) {
 	for len(b) > 0 {
 		t := b[:min(len(b), maxTramo)]
 		if err := v.tramo(tramoDatos, t); err != nil {
@@ -387,12 +387,12 @@ func (v *Vivo) Write(b []byte) (n int, err error) {
 	return n, nil
 }
 
-func (v *Vivo) Read(b []byte) (int, error) {
+func (v *Live) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
 	}
 	for v.resto == 0 {
-		_ = v.e.SetReadDeadline(time.Now().Add(Silencio))
+		_ = v.e.SetReadDeadline(time.Now().Add(Silence))
 		var c [5]byte
 		if _, err := io.ReadFull(v.e, c[:]); err != nil {
 			return 0, cortado(err)
@@ -403,7 +403,7 @@ func (v *Vivo) Read(b []byte) (int, error) {
 		case c[0] == tramoDatos && n <= maxTramo:
 			v.resto = n
 		case c[0] != tramoLatido:
-			return 0, fmt.Errorf("%w: tramo no válido", ErrCortado)
+			return 0, fmt.Errorf("%w: tramo no válido", ErrCut)
 		}
 	}
 	n, err := v.e.Read(b[:min(len(b), v.resto)])
@@ -415,14 +415,14 @@ func (v *Vivo) Read(b []byte) (int, error) {
 }
 
 // ErrCortado: la conexión se perdió sin despedirse.
-var ErrCortado = errors.New("se cortó la conexión")
+var ErrCut = errors.New("se cortó la conexión")
 
-func cortado(err error) error { return fmt.Errorf("%w (%v)", ErrCortado, err) }
+func cortado(err error) error { return fmt.Errorf("%w (%v)", ErrCut, err) }
 
 // CerrarEscritura avisa de que no hay más datos en este sentido.
-func (v *Vivo) CerrarEscritura() error { return v.tramo(tramoFin, nil) }
+func (v *Live) EndWrite() error { return v.tramo(tramoFin, nil) }
 
-func (v *Vivo) Close() error {
+func (v *Live) Close() error {
 	v.una.Do(func() { close(v.end) })
 	return v.e.Close()
 }

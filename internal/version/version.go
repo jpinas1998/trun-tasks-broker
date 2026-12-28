@@ -8,15 +8,15 @@ import (
 
 // Los pone la compilación (Makefile).
 var (
-	Numero = "0.2.0"
-	Fecha  = "0" // segundos desde 1970 del commit, o de la compilación si hay cambios sin commitear
+	Number = "0.2.0"
+	Date   = "0" // segundos desde 1970 del commit, o de la compilación si hay cambios sin commitear
 )
 
 // Completa es lo que se dicen los equipos: si no coincide, no se mandan trabajos.
-func Completa() string { return Numero + "+" + Fecha }
+func Full() string { return Number + "+" + Date }
 
 // Corta es la que se enseña.
-func Corta(v string) string { n, _, _ := strings.Cut(v, "+"); return n }
+func Cuts(v string) string { n, _, _ := strings.Cut(v, "+"); return n }
 
 func partes(v string) (r [4]int64) {
 	n, f, _ := strings.Cut(v, "+")
@@ -28,7 +28,7 @@ func partes(v string) (r [4]int64) {
 }
 
 // Comparar da -1 si a es más vieja que b, 1 si es más nueva y 0 si son la misma.
-func Comparar(a, b string) int {
+func Compare(a, b string) int {
 	x, y := partes(a), partes(b)
 	for i := range x {
 		if x[i] < y[i] {

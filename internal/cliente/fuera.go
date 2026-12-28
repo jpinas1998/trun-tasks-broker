@@ -33,11 +33,11 @@ const (
 
 // pasada es una ejecución del comando, aquí o en otro equipo.
 type pasada struct {
-	adm    daemon.Mensaje
+	adm    daemon.Msg
 	fuera  bool
 	cod    int
 	estado string // ok, fallido, timeout o cancelado
-	res    *resultado.Resumen
+	res    *resultado.Digest
 	inicio time.Time
 	end    time.Time
 	cmd    string
@@ -45,21 +45,21 @@ type pasada struct {
 	err    error     // no llegó a acabar
 
 	rem     remoto.End
-	rec     remoto.Recogido
+	rec     remoto.Collected
 	commit  string
 	datos   bool   // llegaron datos por una tubería que parecía vacía
 	arranco bool   // el comando llegó a empezar
 	huella  string // de la salida, para comparar dos sin analizador
 
-	alta *daemon.Mensaje // con lo que se da de alta otra vez, si trund se reinicia
+	alta *daemon.Msg // con lo que se da de alta otra vez, si trund se reinicia
 }
 
 // donde corrió, con la red si no fue aquí (R-19).
 func (p *pasada) donde() string {
-	if p.adm.Red == "" {
+	if p.adm.Network == "" {
 		return p.adm.Machine
 	}
-	return p.adm.Machine + " por " + p.adm.Red
+	return p.adm.Machine + " por " + p.adm.Network
 }
 
 func (p *pasada) dura() time.Duration {
@@ -67,8 +67,8 @@ func (p *pasada) dura() time.Duration {
 }
 
 // abrirTunel pide a trund la conexión con el equipo que va a ejecutar.
-func abrirTunel(id int) (*Conexion, error) {
-	c, r, err := preguntar(daemon.Mensaje{T: "tunnel", ID: id})
+func abrirTunel(id int) (*Connection, error) {
+	c, r, err := preguntar(daemon.Msg{T: "tunnel", ID: id})
 	if err != nil {
 		return nil, err
 	}
@@ -80,61 +80,61 @@ func abrirTunel(id int) (*Conexion, error) {
 }
 
 // correrFuera manda el trabajo al equipo que ha dado sitio y espera a que acabe.
-func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensaje, waits time.Duration) *pasada {
+func (e *ejecucion) correrFuera(c *Connection, ch <-chan respuesta, m daemon.Msg, waits time.Duration) *pasada {
 	p := &pasada{adm: m, fuera: true, inicio: time.Now()}
-	argv := e.final(m.Nucleos)
-	p.cmd = e.censor.Limpiar(shell.Unir(append(slices.Clone(e.vars), argv...)))
+	argv := e.final(m.Cores)
+	p.cmd = e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))
 	defer func() { p.end = time.Now() }()
-	ruta := config.Ruta("logs", fmt.Sprintf("%d.log", m.ID))
+	ruta := config.Path("logs", fmt.Sprintf("%d.log", m.ID))
 	p.alta = e.deAlta(p, ruta, waits)
 	t, err := abrirTunel(m.ID)
 	if err != nil {
-		p.err = fmt.Errorf("%w (%v)", remoto.ErrCorte, err)
+		p.err = fmt.Errorf("%w (%v)", remoto.ErrLost, err)
 		return p
 	}
 	defer t.Close()
 
 	reg, cerrar := e.registro(ruta)
 	defer cerrar()
-	_ = c.Enviar(daemon.Mensaje{T: "phase", Fase: "copiando", CmdFinal: p.cmd, Log: ruta})
+	_ = c.Send(daemon.Msg{T: "phase", Phase: "copiando", CmdFinal: p.cmd, Log: ruta})
 	var sal, mal io.Writer = os.Stdout, os.Stderr
-	if e.seGuarda(m.Estreno) {
+	if e.seGuarda(m.FirstRun) {
 		p.salida = &guardada{alLlenar: func() {
 			e.s.fase("aviso", campos{"id": m.ID, "maquina": m.Machine}, "  la salida pasa de %d MB: se ve ya, sin saber si vale", maxGuardada>>20)
 		}}
 		sal, mal = p.salida.canal(os.Stdout), p.salida.canal(os.Stderr)
 	}
 
-	tubo := remoto.NuevoTubo(t, t)
+	tubo := remoto.NewPipe(t, t)
 	ctx, parar := context.WithCancel(context.Background())
 	defer parar()
 	rel, _ := filepath.Rel(e.raiz, e.cwd)
 	arranca := make(chan struct{})
 	var dicho time.Duration
-	l := &remoto.Lance{T: tubo, Equipo: m.Key, Origin: e.origen, Salida: io.MultiWriter(sal, mudo{reg}), Error: io.MultiWriter(mal, mudo{reg}),
-		Orden: remoto.Orden{ID: m.ID, Raiz: e.raiz, Copia: e.copiaDe(), Cwd: rel, Argv: e.deVerdad(argv), Vars: e.deVerdad(e.vars), Entorno: e.queViaja(), Umask: mascara(),
-			Nucleos: m.Nucleos, Terminal: e.terminal, Callada: e.callada, Deps: e.deps, Vuelve: e.salidas, Informes: e.informes, Enteras: e.conocidas, Repite: e.repite},
-		Siguen:   func(rs []string) ([]string, error) { return e.origen.Siguen(ctx, rs...) },
-		Secretos: e.censor.Sumar,
-		AlCopiar: func(n int64, desde time.Duration) {
+	l := &remoto.Launch{T: tubo, Peer: m.Key, Origin: e.origen, Output: io.MultiWriter(sal, mudo{reg}), Error: io.MultiWriter(mal, mudo{reg}),
+		Order: remoto.Order{ID: m.ID, Root: e.raiz, Copy: e.copiaDe(), Cwd: rel, Argv: e.deVerdad(argv), Vars: e.deVerdad(e.vars), Environ: e.queViaja(), Umask: mascara(),
+			Cores: m.Cores, Terminal: e.terminal, Quiet: e.callada, Deps: e.deps, ComesBack: e.salidas, Reports: e.informes, WholeOnes: e.conocidas, Repeats: e.repite},
+		Tracked: func(rs []string) ([]string, error) { return e.origen.Tracked(ctx, rs...) },
+		Secrets: e.censor.AddSecrets,
+		OnCopy: func(n int64, desde time.Duration) {
 			if desde < verCopia || dicho != 0 && desde > dicho && desde-dicho < cadaCopia {
 				return
 			}
 			if dicho = desde; n < 0 {
 				e.s.fase("sincronizacion", campos{"id": m.ID, "maquina": m.Machine, "leyendo": true, "ms": desde.Milliseconds()},
-					"⇡ #%d se lee el proyecto para copiarlo a %s · %s", m.ID, m.Machine, texto.Duracion(desde))
+					"⇡ #%d se lee el proyecto para copiarlo a %s · %s", m.ID, m.Machine, texto.Duration(desde))
 			} else {
 				e.s.fase("sincronizacion", campos{"id": m.ID, "maquina": m.Machine, "bytes": n, "ms": desde.Milliseconds()},
-					"⇡ #%d se copia el proyecto a %s · %s MB en %s", m.ID, m.Machine, texto.Decimal(float64(n)/(1<<20)), texto.Duracion(desde))
+					"⇡ #%d se copia el proyecto a %s · %s MB en %s", m.ID, m.Machine, texto.Decimal(float64(n)/(1<<20)), texto.Duration(desde))
 			}
 		},
-		AlFase: func(f remoto.Fase) {
-			_ = c.Enviar(daemon.Mensaje{T: "phase", Fase: f.Fase})
-			switch f.Fase {
-			case remoto.FaseInstalando:
-				e.s.fase("dependencias", campos{"id": m.ID, "maquina": m.Machine, "comando": f.Texto, "sync_ms": f.SyncMS},
-					"⚙ #%d se instalan las dependencias en %s · %s", m.ID, m.Machine, f.Texto)
-			case remoto.FaseEjecutando:
+		OnPhase: func(f remoto.Phase) {
+			_ = c.Send(daemon.Msg{T: "phase", Phase: f.Phase})
+			switch f.Phase {
+			case remoto.PhaseInstalling:
+				e.s.fase("dependencias", campos{"id": m.ID, "maquina": m.Machine, "comando": f.TextLine, "sync_ms": f.SyncMS},
+					"⚙ #%d se instalan las dependencias en %s · %s", m.ID, m.Machine, f.TextLine)
+			case remoto.PhaseRunning:
 				p.arranco = true
 				e.s.fase("sincronizacion", campos{"id": m.ID, "maquina": m.Machine, "ms": f.SyncMS, "hecho": true}, "")
 				e.s.fase("dependencias", campos{"id": m.ID, "maquina": m.Machine, "ms": f.DepsMS, "hecho": true}, "")
@@ -144,15 +144,15 @@ func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensa
 		}}
 	hecho := make(chan struct{})
 	go func() {
-		if err := e.origen.Apuntar(ctx, m.Key, l.Orden.Copia); err != nil { // para poder borrarla allí cuando sobre
+		if err := e.origen.Note(ctx, m.Key, l.Order.Copy); err != nil { // para poder borrarla allí cuando sobre
 			e.s.fase("aviso", campos{"id": m.ID, "detalle": err.Error()}, "")
 		}
-		p.rem, p.rec, p.err = l.Correr(ctx)
-		p.commit = l.Foto.Commit
+		p.rem, p.rec, p.err = l.Run(ctx)
+		p.commit = l.Snapshot.Commit
 		close(hecho)
 	}()
 
-	crudo := e.terminal.Entrada && (e.terminal.Salida || e.terminal.Error)
+	crudo := e.terminal.Input && (e.terminal.Output || e.terminal.Error)
 	restaurar := func() {}
 	defer func() { restaurar() }()
 	var plazo, cierre <-chan time.Time
@@ -165,7 +165,7 @@ func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensa
 	terminar := func(estado string, cod int) {
 		p.estado, forced = estado, cod
 		if corre {
-			_ = tubo.Enviar(remoto.TTerminar, nil)
+			_ = tubo.Send(remoto.TTerminate, nil)
 			cierre = time.After(margenCierre)
 		} else { // todavía copiando: no hay nada que terminar con calma
 			parar()
@@ -177,16 +177,16 @@ func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensa
 		case <-arranca:
 			arranca, corre = nil, true
 			if cerrada {
-				_ = tubo.Enviar(remoto.TCierra, nil)
+				_ = tubo.Send(remoto.TCloseInput, nil)
 			}
 			if e.o.Timeout > 0 {
 				plazo = time.After(e.o.Timeout)
 			}
 			if crudo {
-				restaurar = e.crudo(func(b []byte) { _ = tubo.Enviar(remoto.TTeclas, b) })
+				restaurar = e.crudo(func(b []byte) { _ = tubo.Send(remoto.TKeys, b) })
 			}
-			e.terminal.AlCambiar(func(f, c uint16) {
-				_ = tubo.EnviarJSON(remoto.TTamano, map[string]uint16{"filas": f, "columnas": c})
+			e.terminal.OnChange(func(f, c uint16) {
+				_ = tubo.SendJSON(remoto.TSize, map[string]uint16{"filas": f, "columnas": c})
 			})
 		case r := <-ch:
 			if r.err != nil {
@@ -202,18 +202,18 @@ func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensa
 				continue
 			}
 			p.estado, forced = "cancelado", 128+int(n)
-			_ = tubo.Enviar(remoto.TSenal, []byte{byte(n)})
+			_ = tubo.Send(remoto.TSignal, []byte{byte(n)})
 			if cierre == nil {
-				time.AfterFunc(margenSenal, func() { _ = tubo.Enviar(remoto.TTerminar, []byte{byte(margenSenal / time.Second)}) })
+				time.AfterFunc(margenSenal, func() { _ = tubo.Send(remoto.TTerminate, []byte{byte(margenSenal / time.Second)}) })
 				cierre = time.After(margenSenal + margenCierre)
 			}
 		case <-plazo:
 			plazo = nil
-			terminar("timeout", SalidaTimeout)
+			terminar("timeout", ExitTimeout)
 		case present := <-datos:
 			if datos = nil; !present {
 				if cerrada = true; corre { // antes de la orden, allí no se entendería
-					_ = tubo.Enviar(remoto.TCierra, nil)
+					_ = tubo.Send(remoto.TCloseInput, nil)
 				}
 				continue
 			}
@@ -226,13 +226,13 @@ func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensa
 			restaurar()
 			switch {
 			case p.estado == "timeout":
-				p.cod, p.err = SalidaTimeout, nil
+				p.cod, p.err = ExitTimeout, nil
 			case p.estado != "":
-				if p.cod, p.err = p.rem.Codigo, nil; p.cod == 0 {
+				if p.cod, p.err = p.rem.Code, nil; p.cod == 0 {
 					p.cod = forced
 				}
 			case p.err == nil:
-				if p.cod, p.estado = p.rem.Codigo, "fallido"; p.cod == 0 {
+				if p.cod, p.estado = p.rem.Code, "fallido"; p.cod == 0 {
 					p.estado = "ok"
 				}
 			}
@@ -242,18 +242,18 @@ func (e *ejecucion) correrFuera(c *Conexion, ch <-chan respuesta, m daemon.Mensa
 }
 
 // empieza cuenta que el comando ya corre en otro equipo.
-func (e *ejecucion) empieza(p *pasada, waits time.Duration, f remoto.Fase) {
+func (e *ejecucion) empieza(p *pasada, waits time.Duration, f remoto.Phase) {
 	m := p.adm
 	cambio := ""
-	if p.cmd != e.censor.Limpiar(e.original) {
+	if p.cmd != e.censor.Redact(e.original) {
 		cambio = " · " + p.cmd
 	}
 	if m.Before != "" {
 		cambio += " · " + m.Before
 	}
-	e.s.fase("ejecucion", campos{"id": m.ID, "perfil": e.clase.Name, "maquina": m.Machine, "red": m.Red, "nucleos": m.Nucleos, "limite_so": m.Limite.Texto, "comando": p.cmd},
-		"▶ #%d %s · %s · %s · %s · espera %s · copia %s%s%s", m.ID, e.clase.Name, p.donde(), texto.Plural(m.Nucleos, "núcleo", "núcleos"), m.Limite.Texto,
-		texto.Duracion(waits), texto.Duracion(time.Duration(f.SyncMS)*time.Millisecond), conDeps(f.DepsMS), cambio)
+	e.s.fase("ejecucion", campos{"id": m.ID, "perfil": e.clase.Name, "maquina": m.Machine, "red": m.Network, "nucleos": m.Cores, "limite_so": m.Limit.TextLine, "comando": p.cmd},
+		"▶ #%d %s · %s · %s · %s · espera %s · copia %s%s%s", m.ID, e.clase.Name, p.donde(), texto.Plural(m.Cores, "núcleo", "núcleos"), m.Limit.TextLine,
+		texto.Duration(waits), texto.Duration(time.Duration(f.SyncMS)*time.Millisecond), conDeps(f.DepsMS), cambio)
 	if p.salida != nil {
 		e.s.fase("aviso", campos{"id": m.ID, "maquina": m.Machine, "estreno": true}, "  primera vez en %s: la salida se ve al terminar, cuando se sepa cuál vale", m.Machine)
 	}
@@ -263,7 +263,7 @@ func conDeps(ms int64) string {
 	if ms == 0 {
 		return ""
 	}
-	return " · dependencias " + texto.Duracion(time.Duration(ms)*time.Millisecond)
+	return " · dependencias " + texto.Duration(time.Duration(ms)*time.Millisecond)
 }
 
 // guardada es la salida que se retiene mientras no se sabe cuál vale (R-31), en orden y
@@ -329,15 +329,15 @@ func (m mudo) Write(b []byte) (int, error) {
 }
 
 // etapa añade un tramo al recorrido del trabajo (R-19).
-func (e *ejecucion) etapa(fase string, en daemon.Mensaje, d time.Duration, nota string) {
-	e.recorrido = append(e.recorrido, historial.Etapa{Fase: fase, Equipo: en.Machine, Key: en.Key, MS: d.Milliseconds(), Texto: nota})
+func (e *ejecucion) etapa(fase string, en daemon.Msg, d time.Duration, nota string) {
+	e.recorrido = append(e.recorrido, historial.Stage{Phase: fase, Peer: en.Machine, Key: en.Key, MS: d.Milliseconds(), TextLine: nota})
 }
 
 // quedaron son los ficheros que el trabajo dejó allí y no han vuelto (R-18 y R-30).
 func (p *pasada) quedaron(e *ejecucion, ignorados bool) (r []string) {
-	present := slices.Concat(p.rem.Cambiados, p.rem.Nuevos)
+	present := slices.Concat(p.rem.Changed, p.rem.Added)
 	if ignorados {
-		present = append(present, p.rem.Ignorados...)
+		present = append(present, p.rem.Ignored...)
 	}
 	for _, n := range present {
 		n = strings.TrimSuffix(n, "/")

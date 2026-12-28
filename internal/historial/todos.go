@@ -16,14 +16,14 @@ const maxComando = 400
 
 // Resumen es lo que se cuenta de un trabajo a los demás equipos: ni la salida, ni los
 // mensajes de los fallos, ni dónde está el registro.
-func (t Job) Resumen() Job {
-	t.Log, t.Cwd, t.Fingerprint, t.Instantanea, t.LimiteSO, t.CmdFinal, t.Relanzar = "", "", "", "", "", "", nil
+func (t Job) Digest() Job {
+	t.Log, t.Cwd, t.Fingerprint, t.SnapshotID, t.OSLimit, t.CmdFinal, t.Relaunch = "", "", "", "", "", "", nil
 	if r := []rune(t.CmdOriginal); len(r) > maxComando {
 		t.CmdOriginal = string(r[:maxComando]) + "…"
 	}
 	if t.Tests != nil {
 		x := *t.Tests
-		x.Fallos = nil
+		x.Failures = nil
 		t.Tests = &x
 	}
 	return t
@@ -31,35 +31,35 @@ func (t Job) Resumen() Job {
 
 // Cerrados son los que terminaron después de un turno, en orden. Los anteriores a desde no
 // se cuentan.
-func (d *DB) Cerrados(turno int64, desde time.Time, n int) ([]Job, error) {
+func (d *DB) ClosedSince(turno int64, desde time.Time, n int) ([]Job, error) {
 	ts, err := d.leer(`WHERE t_fin IS NOT NULL AND t_inicio IS NOT NULL AND COALESCE(cierre,t_fin) > ? AND t_fin >= ? ORDER BY COALESCE(cierre,t_fin) LIMIT ?`, turno, desde.UnixMilli(), n)
 	for i := range ts {
-		ts[i] = ts[i].Resumen()
+		ts[i] = ts[i].Digest()
 	}
 	return ts, err
 }
 
 // Turno es el último que se conoce de otro equipo.
-func (d *DB) Turno(de string) (n int64) {
+func (d *DB) TurnOf(de string) (n int64) {
 	_ = d.db.QueryRow(`SELECT COALESCE(MAX(cierre),0) FROM resumenes WHERE de=?`, de).Scan(&n)
 	return n
 }
 
 // Recibir guarda lo que otro equipo cuenta de los suyos.
-func (d *DB) Recibir(de string, ts []Job) error {
+func (d *DB) Receive(de string, ts []Job) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, t := range ts {
-		if t.ID == 0 || t.Inicio.IsZero() || t.End.IsZero() {
+		if t.ID == 0 || t.StartedAt.IsZero() || t.End.IsZero() {
 			continue
 		}
-		t = t.Resumen()
+		t = t.Digest()
 		t.De = de
 		b, _ := json.Marshal(t)
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO resumenes (de, id, t_fin, cierre, proyecto, trabajo) VALUES (?,?,?,?,?,?)`, de, t.ID, t.End.UnixMilli(), t.Cierre, t.Project, string(b)); err != nil {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO resumenes (de, id, t_fin, cierre, proyecto, trabajo) VALUES (?,?,?,?,?,?)`, de, t.ID, t.End.UnixMilli(), t.Turn, t.Project, string(b)); err != nil {
 			return err
 		}
 	}
@@ -67,19 +67,19 @@ func (d *DB) Recibir(de string, ts []Job) error {
 }
 
 // OlvidarAjenos borra lo que contaron los demás: este equipo ha dejado su grupo (R-23).
-func (d *DB) OlvidarAjenos() error {
+func (d *DB) ForgetPeers() error {
 	_, err := d.db.Exec(`DELETE FROM resumenes`)
 	return err
 }
 
 // Olvidar borra lo que contó un equipo.
-func (d *DB) Olvidar(de string) error {
+func (d *DB) Forget(de string) error {
 	_, err := d.db.Exec(`DELETE FROM resumenes WHERE de=?`, de)
 	return err
 }
 
 // Ajeno es el resumen de un trabajo de otro equipo.
-func (d *DB) Ajeno(de string, id int) (*Job, error) {
+func (d *DB) Guest(de string, id int) (*Job, error) {
 	ts, err := d.leerAjenos(`WHERE de=? AND id=?`, de, id)
 	if err != nil || len(ts) == 0 {
 		return nil, err
@@ -108,27 +108,27 @@ func (d *DB) leerAjenos(donde string, args ...any) ([]Job, error) {
 }
 
 // Filtro de la lista de terminados.
-type Filtro struct {
-	Fallos bool
-	Before time.Time // los que acabaron entonces o antes; cero, desde el último
-	Desde  time.Time
-	N      int
+type Filter struct {
+	Failures bool
+	Before   time.Time // los que acabaron entonces o antes; cero, desde el último
+	Since    time.Time
+	N        int
 }
 
 // Mal dice si un trabajo cuenta como fallo: los cancelados, no (R-10).
-func (t *Job) Mal() bool {
-	return t.Estado == "fallido" || t.Estado == "timeout" || t.Estado == "cortado"
+func (t *Job) Bad() bool {
+	return t.State == "fallido" || t.State == "timeout" || t.State == "cortado"
 }
 
 // Terminados de todos los equipos, del más nuevo al más viejo. Lo que no llegó a empezar
 // no está.
-func (d *DB) Terminados(x Filtro) ([]Job, error) {
-	donde, args := `WHERE t_fin >= ?`, []any{max(0, x.Desde.UnixMilli())}
+func (d *DB) Finished(x Filter) ([]Job, error) {
+	donde, args := `WHERE t_fin >= ?`, []any{max(0, x.Since.UnixMilli())}
 	if !x.Before.IsZero() {
 		donde, args = donde+` AND t_fin <= ?`, append(args, x.Before.UnixMilli())
 	}
 	end := ` ORDER BY t_fin DESC, id DESC`
-	if x.N > 0 && !x.Fallos {
+	if x.N > 0 && !x.Failures {
 		end += ` LIMIT ` + strconv.Itoa(x.N)
 	}
 	mios, err := d.leer(donde+` AND t_inicio IS NOT NULL`+end, args...)
@@ -140,8 +140,8 @@ func (d *DB) Terminados(x Filtro) ([]Job, error) {
 		return nil, err
 	}
 	ts := append(mios, suyos...)
-	if x.Fallos {
-		ts = slices.DeleteFunc(ts, func(t Job) bool { return !t.Mal() })
+	if x.Failures {
+		ts = slices.DeleteFunc(ts, func(t Job) bool { return !t.Bad() })
 	}
 	slices.SortStableFunc(ts, func(a, b Job) int { return cmp.Compare(b.End.UnixMilli(), a.End.UnixMilli()) })
 	if x.N > 0 && len(ts) > x.N {
@@ -151,49 +151,49 @@ func (d *DB) Terminados(x Filtro) ([]Job, error) {
 }
 
 // Fila es lo que gasta un proyecto con un runner (RF-74).
-type Fila struct {
-	Project     string  `json:"proyecto,omitempty"`
-	Repo        string  `json:"repo"`
-	Runner      string  `json:"runner"`
-	Ejecuciones int     `json:"ejecuciones"`
-	MediaS      float64 `json:"media_s"`
-	MaximoS     float64 `json:"maximo_s"`
-	FallosPct   float64 `json:"fallos_pct"`
-	HorasCPU    float64 `json:"horas_cpu"`
-	EsperaS     float64 `json:"espera_media_s"`
+type Row struct {
+	Project       string  `json:"proyecto,omitempty"`
+	Repo          string  `json:"repo"`
+	Runner        string  `json:"runner"`
+	Runs          int     `json:"ejecuciones"`
+	MeanS         float64 `json:"media_s"`
+	MaxS          float64 `json:"maximo_s"`
+	FailuresPct   float64 `json:"fallos_pct"`
+	ReservedHours float64 `json:"horas_cpu"`
+	WaitS         float64 `json:"espera_media_s"`
 }
 
 // Estadisticas de los trabajos de todos los equipos, de más a menos CPU. Cada uno cuenta
 // una vez.
-func (d *DB) Estadisticas(desde time.Time) ([]Fila, error) {
-	ts, err := d.Terminados(Filtro{Desde: desde})
+func (d *DB) Stats(desde time.Time) ([]Row, error) {
+	ts, err := d.Finished(Filter{Since: desde})
 	if err != nil {
 		return nil, err
 	}
-	por := map[[2]string]*Fila{}
-	var r []*Fila
+	por := map[[2]string]*Row{}
+	var r []*Row
 	for _, t := range ts {
 		k := [2]string{cmp.Or(t.Project, t.Repo), t.Runner}
 		f := por[k]
 		if f == nil {
-			f = &Fila{Project: t.Project, Repo: t.Repo, Runner: t.Runner}
+			f = &Row{Project: t.Project, Repo: t.Repo, Runner: t.Runner}
 			por[k], r = f, append(r, f)
 		}
-		dura := t.End.Sub(t.Inicio).Seconds()
-		f.Ejecuciones++
-		f.MediaS += dura
-		f.MaximoS = max(f.MaximoS, dura)
-		f.HorasCPU += dura * float64(t.NucleosConcedidos) / 3600
-		f.EsperaS += max(0, t.Inicio.Sub(t.QueuedAt).Seconds())
-		if t.Mal() {
-			f.FallosPct++
+		dura := t.End.Sub(t.StartedAt).Seconds()
+		f.Runs++
+		f.MeanS += dura
+		f.MaxS = max(f.MaxS, dura)
+		f.ReservedHours += dura * float64(t.CoresGranted) / 3600
+		f.WaitS += max(0, t.StartedAt.Sub(t.QueuedAt).Seconds())
+		if t.Bad() {
+			f.FailuresPct++
 		}
 	}
-	slices.SortStableFunc(r, func(a, b *Fila) int { return cmp.Compare(b.HorasCPU, a.HorasCPU) })
-	filas := make([]Fila, 0, len(r))
+	slices.SortStableFunc(r, func(a, b *Row) int { return cmp.Compare(b.ReservedHours, a.ReservedHours) })
+	filas := make([]Row, 0, len(r))
 	for _, f := range r {
-		n := float64(f.Ejecuciones)
-		f.MediaS, f.EsperaS, f.FallosPct = f.MediaS/n, f.EsperaS/n, 100*f.FallosPct/n
+		n := float64(f.Runs)
+		f.MeanS, f.WaitS, f.FailuresPct = f.MeanS/n, f.WaitS/n, 100*f.FailuresPct/n
 		filas = append(filas, *f)
 	}
 	return filas, nil

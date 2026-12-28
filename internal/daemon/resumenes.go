@@ -17,8 +17,8 @@ const loteResumenes = 200
 // Un equipo dice «hay terminados» y los demás le piden desde el último que tienen: así da
 // lo mismo cuántos se pierdan por el camino.
 type resumenes struct {
-	Trabajos []historial.Job `json:"trabajos"`
-	Mas      bool            `json:"mas,omitempty"`
+	Jobs []historial.Job `json:"trabajos"`
+	More bool            `json:"mas,omitempty"`
 }
 
 // anunciar avisa a los demás de que hay un trabajo más en el historial. Sin d.mu.
@@ -26,16 +26,16 @@ func (d *Daemon) anunciar() {
 	if d.red == nil || d.hist == nil {
 		return
 	}
-	for _, m := range d.red.Doc().Miembros(d.red.Yo()) {
+	for _, m := range d.red.Doc().Members(d.red.Yo()) {
 		if m.Key != d.red.Yo() {
-			_ = d.red.Enviar(m.Key, "terminados", nil)
+			_ = d.red.Send(m.Key, "terminados", nil)
 		}
 	}
 }
 
 func (d *Daemon) pedirResumenes(key string) {
 	if d.hist != nil {
-		_ = d.red.Enviar(key, "dame", d.hist.Turno(key))
+		_ = d.red.Send(key, "dame", d.hist.TurnOf(key))
 	}
 }
 
@@ -43,11 +43,11 @@ func (d *Daemon) darResumenes(key string, turno int64) {
 	if d.hist == nil {
 		return
 	}
-	ts, err := d.hist.Cerrados(turno, d.guardaDesde(), loteResumenes)
+	ts, err := d.hist.ClosedSince(turno, d.guardaDesde(), loteResumenes)
 	if err != nil || len(ts) == 0 {
 		return
 	}
-	_ = d.red.Enviar(key, "resumenes", resumenes{ts, len(ts) == loteResumenes})
+	_ = d.red.Send(key, "resumenes", resumenes{ts, len(ts) == loteResumenes})
 }
 
 // guardaDesde: lo que gasta más CPU se mira en 7 días, aunque la salida se borre antes.
@@ -65,19 +65,19 @@ func (d *Daemon) lleganResumenes(key string, r resumenes) {
 	}
 	d.mu.Unlock()
 	if desfase != 0 { // su reloj no va con el de aquí
-		for i := range r.Trabajos {
-			t := &r.Trabajos[i]
-			t.QueuedAt, t.Inicio, t.End = t.QueuedAt.Add(desfase), t.Inicio.Add(desfase), t.End.Add(desfase)
+		for i := range r.Jobs {
+			t := &r.Jobs[i]
+			t.QueuedAt, t.StartedAt, t.End = t.QueuedAt.Add(desfase), t.StartedAt.Add(desfase), t.End.Add(desfase)
 		}
 	}
-	if err := d.hist.Recibir(key, r.Trabajos); err != nil {
+	if err := d.hist.Receive(key, r.Jobs); err != nil {
 		d.reg.Printf("no se pudo guardar lo que han terminado los demás: %v", err)
 		return
 	}
 	d.mu.Lock()
 	d.terminados++
 	d.mu.Unlock()
-	if r.Mas {
+	if r.More {
 		d.pedirResumenes(key)
 	}
 }
@@ -86,7 +86,7 @@ func (d *Daemon) lleganResumenes(key string, r resumenes) {
 // resúmenes, y él borra los de ellos (R-23).
 func (d *Daemon) saleDelGrupo() {
 	if d.hist != nil {
-		if err := d.hist.OlvidarAjenos(); err != nil {
+		if err := d.hist.ForgetPeers(); err != nil {
 			d.reg.Printf("no se pudo borrar el historial de los demás: %v", err)
 		}
 	}
@@ -98,11 +98,11 @@ func (d *Daemon) saleDelGrupo() {
 // Lo último que se supo de cada equipo, por si trund se reinicia con alguno sin conexión.
 
 type visto struct {
-	Estado EstadoMaquina `json:"estado"`
-	Desde  int64         `json:"desde"`
+	State MachineState `json:"estado"`
+	Since int64        `json:"desde"`
 }
 
-func rutaVistos() string { return config.Ruta("equipos.json") }
+func rutaVistos() string { return config.Path("equipos.json") }
 
 func (d *Daemon) leerVistos() {
 	var vs map[string]visto
@@ -110,7 +110,7 @@ func (d *Daemon) leerVistos() {
 		return
 	}
 	for k, v := range vs {
-		d.lejos[k] = &lejano{estado: v.Estado, desde: time.UnixMilli(v.Desde)}
+		d.lejos[k] = &lejano{estado: v.State, desde: time.UnixMilli(v.Since)}
 	}
 }
 
@@ -123,24 +123,24 @@ func (d *Daemon) guardarVistos() {
 	for k, l := range d.lejos {
 		v := visto{l.estado, l.desde.UnixMilli()}
 		if l.desde.IsZero() {
-			v.Desde = time.Now().UnixMilli()
+			v.Since = time.Now().UnixMilli()
 		}
-		v.Estado.Lanzados, v.Estado.Corren = nil, nil
+		v.State.LaunchedJobs, v.State.RunningJobs = nil, nil
 		vs[k] = v
 	}
 	b, _ := json.Marshal(vs)
-	if err := config.EscribirAtomico(rutaVistos(), b, 0o600); err != nil {
+	if err := config.WriteAtomic(rutaVistos(), b, 0o600); err != nil {
 		d.reg.Printf("no se pudo guardar lo último que se sabe de los demás: %v", err)
 	}
 }
 
 // lanzados son los trabajos de este equipo que están en cola o en marcha. Con d.mu tomado.
-func (d *Daemon) lanzados() []Lanzado {
-	r := []Lanzado{}
-	uno := func(t *trabajo) Lanzado {
+func (d *Daemon) lanzados() []Launched {
+	r := []Launched{}
+	uno := func(t *trabajo) Launched {
 		x := t.reg
-		return Lanzado{De: d.local.Key, ID: x.ID, Project: x.Project, Suelto: x.Suelto, Repo: x.Repo, Worktree: x.Worktree, Runner: x.Runner, Comando: x.Resumen().CmdOriginal,
-			Origin: x.Origin, Estado: x.Estado, Equipo: x.Key, Nucleos: x.NucleosConcedidos, QueuedAt: x.QueuedAt, Inicio: x.Inicio}
+		return Launched{De: d.local.Key, ID: x.ID, Project: x.Project, Loose: x.Loose, Repo: x.Repo, Worktree: x.Worktree, Runner: x.Runner, CommandLine: x.Digest().CmdOriginal,
+			Origin: x.Origin, State: x.State, Peer: x.Key, Cores: x.CoresGranted, QueuedAt: x.QueuedAt, StartedAt: x.StartedAt}
 	}
 	for _, t := range d.jobs {
 		if t.plan.Granted > 0 && !t.plan.Reserving {
@@ -149,7 +149,7 @@ func (d *Daemon) lanzados() []Lanzado {
 	}
 	for i, p := range d.plan.Queue {
 		l := uno(d.jobs[p.ID])
-		l.Estado, l.Equipo, l.Nucleos, l.Posicion, l.Reason, l.Inicio = "en_cola", "", 0, i+1, p.Reason, time.Time{}
+		l.State, l.Peer, l.Cores, l.Position, l.Reason, l.StartedAt = "en_cola", "", 0, i+1, p.Reason, time.Time{}
 		r = append(r, l)
 	}
 	return r
@@ -181,8 +181,8 @@ type horaCPU struct {
 }
 
 // ponerExtras añade lo que solo usa el panel. Con d.mu tomado.
-func (d *Daemon) ponerExtras(e *EstadoMaquina) {
-	e.Lanzados, e.CPUHora, e.Limpieza, e.Claude, e.Arranque, e.SinSesion = d.lanzados(), d.hora.medias, d.limpieza, d.claude, d.arranca, d.sinSesion
-	e.RAM, e.RAMUsada = float64(d.ram[0]>>20)/1024, float64(d.ram[1]>>20)/1024
-	e.Reloj = time.Now().UnixMilli()
+func (d *Daemon) ponerExtras(e *MachineState) {
+	e.LaunchedJobs, e.CPUHour, e.Cleanup, e.Claude, e.Startup, e.NoSession = d.lanzados(), d.hora.medias, d.limpieza, d.claude, d.arranca, d.sinSesion
+	e.RAM, e.RAMUsed = float64(d.ram[0]>>20)/1024, float64(d.ram[1]>>20)/1024
+	e.Clock = time.Now().UnixMilli()
 }

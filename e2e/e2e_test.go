@@ -159,11 +159,11 @@ func (b *banco) estado() (e struct {
 	Machines []struct {
 		InUse int `json:"nucleos_en_uso"`
 	} `json:"maquinas"`
-	Recientes []struct {
-		ID     int
-		Estado string
-		Exit   int `json:"exit_code"`
-	}
+	Recent []struct {
+		ID    int
+		State string `json:"estado"`
+		Exit  int    `json:"exit_code"`
+	} `json:"recientes"`
 }) {
 	b.t.Helper()
 	r := b.trun("status", "--json")
@@ -390,8 +390,8 @@ func TestReinicioDelDaemon(t *testing.T) {
 		t.Errorf("exit %d", c.ProcessState.ExitCode())
 	}
 	b.until("cierre", 2*time.Second, func() bool { return len(b.estado().Running) == 0 })
-	if e := b.estado(); e.Recientes[0].Estado != "fallido" || e.Recientes[0].Exit != 7 {
-		t.Errorf("%+v", e.Recientes)
+	if e := b.estado(); e.Recent[0].State != "fallido" || e.Recent[0].Exit != 7 {
+		t.Errorf("%+v", e.Recent)
 	}
 }
 

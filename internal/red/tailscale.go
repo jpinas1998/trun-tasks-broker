@@ -19,30 +19,30 @@ import (
 )
 
 // Nodo es un equipo de la cuenta de Tailscale.
-type Nodo struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"nombre"`
-	Sistema  string   `json:"sistema"` // macos, linux, windows…
-	IPs      []string `json:"ips"`
-	EnLinea  bool     `json:"en_linea"`
-	Directo  string   `json:"directo,omitempty"` // dirección por la que Tailscale va directo
-	Repetida string   `json:"repetidor,omitempty"`
-	Puerto   int      `json:"-"` // solo en las pruebas: varios equipos en uno
+type PeerNode struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"nombre"`
+	System      string   `json:"sistema"` // macos, linux, windows…
+	IPs         []string `json:"ips"`
+	OnlineState bool     `json:"en_linea"`
+	Direct      string   `json:"directo,omitempty"` // dirección por la que Tailscale va directo
+	Repeated    string   `json:"repetidor,omitempty"`
+	Port        int      `json:"-"` // solo en las pruebas: varios equipos en uno
 }
 
 // Cuenta es lo que Tailscale dice de este equipo y de los demás tuyos.
-type Cuenta struct {
-	Missing string // el paso que falta, o vacío si está listo
-	Yo      Nodo
-	Usuario int64
-	Equipos []Nodo // de la misma cuenta, sin teléfonos ni equipos etiquetados
+type Account struct {
+	Missing  string // el paso que falta, o vacío si está listo
+	Yo       PeerNode
+	Account1 int64
+	Peers    []PeerNode // de la misma cuenta, sin teléfonos ni equipos etiquetados
 }
 
 const (
-	FaltaInstalar = "Falta Tailscale en este equipo: instálalo desde https://tailscale.com/download y entra con tu cuenta."
-	FaltaSesion   = "Falta entrar en Tailscale con tu cuenta: ábrelo e inicia sesión, o ejecuta `tailscale up`."
-	FaltaAprobar  = "Tailscale está puesto, pero falta aprobar este equipo en tu cuenta: hazlo en https://login.tailscale.com/admin/machines."
-	FaltaArrancar = "Tailscale está parado: ábrelo, o ejecuta `tailscale up`."
+	NeedsInstall  = "Falta Tailscale en este equipo: instálalo desde https://tailscale.com/download y entra con tu cuenta."
+	NeedsLogin    = "Falta entrar en Tailscale con tu cuenta: ábrelo e inicia sesión, o ejecuta `tailscale up`."
+	NeedsApproval = "Tailscale está puesto, pero falta aprobar este equipo en tu cuenta: hazlo en https://login.tailscale.com/admin/machines."
+	NeedsStart    = "Tailscale está parado: ábrelo, o ejecuta `tailscale up`."
 )
 
 // envTailscale permite usar otro programa en las pruebas.
@@ -86,17 +86,17 @@ type nodoTS struct {
 	TrunPuerto                                int
 }
 
-func (n nodoTS) nodo() Nodo {
+func (n nodoTS) nodo() PeerNode {
 	nombre, _, _ := strings.Cut(n.DNSName, ".")
 	if nombre == "" {
 		nombre = strings.ToLower(n.HostName)
 	}
 	so := strings.ToLower(n.OS)
-	return Nodo{ID: n.ID, Name: nombre, Sistema: so, IPs: n.TailscaleIPs, EnLinea: n.Online, Directo: n.CurAddr, Repetida: n.Relay, Puerto: n.TrunPuerto}
+	return PeerNode{ID: n.ID, Name: nombre, System: so, IPs: n.TailscaleIPs, OnlineState: n.Online, Direct: n.CurAddr, Repeated: n.Relay, Port: n.TrunPuerto}
 }
 
 // MiCuenta pregunta a Tailscale qué equipos tienes.
-func MiCuenta(ctx context.Context) Cuenta {
+func MyAccount(ctx context.Context) Account {
 	b, err := pedir(ctx, "status", "--json")
 	var s struct {
 		BackendState string
@@ -105,40 +105,40 @@ func MiCuenta(ctx context.Context) Cuenta {
 	}
 	if json.Unmarshal(b, &s) != nil || s.BackendState == "" {
 		if errors.Is(err, exec.ErrNotFound) {
-			return Cuenta{Missing: FaltaInstalar}
+			return Account{Missing: NeedsInstall}
 		}
-		return Cuenta{Missing: FaltaArrancar}
+		return Account{Missing: NeedsStart}
 	}
 	switch s.BackendState {
 	case "Running":
 	case "NeedsMachineAuth":
-		return Cuenta{Missing: FaltaAprobar}
+		return Account{Missing: NeedsApproval}
 	case "NeedsLogin", "NoState":
-		return Cuenta{Missing: FaltaSesion}
+		return Account{Missing: NeedsLogin}
 	default:
-		return Cuenta{Missing: FaltaArrancar}
+		return Account{Missing: NeedsStart}
 	}
 	if s.Self == nil || len(s.Self.TailscaleIPs) == 0 {
-		return Cuenta{Missing: FaltaArrancar}
+		return Account{Missing: NeedsStart}
 	}
-	c := Cuenta{Yo: s.Self.nodo(), Usuario: s.Self.UserID}
+	c := Account{Yo: s.Self.nodo(), Account1: s.Self.UserID}
 	propias(s.Self.TailscaleIPs)
 	for _, p := range s.Peer {
 		if p.UserID != s.Self.UserID || len(p.Tags) > 0 || !slices.Contains([]string{"macos", "linux", "windows"}, strings.ToLower(p.OS)) {
 			continue
 		}
-		c.Equipos = append(c.Equipos, p.nodo())
+		c.Peers = append(c.Peers, p.nodo())
 	}
-	slices.SortFunc(c.Equipos, func(a, b Nodo) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(c.Peers, func(a, b PeerNode) int { return strings.Compare(a.Name, b.Name) })
 	return c
 }
 
 // Quien pregunta al Tailscale de este equipo de quién es una conexión que llega. Solo
 // contesta por los de su misma cuenta, sin etiquetas (R-7).
-func Quien(ctx context.Context, remota string) (Nodo, error) {
+func Who(ctx context.Context, remota string) (PeerNode, error) {
 	b, err := pedir(ctx, "whois", "--json", remota)
 	if err != nil {
-		return Nodo{}, errors.New("no se sabe de quién es la conexión: Tailscale no contesta por ella")
+		return PeerNode{}, errors.New("no se sabe de quién es la conexión: Tailscale no contesta por ella")
 	}
 	var w struct {
 		Node struct {
@@ -149,26 +149,26 @@ func Quien(ctx context.Context, remota string) (Nodo, error) {
 		UserProfile struct{ ID int64 }
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
-		return Nodo{}, err
+		return PeerNode{}, err
 	}
-	c := MiCuenta(ctx)
+	c := MyAccount(ctx)
 	switch {
 	case c.Missing != "":
-		return Nodo{}, errors.New(c.Missing)
+		return PeerNode{}, errors.New(c.Missing)
 	case len(w.Node.Tags) > 0:
-		return Nodo{}, errors.New("es un equipo etiquetado, sin dueño")
-	case w.UserProfile.ID == 0 || w.UserProfile.ID != c.Usuario:
-		return Nodo{}, errors.New("es de otra cuenta de Tailscale")
+		return PeerNode{}, errors.New("es un equipo etiquetado, sin dueño")
+	case w.UserProfile.ID == 0 || w.UserProfile.ID != c.Account1:
+		return PeerNode{}, errors.New("es de otra cuenta de Tailscale")
 	}
 	n, _, _ := strings.Cut(w.Node.Name, ".")
 	if n == "" {
 		n = w.Node.ComputedName
 	}
-	return Nodo{ID: w.Node.StableID, Name: n}, nil
+	return PeerNode{ID: w.Node.StableID, Name: n}, nil
 }
 
 // Sistema de este equipo, con el nombre que usan las capacidades.
-func Sistema() string {
+func System() string {
 	if runtime.GOOS == "darwin" {
 		return "macos"
 	}
@@ -190,8 +190,8 @@ func puertoDe(dir string) (host string, puerto int) {
 
 // LineaInstalar es lo que se pega en el terminal de otro equipo para ponerle trun (0002,
 // R-1). Vacía si Tailscale no está.
-func LineaInstalar(ctx context.Context, puerto int) string {
-	for _, ip := range MiCuenta(ctx).Yo.IPs {
+func InstallLine(ctx context.Context, puerto int) string {
+	for _, ip := range MyAccount(ctx).Yo.IPs {
 		if strings.Contains(ip, ".") {
 			u := fmt.Sprintf("http://%s:%d/instalar", ip, puerto)
 			return "(curl -fsSL " + u + " || wget -qO- " + u + ") | sh"
@@ -201,6 +201,6 @@ func LineaInstalar(ctx context.Context, puerto int) string {
 }
 
 // PorQueFalta resume lo que falta, para que el panel sepa qué enseñar.
-func PorQueFalta(missing string) string {
-	return map[string]string{FaltaInstalar: "instalar", FaltaSesion: "sesion", FaltaAprobar: "aprobar", FaltaArrancar: "arrancar"}[missing]
+func WhyMissing(missing string) string {
+	return map[string]string{NeedsInstall: "instalar", NeedsLogin: "sesion", NeedsApproval: "aprobar", NeedsStart: "arrancar"}[missing]
 }

@@ -18,64 +18,64 @@ import (
 
 // Trabajo es la fila de la tabla `trabajos` y también lo que viaja por la API.
 type Job struct {
-	ID                int                `json:"id"`
-	Origin            string             `json:"origen"`
-	Repo              string             `json:"repo"`
-	Worktree          string             `json:"worktree"`
-	Cwd               string             `json:"cwd"`
-	Perfil            string             `json:"perfil"`
-	Runner            string             `json:"runner"`
-	CmdOriginal       string             `json:"cmd_original"`
-	CmdFinal          string             `json:"cmd_final,omitempty"`
-	Machine           string             `json:"maquina,omitempty"`
-	NucleosPedidos    int                `json:"nucleos_pedidos"`
-	NucleosConcedidos int                `json:"nucleos_concedidos,omitempty"`
-	LimiteSO          string             `json:"limite_so,omitempty"`
-	Estado            string             `json:"estado"`
-	QueuedAt          time.Time          `json:"t_encolado"`
-	Inicio            time.Time          `json:"t_inicio,omitzero"`
-	End               time.Time          `json:"t_fin,omitzero"`
-	SyncMS            int64              `json:"t_sync_ms,omitempty"`
-	DepsMS            int64              `json:"t_deps_ms,omitempty"`
-	ExitCode          *int               `json:"exit_code,omitempty"`
-	Tests             *resultado.Resumen `json:"tests,omitempty"`
-	VueltaLocal       string             `json:"vuelta_a_local,omitempty"` // motivo; vacío = no hubo
-	Instantanea       string             `json:"instantanea,omitempty"`
-	Log               string             `json:"log,omitempty"`
+	ID             int               `json:"id"`
+	Origin         string            `json:"origen"`
+	Repo           string            `json:"repo"`
+	Worktree       string            `json:"worktree"`
+	Cwd            string            `json:"cwd"`
+	Profile        string            `json:"perfil"`
+	Runner         string            `json:"runner"`
+	CmdOriginal    string            `json:"cmd_original"`
+	CmdFinal       string            `json:"cmd_final,omitempty"`
+	Machine        string            `json:"maquina,omitempty"`
+	CoresRequested int               `json:"nucleos_pedidos"`
+	CoresGranted   int               `json:"nucleos_concedidos,omitempty"`
+	OSLimit        string            `json:"limite_so,omitempty"`
+	State          string            `json:"estado"`
+	QueuedAt       time.Time         `json:"t_encolado"`
+	StartedAt      time.Time         `json:"t_inicio,omitzero"`
+	End            time.Time         `json:"t_fin,omitzero"`
+	SyncMS         int64             `json:"t_sync_ms,omitempty"`
+	DepsMS         int64             `json:"t_deps_ms,omitempty"`
+	ExitCode       *int              `json:"exit_code,omitempty"`
+	Tests          *resultado.Digest `json:"tests,omitempty"`
+	LocalFallback  string            `json:"vuelta_a_local,omitempty"` // motivo; vacío = no hubo
+	SnapshotID     string            `json:"instantanea,omitempty"`
+	Log            string            `json:"log,omitempty"`
 
 	// Varios equipos (0003)
-	Project     string  `json:"proyecto,omitempty"` // identidad (R-28)
-	Fingerprint string  `json:"huella,omitempty"`   // del comando y su carpeta: es «el mismo» otra vez
-	Key         string  `json:"maquina_clave,omitempty"`
-	Red         string  `json:"red,omitempty"`          // vacía si no salió del equipo
-	Relanzado   string  `json:"relanzado_de,omitempty"` // equipo donde se cortó
-	Repetido    string  `json:"repetido,omitempty"`     // equipo donde se corrió antes de comprobarlo aquí
-	Recorrido   []Etapa `json:"recorrido,omitempty"`
+	Project        string  `json:"proyecto,omitempty"` // identidad (R-28)
+	Fingerprint    string  `json:"huella,omitempty"`   // del comando y su carpeta: es «el mismo» otra vez
+	Key            string  `json:"maquina_clave,omitempty"`
+	Network        string  `json:"red,omitempty"`          // vacía si no salió del equipo
+	RelaunchedFrom string  `json:"relanzado_de,omitempty"` // equipo donde se cortó
+	RepeatedFrom   string  `json:"repetido,omitempty"`     // equipo donde se corrió antes de comprobarlo aquí
+	Journey        []Stage `json:"recorrido,omitempty"`
 
 	// Panel (0004)
-	De         string    `json:"de,omitempty"`     // clave del equipo que lo lanzó; vacía si es este
-	Cierre     int64     `json:"cierre,omitempty"` // turno en que terminó: para poner al día a los demás
-	Exige      []string  `json:"exige,omitempty"`  // sistema y herramientas que necesita su proyecto
-	CanceladoD string    `json:"cancelado_desde,omitempty"`
-	Repetible  bool      `json:"repetible,omitempty"` // relanzarlo no hace dos veces lo mismo
-	Suelto     bool      `json:"suelto,omitempty"`    // de una carpeta sin proyecto
-	Relanzar   *Relanzar `json:"-"`
+	De            string    `json:"de,omitempty"`     // clave del equipo que lo lanzó; vacía si es este
+	Turn          int64     `json:"cierre,omitempty"` // turno en que terminó: para poner al día a los demás
+	Needs         []string  `json:"exige,omitempty"`  // sistema y herramientas que necesita su proyecto
+	CancelledFrom string    `json:"cancelado_desde,omitempty"`
+	Repeatable    bool      `json:"repetible,omitempty"` // relanzarlo no hace dos veces lo mismo
+	Loose         bool      `json:"suelto,omitempty"`    // de una carpeta sin proyecto
+	Relaunch      *Relaunch `json:"-"`
 }
 
 // Relanzar es lo que hace falta para lanzarlo otra vez. No sale de este equipo.
-type Relanzar struct {
-	Args    []string `json:"args,omitempty"` // opciones, `--` si hace falta, y el comando
-	Cwd     string   `json:"cwd"`
-	Secreto bool     `json:"secreto,omitempty"` // el comando llevaba uno: no se ha guardado
+type Relaunch struct {
+	Args   []string `json:"args,omitempty"` // opciones, `--` si hace falta, y el comando
+	Cwd    string   `json:"cwd"`
+	Secret bool     `json:"secreto,omitempty"` // el comando llevaba uno: no se ha guardado
 }
 
 // Etapa es un tramo de la vida de un trabajo: esperar, copiar, instalar, correr…
-type Etapa struct {
-	Fase   string `json:"fase"`
-	Equipo string `json:"equipo,omitempty"`
-	Key    string `json:"clave,omitempty"` // la del equipo, que puede cambiar de nombre
-	MS     int64  `json:"ms"`
-	Texto  string `json:"texto,omitempty"`
+type Stage struct {
+	Phase    string `json:"fase"`
+	Peer     string `json:"equipo,omitempty"`
+	Key      string `json:"clave,omitempty"` // la del equipo, que puede cambiar de nombre
+	MS       int64  `json:"ms"`
+	TextLine string `json:"texto,omitempty"`
 }
 
 const esquema = `CREATE TABLE IF NOT EXISTS trabajos (
@@ -128,8 +128,8 @@ func (d *DB) ampliar() error {
 	return err
 }
 
-func Abrir() (*DB, error) {
-	db, err := sql.Open("sqlite", "file:"+config.Ruta("trun.db")+"?_pragma=busy_timeout(2000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+func Open() (*DB, error) {
+	db, err := sql.Open("sqlite", "file:"+config.Path("trun.db")+"?_pragma=busy_timeout(2000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func Abrir() (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	_ = os.Chmod(config.Ruta("trun.db"), 0o600)
+	_ = os.Chmod(config.Path("trun.db"), 0o600)
 	d := &DB{db}
 	if err := d.ampliar(); err != nil {
 		db.Close()
@@ -147,7 +147,7 @@ func Abrir() (*DB, error) {
 	return d, nil
 }
 
-func (d *DB) Cerrar() {
+func (d *DB) Shut() {
 	if d != nil {
 		d.db.Close()
 	}
@@ -169,10 +169,10 @@ func ms(t time.Time) any {
 }
 
 // Crear reserva el id de un trabajo nuevo.
-func (d *DB) Crear(t *Job) error {
+func (d *DB) Create(t *Job) error {
 	r, err := d.db.Exec(`INSERT INTO trabajos (origen, repo, worktree, cwd, perfil, runner, cmd_original, nucleos_pedidos, estado, t_encolado, proyecto, huella, exige, repetible, relanzar, suelto)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Perfil, t.Runner, t.CmdOriginal, t.NucleosPedidos, t.Estado, ms(t.QueuedAt), t.Project, t.Fingerprint,
-		enJSON(t.Exige, len(t.Exige) > 0), t.Repetible, enJSON(t.Relanzar, t.Relanzar != nil), t.Suelto)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
+		enJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, enJSON(t.Relaunch, t.Relaunch != nil), t.Loose)
 	if err != nil {
 		return err
 	}
@@ -182,10 +182,10 @@ func (d *DB) Crear(t *Job) error {
 }
 
 // Guardar actualiza lo que cambia durante la vida del trabajo.
-func (d *DB) Guardar(t *Job) error {
+func (d *DB) Save(t *Job) error {
 	var ok, mal, om, fallos any
 	if t.Tests != nil {
-		ok, mal, om, fallos = t.Tests.OK, t.Tests.Fallidos, t.Tests.Omitidos, enJSON(t.Tests.Fallos, true)
+		ok, mal, om, fallos = t.Tests.OK, t.Tests.Failed, t.Tests.Skipped, enJSON(t.Tests.Failures, true)
 	}
 	var salida any
 	if t.ExitCode != nil {
@@ -201,9 +201,9 @@ func (d *DB) Guardar(t *Job) error {
 		instantanea=?, log=?, maquina_clave=?, red=?, relanzado_de=?, repetido=?, recorrido=?, cancelado_desde=?,
 		cierre=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(cierre, MAX(?, (SELECT COALESCE(MAX(cierre),0)+1 FROM trabajos))) END
 		WHERE id=? RETURNING COALESCE(cierre,0)`,
-		t.Runner, t.CmdFinal, t.Machine, t.NucleosConcedidos, t.LimiteSO, t.Estado, ms(t.Inicio), ms(t.End), t.SyncMS, t.DepsMS,
-		salida, ok, mal, om, fallos, t.VueltaLocal != "", t.VueltaLocal, t.Instantanea, t.Log,
-		t.Key, t.Red, t.Relanzado, t.Repetido, enJSON(t.Recorrido, len(t.Recorrido) > 0), t.CanceladoD, cierre, cierre, t.ID).Scan(&t.Cierre)
+		t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
+		salida, ok, mal, om, fallos, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
+		t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, enJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, cierre, cierre, t.ID).Scan(&t.Turn)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // lo borraron a mano mientras corría
 	}
@@ -212,7 +212,7 @@ func (d *DB) Guardar(t *Job) error {
 
 // Huerfanos cierra los trabajos que quedaron a medias en un corte de luz: todos menos los
 // que siguen. Dice cuántos eran.
-func (d *DB) Huerfanos(siguen []int) (int64, error) {
+func (d *DB) Orphans(siguen []int) (int64, error) {
 	b, _ := json.Marshal(append([]int{}, siguen...))
 	r, err := d.db.Exec(`UPDATE trabajos SET estado='cancelado', t_fin=COALESCE(t_inicio, t_encolado), cierre=?+id
 		WHERE t_fin IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, time.Now().UnixMilli(), string(b))
@@ -223,7 +223,7 @@ func (d *DB) Huerfanos(siguen []int) (int64, error) {
 }
 
 // EnMarcha son los que corrían en este equipo cuando trund se paró.
-func (d *DB) EnMarcha(key string) (ids []int, err error) {
+func (d *DB) StillRunning(key string) (ids []int, err error) {
 	ts, err := d.leer(`WHERE t_fin IS NULL AND estado='ejecutando' AND COALESCE(maquina_clave,'') IN ('', ?)`, key)
 	for _, t := range ts {
 		ids = append(ids, t.ID)
@@ -232,7 +232,7 @@ func (d *DB) EnMarcha(key string) (ids []int, err error) {
 }
 
 // Recientes devuelve los últimos n trabajos terminados.
-func (d *DB) Recientes(n int) ([]Job, error) {
+func (d *DB) Recent(n int) ([]Job, error) {
 	return d.leer(`WHERE t_fin IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
 
@@ -261,15 +261,15 @@ func (d *DB) leer(donde string, args ...any) ([]Job, error) {
 		var enc, ini, end int64
 		var salida, ok, mal, om sql.NullInt64
 		var fallos, recorrido, needs, relanzar string
-		if err := f.Scan(&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Perfil, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
-			&t.NucleosPedidos, &t.NucleosConcedidos, &t.LimiteSO, &t.Estado, &enc, &ini, &end, &salida, &ok, &mal, &om, &fallos, &t.VueltaLocal, &t.Log,
-			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Red, &t.Relanzado, &t.Repetido, &recorrido,
-			&t.Cierre, &needs, &t.CanceladoD, &t.Repetible, &relanzar, &t.Suelto); err != nil {
+		if err := f.Scan(&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Profile, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
+			&t.CoresRequested, &t.CoresGranted, &t.OSLimit, &t.State, &enc, &ini, &end, &salida, &ok, &mal, &om, &fallos, &t.LocalFallback, &t.Log,
+			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Network, &t.RelaunchedFrom, &t.RepeatedFrom, &recorrido,
+			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relanzar, &t.Loose); err != nil {
 			return nil, err
 		}
 		t.QueuedAt = time.UnixMilli(enc)
 		if ini > 0 {
-			t.Inicio = time.UnixMilli(ini)
+			t.StartedAt = time.UnixMilli(ini)
 		}
 		if end > 0 {
 			t.End = time.UnixMilli(end)
@@ -279,13 +279,13 @@ func (d *DB) leer(donde string, args ...any) ([]Job, error) {
 			t.ExitCode = &n
 		}
 		if ok.Valid {
-			t.Tests = &resultado.Resumen{Runner: t.Runner, OK: int(ok.Int64), Fallidos: int(mal.Int64), Omitidos: int(om.Int64)}
-			_ = json.Unmarshal([]byte(fallos), &t.Tests.Fallos)
+			t.Tests = &resultado.Digest{Runner: t.Runner, OK: int(ok.Int64), Failed: int(mal.Int64), Skipped: int(om.Int64)}
+			_ = json.Unmarshal([]byte(fallos), &t.Tests.Failures)
 		}
 		for _, x := range []struct {
 			de string
 			a  any
-		}{{recorrido, &t.Recorrido}, {needs, &t.Exige}, {relanzar, &t.Relanzar}} {
+		}{{recorrido, &t.Journey}, {needs, &t.Needs}, {relanzar, &t.Relaunch}} {
 			if x.de != "" {
 				_ = json.Unmarshal([]byte(x.de), x.a)
 			}
@@ -297,7 +297,7 @@ func (d *DB) leer(donde string, args ...any) ([]Job, error) {
 
 // Habitual es la mediana de lo que tardó ese comando las últimas 5 veces, en cualquier
 // equipo y sin contar la copia ni la instalación (0003, R-4). ok es falso sin historial.
-func (d *DB) Habitual(project, huella string) (dura time.Duration, ok bool) {
+func (d *DB) Usual(project, huella string) (dura time.Duration, ok bool) {
 	f, err := d.db.Query(`SELECT t_fin-t_inicio-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM trabajos
 		WHERE huella=? AND proyecto=? AND estado IN ('ok','fallido') AND t_inicio IS NOT NULL ORDER BY id DESC LIMIT 5`, huella, project)
 	if err != nil {

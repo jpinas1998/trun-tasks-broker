@@ -27,8 +27,8 @@ const (
 	duraSesion = 30 * 24 * time.Hour
 	maxSesion  = 20
 
-	CabeceraSesion = "X-Trun-Sesion"
-	CabeceraToken  = "X-Trun-Token"
+	HeaderSession = "X-Trun-Sesion"
+	HeaderToken   = "X-Trun-Token"
 )
 
 type quien int
@@ -53,8 +53,8 @@ func huella(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func rutaSesiones() string { return config.Ruta("sesiones.json") }
-func rutaToken() string    { return config.Ruta("token") }
+func rutaSesiones() string { return config.Path("sesiones.json") }
+func rutaToken() string    { return config.Path("token") }
 
 func abrirLlaves() (*llaves, error) {
 	l := &llaves{codigos: map[string]time.Time{}, sesiones: map[string]int64{}, end: map[string][]chan struct{}{}}
@@ -70,7 +70,7 @@ func abrirLlaves() (*llaves, error) {
 	}
 	if l.token = strings.TrimSpace(string(b)); len(l.token) < 20 {
 		l.token = rand.Text() + rand.Text()
-		if err := config.EscribirAtomico(rutaToken(), []byte(l.token+"\n"), 0o600); err != nil {
+		if err := config.WriteAtomic(rutaToken(), []byte(l.token+"\n"), 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -115,7 +115,7 @@ func (l *llaves) entrar(codigo string) (llave string, vence time.Time, ok bool) 
 
 func (l *llaves) guardar() error {
 	b, _ := json.Marshal(l.sesiones)
-	return config.EscribirAtomico(rutaSesiones(), b, 0o600)
+	return config.WriteAtomic(rutaSesiones(), b, 0o600)
 }
 
 // quitar con l.mu tomado.
@@ -159,10 +159,10 @@ func (l *llaves) alSalir(llave string) (c chan struct{}, olvidar func()) {
 func (l *llaves) de(r *http.Request) quien {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if s := r.Header.Get(CabeceraSesion); s != "" && l.sesiones[huella(s)] > time.Now().UnixMilli() {
+	if s := r.Header.Get(HeaderSession); s != "" && l.sesiones[huella(s)] > time.Now().UnixMilli() {
 		return persona
 	}
-	if t := r.Header.Get(CabeceraToken); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(l.token)) == 1 {
+	if t := r.Header.Get(HeaderToken); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(l.token)) == 1 {
 		return programa
 	}
 	return nadie

@@ -17,7 +17,7 @@ func TestRutas(t *testing.T) {
 	for seed := range 300 {
 		r := rand.New(rand.NewSource(int64(seed)))
 		var b bytes.Buffer
-		w := NuevasRutas(&b, aqui, alli, "/otra/forma")
+		w := NewPaths(&b, aqui, alli, "/otra/forma")
 		for x := []byte(entra); len(x) > 0; {
 			n := 1 + r.Intn(min(len(x), 40))
 			if k, err := w.Write(x[:n]); k != n || err != nil {
@@ -25,14 +25,14 @@ func TestRutas(t *testing.T) {
 			}
 			x = x[n:]
 		}
-		w.Vaciar()
+		w.Drain()
 		if b.String() != want {
 			t.Fatalf("semilla %d:\n%s\nse esperaba\n%s", seed, b.String(), want)
 		}
 	}
 	// Lo retenido no espera al siguiente trozo: un «¿seguir? /» se ve enseguida.
 	var b bytes.Buffer
-	w := NuevasRutas(&b, aqui, alli)
+	w := NewPaths(&b, aqui, alli)
 	_, _ = w.Write([]byte("¿seguir? /"))
 	for i := 0; i < 100; i++ {
 		time.Sleep(5 * time.Millisecond)

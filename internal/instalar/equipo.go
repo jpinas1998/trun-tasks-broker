@@ -27,7 +27,7 @@ import (
 //go:embed guion.sh
 var guion string
 
-func init() { daemon.Instalador = Servir }
+func init() { daemon.Installer = ServeAll }
 
 const cabeceraVersion = "X-Trun-Version"
 
@@ -35,7 +35,7 @@ var claveValida = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // Servir atiende la línea de instalación (0002, R-1). Quien llega aquí ya es de la
 // misma cuenta y viene por Tailscale.
-func Servir(yo string, puerto func() int) http.Handler {
+func ServeAll(yo string, puerto func() int) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /instalar", func(w http.ResponseWriter, r *http.Request) {
 		// La dirección es la que ha usado para llegar hasta aquí.
@@ -47,39 +47,39 @@ func Servir(yo string, puerto func() int) http.Handler {
 		nombre := regexp.MustCompile(`[^\p{L}\p{N} ._-]`).ReplaceAllString(sistema.Name(), "")
 		_, _ = strings.NewReplacer("@BASE@", "http://"+r.Host, "@CLAVE@", yo, "@EQUIPO@", nombre).WriteString(w, guion)
 	})
-	for _, p := range programas.Plataformas {
-		m.HandleFunc("GET /"+programas.Fichero(p), func(w http.ResponseWriter, _ *http.Request) {
-			b, err := programas.Leer(p)
+	for _, p := range programas.Platforms {
+		m.HandleFunc("GET /"+programas.File(p), func(w http.ResponseWriter, _ *http.Request) {
+			b, err := programas.Read1(p)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Length", fmt.Sprint(len(b)))
-			w.Header().Set(cabeceraVersion, version.Completa())
+			w.Header().Set(cabeceraVersion, version.Full())
 			_, _ = w.Write(b)
 		})
-		m.HandleFunc("GET /"+programas.Fichero(p)+".sha256", func(w http.ResponseWriter, _ *http.Request) {
-			b, err := programas.Leer(p)
+		m.HandleFunc("GET /"+programas.File(p)+".sha256", func(w http.ResponseWriter, _ *http.Request) {
+			b, err := programas.Read1(p)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
-			fmt.Fprintln(w, programas.Suma(b))
+			fmt.Fprintln(w, programas.Sum(b))
 		})
 	}
 	return m
 }
 
 // Destino es dónde queda el programa: sin administrador.
-func Destino() string {
+func Target() string {
 	h, _ := os.UserHomeDir()
 	return filepath.Join(h, ".local", "bin", "trun")
 }
 
 // Instalar pone este mismo programa en ~/.local/bin con su servicio. Lo llama el guion
 // de otro equipo (--desde http://…) o `make instalar` (--desde carpeta).
-func Instalar(args []string, _ bool) int {
+func Install(args []string, _ bool) int {
 	desde, key := "", ""
 	for i := 0; i+1 < len(args); i += 2 {
 		switch args[i] {
@@ -92,7 +92,7 @@ func Instalar(args []string, _ bool) int {
 	remoto := strings.HasPrefix(desde, "http://")
 	if desde == "" || len(args)%2 != 0 || remoto != claveValida.MatchString(key) {
 		fmt.Fprintln(os.Stderr, "trun: para instalar en otro equipo usa la línea que da `trun link`; en este, `make instalar`")
-		return cliente.SalidaUso
+		return cliente.ExitUsage
 	}
 	if os.Geteuid() == 0 {
 		fmt.Fprintln(os.Stderr, "trun: no se instala como root: repite con tu usuario, sin sudo")
@@ -112,31 +112,31 @@ func instalar(desde, key string, remoto bool) error {
 	if remoto {
 		ps, err = descargar(desde)
 	} else {
-		ps, err = programas.DeCarpeta(desde)
+		ps, err = programas.OfFolder(desde)
 	}
 	if err != nil {
 		return err
 	}
-	dest := Destino()
-	if v := versionDe(dest); version.Comparar(v, version.Completa()) > 0 {
-		fmt.Printf("✔ Este equipo ya tiene un trun más nuevo (%s): no se toca.\n", version.Corta(v))
+	dest := Target()
+	if v := versionDe(dest); version.Compare(v, version.Full()) > 0 {
+		fmt.Printf("✔ Este equipo ya tiene un trun más nuevo (%s): no se toca.\n", version.Cuts(v))
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	if err := config.EscribirAtomico(dest, ps[programas.Esta()], 0o755); err != nil {
+	if err := config.WriteAtomic(dest, ps[programas.Is()], 0o755); err != nil {
 		return err
 	}
 	fmt.Printf("✔ Programa: %s\n", dest)
 	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
 		return err
 	}
-	if err := programas.Guardar(ps, version.Completa()); err != nil {
+	if err := programas.Save(ps, version.Full()); err != nil {
 		return err
 	}
 	if remoto {
-		if err := config.EscribirAtomico(config.Ruta("instalador"), []byte(key+"\n"), 0o600); err != nil {
+		if err := config.WriteAtomic(config.Path("instalador"), []byte(key+"\n"), 0o600); err != nil {
 			return err
 		}
 	} else {
@@ -165,7 +165,7 @@ func instalar(desde, key string, remoto bool) error {
 			return fmt.Errorf("%s: %w", strings.ToLower(p.what), err)
 		}
 		bien := "✔"
-		if p.what == "Sin sesión abierta" && OrdenLinger() != "" {
+		if p.what == "Sin sesión abierta" && LingerCommand() != "" {
 			bien = "!"
 		}
 		fmt.Printf("%s %s: %s\n", bien, p.what, d)
@@ -178,19 +178,19 @@ func instalar(desde, key string, remoto bool) error {
 func descargar(base string) (map[string][]byte, error) {
 	h := &http.Client{Timeout: 10 * time.Minute}
 	r := map[string][]byte{}
-	for _, p := range programas.Plataformas {
-		x, err := h.Get(base + "/" + programas.Fichero(p))
+	for _, p := range programas.Platforms {
+		x, err := h.Get(base + "/" + programas.File(p))
 		if err != nil {
 			return nil, errors.New("la descarga se cortó: repite la línea")
 		}
-		b, err := io.ReadAll(io.LimitReader(x.Body, programas.Maximo))
+		b, err := io.ReadAll(io.LimitReader(x.Body, programas.Maximum))
 		x.Body.Close()
 		switch {
-		case x.StatusCode == http.StatusNotFound && p != programas.Esta():
+		case x.StatusCode == http.StatusNotFound && p != programas.Is():
 			continue // el otro no lo tiene: este no podrá instalar ese sistema
 		case err != nil || x.StatusCode != http.StatusOK || x.ContentLength >= 0 && int64(len(b)) != x.ContentLength:
 			return nil, errors.New("la descarga se cortó: repite la línea")
-		case x.Header.Get(cabeceraVersion) != version.Completa():
+		case x.Header.Get(cabeceraVersion) != version.Full():
 			return nil, errors.New("el otro equipo se está actualizando: repite la línea en un minuto")
 		}
 		r[p] = b
@@ -223,14 +223,14 @@ func avisarPATH(dest string) {
 
 // seguirSinSesion hace que el servicio de Linux siga vivo sin sesión abierta (R-3).
 func seguirSinSesion() (string, error) {
-	if os.Getenv(SinServicio) != "" {
+	if os.Getenv(NoService) != "" {
 		return "omitido", nil
 	}
-	if OrdenLinger() == "" {
+	if LingerCommand() == "" {
 		return "trun sigue en marcha aunque cierres la sesión", nil
 	}
 	_ = exec.Command("loginctl", "--no-ask-password", "enable-linger").Run()
-	if o := OrdenLinger(); o != "" {
+	if o := LingerCommand(); o != "" {
 		return "hace falta administrador para que siga al cerrar la sesión: " + o, nil
 	}
 	return "activado: trun sigue en marcha aunque cierres la sesión", nil
@@ -238,8 +238,8 @@ func seguirSinSesion() (string, error) {
 
 // OrdenLinger es la orden que falta para que trun siga sin sesión; vacía si ya está o si
 // este sistema no la necesita.
-func OrdenLinger() string {
-	if runtime.GOOS != "linux" || os.Getenv(SinServicio) != "" || !sistema.HaySystemd() {
+func LingerCommand() string {
+	if runtime.GOOS != "linux" || os.Getenv(NoService) != "" || !sistema.HasSystemd() {
 		return ""
 	}
 	u := os.Getenv("USER")
@@ -251,5 +251,5 @@ func OrdenLinger() string {
 	if _, err := os.Stat("/var/lib/systemd/linger/" + u); err == nil {
 		return ""
 	}
-	return "sudo loginctl enable-linger " + shell.Citar(u)
+	return "sudo loginctl enable-linger " + shell.Quote(u)
 }

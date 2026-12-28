@@ -393,29 +393,29 @@ func TestNavegadorPantallas(t *testing.T) {
 	ka, kb := n.key("a"), n.key("b")
 	defer func() {
 		if t.Failed() {
-			t.Logf("%s %+v", dy.String(), n.foto().Trabajos)
+			t.Logf("%s %+v", dy.String(), n.foto().Jobs)
 		}
 	}()
 	a.until("el de c corre", 10*time.Second, func() bool {
-		return slices.ContainsFunc(n.foto().Trabajos, func(t trabajoPanel) bool { return t.Repo == "api" && t.Estado == "ejecutando" })
+		return slices.ContainsFunc(n.foto().Jobs, func(t trabajoPanel) bool { return t.Repo == "api" && t.State == "ejecutando" })
 	})
 	z := a.en("cosas", "--host", "c", "--cores", "3", "true") // espera a que c quede libre
 	z.Start()
 	c.eq["d"].apagar()
 	a.until("dos en marcha, uno en cola y d sin conexión", 25*time.Second, func() bool {
 		f, corren := n.foto(), 0
-		for _, t := range f.Trabajos {
-			if t.Estado == "ejecutando" {
+		for _, t := range f.Jobs {
+			if t.State == "ejecutando" {
 				corren++
 			}
 		}
-		return corren == 2 && len(f.Trabajos) == 3 && slices.ContainsFunc(f.Equipos, func(m equipoPanel) bool {
-			return m.Name == "d" && m.Estado == "caida"
+		return corren == 2 && len(f.Jobs) == 3 && slices.ContainsFunc(f.Peers, func(m equipoPanel) bool {
+			return m.Name == "d" && m.State == "caida"
 		})
 	})
 	var vivoID, colaID int
-	for _, t := range n.foto().Trabajos {
-		if t.Estado == "en_cola" {
+	for _, t := range n.foto().Jobs {
+		if t.State == "en_cola" {
 			colaID = t.ID
 		} else if t.Repo == "lento" {
 			vivoID = t.ID
@@ -459,14 +459,16 @@ func TestNavegadorPantallas(t *testing.T) {
 	p := ch.abre(n, "/", 1280, false)
 	p.dice("En cola")
 	var v struct {
-		Titulo  string
-		Equipos []struct {
-			Name                string `json:"nombre"`
-			Total, Tuyos, Rayas int
-			Grises              int
-			Colores             []string
-		}
-		Filas map[string]string
+		Title string `json:"titulo"`
+		Peers []struct {
+			Name    string `json:"nombre"`
+			Total   int
+			Yours   int      `json:"tuyos"`
+			Dashes  int      `json:"rayas"`
+			Greys   int      `json:"grises"`
+			Colours []string `json:"colores"`
+		} `json:"equipos"`
+		Rows map[string]string `json:"filas"`
 	}
 	p.js(`(() => {
 		const de = getComputedStyle(document.documentElement), color = e => { const c = e.style.getPropertyValue('--c'); return c ? de.getPropertyValue(c.slice(4, -1)).trim() : ''; };
@@ -475,38 +477,38 @@ func TestNavegadorPantallas(t *testing.T) {
 			filas: Object.fromEntries([...document.querySelectorAll('.fila')].filter(f => !f.querySelector('.cuadro.hueco')).map(f => [f.querySelector('a').textContent, color(f.querySelector('.cuadro'))])) };
 	})()`, &v)
 	f, free := n.foto(), 0
-	for _, e := range v.Equipos {
-		i := slices.IndexFunc(f.Equipos, func(m equipoPanel) bool {
+	for _, e := range v.Peers {
+		i := slices.IndexFunc(f.Peers, func(m equipoPanel) bool {
 			return m.Name == e.Name
 		})
-		m, usan := f.Equipos[i], 0
-		for _, r := range m.Corren {
-			usan += r.Nucleos
+		m, usan := f.Peers[i], 0
+		for _, r := range m.RunningJobs {
+			usan += r.Cores
 		}
 		switch {
-		case e.Total != max(m.Logicos, m.Budget):
-			t.Errorf("%s pinta %d núcleos y tiene %d", e.Name, e.Total, m.Logicos)
-		case m.Estado == "caida" && e.Rayas != e.Total:
+		case e.Total != max(m.Logical, m.Budget):
+			t.Errorf("%s pinta %d núcleos y tiene %d", e.Name, e.Total, m.Logical)
+		case m.State == "caida" && e.Dashes != e.Total:
 			t.Errorf("%s no está y pinta %+v", e.Name, e)
-		case m.Estado != "caida" && (len(e.Colores) != usan || e.Grises != m.Budget-usan):
+		case m.State != "caida" && (len(e.Colours) != usan || e.Greys != m.Budget-usan):
 			t.Errorf("%s usa %d de %d y pinta %+v", e.Name, usan, m.Budget, e)
 		}
 		var quiero []string // el color de cada barrita es el del proyecto que la usa
-		for _, r := range m.Corren {
-			for _, t := range f.Trabajos {
-				if t.Project == r.Project && t.Equipo == m.Key && t.Estado == "ejecutando" {
-					quiero = append(quiero, slices.Repeat([]string{v.Filas[t.Repo+"@principal"]}, r.Nucleos)...)
+		for _, r := range m.RunningJobs {
+			for _, t := range f.Jobs {
+				if t.Project == r.Project && t.Peer == m.Key && t.State == "ejecutando" {
+					quiero = append(quiero, slices.Repeat([]string{v.Rows[t.Repo+"@principal"]}, r.Cores)...)
 					break
 				}
 			}
 		}
-		if slices.Contains(e.Colores, "") || !slices.Equal(slices.Sorted(slices.Values(e.Colores)), slices.Sorted(slices.Values(quiero))) {
-			t.Errorf("%s pinta %v y tocaba %v (filas %v)", e.Name, e.Colores, quiero, v.Filas)
+		if slices.Contains(e.Colours, "") || !slices.Equal(slices.Sorted(slices.Values(e.Colours)), slices.Sorted(slices.Values(quiero))) {
+			t.Errorf("%s pinta %v y tocaba %v (filas %v)", e.Name, e.Colours, quiero, v.Rows)
 		}
-		free += e.Grises
+		free += e.Greys
 	}
-	if len(v.Equipos) != 4 || !strings.Contains(v.Titulo, fmt.Sprintf("Quedan %d núcleos libres", free)) {
-		t.Errorf("%q con %d grises: %+v", v.Titulo, free, v.Equipos)
+	if len(v.Peers) != 4 || !strings.Contains(v.Title, fmt.Sprintf("Quedan %d núcleos libres", free)) {
+		t.Errorf("%q con %d grises: %+v", v.Title, free, v.Peers)
 	}
 	// Un equipo frenado por la CPU lo dice, y lo que tiene sin usar no cuenta como libre.
 	n.bien("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": "[1, 1]"}}, nil)
@@ -530,7 +532,7 @@ func TestNavegadorEnVivo(t *testing.T) {
 	ka := n.key("a")
 	x := a.en("cosas", "--local", "sh", "-c", "i=0; while [ $i -lt 600 ]; do echo linea $i; i=$((i+1)); sleep 0.1; done")
 	x.Start()
-	a.until("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Trabajos) == 1 && f.Trabajos[0].Estado == "ejecutando" })
+	a.until("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Jobs) == 1 && f.Jobs[0].State == "ejecutando" })
 	var ps []*pestaña
 	for range 8 {
 		ps = append(ps, ch.abre(n, "/trabajos/"+ka+"/1", 1280, false))
@@ -555,7 +557,7 @@ func TestNavegadorEnVivo(t *testing.T) {
 	}
 	p.pulsa("Relanzar") // es un script: pide otro clic
 	p.dice("Es un script: relanzarlo repite lo que haga.")
-	if len(n.foto().Trabajos) != 0 {
+	if len(n.foto().Jobs) != 0 {
 		t.Error("se relanza con un solo clic")
 	}
 	p.pulsa("Relanzarlo")
@@ -736,7 +738,7 @@ func TestNavegadorEstados(t *testing.T) {
 	}
 	a.agente(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "un agente lo baja", 0)
 	a.until("queda pendiente", 8*time.Second, func() bool {
-		return slices.ContainsFunc(n.foto().Equipos, func(m equipoPanel) bool { return m.Key == ka && m.Limpieza != nil && m.Limpieza.Pide != nil })
+		return slices.ContainsFunc(n.foto().Peers, func(m equipoPanel) bool { return m.Key == ka && m.Cleanup != nil && m.Cleanup.Asks != nil })
 	})
 	mira(p, "ajustes-limpieza-pendiente", "/ajustes", "1 salida")
 	p.pulsa("No")

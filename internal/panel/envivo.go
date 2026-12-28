@@ -51,7 +51,7 @@ type enVivo struct {
 	d     *daemon.Daemon
 	mu    sync.Mutex
 	cs    map[string]*conexion
-	foto  *daemon.Foto
+	foto  *daemon.Snapshot
 	dato  []byte
 	toca  chan struct{}
 	entra chan struct{}
@@ -109,7 +109,7 @@ func (v *enVivo) vigilar(ctx context.Context) {
 }
 
 func (v *enVivo) mirarAhora() {
-	f := v.d.Foto()
+	f := v.d.Snapshot()
 	b, _ := json.Marshal(f)
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -130,47 +130,47 @@ func (v *enVivo) mirarAhora() {
 }
 
 // diferencias entre dos fotos, con los nombres de 7.3.
-func diferencias(a, b *daemon.Foto) (r []evento) {
+func diferencias(a, b *daemon.Snapshot) (r []evento) {
 	pon := func(tipo string, x any) {
 		d, _ := json.Marshal(x)
 		r = append(r, evento{tipo, d})
 	}
-	k := func(l daemon.Lanzado) string { return fmt.Sprintf("%s/%d", l.De, l.ID) }
-	before, now := map[string]daemon.Lanzado{}, map[string]bool{}
-	for _, l := range a.Trabajos {
+	k := func(l daemon.Launched) string { return fmt.Sprintf("%s/%d", l.De, l.ID) }
+	before, now := map[string]daemon.Launched{}, map[string]bool{}
+	for _, l := range a.Jobs {
 		before[k(l)] = l
 	}
-	for _, l := range b.Trabajos {
+	for _, l := range b.Jobs {
 		now[k(l)] = true
 		x, habia := before[k(l)]
 		switch {
-		case !habia && l.Estado == "en_cola", habia && x.Estado != "en_cola" && l.Estado == "en_cola":
+		case !habia && l.State == "en_cola", habia && x.State != "en_cola" && l.State == "en_cola":
 			pon("job.queued", l)
-		case !habia || x.Estado == "en_cola" && l.Estado != "en_cola":
+		case !habia || x.State == "en_cola" && l.State != "en_cola":
 			pon("job.admitted", l)
-		case x.Estado != l.Estado:
+		case x.State != l.State:
 			pon("job.phase", l)
 		}
 	}
 	estado := map[string]string{}
-	for _, m := range b.Equipos {
-		estado[m.Key] = m.Estado
+	for _, m := range b.Peers {
+		estado[m.Key] = m.State
 	}
-	for _, l := range a.Trabajos {
-		if !now[k(l)] && estado[l.De] != daemon.Caida { // de uno que se fue no se sabe
+	for _, l := range a.Jobs {
+		if !now[k(l)] && estado[l.De] != daemon.Down { // de uno que se fue no se sabe
 			pon("job.finished", l)
 		}
 	}
-	era := map[string]daemon.EstadoMaquina{}
-	for _, m := range a.Equipos {
+	era := map[string]daemon.MachineState{}
+	for _, m := range a.Peers {
 		era[m.Key] = m
 	}
-	for _, m := range b.Equipos {
+	for _, m := range b.Peers {
 		x, habia := era[m.Key]
 		switch {
-		case habia && x.Estado != daemon.Caida && m.Estado == daemon.Caida:
+		case habia && x.State != daemon.Down && m.State == daemon.Down:
 			pon("machine.down", m)
-		case m.Estado != daemon.Caida && (!habia || x.Estado == daemon.Caida):
+		case m.State != daemon.Down && (!habia || x.State == daemon.Down):
 			pon("machine.up", m)
 		default:
 			if p, _ := json.Marshal(x); true {
@@ -183,9 +183,9 @@ func diferencias(a, b *daemon.Foto) (r []evento) {
 	if a.Paused != b.Paused {
 		pon("queue.paused", mapa{"pausada": b.Paused})
 	}
-	x, _ := json.Marshal(a.Ajustes)
-	if y, _ := json.Marshal(b.Ajustes); !bytes.Equal(x, y) || a.Config != b.Config {
-		pon("config.changed", mapa{"ajustes": b.Ajustes, "error": b.Config})
+	x, _ := json.Marshal(a.Settings)
+	if y, _ := json.Marshal(b.Settings); !bytes.Equal(x, y) || a.Config != b.Config {
+		pon("config.changed", mapa{"ajustes": b.Settings, "error": b.Config})
 	}
 	return r
 }
@@ -194,7 +194,7 @@ func diferencias(a, b *daemon.Foto) (r []evento) {
 func (p *panel) eventos(w http.ResponseWriter, r *http.Request) {
 	ctx, corta := context.WithCancel(r.Context())
 	defer corta()
-	if llave := r.Header.Get(CabeceraSesion); llave != "" && p.l.de(r) == persona {
+	if llave := r.Header.Get(HeaderSession); llave != "" && p.l.de(r) == persona {
 		c, olvidar := p.l.alSalir(llave)
 		defer olvidar()
 		go func() {
@@ -248,13 +248,13 @@ func (p *panel) eventos(w http.ResponseWriter, r *http.Request) {
 
 // trozo es lo nuevo de una salida en directo.
 type trozo struct {
-	N       string `json:"n"`                 // el nombre que le puso la página
-	Texto   string `json:"texto,omitempty"`   // líneas enteras
-	Resto   string `json:"resto"`             // la última, a medias: sustituye a la anterior
-	Lineas  int    `json:"lineas,omitempty"`  // cuántas van en Texto
-	Salta   int    `json:"salta,omitempty"`   // líneas que no se mandan: van demasiado deprisa
-	Termina bool   `json:"termina,omitempty"` // no hay más
-	Falla   bool   `json:"falla,omitempty"`   // se ha cortado: hay que volver a pedirla
+	N        string `json:"n"`                 // el nombre que le puso la página
+	TextLine string `json:"texto,omitempty"`   // líneas enteras
+	Rest     string `json:"resto"`             // la última, a medias: sustituye a la anterior
+	Lines    int    `json:"lineas,omitempty"`  // cuántas van en Texto
+	Skips    int    `json:"salta,omitempty"`   // líneas que no se mandan: van demasiado deprisa
+	Ends     bool   `json:"termina,omitempty"` // no hay más
+	Fails    bool   `json:"falla,omitempty"`   // se ha cortado: hay que volver a pedirla
 }
 
 func (p *panel) conexion(w http.ResponseWriter, r *http.Request) *conexion {
@@ -262,7 +262,7 @@ func (p *panel) conexion(w http.ResponseWriter, r *http.Request) *conexion {
 	c := p.enV.cs[r.PathValue("conexion")]
 	p.enV.mu.Unlock()
 	if c == nil {
-		fallar(w, http.StatusNotFound, daemon.NoEsta, "esa conexión ya no está abierta")
+		fallar(w, http.StatusNotFound, daemon.NotThere, "esa conexión ya no está abierta")
 	}
 	return c
 }
@@ -270,22 +270,22 @@ func (p *panel) conexion(w http.ResponseWriter, r *http.Request) *conexion {
 // seguir manda por una conexión lo que va escribiendo un trabajo.
 func (p *panel) seguir(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		N      string
-		Equipo string
-		ID     int
-		Desde  int64
+		N     string
+		Peer  string `json:"equipo"`
+		ID    int
+		Since int64 `json:"desde"`
 	}
 	c := p.conexion(w, r)
 	if c == nil || !leer(w, r, &q) {
 		return
 	}
-	k, err := p.d.Equipo(q.Equipo)
+	k, err := p.d.Peer(q.Peer)
 	if err != nil {
 		falla(w, err)
 		return
 	}
 	ctx, corta := context.WithCancel(c.ctx)
-	_, f, err := p.d.Preguntar(ctx, k, daemon.Consulta{Que: "seguir", ID: q.ID, Desde: q.Desde})
+	_, f, err := p.d.Query1(ctx, k, daemon.Query{What: "seguir", ID: q.ID, Since: q.Since})
 	if err != nil {
 		corta()
 		falla(w, err)
@@ -352,9 +352,9 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 	salta, resto := 0, ""
 	release := func(end bool) {
 		i := bytes.LastIndexByte(junto, '\n') + 1
-		t := trozo{Salta: salta, Termina: end, Lineas: bytes.Count(junto[:i], []byte{'\n'})}
+		t := trozo{Skips: salta, Ends: end, Lines: bytes.Count(junto[:i], []byte{'\n'})}
 		if i > 0 {
-			t.Texto = daemon.Limpia(strings.ToValidUTF8(string(junto[:i-1]), "�"))
+			t.TextLine = daemon.Clean(strings.ToValidUTF8(string(junto[:i-1]), "�"))
 		}
 		cola := junto[i:]
 		for n := 0; n < utf8.UTFMax-1 && len(cola) > 0 && !end; n++ { // una letra a medias espera a la siguiente vez
@@ -363,11 +363,11 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 			}
 			cola = cola[:len(cola)-1]
 		}
-		t.Resto = daemon.Limpia(strings.ToValidUTF8(string(cola[max(0, len(cola)-4000):]), "�"))
-		if t.Lineas == 0 && t.Resto == resto && !end && salta == 0 {
+		t.Rest = daemon.Clean(strings.ToValidUTF8(string(cola[max(0, len(cola)-4000):]), "�"))
+		if t.Lines == 0 && t.Rest == resto && !end && salta == 0 {
 			return
 		}
-		junto, resto, salta = bytes.Clone(junto[i:]), t.Resto, 0
+		junto, resto, salta = bytes.Clone(junto[i:]), t.Rest, 0
 		manda(t)
 	}
 	t := time.NewTicker(100 * time.Millisecond)
@@ -379,7 +379,7 @@ func enDirecto(ctx context.Context, f io.Reader, manda func(trozo)) {
 			return
 		case b, ok := <-llega:
 			if !ok && corte != nil {
-				manda(trozo{Falla: true})
+				manda(trozo{Fails: true})
 				return
 			}
 			if !ok {

@@ -50,13 +50,13 @@ func TestNoSale(t *testing.T) {
 		}
 	}
 	for _, c := range casos {
-		s := shell.Segmentos(c.cmd)
-		vars, argv := Asignaciones(s[0].Palabras)
-		if m := NoSale(argv, vars, d, d); (m == "") != (c.why == "") || !strings.Contains(m, c.why) {
+		s := shell.Segments(c.cmd)
+		vars, argv := Assignments(s[0].Words)
+		if m := StaysHere(argv, vars, d, d); (m == "") != (c.why == "") || !strings.Contains(m, c.why) {
 			t.Errorf("%-45s → %q, se esperaba %q", c.cmd, m, c.why)
 		}
 	}
-	if m := NoSale([]string{"pytest", "../src"}, nil, d+"/web", d); m != "" {
+	if m := StaysHere([]string{"pytest", "../src"}, nil, d+"/web", d); m != "" {
 		t.Errorf("subir sin salir del proyecto: %q", m)
 	}
 }
@@ -113,10 +113,10 @@ func TestDependenciasYHerramientas(t *testing.T) {
 			raiz = cwd
 			c.en = "."
 		}
-		ds := Dependencias(argv, cwd, raiz)
+		ds := Dependencies(argv, cwd, raiz)
 		in, en := "", ""
 		if len(ds) > 0 {
-			in, en = strings.Join(ds[0].Instalar, " "), ds[0].Dir
+			in, en = strings.Join(ds[0].Install, " "), ds[0].Dir
 		}
 		if in != c.instala || en != c.en {
 			t.Errorf("%s en %s instala %q en %q", c.cmd, c.dir, in, en)
@@ -126,12 +126,12 @@ func TestDependenciasYHerramientas(t *testing.T) {
 		}
 	}
 	for _, linea := range []string{"cd viejo && venv/bin/python manage.py test", "cd viejo && . venv/bin/activate && python manage.py test"} {
-		if ds := Dependencias([]string{"bash", "-c", linea}, d, d); len(ds) != 1 || strings.Join(ds[0].Instalar, " ") != pip("venv") || ds[0].Dir != "viejo" {
+		if ds := Dependencies([]string{"bash", "-c", linea}, d, d); len(ds) != 1 || strings.Join(ds[0].Install, " ") != pip("venv") || ds[0].Dir != "viejo" {
 			t.Errorf("%s instala %+v", linea, ds)
 		}
 	}
 	for cmd, q := range map[string]string{"xcodebuild -scheme x": "macos", "flutter build ipa --release": "macos", "flutter build apk": "", "flutter test": ""} {
-		if r := strings.Join(Exige(strings.Fields(cmd), d), " "); r != q {
+		if r := strings.Join(Needs(strings.Fields(cmd), d), " "); r != q {
 			t.Errorf("%s exige %q", cmd, r)
 		}
 	}
@@ -154,13 +154,13 @@ func TestVersionDeNpm(t *testing.T) {
 		`no es json`:                                                       "npm " + ci,
 	} {
 		d := casa1(t, map[string]string{"package.json": pkg, "package-lock.json": ""})
-		ds := Dependencias([]string{"vitest", "run"}, d, d)
-		if len(ds) != 1 || strings.Join(ds[0].Instalar, " ") != q || ds[0].Herramienta != "npm" {
+		ds := Dependencies([]string{"vitest", "run"}, d, d)
+		if len(ds) != 1 || strings.Join(ds[0].Install, " ") != q || ds[0].ToolName != "npm" {
 			t.Errorf("%s: %+v", pkg, ds)
 		}
 	}
 	d := casa1(t, map[string]string{"package.json": `{"packageManager":"npm@10.8.2"}`})
-	if ds := Dependencias([]string{"vitest"}, d, d); strings.Join(ds[0].Instalar, " ") != "npm exec --yes -- npm@10.8.2 install --no-package-lock --no-audit --no-fund" {
+	if ds := Dependencies([]string{"vitest"}, d, d); strings.Join(ds[0].Install, " ") != "npm exec --yes -- npm@10.8.2 install --no-package-lock --no-audit --no-fund" {
 		t.Errorf("sin lockfile: %+v", ds)
 	}
 }
@@ -183,7 +183,7 @@ func TestDeja(t *testing.T) {
 		{"make", "", false, false}, {"flutter build apk", "", false, false}, {"python x.py", "", false, false},
 	}
 	for _, c := range casos {
-		s, sabe, tipos := Deja(strings.Fields(c.cmd), d, d)
+		s, sabe, tipos := Leaves(strings.Fields(c.cmd), d, d)
 		if strings.Join(s, " ") != c.deja || sabe != c.sabe || tipos != c.tipos {
 			t.Errorf("%s: deja %q, sabe %v, tipos %v", c.cmd, s, sabe, tipos)
 		}
@@ -203,7 +203,7 @@ func TestInformes(t *testing.T) {
 		if strings.HasPrefix(cmd, "npm") {
 			cwd = d
 		}
-		got := Informes(strings.Fields(cmd), cwd, d)
+		got := Reports(strings.Fields(cmd), cwd, d)
 		w := strings.Fields(q)
 		slices.Sort(w)
 		slices.Sort(got)

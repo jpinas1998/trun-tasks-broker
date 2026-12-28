@@ -9,10 +9,10 @@ import (
 )
 
 type Repo struct {
-	Comun string // directorio .git común a todos los worktrees; identidad del repo
-	Raiz  string // raíz de este worktree
-	Name  string
-	Arbol string // nombre del worktree
+	Common string // directorio .git común a todos los worktrees; identidad del repo
+	Root   string // raíz de este worktree
+	Name   string
+	Tree   string // nombre del worktree
 }
 
 func De(dir string) Repo {
@@ -23,7 +23,7 @@ func De(dir string) Repo {
 		g := filepath.Join(d, ".git")
 		if st, err := os.Stat(g); err == nil {
 			if st.IsDir() {
-				return Repo{Comun: g, Raiz: d, Name: filepath.Base(d), Arbol: "principal"}
+				return Repo{Common: g, Root: d, Name: filepath.Base(d), Tree: "principal"}
 			}
 			if r, ok := enlazado(d, g); ok {
 				return r
@@ -31,7 +31,7 @@ func De(dir string) Repo {
 		}
 		padre := filepath.Dir(d)
 		if padre == d {
-			return Repo{Comun: dir, Raiz: dir, Name: filepath.Base(dir), Arbol: "sin git"}
+			return Repo{Common: dir, Root: dir, Name: filepath.Base(dir), Tree: "sin git"}
 		}
 		d = padre
 	}
@@ -49,7 +49,7 @@ func enlazado(d, g string) (Repo, bool) {
 	}
 	c, err := os.ReadFile(filepath.Join(gd, "commondir"))
 	if err != nil { // submódulo
-		return Repo{Comun: gd, Raiz: d, Name: filepath.Base(d), Arbol: "principal"}, true
+		return Repo{Common: gd, Root: d, Name: filepath.Base(d), Tree: "principal"}, true
 	}
 	comun := strings.TrimSpace(string(c))
 	if !filepath.IsAbs(comun) {
@@ -62,7 +62,7 @@ func enlazado(d, g string) (Repo, bool) {
 	if nombre == "" {
 		nombre = filepath.Base(filepath.Dir(comun))
 	}
-	return Repo{Comun: comun, Raiz: d, Name: nombre, Arbol: filepath.Base(d)}, true
+	return Repo{Common: comun, Root: d, Name: nombre, Tree: filepath.Base(d)}, true
 }
 
 // Proyecto es el nombre por el que dos carpetas son el mismo proyecto, en este equipo o
@@ -71,14 +71,14 @@ func (r Repo) Project(declarado string) string {
 	if declarado != "" {
 		return declarado
 	}
-	if o := origin(r.Comun); o != "" {
+	if o := origin(r.Common); o != "" {
 		return o
 	}
 	return r.Name
 }
 
 // ConGit dice si la carpeta está en un repositorio.
-func (r Repo) ConGit() bool { return r.Arbol != "sin git" }
+func (r Repo) HasGit() bool { return r.Tree != "sin git" }
 
 // origin lee el dueño y el repositorio de la configuración de git, se escriban con
 // https, con git@ o con un alias de SSH.

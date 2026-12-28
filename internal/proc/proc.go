@@ -9,15 +9,15 @@ import (
 
 type Proc struct {
 	PID, PPID, PGID int
-	Inicio          int64 // para no confundir un PID reutilizado
-	Zombi           bool
+	StartedAt       int64 // para no confundir un PID reutilizado
+	Zombie          bool
 }
 
 // Inicio devuelve la marca de arranque de un proceso, o 0 si no existe.
-func Inicio(pid int) int64 {
-	for _, p := range Lista() {
+func StartedAt(pid int) int64 {
+	for _, p := range List() {
 		if p.PID == pid {
-			return p.Inicio
+			return p.StartedAt
 		}
 	}
 	return 0
@@ -25,8 +25,8 @@ func Inicio(pid int) int64 {
 
 // Arbol devuelve el proceso, sus descendientes y los miembros de los grupos que
 // estos lideran (así entran los nietos que ya quedaron huérfanos).
-func Arbol(raiz int) []Proc {
-	ps := Lista()
+func Tree(raiz int) []Proc {
+	ps := List()
 	dentro := map[int]bool{raiz: true}
 	grupos := map[int]bool{}
 	if !slices.ContainsFunc(ps, func(p Proc) bool { return p.PID == raiz }) {
@@ -44,28 +44,28 @@ func Arbol(raiz int) []Proc {
 			}
 		}
 	}
-	return slices.DeleteFunc(ps, func(p Proc) bool { return !dentro[p.PID] || p.Zombi })
+	return slices.DeleteFunc(ps, func(p Proc) bool { return !dentro[p.PID] || p.Zombie })
 }
 
 // Senal envía sig a todo el árbol.
-func Senal(raiz int, sig syscall.Signal) {
-	for _, p := range Arbol(raiz) {
+func Signal(raiz int, sig syscall.Signal) {
+	for _, p := range Tree(raiz) {
 		_ = syscall.Kill(p.PID, sig)
 	}
 }
 
 // Terminar manda SIGTERM al árbol y SIGKILL a lo que siga vivo tras el margen.
 // Bloquea hasta que no quede ninguno.
-func Terminar(raiz int, margen time.Duration) {
+func Terminate(raiz int, margen time.Duration) {
 	vistos := map[int]Proc{}
 	mirar := func() (vivos []Proc) {
-		for _, p := range Arbol(raiz) {
+		for _, p := range Tree(raiz) {
 			vistos[p.PID] = p
 		}
-		for _, p := range Lista() {
+		for _, p := range List() {
 			// Un proceso ya visto cuenta aunque su padre haya muerto; si creó un
 			// grupo propio, también lo hacen sus miembros.
-			if v, ok := vistos[p.PID]; ok && v.Inicio == p.Inicio && !p.Zombi {
+			if v, ok := vistos[p.PID]; ok && v.StartedAt == p.StartedAt && !p.Zombie {
 				vivos = append(vivos, p)
 			}
 		}

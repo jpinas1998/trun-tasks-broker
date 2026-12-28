@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func Lista() []Proc {
+func List() []Proc {
 	ds, _ := os.ReadDir("/proc")
 	var r []Proc
 	for _, d := range ds {
@@ -26,7 +26,7 @@ func Lista() []Proc {
 		pp, _ := strconv.Atoi(f[1])
 		pg, _ := strconv.Atoi(f[2])
 		in, _ := strconv.ParseInt(f[19], 10, 64)
-		r = append(r, Proc{PID: pid, PPID: pp, PGID: pg, Inicio: in, Zombi: f[0] == "Z"})
+		r = append(r, Proc{PID: pid, PPID: pp, PGID: pg, StartedAt: in, Zombie: f[0] == "Z"})
 	}
 	return r
 }

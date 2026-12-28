@@ -20,7 +20,7 @@ var compiladas = sync.OnceValues(func() (string, error) {
 	}
 	d := filepath.Dir(binario)
 	for _, f := range []string{"100", "200"} {
-		if o, err := exec.Command("go", "build", "-ldflags", "-X trun/internal/version.Fecha="+f, "-o", filepath.Join(d, "trun-"+f), "..").CombinedOutput(); err != nil {
+		if o, err := exec.Command("go", "build", "-ldflags", "-X trun/internal/version.Date="+f, "-o", filepath.Join(d, "trun-"+f), "..").CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s", o)
 		}
 	}
@@ -89,7 +89,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	largo := b.cmd("--cores", "1", "sh", "-c", "while [ ! -f sigue ]; do sleep 0.2; done")
 	largo.Start()
 	b.until("en marcha", 5*time.Second, func() bool { return len(b.estado().Running) == 1 })
-	z.until("c ve a b", 20*time.Second, func() bool { return z.otra("b").Estado == "otra_version" })
+	z.until("c ve a b", 20*time.Second, func() bool { return z.otra("b").State == "otra_version" })
 	n, m := a.panel(), z.panel()
 	n.bien("POST", "/machines/"+n.key("b")+"/update", nil, nil)
 	b.until("tiene el programa y espera", 10*time.Second, func() bool { return strings.Contains(b.registro(), "actualización lista") })
@@ -103,7 +103,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 	z.until("a c se le contesta", 10*time.Second, func() bool { return strings.Contains(z.otra("b").Notice, "ya se está actualizando") })
 	b.escribir(filepath.Join(b.dir, "sigue"), "")
 	largo.Wait()
-	z.until("y al acabar, está al día", 30*time.Second, func() bool { return z.otra("b").Estado == "en_linea" && z.otra("b").Notice == "" })
+	z.until("y al acabar, está al día", 30*time.Second, func() bool { return z.otra("b").State == "en_linea" && z.otra("b").Notice == "" })
 	if v := b.lleva(); !strings.HasSuffix(v, "+200") {
 		t.Errorf("b lleva %s", v)
 	}
@@ -120,9 +120,9 @@ func TestErrataAlReiniciar(t *testing.T) {
 	b.until("llega a b", 8*time.Second, func() bool { return valor(b) == "1.5" })
 	b.escribir(filepath.Join(b.home, "config.toml"), "[admision\nerrata")
 	b.apagar()
-	a.until("a ve que no está", 10*time.Second, func() bool { return a.otra("b").Estado == "caida" })
+	a.until("a ve que no está", 10*time.Second, func() bool { return a.otra("b").State == "caida" })
 	b.trun("status")
-	a.until("vuelve", 20*time.Second, func() bool { return a.otra("b").Estado == "en_linea" })
+	a.until("vuelve", 20*time.Second, func() bool { return a.otra("b").State == "en_linea" })
 	time.Sleep(time.Second)
 	if valor(a) != "1.5" {
 		t.Errorf("la errata de b ha devuelto a todos los ajustes viejos: %s", valor(a))

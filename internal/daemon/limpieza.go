@@ -24,7 +24,7 @@ func (d *Daemon) limpiarCopias(ctx context.Context) (n int) {
 	// Las que otros han dejado aquí.
 	for _, c := range copiasAqui() {
 		st, err := os.Stat(c)
-		almacen := config.Ruta("mirrors", filepath.Base(filepath.Dir(c)), filepath.Base(c)+".git")
+		almacen := config.Path("mirrors", filepath.Base(filepath.Dir(c)), filepath.Base(c)+".git")
 		switch {
 		case err != nil:
 		case time.Since(st.ModTime()) > max:
@@ -37,18 +37,18 @@ func (d *Daemon) limpiarCopias(ctx context.Context) (n int) {
 	}
 
 	// Las de aquí, en este equipo y en los demás.
-	for _, f := range copia.Fichas(config.Ruta("objetos")) {
+	for _, f := range copia.Cards(config.Path("objetos")) {
 		switch {
-		case f.Sobra():
+		case f.Surplus():
 			if d.avisarSobra(f) {
-				if err := f.Olvidar(); err != nil {
+				if err := f.Forget(); err != nil {
 					d.reg.Printf("limpieza: %v", err)
 				}
 			}
-		case time.Since(f.Usada) > max:
-			_ = f.Olvidar() // allí caduca igual; si vuelve a hacer falta, va entera
-		case usadoHoy(f.Almacen):
-			d.compactar(ctx, f.Almacen, "")
+		case time.Since(f.Used) > max:
+			_ = f.Forget() // allí caduca igual; si vuelve a hacer falta, va entera
+		case usadoHoy(f.Store):
+			d.compactar(ctx, f.Store, "")
 		}
 	}
 	if n > 0 {
@@ -69,7 +69,7 @@ func (d *Daemon) compactar(ctx context.Context, almacen, carpeta string) {
 	if ocupada {
 		return
 	}
-	if err := copia.Compactar(ctx, almacen); err != nil && ctx.Err() == nil {
+	if err := copia.Compact(ctx, almacen); err != nil && ctx.Err() == nil {
 		d.reg.Printf("limpieza de %s: %v", filepath.Base(almacen), err)
 	}
 }
@@ -83,7 +83,7 @@ func (d *Daemon) quitarCopia(carpeta string) bool {
 	if ocupada {
 		return false
 	}
-	almacen := config.Ruta("mirrors", filepath.Base(filepath.Dir(carpeta)), filepath.Base(carpeta)+".git")
+	almacen := config.Path("mirrors", filepath.Base(filepath.Dir(carpeta)), filepath.Base(carpeta)+".git")
 	err := errors.Join(copia.Remove(almacen), copia.Remove(carpeta))
 	_ = os.Remove(almacen + ".lock")
 	if err != nil {
@@ -94,16 +94,16 @@ func (d *Daemon) quitarCopia(carpeta string) bool {
 
 // avisarSobra dice a los equipos que tienen copia de una carpeta borrada que la quiten.
 // Es falso si alguno no se ha enterado: se vuelve a intentar mañana.
-func (d *Daemon) avisarSobra(f copia.Ficha) bool {
+func (d *Daemon) avisarSobra(f copia.Card) bool {
 	if d.red == nil {
 		return false
 	}
 	every := true
-	for key, nombre := range f.Copias {
-		if d.red.Doc().Miembro(d.red.Yo(), key) == nil {
+	for key, nombre := range f.Copies {
+		if d.red.Doc().Member(d.red.Yo(), key) == nil {
 			continue // ya no es del grupo: allí caduca
 		}
-		if d.red.Enviar(key, "sobra", nombre) != nil {
+		if d.red.Send(key, "sobra", nombre) != nil {
 			every = false
 		}
 	}
@@ -120,7 +120,7 @@ func (d *Daemon) sobra(key, nombre string) {
 	d.mu.Unlock()
 	d.limpiando.Lock()
 	defer d.limpiando.Unlock()
-	if c := config.Ruta("work", suya, nombre); esCarpeta(c) && d.quitarCopia(c) {
+	if c := config.Path("work", suya, nombre); esCarpeta(c) && d.quitarCopia(c) {
 		d.reg.Printf("limpieza: %s ya no existe en %s", nombre, suya)
 	}
 }

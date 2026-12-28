@@ -558,7 +558,7 @@ func TestRemotoOrden(t *testing.T) {
 	// Con los demás apagados, aquí y sin esperar.
 	b.apagar()
 	z.apagar()
-	a.until("caen", 20*time.Second, func() bool { return a.otra("b").Estado == "caida" && a.otra("c").Estado == "caida" })
+	a.until("caen", 20*time.Second, func() bool { return a.otra("b").State == "caida" && a.otra("c").State == "caida" })
 	sigue("o")
 	s := a.lanza("p2", "pytest", "o")
 	s.es(t, "los demás apagados", 0, "corre en a")

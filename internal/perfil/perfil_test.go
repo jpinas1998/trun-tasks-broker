@@ -9,7 +9,7 @@ import (
 	"trun/internal/config"
 )
 
-func reglas() []Regla { return Reglas(config.PorDefecto(), nil) }
+func reglas() []Rule { return Rules(config.Default(), nil) }
 
 // CA-08: reescritura de flags. N = 4 núcleos concedidos.
 func TestAjustar(t *testing.T) {
@@ -92,7 +92,7 @@ func TestAjustar(t *testing.T) {
 	}
 	for _, c := range casos {
 		argv := strings.Fields(c.de)
-		if got := strings.Join(Clasificar(reglas(), argv, dir).Ajustar(argv, 4), " "); got != c.a {
+		if got := strings.Join(Classify(reglas(), argv, dir).Adjust(argv, 4), " "); got != c.a {
 			t.Errorf("%-45s → %s\n%48s %s", c.de, got, "esperado", c.a)
 		}
 	}
@@ -100,13 +100,13 @@ func TestAjustar(t *testing.T) {
 
 func TestClasificar(t *testing.T) {
 	n := 8
-	g := config.PorDefecto()
-	g.Perfiles = map[string]config.Perfil{
-		"script": {Patrones: []string{"python scripts/heavy_*.py", "ffmpeg *"}},
-		"video":  {Patrones: []string{"HandBrakeCLI"}, Nucleos: &n},
+	g := config.Default()
+	g.Profiles = map[string]config.Profile{
+		"script": {Patterns: []string{"python scripts/heavy_*.py", "ffmpeg *"}},
+		"video":  {Patterns: []string{"HandBrakeCLI"}, Cores: &n},
 	}
-	p := &config.Project{Perfiles: map[string]config.Perfil{"test": {Patrones: []string{"make check"}, Nucleos: &n, VueltaLocal: "prohibir"}}}
-	rs := Reglas(g, p)
+	p := &config.Project{Profiles: map[string]config.Profile{"test": {Patterns: []string{"make check"}, Cores: &n, LocalFallback: "prohibir"}}}
+	rs := Rules(g, p)
 	casos := []struct {
 		cmd, perfil string
 		pesado      bool
@@ -131,15 +131,15 @@ func TestClasificar(t *testing.T) {
 		{"python manage.py migrate", "script", false}, {"python manage.py runserver", "script", false}, {"python manage.py test --help", "script", false},
 	}
 	for _, c := range casos {
-		k := Clasificar(rs, strings.Fields(c.cmd), t.TempDir())
-		if k.Name != c.perfil || k.Pesado != c.pesado {
-			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Name, k.Pesado, c.perfil, c.pesado)
+		k := Classify(rs, strings.Fields(c.cmd), t.TempDir())
+		if k.Name != c.perfil || k.Heavy != c.pesado {
+			t.Errorf("%s → %s pesado=%v; esperado %s %v", c.cmd, k.Name, k.Heavy, c.perfil, c.pesado)
 		}
 	}
-	if k := Clasificar(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Pesado {
+	if k := Classify(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Heavy {
 		t.Errorf("bash -lc: %+v", k)
 	}
-	if k := Clasificar(rs, []string{"pytest"}, "/"); k.Nucleos != 8 || k.VueltaLocal != "prohibir" {
-		t.Errorf("el repo debe sobrescribir el perfil: %+v", k.Regla)
+	if k := Classify(rs, []string{"pytest"}, "/"); k.Cores != 8 || k.LocalFallback != "prohibir" {
+		t.Errorf("el repo debe sobrescribir el perfil: %+v", k.Rule)
 	}
 }

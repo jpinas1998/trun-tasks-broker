@@ -33,8 +33,8 @@ func TestNavegadorUso(t *testing.T) {
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Trabajos) == 1 && f.Trabajos[0].Estado == "ejecutando" })
-	id := n.foto().Trabajos[0].ID
+	a.until("corre", 10*time.Second, func() bool { f := n.foto(); return len(f.Jobs) == 1 && f.Jobs[0].State == "ejecutando" })
+	id := n.foto().Jobs[0].ID
 	p := ch.abre(n, "/", 1280, false)
 	p.dice("1 trabajo en marcha.")
 	for _, s := range []string{".donde", ".tiempo", ".que .seg"} {
@@ -120,7 +120,7 @@ func TestNavegadorUso(t *testing.T) {
 	}
 	escribe("cop", "60")
 	p.until("se guarda sin preguntar", "document.getElementById('cop').closest('.ajuste').innerText.includes('Guardado') && document.querySelectorAll('[role=alertdialog]').length === 1")
-	if l := n.foto().Equipos[0].Limpieza; l.Usa != [2]int{3, 60} || l.Pide == nil {
+	if l := n.foto().Peers[0].Cleanup; l.Uses != [2]int{3, 60} || l.Asks == nil {
 		t.Errorf("confirma de paso: %+v", l)
 	}
 	// Y al bajarlo, cada pregunta es de lo suyo.
@@ -131,7 +131,7 @@ func TestNavegadorUso(t *testing.T) {
 	p.revisa("dos preguntas")
 	p.js("(document.getElementById('cop').closest('.ajuste').querySelector('[role=alertdialog] button').click(), 0)", nil)
 	p.until("queda la otra", "document.querySelectorAll('[role=alertdialog]').length === 1")
-	a.until("solo las copias", 5*time.Second, func() bool { l := n.foto().Equipos[0].Limpieza; return l.Usa == [2]int{3, 20} && l.Pide != nil })
+	a.until("solo las copias", 5*time.Second, func() bool { l := n.foto().Peers[0].Cleanup; return l.Uses == [2]int{3, 20} && l.Asks != nil })
 	p.dice("las salidas 2 días.")
 	p.revisa("la limpieza pendiente")
 
@@ -230,13 +230,13 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer x.Process.Kill()
-	a.until("corre", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 })
+	a.until("corre", 10*time.Second, func() bool { return len(n.foto().Jobs) == 1 })
 	p, q := ch.abre(n, "/trabajos/"+kb+"/2", 1280, false), ch.abre(n, "/trabajos/"+kb+"/1", 1280, false)
 	p.dice("en directo")
 	q.dice("Terminó bien")
 	b.apagar()
 	a.until("se ve sin conexión", 20*time.Second, func() bool {
-		return slices.ContainsFunc(n.foto().Equipos, func(m equipoPanel) bool { return m.Key == kb && m.Estado == "caida" })
+		return slices.ContainsFunc(n.foto().Peers, func(m equipoPanel) bool { return m.Key == kb && m.State == "caida" })
 	})
 	p.dice("No hay conexión con b.")
 	p.until("sin nada que pulsar", "!document.querySelector('.titular button') && !document.body.innerText.includes('en directo')")
@@ -291,13 +291,13 @@ func TestNavegadorMasEstados(t *testing.T) {
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("corre", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 1 && n.foto().Trabajos[0].Estado == "ejecutando" })
+	a.until("corre", 10*time.Second, func() bool { return len(n.foto().Jobs) == 1 && n.foto().Jobs[0].State == "ejecutando" })
 	n.bien("POST", "/queue/pause", nil, nil)
 	y := a.en("otro", "true")
 	if err := y.Start(); err != nil {
 		t.Fatal(err)
 	}
-	a.until("espera", 10*time.Second, func() bool { return len(n.foto().Trabajos) == 2 })
+	a.until("espera", 10*time.Second, func() bool { return len(n.foto().Jobs) == 2 })
 	mira("ahora-pausa", "/", "La cola está en pausa. Espera 1 trabajo.", "Reanudar")
 	n.bien("POST", "/jobs/"+ka+"/4/cancel", nil, nil)
 	_ = y.Wait()
@@ -383,8 +383,8 @@ func TestNavegadorVincular(t *testing.T) {
 	l := c.eq["c"].panel()
 	contesta := func(si bool) {
 		a.until("la petición llega a c", 15*time.Second, func() bool {
-			for _, y := range l.foto().Avisos {
-				if y.Tipo == "solicitud" {
+			for _, y := range l.foto().Notices {
+				if y.Kind == "solicitud" {
 					l.bien("POST", "/link/answer", map[string]any{"id": y.ID, "si": si}, nil)
 					return true
 				}
@@ -410,8 +410,8 @@ func TestNavegadorVincular(t *testing.T) {
 		p.captura(fmt.Sprintf("vincular-listo-%d", ancho))
 		p.revisa("listo")
 	}
-	if f := n.foto(); len(f.Equipos) != 3 {
-		t.Errorf("quedan %+v", f.Equipos)
+	if f := n.foto(); len(f.Peers) != 3 {
+		t.Errorf("quedan %+v", f.Peers)
 	}
 	p.ir("/vincular")
 	p.dice("Ahora no hay ninguno que vincular.")

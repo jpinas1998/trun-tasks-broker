@@ -26,7 +26,7 @@ const plazo = 5 * time.Second
 
 // Escribir es `trun entorno <marca>`: lo que ve el terminal, entre dos marcas por si el
 // arranque del shell escribe algo más.
-func Escribir(mark string) error {
+func WriteFile(mark string) error {
 	b, err := json.Marshal(os.Environ())
 	if err != nil {
 		return err
@@ -36,11 +36,11 @@ func Escribir(mark string) error {
 }
 
 // Leer abre un shell como el del terminal y devuelve sus variables.
-func Leer(ctx context.Context, trun string) ([]string, error) {
+func Read1(ctx context.Context, trun string) ([]string, error) {
 	ctx, end := context.WithTimeout(ctx, plazo)
 	defer end()
 	mark := "trun-" + rand.Text()
-	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Unir([]string{trun, "entorno", mark}))
+	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Join([]string{trun, "entorno", mark}))
 	var sal bytes.Buffer
 	c.Stdout = &sal
 	c.Dir = "/"

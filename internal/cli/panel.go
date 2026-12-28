@@ -19,11 +19,11 @@ func abrirPanel(a []string, _ bool) int {
 	if len(a) > 0 {
 		return uso("`trun panel` no lleva argumentos")
 	}
-	if !cliente.Persona() {
+	if !cliente.Person() {
 		return soloPersona("panel")
 	}
 	var dir string
-	if err := cliente.Accion("panel", nil, &dir); err != nil {
+	if err := cliente.Action("panel", nil, &dir); err != nil {
 		return fallo(err)
 	}
 	abre := "xdg-open"
@@ -52,35 +52,35 @@ func abrirPanel(a []string, _ bool) int {
 // trasLimpieza: guardar menos días borra, así que lo confirma una persona (0004, R-25).
 // Hasta entonces se sigue limpiando como antes.
 func trasLimpieza() int {
-	var s daemon.Sobran
-	if err := cliente.Accion("sobran", nil, &s); err != nil || !s.Baja {
+	var s daemon.SurplusOnes
+	if err := cliente.Action("sobran", nil, &s); err != nil || !s.Removal {
 		return 0
 	}
-	if !cliente.Persona() {
+	if !cliente.Person() {
 		fmt.Println("No se borrará nada de más hasta que una persona lo confirme en Ajustes, en el panel.")
 		return 0
 	}
 	var what []string
-	if s.Salidas > 0 {
-		what = append(what, texto.Plural(s.Salidas, "salida", "salidas"))
+	if s.Outputs > 0 {
+		what = append(what, texto.Plural(s.Outputs, "salida", "salidas"))
 	}
-	if s.Copias > 0 {
-		what = append(what, texto.Plural(s.Copias, "copia de tu código", "copias de tu código"))
+	if s.Copies > 0 {
+		what = append(what, texto.Plural(s.Copies, "copia de tu código", "copias de tu código"))
 	}
 	if len(what) == 0 {
 		fmt.Println("Ahora no se borra nada, pero desde hoy se guardará menos tiempo.")
 	} else {
-		fmt.Printf("Se borrarán %s%s.\n", strings.Join(what, " y "), map[bool]string{true: fmt.Sprintf(" en %d equipos", s.Equipos)}[s.Equipos > 1])
+		fmt.Printf("Se borrarán %s%s.\n", strings.Join(what, " y "), map[bool]string{true: fmt.Sprintf(" en %d equipos", s.Peers)}[s.Peers > 1])
 	}
-	if len(s.Sin) > 0 {
-		fmt.Printf("Sin conexión ahora, lo harán al volver: %s.\n", enumerar(s.Sin))
+	if len(s.Without) > 0 {
+		fmt.Printf("Sin conexión ahora, lo harán al volver: %s.\n", enumerar(s.Without))
 	}
 	r, ok := preguntar("¿Sigo?", "s", "n")
 	if !ok {
 		fmt.Println("Queda pendiente: se confirma en Ajustes, en el panel.")
 		return 0
 	}
-	if err := cliente.Accion("limpieza", map[string]any{"si": r == "s", "dias": s.Dias}, nil); err != nil {
+	if err := cliente.Action("limpieza", map[string]any{"si": r == "s", "dias": s.Days}, nil); err != nil {
 		return fallo(err)
 	}
 	if r != "s" {

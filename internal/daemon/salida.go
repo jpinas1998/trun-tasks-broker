@@ -25,29 +25,29 @@ const (
 )
 
 // Salida es el final de lo que escribió un trabajo.
-type Salida struct {
-	Texto   string `json:"texto"`
-	Primera int    `json:"primera"`          // número de su primera línea, desde 1
-	Lineas  int    `json:"lineas"`           // las que tiene en total
-	Bytes   int64  `json:"bytes"`            // hasta dónde se ha leído: desde ahí sigue en directo
-	Medias  int64  `json:"medias,omitempty"` // los que ocupa la última línea, si está sin terminar
+type Output struct {
+	TextLine string `json:"texto"`
+	First    int    `json:"primera"`          // número de su primera línea, desde 1
+	Lines    int    `json:"lineas"`           // las que tiene en total
+	Bytes    int64  `json:"bytes"`            // hasta dónde se ha leído: desde ahí sigue en directo
+	Means    int64  `json:"medias,omitempty"` // los que ocupa la última línea, si está sin terminar
 }
 
-type Hallazgo struct {
-	Linea int    `json:"linea"`
-	Texto string `json:"texto"`
+type Finding struct {
+	Line     int    `json:"linea"`
+	TextLine string `json:"texto"`
 }
 
-type Hallazgos struct {
-	Total  int        `json:"total"`
-	Lineas []Hallazgo `json:"lineas"`
+type Findings struct {
+	Total int       `json:"total"`
+	Lines []Finding `json:"lineas"`
 }
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[()][0-9A-B]|\x1b[=>78cDEHM]")
 
 // Limpia deja una salida como se vería en un terminal, sin sus colores: lo que se reescribe
 // en la misma línea se queda con lo último.
-func Limpia(s string) string {
+func Clean(s string) string {
 	s = strings.ReplaceAll(ansi.ReplaceAllString(s, ""), "\r\n", "\n")
 	if !strings.ContainsAny(s, "\r\b\x00\x07") {
 		return s
@@ -74,10 +74,10 @@ func cortar(l string) string {
 	return strings.ToValidUTF8(l[:maxAncho], "") + "…"
 }
 
-func rutaSalida(id int) string { return config.Ruta("logs", strconv.Itoa(id)+".log") }
+func rutaSalida(id int) string { return config.Path("logs", strconv.Itoa(id)+".log") }
 
 // leerSalida da las últimas líneas de un registro.
-func leerSalida(ruta string, lineas int) (*Salida, error) {
+func leerSalida(ruta string, lineas int) (*Output, error) {
 	f, err := os.Open(ruta)
 	if err != nil {
 		return nil, err
@@ -125,23 +125,23 @@ func leerSalida(ruta string, lineas int) (*Salida, error) {
 		ls = nil
 	}
 	ls = ls[max(0, len(ls)-lineas):]
-	r := &Salida{Primera: total - len(ls) + 1, Lineas: total, Bytes: tam, Medias: medias}
+	r := &Output{First: total - len(ls) + 1, Lines: total, Bytes: tam, Means: medias}
 	for i, l := range ls {
-		ls[i] = cortar(Limpia(l))
+		ls[i] = cortar(Clean(l))
 	}
-	r.Texto = strings.Join(ls, "\n")
+	r.TextLine = strings.Join(ls, "\n")
 	return r, nil
 }
 
 // buscarSalida mira en toda la salida, sin distinguir mayúsculas.
-func buscarSalida(ctx context.Context, ruta, what string) (*Hallazgos, error) {
+func buscarSalida(ctx context.Context, ruta, what string) (*Findings, error) {
 	f, err := os.Open(ruta)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	what = strings.ToLower(what)
-	r := &Hallazgos{Lineas: []Hallazgo{}}
+	r := &Findings{Lines: []Finding{}}
 	b := bufio.NewReaderSize(f, 1<<20)
 	for n := 1; ; n++ {
 		var l []byte
@@ -166,9 +166,9 @@ func buscarSalida(ctx context.Context, ruta, what string) (*Hallazgos, error) {
 		if n%10000 == 0 && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if t := Limpia(strings.TrimSuffix(string(l), "\n")); strings.Contains(strings.ToLower(t), what) {
-			if r.Total++; len(r.Lineas) < maxHallazgos {
-				r.Lineas = append(r.Lineas, Hallazgo{n, cortar(t)})
+		if t := Clean(strings.TrimSuffix(string(l), "\n")); strings.Contains(strings.ToLower(t), what) {
+			if r.Total++; len(r.Lines) < maxHallazgos {
+				r.Lines = append(r.Lines, Finding{n, cortar(t)})
 			}
 		}
 	}

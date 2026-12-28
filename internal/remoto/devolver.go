@@ -24,7 +24,7 @@ import (
 	"trun/internal/copia"
 )
 
-const TRaices = 'R' // ejecutor → quien lanza: qué carpetas y ficheros vuelven
+const TRoots = 'R' // ejecutor → quien lanza: qué carpetas y ficheros vuelven
 
 const maxInforme = 64 << 20
 
@@ -59,10 +59,10 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 			}
 		}
 	}
-	for _, s := range e.o.Vuelve {
+	for _, s := range e.o.ComesBack {
 		pon(s, false)
 	}
-	for _, s := range e.o.Informes {
+	for _, s := range e.o.Reports {
 		pon(s, true)
 	}
 	// Un informe dentro de una carpeta que también vuelve iría dos veces.
@@ -74,9 +74,9 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 		return nil
 	}
 	var igual map[string]bool
-	if !e.o.Enteras {
+	if !e.o.WholeOnes {
 		var err error
-		if igual, err = e.d.Intactos(ctx, raices, e.end.Cambiados); err != nil {
+		if igual, err = e.d.Untouched(ctx, raices, e.end.Changed); err != nil {
 			e.end.NoFallback = "no se pudo saber qué ha cambiado: " + err.Error()
 			return ctx.Err()
 		}
@@ -84,13 +84,13 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 	// Las dependencias que se instalaron allí son de allí. Las que haya puesto el build dentro
 	// de su salida, como `.next/standalone`, sí son resultado.
 	deps := map[string]bool{}
-	for _, n := range e.d.DeInstalar() {
-		deps[n] = strings.HasSuffix(n, "/") && copia.EsCache(n)
+	for _, n := range e.d.OfInstall() {
+		deps[n] = strings.HasSuffix(n, "/") && copia.IsCache(n)
 	}
-	if err := e.t.EnviarJSON(TRaices, raices); err != nil {
+	if err := e.t.SendJSON(TRoots, raices); err != nil {
 		return err
 	}
-	w := tar.NewWriter(e.t.Escritor(TDatos))
+	w := tar.NewWriter(e.t.Writer(TData))
 	for _, r := range raices {
 		if err := e.empaquetar(w, r, informes, igual, deps); err != nil {
 			return err
@@ -99,7 +99,7 @@ func (e *ejecutor) devolver(ctx context.Context) error {
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return e.t.Enviar(TFinDatos, nil)
+	return e.t.Send(TDataEnd, nil)
 }
 
 func dentroDe(ruta, carpeta string) bool {
@@ -140,7 +140,7 @@ func (e *ejecutor) empaquetar(w *tar.Writer, raiz string, informes []string, igu
 			if err != nil {
 				return nil
 			}
-			h.Typeflag, h.Linkname = tar.TypeSymlink, traducir([]string{l}, e.carpeta, e.o.Raiz)[0]
+			h.Typeflag, h.Linkname = tar.TypeSymlink, traducir([]string{l}, e.carpeta, e.o.Root)[0]
 			return w.WriteHeader(h)
 		case !d.Type().IsRegular():
 			return nil
@@ -191,7 +191,7 @@ func (e *ejecutor) conRutasDeAqui(ruta string, b []byte) []byte {
 		return b
 	}
 	for _, d := range []string{e.carpeta, e.d.Folder} {
-		b = bytes.ReplaceAll(b, []byte(d), []byte(e.o.Raiz))
+		b = bytes.ReplaceAll(b, []byte(d), []byte(e.o.Root))
 	}
 	return b
 }
@@ -210,7 +210,7 @@ func (e *ejecutor) enCoverage(b []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = db.Exec(`UPDATE file SET path = replace(path, ?, ?)`, e.carpeta, e.o.Raiz)
+	_, err = db.Exec(`UPDATE file SET path = replace(path, ?, ?)`, e.carpeta, e.o.Root)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return nil, err
 	}
@@ -219,12 +219,12 @@ func (e *ejecutor) enCoverage(b []byte) ([]byte, error) {
 
 // Recogido es lo que ha vuelto. Se guarda aparte hasta que se sabe que ese resultado vale:
 // si hay que repetirlo aquí, el proyecto no se ha tocado.
-type Recogido struct {
-	Raices  []string // lo que ha venido
-	Dejadas []string // lo que git sigue y no se ha tocado
-	Tocadas []string // lo que ha cambiado aquí mientras tanto, que tampoco se pisa
-	Ajeno   string   // un programa de otro sistema que ha venido
-	Error   error    // no se pudo escribir aquí
+type Collected struct {
+	Roots     []string // lo que ha venido
+	LeftAlone []string // lo que git sigue y no se ha tocado
+	Touched   []string // lo que ha cambiado aquí mientras tanto, que tampoco se pisa
+	Guest     string   // un programa de otro sistema que ha venido
+	Error     error    // no se pudo escribir aquí
 
 	raiz    string
 	aparte  string // dentro del proyecto, para que ponerlo sea solo cambiarlo de sitio
@@ -241,7 +241,7 @@ func comoEsta(i fs.FileInfo) string {
 }
 
 // Mirar apunta cómo está lo que hay en esas rutas.
-func Mirar(raiz string, patrones []string) Before {
+func Look(raiz string, patrones []string) Before {
 	a := Before{}
 	for _, p := range patrones {
 		if !filepath.IsLocal(p) {
@@ -265,8 +265,8 @@ func Mirar(raiz string, patrones []string) Before {
 }
 
 // recoger guarda aparte lo que vuelve. siguen dice qué ficheros sigue git: no se tocan.
-func recoger(raiz string, raices []string, enteras bool, before Before, siguen func([]string) ([]string, error), r io.Reader) (rec Recogido, err error) {
-	rec = Recogido{raiz: raiz, enteras: enteras, before: before, sigue: map[string]bool{}}
+func recoger(raiz string, raices []string, enteras bool, before Before, siguen func([]string) ([]string, error), r io.Reader) (rec Collected, err error) {
+	rec = Collected{raiz: raiz, enteras: enteras, before: before, sigue: map[string]bool{}}
 	if siguen != nil {
 		ns, err := siguen(raices)
 		if err != nil {
@@ -281,9 +281,9 @@ func recoger(raiz string, raices []string, enteras bool, before Before, siguen f
 			return rec, fmt.Errorf("ruta no válida: %q", x)
 		}
 		if enteras && rec.algoSigue(x) {
-			rec.Dejadas = append(rec.Dejadas, x)
+			rec.LeftAlone = append(rec.LeftAlone, x)
 		} else {
-			rec.Raices = append(rec.Raices, x)
+			rec.Roots = append(rec.Roots, x)
 		}
 	}
 	base, err := os.OpenRoot(raiz) // nada de lo que llegue puede escribir fuera
@@ -315,7 +315,7 @@ func recoger(raiz string, raices []string, enteras bool, before Before, siguen f
 			return rec, err
 		}
 		n := strings.TrimSuffix(h.Name, "/")
-		if !filepath.IsLocal(n) || !slices.ContainsFunc(rec.Raices, func(x string) bool { return dentroDe(n, x) }) {
+		if !filepath.IsLocal(n) || !slices.ContainsFunc(rec.Roots, func(x string) bool { return dentroDe(n, x) }) {
 			continue
 		}
 		n = rec.aparte + "/v/" + n
@@ -338,8 +338,8 @@ func recoger(raiz string, raices []string, enteras bool, before Before, siguen f
 			if err == nil {
 				err = base.Chtimes(n, h.ModTime, h.ModTime)
 			}
-			if rec.Ajeno == "" && deOtroSistema(c.b) {
-				rec.Ajeno = h.Name
+			if rec.Guest == "" && deOtroSistema(c.b) {
+				rec.Guest = h.Name
 			}
 		}
 		if err != nil {
@@ -348,7 +348,7 @@ func recoger(raiz string, raices []string, enteras bool, before Before, siguen f
 	}
 }
 
-func (r *Recogido) algoSigue(x string) bool {
+func (r *Collected) algoSigue(x string) bool {
 	for n := range r.sigue {
 		if dentroDe(n, x) {
 			return true
@@ -358,7 +358,7 @@ func (r *Recogido) algoSigue(x string) bool {
 }
 
 // Tirar borra lo que ha venido, si no se ha puesto en su sitio.
-func (r *Recogido) Tirar() {
+func (r *Collected) Discard() {
 	if r.aparte == "" {
 		return
 	}
@@ -372,18 +372,18 @@ func (r *Recogido) Tirar() {
 // Poner deja en el proyecto lo que ha venido. Una carpeta que trun sabe que genera ese
 // comando sustituye entera a la que había; en una declarada solo cambia lo que el trabajo
 // creó o cambió, y nunca lo que se haya tocado aquí mientras tanto (R-18).
-func (r *Recogido) Poner() error {
+func (r *Collected) Put() error {
 	if r.aparte == "" {
 		return nil
 	}
-	defer r.Tirar()
+	defer r.Discard()
 	base, err := os.OpenRoot(r.raiz)
 	if err != nil {
 		return err
 	}
 	defer base.Close()
 	v := r.aparte + "/v/"
-	for _, x := range r.Raices {
+	for _, x := range r.Roots {
 		if _, err := base.Lstat(v + x); err != nil {
 			continue
 		}
@@ -406,11 +406,11 @@ func (r *Recogido) Poner() error {
 			}
 			if i, err := base.Lstat(n); err == nil {
 				if i.IsDir() || r.before[n] != comoEsta(i) {
-					r.Tocadas = append(r.Tocadas, n)
+					r.Touched = append(r.Touched, n)
 					return nil
 				}
 				if r.sigue[n] {
-					r.Dejadas = append(r.Dejadas, n)
+					r.LeftAlone = append(r.LeftAlone, n)
 					return nil
 				}
 			}

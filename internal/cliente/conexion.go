@@ -19,13 +19,13 @@ import (
 
 const paciencia = 3 * time.Second // RF-11
 
-type Conexion struct {
+type Connection struct {
 	net.Conn
 	s        *bufio.Scanner
 	apuntado chan bool // trund ha guardado el final del trabajo; falso si se fue antes
 }
 
-func (c *Conexion) Enviar(m daemon.Mensaje) error {
+func (c *Connection) Send(m daemon.Msg) error {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -34,8 +34,8 @@ func (c *Conexion) Enviar(m daemon.Mensaje) error {
 	return err
 }
 
-func (c *Conexion) Recibir() (daemon.Mensaje, error) {
-	var m daemon.Mensaje
+func (c *Connection) Receive() (daemon.Msg, error) {
+	var m daemon.Msg
 	if !c.s.Scan() {
 		c.diApuntado(false)
 		if err := c.s.Err(); err != nil {
@@ -50,7 +50,7 @@ func (c *Conexion) Recibir() (daemon.Mensaje, error) {
 	return m, err
 }
 
-func (c *Conexion) diApuntado(si bool) {
+func (c *Connection) diApuntado(si bool) {
 	select {
 	case c.apuntado <- si:
 	default:
@@ -59,9 +59,9 @@ func (c *Conexion) diApuntado(si bool) {
 
 // Terminar cuenta el final de un trabajo y dice si trund lo ha guardado: uno que se está
 // cerrando aún acepta el mensaje, y ya no lo lee. Otro lee de la conexión mientras tanto.
-func (c *Conexion) Terminar(end daemon.Mensaje) bool {
+func (c *Connection) Terminate(end daemon.Msg) bool {
 	_ = c.SetWriteDeadline(time.Now().Add(time.Second))
-	if c.Enviar(end) != nil {
+	if c.Send(end) != nil {
 		return false
 	}
 	select {
@@ -72,27 +72,27 @@ func (c *Conexion) Terminar(end daemon.Mensaje) bool {
 	}
 }
 
-func marcar() (*Conexion, error) {
+func marcar() (*Connection, error) {
 	n, err := net.DialTimeout("unix", daemon.Socket(), paciencia)
 	if err != nil {
 		return nil, err
 	}
 	s := bufio.NewScanner(n)
 	s.Buffer(make([]byte, 64<<10), 32<<20)
-	return &Conexion{n, s, make(chan bool, 1)}, nil
+	return &Connection{n, s, make(chan bool, 1)}, nil
 }
 
 // preguntar envía el primer mensaje y exige respuesta en 3 s: un daemon colgado
 // acepta conexiones pero no contesta.
-func preguntar(m daemon.Mensaje) (*Conexion, daemon.Mensaje, error) {
+func preguntar(m daemon.Msg) (*Connection, daemon.Msg, error) {
 	c, err := marcar()
 	if err != nil {
 		return nil, m, err
 	}
 	_ = c.SetDeadline(time.Now().Add(paciencia))
-	if err = c.Enviar(m); err == nil {
-		var r daemon.Mensaje
-		if r, err = c.Recibir(); err == nil {
+	if err = c.Send(m); err == nil {
+		var r daemon.Msg
+		if r, err = c.Receive(); err == nil {
 			_ = c.SetDeadline(time.Time{})
 			return c, r, nil
 		}
@@ -102,7 +102,7 @@ func preguntar(m daemon.Mensaje) (*Conexion, daemon.Mensaje, error) {
 }
 
 // Pedir habla con trund y lo arranca si hace falta (RF-11).
-func Pedir(m daemon.Mensaje) (*Conexion, daemon.Mensaje, error) {
+func AskFor(m daemon.Msg) (*Connection, daemon.Msg, error) {
 	c, r, err := preguntar(m)
 	if err == nil {
 		return c, r, nil
@@ -125,8 +125,8 @@ func Pedir(m daemon.Mensaje) (*Conexion, daemon.Mensaje, error) {
 }
 
 // Consultar hace una petición suelta.
-func Consultar(m daemon.Mensaje) (daemon.Mensaje, error) {
-	c, r, err := Pedir(m)
+func Ask(m daemon.Msg) (daemon.Msg, error) {
+	c, r, err := AskFor(m)
 	if err != nil {
 		return r, err
 	}
@@ -140,22 +140,22 @@ func Consultar(m daemon.Mensaje) (daemon.Mensaje, error) {
 // deTrund son las variables con las que arranca trund.
 var deTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_RED_PRUEBA", "TRUN_SIN_SERVICIO"}
 
-const Servicio = "com.trun.trund"
+const Service = "com.trun.trund"
 
-func RutaServicio() string {
+func ServicePath() string {
 	h, _ := os.UserHomeDir()
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(h, "Library", "LaunchAgents", Servicio+".plist")
+		return filepath.Join(h, "Library", "LaunchAgents", Service+".plist")
 	}
 	return filepath.Join(h, ".config", "systemd", "user", "trund.service")
 }
 
 func arrancar() error {
 	if os.Getenv("TRUN_HOME") == "" {
-		if _, err := os.Stat(RutaServicio()); err == nil {
+		if _, err := os.Stat(ServicePath()); err == nil {
 			c := exec.Command("systemctl", "--user", "start", "trund")
 			if runtime.GOOS == "darwin" {
-				c = exec.Command("launchctl", "kickstart", "gui/"+strconv.Itoa(os.Getuid())+"/"+Servicio)
+				c = exec.Command("launchctl", "kickstart", "gui/"+strconv.Itoa(os.Getuid())+"/"+Service)
 			}
 			if c.Run() == nil {
 				return nil

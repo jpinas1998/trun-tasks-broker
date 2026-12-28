@@ -11,7 +11,7 @@ import (
 
 // RF-58: el aviso dice que el equipo lo elige trun.
 func TestMensaje(t *testing.T) {
-	m := Mensaje("trun pytest")
+	m := Msg("trun pytest")
 	for _, x := range []string{"    trun pytest\n", "No añadas --local ni --host", "En tus scripts, pon `trun`"} {
 		if !strings.Contains(m, x) {
 			t.Errorf("falta %q en\n%s", x, m)
@@ -68,9 +68,9 @@ func TestRevisar(t *testing.T) {
 	if len(casos) < 30 {
 		t.Fatal("CA-09 pide al menos 30 comandos")
 	}
-	rs := perfil.Reglas(config.PorDefecto(), nil)
+	rs := perfil.Rules(config.Default(), nil)
 	for _, c := range casos {
-		got, bloq := Revisar(c.cmd, rs, "/")
+		got, bloq := Review(c.cmd, rs, "/")
 		if bloq != (c.a != "") || bloq && got != c.a {
 			t.Errorf("%q\n  → bloquear=%v %q\n  esperado %q", c.cmd, bloq, got, c.a)
 		}
@@ -90,7 +90,7 @@ func TestEjecutar(t *testing.T) {
 		{``, 0},
 	} {
 		var e bytes.Buffer
-		if cod := Ejecutar(strings.NewReader(c.in), &e, func() bool { return false }); cod != c.cod {
+		if cod := Execute(strings.NewReader(c.in), &e, func() bool { return false }); cod != c.cod {
 			t.Errorf("%s → %d", c.in, cod)
 		} else if cod == 2 && !strings.Contains(e.String(), "\n    cd api && trun pytest\n") {
 			t.Errorf("mensaje sin el comando corregido:\n%s", e.String())
@@ -116,7 +116,7 @@ func TestSinMotivo(t *testing.T) {
 		"cat > x.sh <<'E'\ntrun --local pytest\nE":                 false,
 		"trun pytest":                                              false,
 	} {
-		if SinMotivo(cmd) != missing {
+		if NoReason(cmd) != missing {
 			t.Errorf("%q: tendría que ser %v", cmd, missing)
 		}
 	}
@@ -126,7 +126,7 @@ func TestEjecutarLocal(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	prueba := func(cmd string, others bool) (int, string) {
 		var e bytes.Buffer
-		cod := Ejecutar(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return others })
+		cod := Execute(strings.NewReader(`{"tool_name":"Bash","cwd":"/","tool_input":{"command":"`+cmd+`"}}`), &e, func() bool { return others })
 		return cod, e.String()
 	}
 	if cod, s := prueba("trun --local pytest", true); cod != 2 || !strings.Contains(s, "--reason") || strings.Contains(s, "con el prefijo") {

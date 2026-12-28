@@ -22,13 +22,13 @@ func TestMedirCPUConCarga(t *testing.T) {
 			}
 		}()
 	}
-	otro := CPU{Ventana: time.Second}
+	otro := CPU{Window: time.Second}
 	for range 5 {
-		c := CPU{Ventana: time.Second}
-		c.Medir()
-		otro.Medir()
+		c := CPU{Window: time.Second}
+		c.Measure()
+		otro.Measure()
 		time.Sleep(200 * time.Millisecond)
-		if v := c.Medir(); v < 30 {
+		if v := c.Measure(); v < 30 {
 			t.Errorf("CPU al %.0f %% con la mitad de los núcleos ocupados", v)
 		}
 	}
@@ -41,7 +41,7 @@ func TestQuienEscucha(t *testing.T) {
 	}
 	defer l.Close()
 	p := l.Addr().(*net.TCPAddr).Port
-	if q := QuienEscucha(p); !strings.Contains(q, fmt.Sprintf("(PID %d)", os.Getpid())) {
+	if q := WhoListens(p); !strings.Contains(q, fmt.Sprintf("(PID %d)", os.Getpid())) {
 		t.Errorf("%q", q)
 	}
 }

@@ -29,23 +29,23 @@ import (
 
 // ajeno es un trabajo de otro equipo que corre en este.
 type ajeno struct {
-	corre Corre
-	e     *canal.Enlace
+	corre RunningJob
+	e     *canal.Conn
 }
 
 // recibirTrabajo decide si hay sitio para un trabajo de otro equipo y, si lo hay, lo
 // ejecuta. Vuelve cuando no queda nada suyo.
-func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
+func (d *Daemon) recibirTrabajo(e *canal.Conn, c vincular.Header) {
 	defer e.Close()
 	var x pideSitio
-	if json.Unmarshal(c.Cuerpo, &x) != nil || x.Pedido == nil {
+	if json.Unmarshal(c.Body, &x) != nil || x.Request == nil {
 		return
 	}
-	k := plan.Key{Origin: e.Key, ID: x.Corre.ID}
-	p := x.Pedido.plan(k.ID)
+	k := plan.Key{Origin: e.Key, ID: x.RunningJob.ID}
+	p := x.Request.plan(k.ID)
 	p.Origin = e.Key
 	var r daSitio
-	var a remoto.Anfitrion
+	var a remoto.HostInfo
 	var held []plan.Wait
 	var cause plan.Wait
 	last := time.Now()
@@ -72,40 +72,40 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 				break
 			}
 			g := d.plan.Cede(p, time.Now())
-			r.Nucleos, r.Reason, r.Waits, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
+			r.Cores, r.Reason, r.Waits, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
 		}
-		if r.Nucleos > 0 {
+		if r.Cores > 0 {
 			d.serie++ // el nombre de la unidad de systemd no puede chocar con el de uno propio
-			lim := sistema.Limitar(d.cfg.SO, d.local.CPU, r.Nucleos, 1_000_000+d.serie)
-			r.Limite, r.Estreno = lim.Texto, d.sabe.estreno(x.Pedido)
-			x.Corre.Origin, x.Corre.Desde, x.Corre.Nucleos, x.Corre.Inicio = e.Key, d.nombre(e.Key), r.Nucleos, time.Now()
-			d.ajenos[k] = &ajeno{x.Corre, e}
-			a = remoto.Anfitrion{Equipo: carpetaDe(x.Corre.Desde, e.Key), Limite: lim, Hilos: d.cfg.SO.HilosBlasAUno, Entorno: d.entorno}
-			d.reg.Printf("#%d de %s: %d de %d núcleos, %s: %s [%s@%s %s]", k.ID, x.Corre.Desde, r.Nucleos, p.Requested, lim.Texto, x.Corre.Comando,
-				x.Corre.Repo, x.Corre.Worktree, x.Corre.Runner)
+			lim := sistema.Limiting(d.cfg.SO, d.local.CPU, r.Cores, 1_000_000+d.serie)
+			r.Limit, r.FirstRun = lim.TextLine, d.sabe.estreno(x.Request)
+			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.nombre(e.Key), r.Cores, time.Now()
+			d.ajenos[k] = &ajeno{x.RunningJob, e}
+			a = remoto.HostInfo{Peer: carpetaDe(x.RunningJob.Since, e.Key), Limit: lim, Threads: d.cfg.SO.OneBlasThread, Environ: d.entorno}
+			d.reg.Printf("#%d de %s: %d de %d núcleos, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
+				x.RunningJob.Repo, x.RunningJob.Worktree, x.RunningJob.Runner)
 			d.contar()
 		}
 		d.mu.Unlock()
 		// Until the next look, the request is held for this.
-		if r.Nucleos > 0 || !r.Waits || time.Now().After(limite) {
+		if r.Cores > 0 || !r.Waits || time.Now().After(limite) {
 			break
 		}
 		cause = r.Cause
 	}
 	r.Held = held
-	if r.Nucleos < 1 {
-		_ = e.Enviar(r)
+	if r.Cores < 1 {
+		_ = e.Send(r)
 		return
 	}
 	t0 := time.Now()
-	err := e.Enviar(r)
+	err := e.Send(r)
 	if err == nil {
 		err = d.ejecutar(e, a)
 	}
 	d.mu.Lock()
 	delete(d.ajenos, k)
 	d.plan.Remove(k)
-	d.reg.Printf("#%d de %s: termina tras %s%s", k.ID, x.Corre.Desde, time.Since(t0).Round(time.Millisecond), siNo(err))
+	d.reg.Printf("#%d de %s: termina tras %s%s", k.ID, x.RunningJob.Since, time.Since(t0).Round(time.Millisecond), siNo(err))
 	d.evaluar()
 	d.contar()
 	d.mu.Unlock()
@@ -116,14 +116,14 @@ func (d *Daemon) recibirTrabajo(e *canal.Enlace, c vincular.Cabecera) {
 // does. Call it with d.mu held.
 func (d *Daemon) finishing(k plan.Key, x pideSitio) *plan.Wait {
 	for o, a := range d.ajenos {
-		if o.Origin != k.Origin || o == k || slices.Contains(x.Vivos, o.ID) {
+		if o.Origin != k.Origin || o == k || slices.Contains(x.Alive, o.ID) {
 			continue
 		}
 		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origin, ID: o.ID, Project: a.corre.Project}
-		if a.corre.Project == x.Corre.Project {
+		if a.corre.Project == x.RunningJob.Project {
 			return w
 		}
-		if d.local.Budget-d.local.InUse() < min(x.Pedido.Nucleos, d.local.Budget) {
+		if d.local.Budget-d.local.InUse() < min(x.Request.Cores, d.local.Budget) {
 			w.Cause = plan.CauseCores
 			return w
 		}
@@ -140,15 +140,15 @@ func siNo(err error) string {
 
 // ejecutar corre `trun ejecutor` con la conexión como entrada y salida (0003, Diseño). Si
 // se corta, el ejecutor termina lo que lanzó; si no lo hace en 8 s, se le termina a él.
-func (d *Daemon) ejecutar(e *canal.Enlace, a remoto.Anfitrion) error {
+func (d *Daemon) ejecutar(e *canal.Conn, a remoto.HostInfo) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	v := e.Vivo()
+	v := e.Live()
 	defer v.Close()
 	c := exec.Command(exe, "ejecutor")
-	c.Dir, c.Env, c.Stderr = "/", append(a.Entorno[:len(a.Entorno):len(a.Entorno)], "TRUN_HOME="+config.Dir()), d.reg
+	c.Dir, c.Env, c.Stderr = "/", append(a.Environ[:len(a.Environ):len(a.Environ)], "TRUN_HOME="+config.Dir()), d.reg
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	entra, err := c.StdinPipe()
 	if err != nil {
@@ -161,7 +161,7 @@ func (d *Daemon) ejecutar(e *canal.Enlace, a remoto.Anfitrion) error {
 	if err := c.Start(); err != nil {
 		return err
 	}
-	if err := remoto.NuevoTubo(nil, entra).EnviarJSON(remoto.TAnfitrion, a); err != nil {
+	if err := remoto.NewPipe(nil, entra).SendJSON(remoto.THost, a); err != nil {
 		entra.Close()
 	}
 	corte := make(chan error, 1)
@@ -176,7 +176,7 @@ func (d *Daemon) ejecutar(e *canal.Enlace, a remoto.Anfitrion) error {
 		if _, err := io.Copy(v, sale); err != nil {
 			_, _ = io.Copy(io.Discard, sale) // sin quien lo lea, el ejecutor tiene que poder acabar
 		}
-		_ = v.CerrarEscritura()
+		_ = v.EndWrite()
 	}()
 	select {
 	case <-leido:
@@ -184,7 +184,7 @@ func (d *Daemon) ejecutar(e *canal.Enlace, a remoto.Anfitrion) error {
 		select {
 		case <-leido:
 		case <-time.After(8 * time.Second):
-			proc.Terminar(c.Process.Pid, time.Second)
+			proc.Terminate(c.Process.Pid, time.Second)
 			<-leido
 		}
 	}
@@ -204,7 +204,7 @@ var noNombre = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
 // la misma aunque se lo cambien.
 func carpetaDe(nombre, key string) string {
 	h := "-" + copia.Fingerprint(key)
-	es, _ := os.ReadDir(config.Ruta("work"))
+	es, _ := os.ReadDir(config.Path("work"))
 	for _, e := range es {
 		if strings.HasSuffix(e.Name(), h) {
 			return e.Name()
@@ -218,7 +218,7 @@ func carpetaDe(nombre, key string) string {
 func (d *Daemon) leyendoEntorno(ctx context.Context) {
 	exe, _ := os.Executable()
 	for {
-		env, err := entorno.Leer(ctx, exe)
+		env, err := entorno.Read1(ctx, exe)
 		if ctx.Err() != nil {
 			return
 		}
@@ -230,7 +230,7 @@ func (d *Daemon) leyendoEntorno(ctx context.Context) {
 			}
 		}
 		d.mu.Unlock()
-		caps := sistema.Capabilities(proceso.Valor(env, "PATH"))
+		caps := sistema.Capabilities(proceso.ValueOf(env, "PATH"))
 		d.mu.Lock()
 		d.entorno = env
 		d.ponerCapacidades(caps)
@@ -270,12 +270,12 @@ func capacidades(caps []string) map[string]string {
 
 // pocoDisco con d.mu tomado (R-15).
 func (d *Daemon) pocoDisco() bool {
-	return d.disco >= 0 && float64(d.disco) < d.cfg.Limpieza.MinFreeGB*(1<<30)
+	return d.disco >= 0 && float64(d.disco) < d.cfg.Cleanup.MinFreeGB*(1<<30)
 }
 
 func (d *Daemon) mirarDisco() {
-	n := sistema.DiscoLibre(config.Dir())
-	total, usada := sistema.Memoria()
+	n := sistema.FreeDisk(config.Dir())
+	total, usada := sistema.Memory()
 	d.mu.Lock()
 	d.ram = [2]int64{total, usada}
 	before := d.pocoDisco()
@@ -298,7 +298,7 @@ func (d *Daemon) borrarCopias() {
 		}
 	}
 	for _, x := range []string{"work", "mirrors"} {
-		if err := copia.Remove(config.Ruta(x)); err != nil {
+		if err := copia.Remove(config.Path(x)); err != nil {
 			d.reg.Printf("no se pudieron borrar todas las copias: %v", err)
 			return
 		}
@@ -317,7 +317,7 @@ func (d *Daemon) cancelarAjeno(equipo string, id int) error {
 		defer d.mu.Unlock()
 		return d.cancelar(id, d.local.Name)
 	}
-	if err := d.red.Enviar(k, "cancela", id); err != nil {
+	if err := d.red.Send(k, "cancela", id); err != nil {
 		return fmt.Errorf("no hay conexión con %s", equipo)
 	}
 	return nil
@@ -330,8 +330,8 @@ func (d *Daemon) cancelar(id int, desde string) error {
 		return fmt.Errorf("#%d no está en cola ni en ejecución", id)
 	}
 	d.reg.Printf("#%d: cancelación pedida", id)
-	t.reg.CanceladoD = desde
-	t.cx.enviar(Mensaje{T: "cancel"})
+	t.reg.CancelledFrom = desde
+	t.cx.enviar(Msg{T: "cancel"})
 	return nil
 }
 
@@ -347,30 +347,30 @@ func (d *Daemon) enUso(carpeta string) bool {
 }
 
 // apuntar guarda lo aprendido de un trabajo, aquí o en el equipo que lo ejecutó.
-func (d *Daemon) apuntar(a Apunte) {
+func (d *Daemon) apuntar(a Learned) {
 	d.mu.Lock()
-	if a.Queda != "" {
-		d.sabe.Quedan[delComando(a.Project, a.Fingerprint)] = a.Queda
+	if a.Stays != "" {
+		d.sabe.Stay[delComando(a.Project, a.Fingerprint)] = a.Stays
 	}
-	if a.Queda != "" || a.Equipo == d.local.Key {
+	if a.Stays != "" || a.Peer == d.local.Key {
 		d.guardarSabe()
 	}
-	if l := d.lejos[a.Equipo]; l != nil && a.Mark != nil { // sin esperar a su próximo latido
+	if l := d.lejos[a.Peer]; l != nil && a.Mark != nil { // sin esperar a su próximo latido
 		m := *a.Mark
 		m.When = time.Now()
 		l.estado.Marks = append(l.estado.Marks, m)
 	}
 	d.mu.Unlock()
-	if d.red == nil || a.Equipo == "" || a.Equipo == d.red.Yo() || a.Mark == nil && !a.Bueno && !a.Instalo {
+	if d.red == nil || a.Peer == "" || a.Peer == d.red.Yo() || a.Mark == nil && !a.Good && !a.DidInstall {
 		return
 	}
-	if err := d.red.Enviar(a.Equipo, "apunte", a); err != nil {
+	if err := d.red.Send(a.Peer, "apunte", a); err != nil {
 		d.reg.Printf("no se pudo apuntar en otro equipo lo que se ha comprobado: %v", err)
 	}
 }
 
 // aprender: otro equipo cuenta cómo fue un trabajo suyo que corrió aquí.
-func (d *Daemon) aprender(a Apunte) {
+func (d *Daemon) aprender(a Learned) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.sabe.apuntar(a, time.Now())
@@ -415,7 +415,7 @@ func (d *Daemon) desatascar(key string) (n int) {
 	d.evaluar()
 	d.mu.Unlock()
 	if d.red != nil && key != d.red.Yo() {
-		_ = d.red.Enviar(key, "suelta", vivos)
+		_ = d.red.Send(key, "suelta", vivos)
 	}
 	return n
 }
@@ -426,7 +426,7 @@ func (d *Daemon) soltarAtascados(key string, vivos []int) {
 	defer d.mu.Unlock()
 	for k, a := range d.ajenos {
 		if k.Origin == key && !slices.Contains(vivos, k.ID) {
-			d.reg.Printf("#%d de %s: reserva atascada, se suelta", k.ID, a.corre.Desde)
+			d.reg.Printf("#%d de %s: reserva atascada, se suelta", k.ID, a.corre.Since)
 			go a.e.Close()
 		}
 	}

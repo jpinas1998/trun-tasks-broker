@@ -28,7 +28,7 @@ import (
 )
 
 // Instrucciones es el bloque para CLAUDE.md y AGENTS.md (RF-61).
-const Instrucciones = `## Trabajos pesados: usa trun
+const Instructions = `## Trabajos pesados: usa trun
 
 En esta máquina los tests, builds y scripts pesados se lanzan con ` + "`trun`" + ` delante:
 ` + "`trun pytest -n auto`, `trun npm test`, `trun next build`" + `. Espera turno, ajusta los workers y
@@ -54,7 +54,7 @@ func Setup(args []string, _ bool) int {
 			timeouts = true
 		default:
 			fmt.Fprintf(os.Stderr, "trun: opción desconocida de setup: %s\n", a)
-			return cliente.SalidaUso
+			return cliente.ExitUsage
 		}
 	}
 	exe, err := os.Executable()
@@ -81,12 +81,12 @@ func Setup(args []string, _ bool) int {
 	}
 	if conHook {
 		for _, c := range carpetasClaude(os.Environ(), true) {
-			paso("Hook de Claude Code", func() (string, error) { return PonerHook(filepath.Join(c, ajustes), exe+" hook", timeouts) })
+			paso("Hook de Claude Code", func() (string, error) { return PutHook(filepath.Join(c, ajustes), exe+" hook", timeouts) })
 		}
 	}
 	paso("Instrucciones para agentes", func() (string, error) {
-		r := config.Ruta("AGENTS.md")
-		return "cópialas de " + r + " a tu CLAUDE.md y a tu AGENTS.md", os.WriteFile(r, []byte(Instrucciones), 0o644)
+		r := config.Path("AGENTS.md")
+		return "cópialas de " + r + " a tu CLAUDE.md y a tu AGENTS.md", os.WriteFile(r, []byte(Instructions), 0o644)
 	})
 	if fallos > 0 {
 		return 1
@@ -99,36 +99,36 @@ func crearConfig() (string, error) {
 	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
 		return "", err
 	}
-	r := config.Ruta("config.toml")
+	r := config.Path("config.toml")
 	if _, err := os.Stat(r); err == nil {
-		_, err := config.Cargar()
+		_, err := config.Load()
 		return r + " (ya existía, no se toca)", err
 	}
-	return r, config.EscribirAtomico(r, config.DePartida(), 0o600)
+	return r, config.WriteAtomic(r, config.Baseline(), 0o600)
 }
 
 // SinServicio permite probar setup sin registrar nada en el sistema.
-const SinServicio = "TRUN_SIN_SERVICIO"
+const NoService = "TRUN_SIN_SERVICIO"
 
 func servicio(exe string) (string, error) {
-	if os.Getenv(SinServicio) != "" {
+	if os.Getenv(NoService) != "" {
 		return "omitido", nil
 	}
-	ruta := cliente.RutaServicio()
+	ruta := cliente.ServicePath()
 	if err := os.MkdirAll(filepath.Dir(ruta), 0o755); err != nil {
 		return "", err
 	}
 	// Se para el que hubiera para que arranque la versión recién instalada.
-	_, _ = cliente.Consultar(daemon.Mensaje{T: "stop"})
+	_, _ = cliente.Ask(daemon.Msg{T: "stop"})
 	contenido, ordenes := unidadSystemd(exe), [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "trund"}}
 	if runtime.GOOS == "darwin" {
 		dominio := "gui/" + strconv.Itoa(os.Getuid())
 		contenido = plist(exe)
-		_ = exec.Command("launchctl", "bootout", dominio+"/"+cliente.Servicio).Run()
+		_ = exec.Command("launchctl", "bootout", dominio+"/"+cliente.Service).Run()
 		time.Sleep(300 * time.Millisecond)
 		ordenes = [][]string{{"launchctl", "bootstrap", dominio, ruta}}
 	}
-	if err := config.EscribirAtomico(ruta, []byte(contenido), 0o644); err != nil {
+	if err := config.WriteAtomic(ruta, []byte(contenido), 0o644); err != nil {
 		return "", err
 	}
 	for _, o := range ordenes {
@@ -137,8 +137,8 @@ func servicio(exe string) (string, error) {
 		}
 	}
 	for range 50 {
-		if r, err := cliente.Consultar(daemon.Mensaje{T: "status"}); err == nil {
-			return fmt.Sprintf("trund %s en marcha (PID %d); arranca solo", version.Corta(r.Todo.Version), r.Todo.PID), nil
+		if r, err := cliente.Ask(daemon.Msg{T: "status"}); err == nil {
+			return fmt.Sprintf("trund %s en marcha (PID %d); arranca solo", version.Cuts(r.All.Version), r.All.PID), nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -163,7 +163,7 @@ func plist(exe string) string {
 	<key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, cliente.Servicio, escaparXML(exe), escaparXML(os.Getenv("PATH")), escaparXML(config.Ruta("daemon.err")))
+`, cliente.Service, escaparXML(exe), escaparXML(os.Getenv("PATH")), escaparXML(config.Path("daemon.err")))
 }
 
 func unidadSystemd(exe string) string {
@@ -186,8 +186,8 @@ const ajustes = "settings.json"
 // terminal de la persona (0004, R-16). Solo las que existen; con alguna, si no hay ninguna,
 // la que tocaría crear.
 func carpetasClaude(env []string, alguna bool) (r []string) {
-	suya := proceso.Valor(env, "CLAUDE_CONFIG_DIR")
-	h := proceso.Valor(env, "HOME")
+	suya := proceso.ValueOf(env, "CLAUDE_CONFIG_DIR")
+	h := proceso.ValueOf(env, "HOME")
 	if h == "" {
 		h, _ = os.UserHomeDir()
 	}
@@ -206,19 +206,19 @@ func carpetasClaude(env []string, alguna bool) (r []string) {
 }
 
 func init() {
-	daemon.Instalacion = func(env []string) (arranque, sinSesion string, c daemon.Claude) {
-		if _, err := os.Stat(cliente.RutaServicio()); err == nil && os.Getenv(SinServicio) == "" {
+	daemon.Installation = func(env []string) (arranque, sinSesion string, c daemon.Claude) {
+		if _, err := os.Stat(cliente.ServicePath()); err == nil && os.Getenv(NoService) == "" {
 			arranque = "solo"
 		}
 		for _, d := range carpetasClaude(env, false) {
-			c.Carpetas++
+			c.Folders++
 			if hookPuesto(d) != "" {
-				c.Con++
+				c.WithNotice++
 			}
 		}
-		return arranque, OrdenLinger(), c
+		return arranque, LingerCommand(), c
 	}
-	daemon.PonerAviso = func(env []string, si bool) error {
+	daemon.PutNotice = func(env []string, si bool) error {
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -227,9 +227,9 @@ func init() {
 		for _, d := range carpetasClaude(env, false) {
 			r := filepath.Join(d, ajustes)
 			if si {
-				_, err = PonerHook(r, exe+" hook", false)
+				_, err = PutHook(r, exe+" hook", false)
 			} else {
-				err = QuitarHook(r)
+				err = RemoveHook(r)
 			}
 			mal = append(mal, err)
 		}
@@ -276,7 +276,7 @@ func escribirAjustes(ruta, s string, habia bool) (nota string, err error) {
 	} else if err := os.MkdirAll(filepath.Dir(ruta), 0o755); err != nil {
 		return "", err
 	}
-	return nota, config.EscribirAtomico(ruta, []byte(sal.String()), modo)
+	return nota, config.WriteAtomic(ruta, []byte(sal.String()), modo)
 }
 
 // deTrun reconoce el aviso de trun entre los demás.
@@ -286,7 +286,7 @@ func deTrun(orden string) bool {
 }
 
 // QuitarHook deja settings.json como si trun no hubiera estado.
-func QuitarHook(ruta string) error {
+func RemoveHook(ruta string) error {
 	s, habia, err := leerAjustes(ruta)
 	if err != nil || !habia {
 		return err
@@ -326,9 +326,9 @@ func QuitarHook(ruta string) error {
 
 // PonerHook añade el hook a settings.json conservando el orden y el resto de
 // hooks, y deja una copia de seguridad si cambia algo (RF-60).
-func PonerHook(ruta, orden string, timeouts bool) (string, error) {
+func PutHook(ruta, orden string, timeouts bool) (string, error) {
 	partes := strings.TrimSuffix(orden, " hook")
-	orden = shell.Citar(partes) + " hook"
+	orden = shell.Quote(partes) + " hook"
 	before, habia, err := leerAjustes(ruta)
 	if err != nil {
 		return "", err

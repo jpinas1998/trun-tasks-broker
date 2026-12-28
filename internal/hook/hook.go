@@ -16,15 +16,15 @@ import (
 
 // Revisar devuelve el comando corregido si contiene algún segmento pesado que
 // no pasa por trun.
-func Revisar(cmd string, rs []perfil.Regla, cwd string) (corregido string, bloquear bool) {
+func Review(cmd string, rs []perfil.Rule, cwd string) (corregido string, bloquear bool) {
 	var puntos []int
-	for _, s := range shell.Segmentos(cmd) {
-		_, w := perfil.Asignaciones(s.Palabras)
+	for _, s := range shell.Segments(cmd) {
+		_, w := perfil.Assignments(s.Words)
 		if len(w) == 0 || filepath.Base(w[0]) == "trun" {
 			continue
 		}
-		if perfil.Clasificar(rs, w, cwd).Pesado {
-			puntos = append(puntos, s.Inicio)
+		if perfil.Classify(rs, w, cwd).Heavy {
+			puntos = append(puntos, s.StartedAt)
 		}
 	}
 	if len(puntos) == 0 {
@@ -47,10 +47,10 @@ func Revisar(cmd string, rs []perfil.Regla, cwd string) (corregido string, bloqu
 var conValor = []string{"--cores", "--timeout", "--max-wait", "--host", "--reason"}
 
 // SinMotivo dice si el comando lanza algún trabajo con --local y no explica por qué (RF-08).
-func SinMotivo(cmd string) bool {
-	for _, s := range shell.Segmentos(cmd) {
-		_, w := perfil.Asignaciones(s.Palabras)
-		for _, k := range perfil.Envoltorios(w) {
+func NoReason(cmd string) bool {
+	for _, s := range shell.Segments(cmd) {
+		_, w := perfil.Assignments(s.Words)
+		for _, k := range perfil.Wrappers(w) {
 			if k < len(w) && filepath.Base(w[k]) == "trun" && soloLocal(w[k+1:]) {
 				return true
 			}
@@ -80,7 +80,7 @@ Si necesita algo de este equipo, como un servidor en marcha, di qué:
     trun --local --reason "usa el servidor de localhost:3000" <comando>
 `
 
-func Mensaje(corregido string) string {
+func Msg(corregido string) string {
 	return fmt.Sprintf(`Bloqueado por trun: en esta máquina los tests, builds y scripts pesados se ejecutan
 a través del broker de CPU. Vuelve a lanzar el comando con el prefijo `+"`trun`"+`:
 
@@ -97,7 +97,7 @@ cada comando pesado, no del script entero.
 // Ejecutar lee el evento por stdin y devuelve el exit code. Cualquier fallo
 // propio deja pasar el comando: trun nunca debe impedir trabajar (7.2). hayOtros dice si hay
 // más equipos vinculados: sin ellos, --local no quita nada.
-func Ejecutar(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo int) {
+func Execute(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo int) {
 	defer func() {
 		if recover() != nil {
 			codigo = 0
@@ -113,17 +113,17 @@ func Ejecutar(entrada io.Reader, stderr io.Writer, hayOtros func() bool) (codigo
 	if json.NewDecoder(entrada).Decode(&ev) != nil || ev.Tool != "Bash" || ev.Input.Command == "" {
 		return 0
 	}
-	g, _ := config.Cargar()
+	g, _ := config.Load()
 	var p *config.Project
 	if ev.Cwd != "" {
-		p, _ = config.CargarProyecto(ev.Cwd)
+		p, _ = config.LoadProject(ev.Cwd)
 	}
-	c, si := Revisar(ev.Input.Command, perfil.Reglas(g, p), ev.Cwd)
+	c, si := Review(ev.Input.Command, perfil.Rules(g, p), ev.Cwd)
 	if si {
-		fmt.Fprint(stderr, Mensaje(c))
+		fmt.Fprint(stderr, Msg(c))
 		codigo = 2
 	}
-	if SinMotivo(ev.Input.Command) && hayOtros() {
+	if NoReason(ev.Input.Command) && hayOtros() {
 		if si {
 			fmt.Fprintln(stderr)
 		}

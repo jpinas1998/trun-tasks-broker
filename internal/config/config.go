@@ -17,102 +17,102 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-type Admision struct {
+type Admission struct {
 	Budget          any     `toml:"presupuesto"` // fracción (0.75) o número entero de núcleos
 	CPUHigh         float64 `toml:"cpu_high"`
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
-	Concurrencia    any     `toml:"concurrencia"` // "repo" | "worktree" | N
+	Concurrency     any     `toml:"concurrencia"` // "repo" | "worktree" | N
 	LocalPreference float64 `toml:"local_preference_s"`
-	EsperaEquipoS   float64 `toml:"espera_equipo_s"` // a un equipo que no recibe y es el único que puede
+	MachineWaitS    float64 `toml:"espera_equipo_s"` // a un equipo que no recibe y es el único que puede
 }
 
 type SO struct {
-	MacPolitica        string  `toml:"mac_politica"`
+	MacPolicy          string  `toml:"mac_politica"`
 	MacBackgroundAbove float64 `toml:"mac_background_above"`
-	LinuxPolitica      string  `toml:"linux_politica"`
+	LinuxPolicy        string  `toml:"linux_politica"`
 	Nice               int     `toml:"nice"`
-	HilosBlasAUno      bool    `toml:"hilos_blas_a_uno"`
+	OneBlasThread      bool    `toml:"hilos_blas_a_uno"`
 }
 
-type Limpieza struct {
+type Cleanup struct {
 	WorkTTLDays int     `toml:"work_ttl_days"`
 	LogTTLDays  int     `toml:"log_ttl_days"`
 	MinFreeGB   float64 `toml:"min_free_gb"` // con menos disco, no recibe trabajos de otros
 }
 
-type Vigilante struct {
-	Activo       bool     `toml:"activo"`
+type Watchdog struct {
+	Active       bool     `toml:"activo"`
 	WatchCPUPct  float64  `toml:"watch_cpu_pct"`
 	WatchSeconds float64  `toml:"watch_seconds"`
-	ListaBlanca  []string `toml:"lista_blanca"`
+	AllowList    []string `toml:"lista_blanca"`
 }
 
 type Panel struct {
-	Puerto int `toml:"puerto"`
+	Port int `toml:"puerto"`
 }
 
-type Red struct {
-	Puerto int `toml:"puerto"` // el mismo en todos los equipos
+type Network struct {
+	Port int `toml:"puerto"` // el mismo en todos los equipos
 }
 
 // Perfil es una regla que reconoce un tipo de comando (RF-31). Los punteros
 // distinguen "no definido" de "a cero" al combinar niveles.
-type Perfil struct {
-	Patrones    []string `toml:"patrones"`
-	Nucleos     *int     `toml:"nucleos"`
-	Remoto      *bool    `toml:"remoto"`
-	Requires    []string `toml:"requiere"`
-	VueltaLocal string   `toml:"vuelta_a_local"`
-	Salidas     []string `toml:"salidas"` // nil: no lo dice; vacío: ninguna
-	Repetir     *bool    `toml:"repetir"` // un script que se puede lanzar dos veces
+type Profile struct {
+	Patterns      []string `toml:"patrones"`
+	Cores         *int     `toml:"nucleos"`
+	Remote        *bool    `toml:"remoto"`
+	Requires      []string `toml:"requiere"`
+	LocalFallback string   `toml:"vuelta_a_local"`
+	Outputs       []string `toml:"salidas"` // nil: no lo dice; vacío: ninguna
+	Repeat        *bool    `toml:"repetir"` // un script que se puede lanzar dos veces
 }
 
-type Tarea struct {
-	Run         string   `toml:"run"`
-	Descripcion string   `toml:"descripcion"`
-	Requires    []string `toml:"requiere"`
-	VueltaLocal string   `toml:"vuelta_a_local"`
-	Perfil      string   `toml:"perfil"`
-	Nucleos     *int     `toml:"nucleos"`
-	Salidas     []string `toml:"salidas"`
-	Repetir     *bool    `toml:"repetir"`
+type Task struct {
+	Run           string   `toml:"run"`
+	Summary       string   `toml:"descripcion"`
+	Requires      []string `toml:"requiere"`
+	LocalFallback string   `toml:"vuelta_a_local"`
+	Profile       string   `toml:"perfil"`
+	Cores         *int     `toml:"nucleos"`
+	Outputs       []string `toml:"salidas"`
+	Repeat        *bool    `toml:"repetir"`
 }
 
 type Global struct {
-	Admision  Admision          `toml:"admision"`
-	SO        SO                `toml:"so"`
-	Limpieza  Limpieza          `toml:"limpieza"`
-	Vigilante Vigilante         `toml:"vigilante"`
-	Panel     Panel             `toml:"panel"`
-	Red       Red               `toml:"red"`
-	Copia     Variables         `toml:"copia"`
-	Perfiles  map[string]Perfil `toml:"perfil"`
+	Admission Admission          `toml:"admision"`
+	SO        SO                 `toml:"so"`
+	Cleanup   Cleanup            `toml:"limpieza"`
+	Watchdog  Watchdog           `toml:"vigilante"`
+	Panel     Panel              `toml:"panel"`
+	Network   Network            `toml:"red"`
+	Copy      Variables          `toml:"copia"`
+	Profiles  map[string]Profile `toml:"perfil"`
 }
 
 // Variables de tu terminal, para todos los proyectos (0003, R-8 y R-13).
 type Variables struct {
-	Viajan   []string `toml:"variables"`
-	SeQuedan []string `toml:"se_quedan"` // con una de estas, el trabajo no sale de aquí
+	Travel   []string `toml:"variables"`
+	StayHere []string `toml:"se_quedan"` // con una de estas, el trabajo no sale de aquí
 }
 
 type Project struct {
-	Raiz    string `toml:"-"` // directorio del .trun.toml
+	Root    string `toml:"-"` // directorio del .trun.toml
 	Project struct {
-		Name         string   `toml:"nombre"`
-		Concurrencia any      `toml:"concurrencia"`
-		Requires     []string `toml:"requiere"`
+		Name        string   `toml:"nombre"`
+		Concurrency any      `toml:"concurrencia"`
+		Requires    []string `toml:"requiere"`
 	} `toml:"proyecto"`
-	Dependencias struct {
+	Dependencies struct {
 		Lockfiles []string `toml:"lockfiles"`
-		Instalar  string   `toml:"instalar"`
+		Install   string   `toml:"instalar"`
 	} `toml:"dependencias"`
-	Copia struct {
-		Incluir   []string `toml:"incluir"`   // ignorados por git que sí se copian
+	Copy struct {
+		Include   []string `toml:"incluir"`   // ignorados por git que sí se copian
 		Variables []string `toml:"variables"` // de tu terminal, que sí viajan
 	} `toml:"copia"`
-	Perfiles map[string]Perfil `toml:"perfil"`
-	Tareas   map[string]Tarea  `toml:"tarea"`
+	Profiles map[string]Profile `toml:"perfil"`
+	Tasks    map[string]Task    `toml:"tarea"`
 }
 
 // Dir es la carpeta de estado de trun; TRUN_HOME permite aislarla.
@@ -124,17 +124,17 @@ func Dir() string {
 	return filepath.Join(h, ".trun")
 }
 
-func Ruta(partes ...string) string { return filepath.Join(append([]string{Dir()}, partes...)...) }
+func Path(partes ...string) string { return filepath.Join(append([]string{Dir()}, partes...)...) }
 
-func PorDefecto() Global {
+func Default() Global {
 	return Global{
-		Admision: Admision{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrencia: "repo", LocalPreference: 20, EsperaEquipoS: 600},
-		SO:       SO{MacPolitica: "auto", MacBackgroundAbove: 60, LinuxPolitica: "auto", Nice: 10, HilosBlasAUno: true},
-		Limpieza: Limpieza{WorkTTLDays: 30, LogTTLDays: 7, MinFreeGB: 5},
-		Vigilante: Vigilante{Activo: true, WatchCPUPct: 200, WatchSeconds: 60,
-			ListaBlanca: []string{"Google Chrome", "Safari", "Camtasia", "Code", "trund"}},
-		Panel: Panel{Puerto: 7878},
-		Red:   Red{Puerto: 7879},
+		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "repo", LocalPreference: 20, MachineWaitS: 600},
+		SO:        SO{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
+		Cleanup:   Cleanup{WorkTTLDays: 30, LogTTLDays: 7, MinFreeGB: 5},
+		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
+			AllowList: []string{"Google Chrome", "Safari", "Camtasia", "Code", "trund"}},
+		Panel:   Panel{Port: 7878},
+		Network: Network{Port: 7879},
 	}
 }
 
@@ -147,14 +147,14 @@ const (
 // Cargar lee la configuración global. Si el fichero tiene errores, está vacío o se ha
 // borrado, devuelve la última que valió junto con el error: ni trun deja de ejecutar
 // (RNF-06) ni una errata cambia nada (0004, R-24).
-func Cargar() (Global, error) {
+func Load() (Global, error) {
 	before, habia := ultimaValida()
-	b, err := os.ReadFile(Ruta(fichero))
+	b, err := os.ReadFile(Path(fichero))
 	switch {
 	case os.IsNotExist(err) && !habia:
 		return before, nil
 	case os.IsNotExist(err):
-		return before, fmt.Errorf("falta %s: siguen los ajustes que había", Ruta(fichero))
+		return before, fmt.Errorf("falta %s: siguen los ajustes que había", Path(fichero))
 	case err != nil:
 		return before, err
 	case strings.TrimSpace(string(b)) == "" && habia:
@@ -164,33 +164,33 @@ func Cargar() (Global, error) {
 }
 
 func ultimaValida() (Global, bool) {
-	b, err := os.ReadFile(Ruta(valida))
+	b, err := os.ReadFile(Path(valida))
 	if err != nil {
-		return PorDefecto(), false
+		return Default(), false
 	}
-	g, err := interpretar(string(b), PorDefecto())
+	g, err := interpretar(string(b), Default())
 	return g, err == nil
 }
 
 // GuardarValida apunta la configuración en uso. Solo lo hace el servicio.
-func GuardarValida(g Global) error {
+func SaveValid(g Global) error {
 	var b strings.Builder
 	if err := toml.NewEncoder(&b).Encode(g); err != nil {
 		return err
 	}
-	if a, err := os.ReadFile(Ruta(valida)); err == nil && string(a) == b.String() {
+	if a, err := os.ReadFile(Path(valida)); err == nil && string(a) == b.String() {
 		return nil
 	}
-	return EscribirAtomico(Ruta(valida), []byte(b.String()), 0o600)
+	return WriteAtomic(Path(valida), []byte(b.String()), 0o600)
 }
 
-func Interpretar(texto string) (Global, error) { return interpretar(texto, PorDefecto()) }
+func Interpret(texto string) (Global, error) { return interpretar(texto, Default()) }
 
 // interpretar lee texto encima de base: un ajuste que falta sigue como estaba. Los
 // perfiles y las variables son los del texto, para que se puedan quitar.
 func interpretar(texto string, base Global) (Global, error) {
 	g := base
-	g.Perfiles, g.Copia = nil, Variables{}
+	g.Profiles, g.Copy = nil, Variables{}
 	if _, err := toml.Decode(texto, &g); err != nil {
 		return base, fmt.Errorf("config.toml: %w", enClaro(err, texto))
 	}
@@ -229,7 +229,7 @@ func enClaro(err error, texto string) error {
 }
 
 func (g Global) validar() error {
-	a := g.Admision
+	a := g.Admission
 	switch {
 	case !presupuestoValido(a.Budget):
 		return fmt.Errorf("admision.presupuesto debe ser una fracción entre 0 y 1 (0.75) o un número entero de núcleos")
@@ -237,27 +237,27 @@ func (g Global) validar() error {
 		return fmt.Errorf("admision: debe cumplirse 0 < cpu_low ≤ cpu_high ≤ 100")
 	case a.AdmitSpacingS < 0:
 		return fmt.Errorf("admision.admit_spacing_s no puede ser negativo")
-	case a.EsperaEquipoS < 0 || a.LocalPreference < 0:
+	case a.MachineWaitS < 0 || a.LocalPreference < 0:
 		return fmt.Errorf("admision: los tiempos de espera no pueden ser negativos")
-	case g.Limpieza.MinFreeGB < 0:
+	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("limpieza.min_free_gb no puede ser negativo")
-	case !diasValidos(g.Limpieza.LogTTLDays) || !diasValidos(g.Limpieza.WorkTTLDays):
+	case !diasValidos(g.Cleanup.LogTTLDays) || !diasValidos(g.Cleanup.WorkTTLDays):
 		return fmt.Errorf("limpieza: los días van de 1 a %d", maxDias)
-	case !puertoValido(g.Red.Puerto) || !puertoValido(g.Panel.Puerto) || g.Red.Puerto == g.Panel.Puerto:
+	case !puertoValido(g.Network.Port) || !puertoValido(g.Panel.Port) || g.Network.Port == g.Panel.Port:
 		return fmt.Errorf("red.puerto y panel.puerto deben ser distintos y estar entre 1024 y 65535")
 	case g.SO.Nice < 0 || g.SO.Nice > 20:
 		return fmt.Errorf("so.nice debe estar entre 0 y 20")
 	}
-	if _, _, err := Concurrencia(a.Concurrencia); err != nil {
+	if _, _, err := Concurrency(a.Concurrency); err != nil {
 		return err
 	}
-	if !uno(g.SO.MacPolitica, "auto", "background", "nice", "none") {
-		return fmt.Errorf("so.mac_politica: %q no es auto, background, nice ni none", g.SO.MacPolitica)
+	if !uno(g.SO.MacPolicy, "auto", "background", "nice", "none") {
+		return fmt.Errorf("so.mac_politica: %q no es auto, background, nice ni none", g.SO.MacPolicy)
 	}
-	if !uno(g.SO.LinuxPolitica, "auto", "background", "systemd", "nice", "none") {
-		return fmt.Errorf("so.linux_politica: %q no es auto, background, systemd, nice ni none", g.SO.LinuxPolitica)
+	if !uno(g.SO.LinuxPolicy, "auto", "background", "systemd", "nice", "none") {
+		return fmt.Errorf("so.linux_politica: %q no es auto, background, systemd, nice ni none", g.SO.LinuxPolicy)
 	}
-	return validarPerfiles(g.Perfiles)
+	return validarPerfiles(g.Profiles)
 }
 
 const maxDias = 365
@@ -265,13 +265,13 @@ const maxDias = 365
 func diasValidos(n int) bool  { return n >= 1 && n <= maxDias }
 func puertoValido(n int) bool { return n >= 1024 && n <= 65535 }
 
-func validarPerfiles(ps map[string]Perfil) error {
+func validarPerfiles(ps map[string]Profile) error {
 	for n, p := range ps {
-		if p.Nucleos != nil && *p.Nucleos < 1 {
+		if p.Cores != nil && *p.Cores < 1 {
 			return fmt.Errorf("perfil.%s.nucleos debe ser al menos 1", n)
 		}
-		if p.VueltaLocal != "" && !uno(p.VueltaLocal, "permitir", "prohibir", "avisar") {
-			return fmt.Errorf("perfil.%s.vuelta_a_local: %q no es permitir, prohibir ni avisar", n, p.VueltaLocal)
+		if p.LocalFallback != "" && !uno(p.LocalFallback, "permitir", "prohibir", "avisar") {
+			return fmt.Errorf("perfil.%s.vuelta_a_local: %q no es permitir, prohibir ni avisar", n, p.LocalFallback)
 		}
 	}
 	return nil
@@ -287,7 +287,7 @@ func uno(v string, ops ...string) bool {
 }
 
 // Concurrencia interpreta "repo", "worktree" o un número N de trabajos por repo.
-func Concurrencia(v any) (modo string, n int, err error) {
+func Concurrency(v any) (modo string, n int, err error) {
 	switch x := v.(type) {
 	case nil:
 		return "repo", 1, nil
@@ -310,9 +310,9 @@ func Concurrencia(v any) (modo string, n int, err error) {
 // NucleosPresupuesto son los núcleos que esta máquina dedica a trun (RF-13).
 // Un entero son núcleos y un decimal, una fracción: `1` es un núcleo y `1.0`,
 // todos.
-func (g Global) NucleosPresupuesto(logicos int) int {
+func (g Global) CoresBudget(logicos int) int {
 	n := 1
-	switch p := g.Admision.Budget.(type) {
+	switch p := g.Admission.Budget.(type) {
 	case int64:
 		n = int(p)
 	case float64:
@@ -331,26 +331,26 @@ func presupuestoValido(v any) bool {
 	return false
 }
 
-func Logicos() int { return runtime.NumCPU() }
+func Logical() int { return runtime.NumCPU() }
 
 // CargarProyecto busca .trun.toml desde dir hacia arriba, sin salir del repo.
-func CargarProyecto(dir string) (*Project, error) {
+func LoadProject(dir string) (*Project, error) {
 	for d := dir; ; {
 		f := filepath.Join(d, ".trun.toml")
 		if b, err := os.ReadFile(f); err == nil {
-			p := &Project{Raiz: d}
+			p := &Project{Root: d}
 			if _, err := toml.Decode(string(b), p); err != nil {
 				return nil, fmt.Errorf("%s: %w", f, enClaro(err, string(b)))
 			}
-			if p.Project.Concurrencia != nil {
-				if _, _, err := Concurrencia(p.Project.Concurrencia); err != nil {
+			if p.Project.Concurrency != nil {
+				if _, _, err := Concurrency(p.Project.Concurrency); err != nil {
 					return nil, fmt.Errorf("%s: %w", f, err)
 				}
 			}
-			if err := validarPerfiles(p.Perfiles); err != nil {
+			if err := validarPerfiles(p.Profiles); err != nil {
 				return nil, fmt.Errorf("%s: %w", f, err)
 			}
-			for _, i := range p.Copia.Incluir { // nada de fuera del proyecto viaja
+			for _, i := range p.Copy.Include { // nada de fuera del proyecto viaja
 				if !filepath.IsLocal(i) {
 					return nil, fmt.Errorf("%s: copia.incluir: %q no está dentro del proyecto", f, i)
 				}
@@ -370,7 +370,7 @@ func CargarProyecto(dir string) (*Project, error) {
 
 // Inicial es el config.toml que escribe `trun setup`, con los valores por
 // defecto a la vista.
-const Inicial = `# Configuración de trun en esta máquina. Se puede cambiar en caliente con
+const Initial = `# Configuración de trun en esta máquina. Se puede cambiar en caliente con
 # ` + "`trun config set <sección.clave> <valor>`" + `.
 
 [admision]
@@ -409,7 +409,7 @@ puerto = 7879                 # el mismo en todos los equipos
 
 // EscribirAtomico sustituye un fichero sin dejarlo nunca a medias (RNF-09). Si
 // es un enlace simbólico, escribe en su destino.
-func EscribirAtomico(ruta string, datos []byte, modo os.FileMode) error {
+func WriteAtomic(ruta string, datos []byte, modo os.FileMode) error {
 	if r, err := filepath.EvalSymlinks(ruta); err == nil {
 		ruta = r
 	}
@@ -435,27 +435,27 @@ func EscribirAtomico(ruta string, datos []byte, modo os.FileMode) error {
 
 // DePartida es lo que se escribe si no hay config.toml: los ajustes que había, si se ha
 // borrado, y no los de fábrica, que irían a todos los equipos (0004, R-24).
-func DePartida() []byte {
+func Baseline() []byte {
 	if _, habia := ultimaValida(); habia {
-		if b, err := os.ReadFile(Ruta(valida)); err == nil {
+		if b, err := os.ReadFile(Path(valida)); err == nil {
 			return append([]byte("# trun ha rehecho este fichero con los ajustes que había, porque faltaba.\n"), b...)
 		}
 	}
-	return []byte(Inicial)
+	return []byte(Initial)
 }
 
 // Fijar cambia una clave de config.toml conservando el resto del fichero y sus
 // comentarios (RF-23). valor es un literal TOML o un texto suelto.
-func Fijar(key, valor string) error {
-	return FijarVarios([][2]string{{key, valor}})
+func Set(key, valor string) error {
+	return SetSeveral([][2]string{{key, valor}})
 }
 
 // FijarVarios cambia varias claves a la vez: valen todas o ninguna.
-func FijarVarios(cambios [][2]string) error {
+func SetSeveral(cambios [][2]string) error {
 	defer aSolas()()
-	b, err := os.ReadFile(Ruta(fichero))
+	b, err := os.ReadFile(Path(fichero))
 	if os.IsNotExist(err) || err == nil && strings.TrimSpace(string(b)) == "" {
-		b = DePartida()
+		b = Baseline()
 	} else if err != nil {
 		return err
 	}
@@ -469,7 +469,7 @@ func FijarVarios(cambios [][2]string) error {
 		newOne = fijarEn(newOne, c[0][:i], c[0][i+1:], literal(c[1]))
 	}
 	g := base
-	g.Perfiles = nil
+	g.Profiles = nil
 	md, err := toml.Decode(newOne, &g)
 	if err != nil {
 		return enClaro(err, newOne)
@@ -487,7 +487,7 @@ func FijarVarios(cambios [][2]string) error {
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		return err
 	}
-	return EscribirAtomico(Ruta(fichero), []byte(newOne), 0o600)
+	return WriteAtomic(Path(fichero), []byte(newOne), 0o600)
 }
 
 // aSolas hace esperar a otro trun que esté cambiando config.toml: se lee, se cambia y se
@@ -561,14 +561,14 @@ func fijarEn(texto, sec, k, valor string) string {
 
 // Valor devuelve una clave de la configuración efectiva, por ejemplo
 // admision.cpu_high.
-func Valor(key string) (any, error) {
-	g, err := Cargar()
+func ValueOf(key string) (any, error) {
+	g, err := Load()
 	if err != nil {
 		return nil, err
 	}
 	// De los ajustes comunes, el que se usa: el del grupo, si trun no lo pudo escribir aquí.
 	if uso, present := ultimaValida(); present {
-		dice, leida, valen := g.Compartidos(), Leida(), uso.Compartidos()
+		dice, leida, valen := g.Shared(), Seen(), uso.Shared()
 		maps.DeleteFunc(valen, func(k, _ string) bool { return dice[k] != leida[k] }) // recién editado
 		if n, err := g.Try(valen); err == nil {
 			g = n

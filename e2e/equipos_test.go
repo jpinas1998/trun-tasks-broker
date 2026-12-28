@@ -159,13 +159,15 @@ func nuevaCasa(t *testing.T, nombres ...string) *casa {
 }
 
 type maquina struct {
-	Usar                 bool
-	Estado, Red, Version string
-	Key                  string `json:"clave"`
-	Name                 string `json:"nombre"`
-	Notice               string `json:"aviso"`
-	Yo                   bool
-	Desde                int64
+	Use     bool   `json:"usar"`
+	State   string `json:"estado"`
+	Network string `json:"red"`
+	Version string
+	Key     string `json:"clave"`
+	Name    string `json:"nombre"`
+	Notice  string `json:"aviso"`
+	Yo      bool
+	Since   int64 `json:"desde"`
 }
 
 func (e *pc) maquinas() (ms []maquina) {
@@ -323,7 +325,7 @@ func TestVincular(t *testing.T) {
 		e.until(e.nombre+" los ve a todos por la wifi", 10*time.Second, func() bool {
 			ms := e.maquinas()
 			for _, m := range ms {
-				if !m.Yo && (m.Estado != "en_linea" || m.Red != "wifi local") {
+				if !m.Yo && (m.State != "en_linea" || m.Network != "wifi local") {
 					return false
 				}
 			}
@@ -355,14 +357,14 @@ func TestSinWifi(t *testing.T) {
 	c := nuevaCasa(t, "a", "b")
 	c.vincula("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	a.until("por la wifi", 5*time.Second, func() bool { return a.otra("b").Red == "wifi local" })
+	a.until("por la wifi", 5*time.Second, func() bool { return a.otra("b").Network == "wifi local" })
 	a.wifi.cortar()
 	b.wifi.cortar()
-	a.until("pasa a Tailscale", 10*time.Second, func() bool { m := a.otra("b"); return m.Red == "Tailscale" && m.Estado == "en_linea" })
+	a.until("pasa a Tailscale", 10*time.Second, func() bool { m := a.otra("b"); return m.Network == "Tailscale" && m.State == "en_linea" })
 	contiene(t, a.trun("status").out, "Tailscale, ", "misma wifi y aun así va por Tailscale")
 	contiene(t, a.trun("doctor").out, "Tailscale, ")
 	b.wifi.abrir(t)
-	d := a.until("vuelve a la wifi", 40*time.Second, func() bool { return a.otra("b").Red == "wifi local" })
+	d := a.until("vuelve a la wifi", 40*time.Second, func() bool { return a.otra("b").Network == "wifi local" })
 	t.Logf("de vuelta en la wifi en %s", d)
 }
 
@@ -372,13 +374,13 @@ func TestSinLuz(t *testing.T) {
 	c := nuevaCasa(t, "a", "b")
 	c.vincula("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	a.until("conectados", 5*time.Second, func() bool { return a.otra("b").Estado == "en_linea" })
+	a.until("conectados", 5*time.Second, func() bool { return a.otra("b").State == "en_linea" })
 	pid := regexp.MustCompile(`"pid": (\d+)`).FindStringSubmatch(b.trun("status", "--json").out)[1]
 	exec.Command("kill", "-STOP", pid).Run()
-	d := a.until("se nota", 20*time.Second, func() bool { m := a.otra("b"); return m.Estado == "caida" && m.Desde > 0 })
+	d := a.until("se nota", 20*time.Second, func() bool { m := a.otra("b"); return m.State == "caida" && m.Since > 0 })
 	contiene(t, a.trun("status").out, "sin conexión desde las ")
 	exec.Command("kill", "-CONT", pid).Run()
-	a.until("vuelve solo", 15*time.Second, func() bool { return a.otra("b").Estado == "en_linea" })
+	a.until("vuelve solo", 15*time.Second, func() bool { return a.otra("b").State == "en_linea" })
 	if d < 10*time.Second {
 		t.Errorf("se dio por perdido en %s: demasiado pronto", d)
 	}
@@ -458,7 +460,7 @@ func TestActualizar(t *testing.T) {
 	a.version("200")
 	b.version("100")
 	contiene(t, c.vincula("a", "b"), "No llevan la misma versión")
-	a.until("se avisa", 5*time.Second, func() bool { return a.otra("b").Estado == "otra_version" })
+	a.until("se avisa", 5*time.Second, func() bool { return a.otra("b").State == "otra_version" })
 	contiene(t, a.trun("status").out, "otra versión de trun")
 	contiene(t, a.trun("doctor").out, "VERSION_MISMATCH")
 	largo := b.cmd("--cores", "1", "sh", "-c", "sleep 4; exit 9")
@@ -475,7 +477,7 @@ func TestActualizar(t *testing.T) {
 	if v := strings.TrimSpace(b.trun("--version", "--completa").out); !strings.HasSuffix(v, "+200") {
 		t.Errorf("b lleva %s", v)
 	}
-	if a.otra("b").Estado != "en_linea" || a.ve() != "a b" {
+	if a.otra("b").State != "en_linea" || a.ve() != "a b" {
 		t.Errorf("%+v", a.maquinas())
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 // Rutas cambia al vuelo las rutas de la copia por las de quien lanza (R-16, CA-6). Lo que
 // podría ser el principio de una ruta se retiene un momento, por si llega partida.
-type Rutas struct {
+type Paths struct {
 	mu    sync.Mutex
 	w     io.Writer
 	de    [][]byte
@@ -24,8 +24,8 @@ type Rutas struct {
 const waits = 40 * time.Millisecond
 
 // NuevasRutas traduce cada una de las rutas de a la ruta a.
-func NuevasRutas(w io.Writer, a string, de ...string) *Rutas {
-	r := &Rutas{w: w, a: []byte(a)}
+func NewPaths(w io.Writer, a string, de ...string) *Paths {
+	r := &Paths{w: w, a: []byte(a)}
 	for _, d := range de {
 		if d != "" && !slices.ContainsFunc(r.de, func(x []byte) bool { return string(x) == d }) {
 			r.de = append(r.de, []byte(d))
@@ -34,7 +34,7 @@ func NuevasRutas(w io.Writer, a string, de ...string) *Rutas {
 	return r
 }
 
-func (r *Rutas) Write(b []byte) (int, error) {
+func (r *Paths) Write(b []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.err != nil {
@@ -54,19 +54,19 @@ func (r *Rutas) Write(b []byte) (int, error) {
 	r.escribir(x[:len(x)-n])
 	r.resto = bytes.Clone(x[len(x)-n:])
 	if n > 0 {
-		r.reloj = time.AfterFunc(waits, r.Vaciar)
+		r.reloj = time.AfterFunc(waits, r.Drain)
 	}
 	return len(b), r.err
 }
 
-func (r *Rutas) escribir(b []byte) {
+func (r *Paths) escribir(b []byte) {
 	if len(b) > 0 && r.err == nil {
 		_, r.err = r.w.Write(b)
 	}
 }
 
 // Vaciar suelta lo retenido.
-func (r *Rutas) Vaciar() {
+func (r *Paths) Drain() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.escribir(r.resto)
@@ -84,7 +84,7 @@ func solapa(x, d []byte) int {
 }
 
 // Traducir cambia en un comando las rutas de una carpeta por las de otra.
-func Traducir(ps []string, de, a string) []string { return traducir(ps, de, a) }
+func Translate(ps []string, de, a string) []string { return traducir(ps, de, a) }
 
 // traducir cambia en el comando las rutas del proyecto por las de la copia.
 func traducir(ps []string, de, a string) []string {

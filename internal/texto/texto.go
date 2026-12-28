@@ -13,7 +13,7 @@ import (
 )
 
 // Duracion escribe 850 ms, 3,2 s, 1 m 42 s o 2 h 05 m.
-func Duracion(d time.Duration) string {
+func Duration(d time.Duration) string {
 	switch {
 	case d < time.Second:
 		return fmt.Sprintf("%d ms", d.Milliseconds())
@@ -50,14 +50,14 @@ type Censor struct {
 	valores *strings.Replacer
 }
 
-func NuevoCensor(entorno []string) *Censor {
+func NewCensor(entorno []string) *Censor {
 	c := &Censor{}
-	c.Sumar(Secretos(entorno))
+	c.AddSecrets(Secrets(entorno))
 	return c
 }
 
 // Secretos son los valores de un entorno que no se pueden guardar.
-func Secretos(entorno []string) (r []string) {
+func Secrets(entorno []string) (r []string) {
 	for _, e := range entorno {
 		n, v, _ := strings.Cut(e, "=")
 		if len(v) >= 8 && nombreSecreto.MatchString(n) && !slices.Contains(r, v) {
@@ -68,7 +68,7 @@ func Secretos(entorno []string) (r []string) {
 }
 
 // Sumar añade secretos que no están en este entorno: los del equipo que ejecuta.
-func (c *Censor) Sumar(valores []string) {
+func (c *Censor) AddSecrets(valores []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, v := range valores {
@@ -77,7 +77,7 @@ func (c *Censor) Sumar(valores []string) {
 	c.valores = strings.NewReplacer(c.pares...)
 }
 
-func (c *Censor) Limpiar(s string) string {
+func (c *Censor) Redact(s string) string {
 	c.mu.RLock()
 	s = c.valores.Replace(s)
 	c.mu.RUnlock()
@@ -89,7 +89,7 @@ func (c *Censor) Limpiar(s string) string {
 
 // Registro escribe línea a línea para que un secreto no se cuele partido entre
 // dos lecturas.
-type Registro struct {
+type Log1 struct {
 	W       io.Writer
 	C       *Censor
 	resto   []byte
@@ -101,7 +101,7 @@ const (
 	maxRegistro = 200 << 20 // un comando desbocado no debe llenar el disco
 )
 
-func (r *Registro) Write(b []byte) (int, error) {
+func (r *Log1) Write(b []byte) (int, error) {
 	r.resto = append(r.resto, b...)
 	i := strings.LastIndexByte(string(r.resto), '\n') + 1
 	if i == 0 && len(r.resto) > maxLinea {
@@ -114,17 +114,17 @@ func (r *Registro) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (r *Registro) volcar(b []byte) {
+func (r *Log1) volcar(b []byte) {
 	if r.escrito > maxRegistro {
 		return
 	}
-	n, _ := io.WriteString(r.W, r.C.Limpiar(string(b)))
+	n, _ := io.WriteString(r.W, r.C.Redact(string(b)))
 	if r.escrito += int64(n); r.escrito > maxRegistro {
 		io.WriteString(r.W, "\n[trun] registro cortado: demasiada salida\n")
 	}
 }
 
-func (r *Registro) Cerrar() {
+func (r *Log1) Shut() {
 	r.volcar(r.resto)
 	r.resto = nil
 }

@@ -24,7 +24,7 @@ func (p *panel) apiEquipos(m *http.ServeMux) {
 			if !leer(w, r, &c) {
 				return
 			}
-			k, err := p.d.Equipo(r.PathValue("equipo"))
+			k, err := p.d.Peer(r.PathValue("equipo"))
 			if err != nil {
 				falla(w, err)
 				return
@@ -44,13 +44,13 @@ func (p *panel) apiEquipos(m *http.ServeMux) {
 	accion("update", "actualizar", nil)
 	accion("retry", "probar", func(c *pide) mapa { return mapa{"proyecto": c.Project} })
 	accion("hook", "aviso", func(c *pide) mapa { return mapa{"si": c.Si} })
-	accion("cores", "nucleos", func(c *pide) mapa { return mapa{"n": c.Nucleos} })
-	accion("unlink", "desvincular", func(c *pide) mapa { return mapa{"borrar": c.Borrar} })
+	accion("cores", "nucleos", func(c *pide) mapa { return mapa{"n": c.Cores} })
+	accion("unlink", "desvincular", func(c *pide) mapa { return mapa{"borrar": c.Delete} })
 	m.HandleFunc("GET /api/machines/{equipo}/networks", func(w http.ResponseWriter, r *http.Request) {
-		if k, err := p.d.Equipo(r.PathValue("equipo")); err != nil {
+		if k, err := p.d.Peer(r.PathValue("equipo")); err != nil {
 			falla(w, err)
 		} else {
-			responder(w, p.d.Medir(r.Context(), k))
+			responder(w, p.d.Measure(r.Context(), k))
 		}
 	})
 	m.HandleFunc("GET /api/machines/{equipo}/projects", p.proyectos)
@@ -60,8 +60,8 @@ type pide struct {
 	Name    string `json:"nombre"`
 	Project string `json:"proyecto"`
 	Si      bool
-	Borrar  bool
-	Nucleos int
+	Delete  bool `json:"borrar"`
+	Cores   int  `json:"nucleos"`
 }
 
 // Proyecto dice si un equipo puede con uno, y si no, por qué (R-13).
@@ -73,18 +73,18 @@ type Project struct {
 }
 
 func (p *panel) proyectos(w http.ResponseWriter, r *http.Request) {
-	k, err := p.d.Equipo(r.PathValue("equipo"))
+	k, err := p.d.Peer(r.PathValue("equipo"))
 	if err != nil {
 		falla(w, err)
 		return
 	}
-	ts, err := p.d.Terminados(historial.Filtro{Desde: time.Now().AddDate(0, 0, -max(7, p.d.Guarda()))})
+	ts, err := p.d.Finished(historial.Filter{Since: time.Now().AddDate(0, 0, -max(7, p.d.KeepsDays()))})
 	if err != nil {
 		falla(w, err)
 		return
 	}
-	equipos := p.d.Foto().Equipos
-	i := slices.IndexFunc(equipos, func(m daemon.EstadoMaquina) bool { return m.Key == k })
+	equipos := p.d.Snapshot().Peers
+	i := slices.IndexFunc(equipos, func(m daemon.MachineState) bool { return m.Key == k })
 	if i < 0 {
 		responder(w, []Project{})
 		return
@@ -92,11 +92,11 @@ func (p *panel) proyectos(w http.ResponseWriter, r *http.Request) {
 	m := equipos[i]
 	rs, vistos := []Project{}, map[string]bool{}
 	for _, t := range ts { // del más nuevo al más viejo: vale lo que pide el último
-		if t.Project == "" || t.Suelto || vistos[t.Project] {
+		if t.Project == "" || t.Loose || vistos[t.Project] {
 			continue
 		}
 		vistos[t.Project] = true
-		x := Project{Project: t.Project, Name: t.Repo, Missing: daemon.Puede(m, t.Exige)}
+		x := Project{Project: t.Project, Name: t.Repo, Missing: daemon.Can(m, t.Needs)}
 		for _, q := range m.Marks {
 			if q.Project == t.Project && !q.Only {
 				x.Marks = append(x.Marks, q)
@@ -112,53 +112,53 @@ func (p *panel) proyectos(w http.ResponseWriter, r *http.Request) {
 type vinculo struct {
 	mu    sync.Mutex
 	turno sync.Mutex // lo que se cuenta sale en orden
-	pasos []vincular.Paso
+	pasos []vincular.Step
 	va    bool
 	corta context.CancelFunc
 	mal   string
 }
 
 // Vinculando es cómo va, para la pantalla.
-type Vinculando struct {
+type Linking struct {
 	Va    bool            `json:"va"`
-	Pasos []vincular.Paso `json:"pasos"`
+	Steps []vincular.Step `json:"pasos"`
 	Error string          `json:"error,omitempty"`
 }
 
-func (v *vinculo) foto() Vinculando {
+func (v *vinculo) foto() Linking {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return Vinculando{v.va, append([]vincular.Paso{}, v.pasos...), v.mal}
+	return Linking{v.va, append([]vincular.Step{}, v.pasos...), v.mal}
 }
 
 func (p *panel) apiVincular(m *http.ServeMux) {
 	m.HandleFunc("GET /api/link", func(w http.ResponseWriter, r *http.Request) {
 		ctx, end := plazo(r, 20*time.Second)
 		defer end()
-		v, err := p.d.Accion(ctx, "vecinos", nil, false)
+		v, err := p.d.Action(ctx, "vecinos", nil, false)
 		if err != nil {
 			falla(w, err)
 			return
 		}
-		vs := v.(daemon.Vecinos)
-		responder(w, mapa{"equipos": vs.Equipos, "falta": vs.Missing, "por": red.PorQueFalta(vs.Missing), "progreso": p.v.foto()})
+		vs := v.(daemon.Neighbours)
+		responder(w, mapa{"equipos": vs.Peers, "falta": vs.Missing, "por": red.WhyMissing(vs.Missing), "progreso": p.v.foto()})
 	})
 	m.HandleFunc("GET /api/install", func(w http.ResponseWriter, r *http.Request) {
-		responder(w, mapa{"linea": red.LineaInstalar(r.Context(), p.d.PuertoEquipos())})
+		responder(w, mapa{"linea": red.InstallLine(r.Context(), p.d.PeersPort())})
 	})
 	m.HandleFunc("POST /api/link/preview", func(w http.ResponseWriter, r *http.Request) {
-		var c daemon.Eleccion
+		var c daemon.Choice
 		if leer(w, r, &c) {
 			p.hacer(w, r, "previo", mapa{"ids": c.IDs})
 		}
 	})
 	m.HandleFunc("POST /api/link/start", func(w http.ResponseWriter, r *http.Request) {
-		var c daemon.Eleccion
+		var c daemon.Choice
 		if !leer(w, r, &c) {
 			return
 		}
 		if p.l.de(r) != persona {
-			falla(w, daemon.ErrPersona)
+			falla(w, daemon.ErrPerson)
 			return
 		}
 		if err := p.empezar(c.IDs); err != nil {
@@ -169,7 +169,7 @@ func (p *panel) apiVincular(m *http.ServeMux) {
 	})
 	m.HandleFunc("POST /api/link/cancel", func(w http.ResponseWriter, r *http.Request) {
 		if p.l.de(r) != persona {
-			falla(w, daemon.ErrPersona)
+			falla(w, daemon.ErrPerson)
 			return
 		}
 		p.v.mu.Lock()
@@ -205,28 +205,28 @@ func (p *panel) contarVinculo() {
 
 func (p *panel) empezar(ids []string) error {
 	nombres := map[string]string{}
-	v, err := p.d.Accion(p.ctx, "elegidos", mapa{"ids": ids}, true)
+	v, err := p.d.Action(p.ctx, "elegidos", mapa{"ids": ids}, true)
 	if err != nil {
 		return err
 	}
-	for _, x := range v.([]vincular.Vecino) {
+	for _, x := range v.([]vincular.Neighbour) {
 		nombres[x.ID] = x.Name
 	}
 	p.v.mu.Lock()
 	if p.v.va {
 		p.v.mu.Unlock()
-		return &daemon.Fallo{Texto: "ya se está vinculando: espera a que termine o cancélalo"}
+		return &daemon.Failure{TextLine: "ya se está vinculando: espera a que termine o cancélalo"}
 	}
 	ctx, corta := context.WithCancel(p.ctx)
 	p.v.va, p.v.corta, p.v.mal, p.v.pasos = true, corta, "", nil
 	for _, id := range ids {
-		p.v.pasos = append(p.v.pasos, vincular.Paso{ID: id, Name: nombres[id], Fase: vincular.FaseConectando})
+		p.v.pasos = append(p.v.pasos, vincular.Step{ID: id, Name: nombres[id], Phase: vincular.PhaseConnecting})
 	}
 	p.v.mu.Unlock()
 	p.contarVinculo()
-	poner := func(x vincular.Paso) {
+	poner := func(x vincular.Step) {
 		p.v.mu.Lock()
-		if i := slices.IndexFunc(p.v.pasos, func(y vincular.Paso) bool { return y.ID == x.ID }); i >= 0 {
+		if i := slices.IndexFunc(p.v.pasos, func(y vincular.Step) bool { return y.ID == x.ID }); i >= 0 {
 			p.v.pasos[i] = x
 		}
 		p.v.mu.Unlock()
@@ -234,7 +234,7 @@ func (p *panel) empezar(ids []string) error {
 	}
 	go func() {
 		defer corta()
-		rs, err := p.d.Vincular(ctx, ids, true, poner)
+		rs, err := p.d.Link(ctx, ids, true, poner)
 		for _, x := range rs {
 			poner(x)
 		}

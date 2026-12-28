@@ -13,8 +13,8 @@ import (
 )
 
 // Siguen son los ficheros que git sigue en esas rutas: no se sobrescriben.
-func (o Origin) Siguen(ctx context.Context, rutas ...string) ([]string, error) {
-	if o.Comun == "" || len(rutas) == 0 {
+func (o Origin) Tracked(ctx context.Context, rutas ...string) ([]string, error) {
+	if o.Common == "" || len(rutas) == 0 {
 		return nil, nil
 	}
 	return deRutas(rutas, func(args ...string) ([]byte, error) { return o.own(ctx, args...) })
@@ -24,7 +24,7 @@ const maxMira = 20000 // de una carpeta ignorada entera no se miran más fichero
 
 // Secretos son los .env del proyecto que no viajan: git los ignora y nadie los ha
 // declarado (R-9 y R-13).
-func (o Origin) Secretos(ctx context.Context) (r []string) {
+func (o Origin) Secrets(ctx context.Context) (r []string) {
 	mira := func(n string) {
 		if b := path.Base(n); (b == ".env" || strings.HasPrefix(b, ".env.")) && b != ".env.example" && !o.incluye(n) {
 			r = append(r, n)
@@ -40,25 +40,25 @@ func (o Origin) Secretos(ctx context.Context) (r []string) {
 			case err != nil:
 				return nil
 			case !d.IsDir():
-				if rel, err := filepath.Rel(o.Raiz, ruta); err == nil {
+				if rel, err := filepath.Rel(o.Root, ruta); err == nil {
 					mira(filepath.ToSlash(rel))
 				}
-			case ruta != o.Raiz && (EsCache(filepath.ToSlash(ruta)) || lacks(ruta, ".git")): // otro worktree tiene los suyos
+			case ruta != o.Root && (IsCache(filepath.ToSlash(ruta)) || lacks(ruta, ".git")): // otro worktree tiene los suyos
 				return fs.SkipDir
 			}
 			return nil
 		})
 	}
-	if o.Comun == "" {
-		dentro(o.Raiz)
+	if o.Common == "" {
+		dentro(o.Root)
 		return r
 	}
 	b, _ := o.own(ctx, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z")
 	for _, n := range ceros(b) {
 		if !strings.HasSuffix(n, "/") {
 			mira(n)
-		} else if !EsCache(n) {
-			dentro(filepath.Join(o.Raiz, filepath.FromSlash(n)))
+		} else if !IsCache(n) {
+			dentro(filepath.Join(o.Root, filepath.FromSlash(n)))
 		}
 	}
 	if len(r) == 0 {
@@ -70,7 +70,7 @@ func (o Origin) Secretos(ctx context.Context) (r []string) {
 }
 
 func (o Origin) incluye(n string) bool {
-	for _, i := range o.Incluir {
+	for _, i := range o.Include {
 		i = strings.TrimSuffix(strings.TrimPrefix(i, "./"), "/")
 		if ok, _ := path.Match(i, n); ok || strings.HasPrefix(n, i+"/") {
 			return true
@@ -80,41 +80,41 @@ func (o Origin) incluye(n string) bool {
 }
 
 // Ficha apunta de qué carpeta es un almacén y en qué equipos hay copia (R-15).
-type Ficha struct {
-	Raiz    string            `json:"raiz"`
-	Usada   time.Time         `json:"usada"`
-	Copias  map[string]string `json:"copias"` // clave del equipo → nombre de la copia allí
-	Almacen string            `json:"-"`
+type Card struct {
+	Root   string            `json:"raiz"`
+	Used   time.Time         `json:"usada"`
+	Copies map[string]string `json:"copias"` // clave del equipo → nombre de la copia allí
+	Store  string            `json:"-"`
 }
 
-func (o Origin) ficha() string { return strings.TrimSuffix(o.Almacen, ".git") + ".json" }
+func (o Origin) ficha() string { return strings.TrimSuffix(o.Store, ".git") + ".json" }
 
 // Apuntar recuerda que ese equipo tiene una copia de esta carpeta.
-func (o Origin) Apuntar(ctx context.Context, equipo, nombre string) error {
+func (o Origin) Note(ctx context.Context, equipo, nombre string) error {
 	release, err := o.git().cerrojo(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
 	f := leerFicha(o.ficha())
-	f.Raiz, f.Usada = o.Raiz, time.Now()
-	f.Copias[equipo] = nombre
+	f.Root, f.Used = o.Root, time.Now()
+	f.Copies[equipo] = nombre
 	return f.guardar(o.ficha())
 }
 
-func leerFicha(ruta string) Ficha {
-	f := Ficha{}
+func leerFicha(ruta string) Card {
+	f := Card{}
 	if b, err := os.ReadFile(ruta); err == nil {
 		_ = json.Unmarshal(b, &f)
 	}
-	if f.Copias == nil {
-		f.Copias = map[string]string{}
+	if f.Copies == nil {
+		f.Copies = map[string]string{}
 	}
-	f.Almacen = strings.TrimSuffix(ruta, ".json") + ".git"
+	f.Store = strings.TrimSuffix(ruta, ".json") + ".git"
 	return f
 }
 
-func (f Ficha) guardar(ruta string) error {
+func (f Card) guardar(ruta string) error {
 	b, err := json.Marshal(f)
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func (f Ficha) guardar(ruta string) error {
 }
 
 // Fichas son los almacenes que hay en una carpeta.
-func Fichas(dir string) (r []Ficha) {
+func Cards(dir string) (r []Card) {
 	fs, _ := filepath.Glob(filepath.Join(literalGlob(dir), "*.json"))
 	for _, f := range fs {
 		r = append(r, leerFicha(f))
@@ -135,22 +135,22 @@ func Fichas(dir string) (r []Ficha) {
 }
 
 // Sobra dice si la carpeta de origen ya no existe. No poder leerla no es que no exista.
-func (f Ficha) Sobra() bool {
-	_, err := os.Lstat(f.Raiz)
-	return f.Raiz != "" && os.IsNotExist(err)
+func (f Card) Surplus() bool {
+	_, err := os.Lstat(f.Root)
+	return f.Root != "" && os.IsNotExist(err)
 }
 
 // Olvidar borra el almacén y su ficha. Los ficheros de la persona no se tocan.
-func (f Ficha) Olvidar() error {
-	if err := Remove(f.Almacen); err != nil {
+func (f Card) Forget() error {
+	if err := Remove(f.Store); err != nil {
 		return err
 	}
-	_ = os.Remove(f.Almacen + ".lock")
-	return os.Remove(strings.TrimSuffix(f.Almacen, ".git") + ".json")
+	_ = os.Remove(f.Store + ".lock")
+	return os.Remove(strings.TrimSuffix(f.Store, ".git") + ".json")
 }
 
 // Compactar junta lo que se ha ido guardando en un almacén y tira lo que ya no usa nadie.
-func Compactar(ctx context.Context, almacen string) error {
+func Compact(ctx context.Context, almacen string) error {
 	_, err := git{dir: almacen}.hacer(ctx, "gc", "-q", "--prune=1.hour.ago")
 	return err
 }
