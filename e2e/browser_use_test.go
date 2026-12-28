@@ -349,15 +349,28 @@ func TestBrowserMoreStates(t *testing.T) {
 
 	// Two that clashed on this machine, and that can be tried again (0006, R-9).
 	q := t.TempDir()
-	d := a.project("shop", map[string]string{"pytest.sh": "mkdir " + q + "/p || { echo EADDRINUSE; echo '1 failed in 0.01s'; exit 1; }\ntouch " + q + "/on; sleep 2; rmdir " + q + "/p\n" + passes})
-	first := a.starts(a.en("shop", "--local", "--cores", "1", "pytest"))
-	a.runs("the first one", q+"/on")
-	a.git(d, "worktree", "add", "-q", "../shop-2")
-	a.launches("shop-2", "--local", "--cores", "1", "pytest").es(t, "they clash", 0, "it clashed with")
-	first.ends(t)
+	port := map[string]string{"pytest.sh": "mkdir " + q + "/p || { echo EADDRINUSE; echo '1 failed in 0.01s'; exit 1; }\ntouch " + q + "/on; sleep 2; rmdir " + q + "/p\n" + passes}
+	clash := func(one, two string) {
+		os.Remove(q + "/on")
+		first := a.starts(a.en(one, "--local", "--cores", "1", "pytest"))
+		a.runs("the first one", q+"/on")
+		a.launches(two, "--local", "--cores", "1", "pytest").es(t, "they clash", 0, "it clashed with")
+		first.ends(t)
+	}
+	a.git(a.project("shop", port), "worktree", "add", "-q", "../shop-2")
+	clash("shop", "shop-2")
 	looks("machine-clashed", "/machines/"+ka, "What clashed", "shop: two pytest", "One at a time until", "(a port in use)")
-	n.fine("POST", "/machines/"+ka+"/retry", map[string]any{"project": "shop"}, nil)
+	p.presses("Try shop again")
 	p.until("it is let go", "!document.body.innerText.includes('What clashed')")
+	a.write(filepath.Join(a.dir, "plain", "pytest.sh"), port["pytest.sh"]) // a folder without git: only what clashed in it is told
+	clash("plain", "plain")
+	looks("machine-clashed-folder", "/machines/"+ka, "What clashed", "plain: two pytest")
+	var listed bool
+	if p.js(`[...document.querySelectorAll('li')].some(l => l.innerText.includes('plain') && l.innerText.includes('Ready'))`, &listed); listed {
+		t.Error("a folder without git is listed as a project")
+	}
+	p.presses("Try plain again")
+	p.until("it is let go too", "!document.body.innerText.includes('What clashed')")
 
 	// The setting that changed by itself, and back (0006, R-16).
 	n.fine("POST", "/machines/"+kb+"/unlink", map[string]any{"delete": false}, nil)

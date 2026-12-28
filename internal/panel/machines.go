@@ -70,6 +70,7 @@ type Project struct {
 	Name    string      `json:"name"`
 	Missing string      `json:"missing,omitempty"`
 	Marks   []plan.Mark `json:"marks,omitempty"`
+	Loose   bool        `json:"loose,omitempty"` // a folder with neither git nor .trun.toml: only for what clashed in it
 
 	Apart []daemon.ApartPair `json:"apart,omitempty"` // runners that do not overlap there (0006, R-9)
 }
@@ -94,11 +95,11 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 	m := peers[i]
 	rs, seenList := []Project{}, map[string]bool{}
 	for _, t := range ts { // from newest to oldest: what the last one asks for counts
-		if t.Project == "" || t.Loose || seenList[t.Project] {
+		if t.Project == "" || seenList[t.Project] {
 			continue
 		}
 		seenList[t.Project] = true
-		x := Project{Project: t.Project, Name: t.Repo, Missing: daemon.Can(m, t.Needs)}
+		x := Project{Project: t.Project, Name: t.Repo, Missing: daemon.Can(m, t.Needs), Loose: t.Loose}
 		for _, q := range m.Marks {
 			if q.Project == t.Project && !q.Only {
 				x.Marks = append(x.Marks, q)
@@ -108,6 +109,9 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 			if q.Project == t.Project {
 				x.Apart = append(x.Apart, q)
 			}
+		}
+		if x.Loose && len(x.Apart) == 0 {
+			continue
 		}
 		rs = append(rs, x)
 	}
