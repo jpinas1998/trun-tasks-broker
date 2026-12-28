@@ -20,7 +20,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestLeer(t *testing.T) { // R-17
+func TestRead(t *testing.T) { // R-17
 	yo, _ := os.Executable()
 	h := t.TempDir()
 	t.Setenv("HOME", h)

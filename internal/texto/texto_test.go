@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestDuracion(t *testing.T) {
+func TestDuration(t *testing.T) {
 	for d, e := range map[time.Duration]string{
 		850 * time.Millisecond: "850 ms", 3200 * time.Millisecond: "3.2 s", 42 * time.Second: "42 s",
 		102 * time.Second: "1 m 42 s", 125 * time.Minute: "2 h 05 m", 185 * time.Second: "3 m 05 s"} {

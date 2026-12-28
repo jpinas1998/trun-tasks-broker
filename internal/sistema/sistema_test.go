@@ -13,7 +13,7 @@ import (
 
 // With half the cores burning, the measure cannot say that the CPU is free, not even with two
 // readers at once.
-func TestMedirCPUConCarga(t *testing.T) {
+func TestMeasureCPUUnderLoad(t *testing.T) {
 	var end atomic.Bool
 	defer end.Store(true)
 	for range max(1, runtime.NumCPU()/2) {
@@ -34,7 +34,7 @@ func TestMedirCPUConCarga(t *testing.T) {
 	}
 }
 
-func TestQuienEscucha(t *testing.T) {
+func TestWhoListens(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

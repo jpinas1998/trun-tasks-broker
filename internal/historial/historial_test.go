@@ -21,7 +21,7 @@ func open(t *testing.T) *DB {
 }
 
 // CA-21: the median of the last five times, without the copy or the installation.
-func TestHabitual(t *testing.T) {
+func TestUsual(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	d := open(t)
 	add := func(lasts time.Duration, sync int64, state string) {
@@ -127,7 +127,7 @@ CREATE INDEX IF NOT EXISTS resumenes_fin ON resumenes(t_fin);
 CREATE INDEX IF NOT EXISTS trabajos_cierre ON trabajos(cierre);`
 
 // A history from the previous version is kept and gains the new columns.
-func TestHistorialAnterior(t *testing.T) {
+func TestEarlierHistory(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("TRUN_HOME", h)
 	v, err := sql.Open("sqlite", "file:"+filepath.Join(h, "trun.db"))
@@ -152,7 +152,7 @@ func TestHistorialAnterior(t *testing.T) {
 
 // 0004, CA-18 and CA-22: what belongs to another machine is named by machine and number, counts
 // once, is brought up to date by turns and belongs to its key, not to its name.
-func TestVariosEquipos(t *testing.T) {
+func TestSeveralMachines(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	d := open(t)
 	now := time.Now().Truncate(time.Millisecond)

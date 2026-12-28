@@ -34,7 +34,7 @@ func once(state string, r *outcome.Digest) *round {
 }
 
 // R-20 and R-27: when the result here is better than the one there, and when it cannot be known.
-func TestMejorAqui(t *testing.T) {
+func TestBetterHere(t *testing.T) {
 	e := &execution{class: profile.Class{Rule: profile.Rule{Name: profile.Test}}}
 	con := func(p *round, code int, fingerprint string) *round {
 		p.code, p.fingerprint = code, fingerprint
@@ -71,7 +71,7 @@ func TestMejorAqui(t *testing.T) {
 
 // R-20: which failures of another machine only hold for that command and which for the whole
 // runner.
-func TestSoloEse(t *testing.T) {
+func TestOnlyThatOne(t *testing.T) {
 	for _, c := range []struct {
 		runner string
 		r      *outcome.Digest
@@ -87,7 +87,7 @@ func TestSoloEse(t *testing.T) {
 }
 
 // R-8: with a variable of `se_quedan`, in the command or in the terminal, it does not leave.
-func TestUsaDeAqui(t *testing.T) {
+func TestUsesFromHere(t *testing.T) {
 	for _, c := range []struct {
 		terminal, command string
 		uses              bool
@@ -108,7 +108,7 @@ func TestUsaDeAqui(t *testing.T) {
 }
 
 // The line proposed can be pasted as it is in .trun.toml, wherever it is.
-func TestLineaPropuesta(t *testing.T) {
+func TestProposedLine(t *testing.T) {
 	root := t.TempDir()
 	_ = os.Mkdir(filepath.Join(root, "web"), 0o755)
 	e := &execution{root: resolvedDir(root), projConfig: &config.Project{Root: filepath.Join(root, "web")}}
@@ -122,7 +122,7 @@ func TestLineaPropuesta(t *testing.T) {
 }
 
 // What is enough not to trust what came out there.
-func TestDuda(t *testing.T) {
+func TestDoubt(t *testing.T) {
 	probe := func(name string, repeats, known bool) *execution {
 		return &execution{repeats: repeats, known: known, outputs: []string{".next"}, class: profile.Class{Rule: profile.Rule{Name: name}}}
 	}
@@ -156,7 +156,7 @@ func TestDuda(t *testing.T) {
 }
 
 // R-31: the kept output comes out in order and through its stream; if it is huge, live.
-func TestSalidaGuardada(t *testing.T) {
+func TestStoredOutput(t *testing.T) {
 	var everything, o, e bytes.Buffer
 	g := &heldRun{}
 	stdout, bad := g.channel(&two{&o, &everything}), g.channel(&two{&e, &everything})
@@ -196,7 +196,7 @@ type two struct{ a, b *bytes.Buffer }
 func (d *two) Write(b []byte) (int, error) { d.a.Write(b); return d.b.Write(b) }
 
 // R-18: what comes back is not named as missing.
-func TestQuedaron(t *testing.T) {
+func TestRemained(t *testing.T) {
 	e := &execution{outputs: []string{".next", "out/*.js"}, reports: []string{"r.xml", "coverage/"}}
 	p := &round{rem: remote.End{Changed: []string{"src/a.ts"}, Added: []string{"r.xml", "snap/", "coverage/x"}, Ignored: []string{".next/", "out/a.js", "outside/"}}}
 	if r := p.leftBehind(e, false); !slices.Equal(r, []string{"src/a.ts", "snap"}) {

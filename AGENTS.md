@@ -19,9 +19,9 @@ Guía para agentes de IA y para quien entre nuevo. Es un índice: reglas de una 
 - `make test`: todo, con las e2e en cuatro grupos a la vez (un minuto). Con `go test`, siempre `-count=1`: las e2e
   compilan el binario por su cuenta y Go daría por buena la última vez.
 - `go test -count=1 ./internal/...`: planificador, perfiles, hook, analizadores y configuración (segundos).
-- `go test -count=1 ./e2e -run 'TestRemoto'`: criterios de aceptación con el binario real; cada prueba usa su propio
+- `go test -count=1 ./e2e -run 'TestRemote'`: criterios de aceptación con el binario real; cada prueba usa su propio
   `TRUN_HOME`, y `e2e/remoto_test.go` hace de varios equipos con distintos programas.
-- `TRUN_SCREENSHOTS=carpeta go test -count=1 ./e2e -run TestNavegador`: el panel en un Chrome de verdad (`TRUN_CHROME`, o se
+- `TRUN_SCREENSHOTS=carpeta go test -count=1 ./e2e -run TestBrowser`: el panel en un Chrome de verdad (`TRUN_CHROME`, o se
   salta), con una imagen de cada pantalla.
 - `python3 e2e/ca02.py …`: CPU con 4 suites a la vez (RNF-01); el criterio formal son 30 minutos.
 - `scripts/test-on.sh usuario@equipo [patrón] [paquete…]`: las mismas pruebas en un Linux de verdad, sin instalar nada.

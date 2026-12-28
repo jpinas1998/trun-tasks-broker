@@ -10,7 +10,7 @@ import (
 )
 
 // RF-58: the message says that trun chooses the machine.
-func TestMensaje(t *testing.T) {
+func TestMessage(t *testing.T) {
 	m := Msg("trun pytest")
 	for _, x := range []string{"    trun pytest\n", "Do not add --local or --host", "In your scripts, put `trun`"} {
 		if !strings.Contains(m, x) {
@@ -64,7 +64,7 @@ var cases = []struct{ cmd, a string }{
 	{"python - <<'E'\nimport pytest\npytest.main()\nE", ""},
 }
 
-func TestRevisar(t *testing.T) {
+func TestReview(t *testing.T) {
 	if len(cases) < 30 {
 		t.Fatal("CA-09 asks for at least 30 commands")
 	}
@@ -77,7 +77,7 @@ func TestRevisar(t *testing.T) {
 	}
 }
 
-func TestEjecutar(t *testing.T) {
+func TestExecute(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range []struct {
 		in   string
@@ -99,7 +99,7 @@ func TestEjecutar(t *testing.T) {
 }
 
 // RF-08 and RF-58: an agent says why it uses --local.
-func TestSinMotivo(t *testing.T) {
+func TestWithoutReason(t *testing.T) {
 	for cmd, missing := range map[string]bool{
 		"trun --local pytest": true,
 		"cd api && X=1 ~/.local/bin/trun --cores 4 --local pytest": true,
@@ -122,7 +122,7 @@ func TestSinMotivo(t *testing.T) {
 	}
 }
 
-func TestEjecutarLocal(t *testing.T) {
+func TestExecuteLocal(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	probe := func(cmd string, others bool) (int, string) {
 		var e bytes.Buffer

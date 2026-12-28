@@ -20,7 +20,7 @@ func homeWith(t *testing.T, fs map[string]string) string {
 }
 
 // CA-16: what would go wrong on another machine stays, and it says why.
-func TestNoSale(t *testing.T) {
+func TestDoesNotLeave(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","test:snap":"vitest run -u","test:branch":"jest --changedSince=main","test:look":"jest --watch","test:see":"vitest watch",
 		"pretest:pre":"eslint --fix .","test:pre":"jest","lint":"eslint src"}}`, "web/a.test.ts": ""})
 	cases := []struct{ cmd, why string }{
@@ -81,7 +81,7 @@ func TestAlias(t *testing.T) {
 	}
 }
 
-func TestDependenciasYHerramientas(t *testing.T) {
+func TestDependenciesAndTools(t *testing.T) {
 	d := homeWith(t, map[string]string{"pnpm-lock.yaml": "", "apps/web/package.json": `{"scripts":{"test":"vitest run"}}`, "api/uv.lock": "", "api/a.py": "",
 		"old/requirements.txt": "", "old/requirements-dev.txt": "", "app/pubspec.yaml": "", "npm/package.json": `{"scripts":{"test":"jest"}}`})
 	pip := func(venvDir string) string {
@@ -139,7 +139,7 @@ func TestDependenciasYHerramientas(t *testing.T) {
 }
 
 // R-14: npm installs with the version the project pins, if it is one and exact.
-func TestVersionDeNpm(t *testing.T) {
+func TestNpmVersion(t *testing.T) {
 	ci := "ci --no-audit --no-fund"
 	for pkg, q := range map[string]string{
 		`{"packageManager":"npm@10.8.2"}`:                                  "npm exec --yes -- npm@10.8.2 " + ci,
@@ -167,7 +167,7 @@ func TestVersionDeNpm(t *testing.T) {
 }
 
 // R-9: what a build leaves.
-func TestDeja(t *testing.T) {
+func TestLeaves(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"build":"tsc && vite build","build:web":"cd apps/web && next build","build:odd":"node gen.js && next build",
 		"build:env":"cross-env NODE_ENV=production next build","prebuild:pre":"node before.js","build:pre":"next build","types":"tsc -p web",
 		"clean":"rm -rf dist","build:clean":"rimraf dist && rm -rf dist/old && vite build","build:wipe":"rm -rf dist coverage && vite build"}}`,
@@ -192,7 +192,7 @@ func TestDeja(t *testing.T) {
 }
 
 // CA-26: the files the command names.
-func TestInformes(t *testing.T) {
+func TestReports(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run --coverage"}}`})
 	for cmd, q := range map[string]string{
 		"pytest --junitxml=r.xml": "sub/r.xml", "pytest --junitxml ../r.xml": "r.xml", "pytest --cov=x --cov-report=xml --cov-report html:cob": "sub/.coverage sub/coverage.xml sub/cob/",

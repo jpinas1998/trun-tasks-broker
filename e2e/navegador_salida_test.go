@@ -14,7 +14,7 @@ import (
 // CA-9: the live output neither stalls nor goes blank: on opening its address or reloading, with
 // a burst, and if the connection between the two machines is cut for a moment. And what was
 // about to be cancelled is not relaunched if it ends before the second click.
-func TestNavegadorSalida(t *testing.T) {
+func TestBrowserOutput(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c, a := sharing(t, "a", "b")
@@ -92,7 +92,7 @@ func TestNavegadorSalida(t *testing.T) {
 }
 
 // R-1: with trun stopped, any program that has its port does not receive the token.
-func TestNavegadorPuertoAjeno(t *testing.T) {
+func TestBrowserPortTaken(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	a := freshHome(t, "a").eq["a"]

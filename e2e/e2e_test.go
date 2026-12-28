@@ -206,7 +206,7 @@ func contains(t *testing.T, s string, parts ...string) {
 	}
 }
 
-func TestCA01Transparente(t *testing.T) {
+func TestCA01Transparent(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
 	py := []string{"python3", "-c", "import sys; print('x'); print('y', file=sys.stderr); sys.exit(3)"}
@@ -237,7 +237,7 @@ func TestCA01Transparente(t *testing.T) {
 	}
 }
 
-func TestCA03MismoRepo(t *testing.T) {
+func TestCA03SameRepo(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 4\n")
 	git := func(a ...string) {
@@ -278,7 +278,7 @@ func TestCA03MismoRepo(t *testing.T) {
 	}
 }
 
-func TestCA04ClienteMuerto(t *testing.T) {
+func TestCA04DeadClient(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 2\n")
 	// The job leaves a grandchild in another process group, which ignores SIGTERM.
@@ -307,7 +307,7 @@ time.sleep(60)`)
 }
 
 // What is run is exactly what was asked for: neither systemd nor anyone else touches the $.
-func TestComandoIntacto(t *testing.T) {
+func TestCommandUntouched(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
 	r := b.trun("sh", "-c", `echo "$0" '$HOME ${HOME} $$ %h \n'; [ $$ -gt 1 ] && echo "${EMPTY:-yes}"`, "a b")
@@ -333,7 +333,7 @@ func TestCA05Timeout(t *testing.T) {
 	}
 }
 
-func TestCA06MaxEspera(t *testing.T) {
+func TestCA06MaxWait(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 1\n")
 	o := b.en("a", "sleep", "30")
@@ -374,7 +374,7 @@ func TestCA07Daemon(t *testing.T) {
 }
 
 // If trund dies with a job running, the job goes on and is counted again.
-func TestReinicioDelDaemon(t *testing.T) {
+func TestDaemonRestart(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 2\n")
 	c := b.en("a", "--cores", "2", "sh", "-c", "sleep 8; exit 7")
@@ -397,7 +397,7 @@ func TestReinicioDelDaemon(t *testing.T) {
 
 // RF-99: when trund restarts, what was waiting does not go ahead of what is already running of
 // its project; and a job that no longer exists does not hold up the queue.
-func TestReinicioNoAdelanta(t *testing.T) {
+func TestRestartDoesNotOvertake(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 4\n")
 	marks := filepath.Join(b.dir, "marks")
@@ -477,7 +477,7 @@ func TestCA10Setup(t *testing.T) {
 	}
 }
 
-func TestCA17y18Resultados(t *testing.T) {
+func TestCA17And18Results(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
 	outputOf := func(n string) string {
@@ -518,7 +518,7 @@ func TestCA17y18Resultados(t *testing.T) {
 	}
 }
 
-func TestCA23Sobrecoste(t *testing.T) {
+func TestCA23Overhead(t *testing.T) {
 	b := newOne(t, "") // without t.Parallel: it measures times
 	b.trun("true")
 	var ds []time.Duration
@@ -534,7 +534,7 @@ func TestCA23Sobrecoste(t *testing.T) {
 	}
 }
 
-func TestTareasYAnidado(t *testing.T) { // RF-12 and RF-33
+func TestTasksAndNested(t *testing.T) { // RF-12 and RF-33
 	t.Parallel()
 	b := newOne(t, "budget = 1\n")
 	b.write(filepath.Join(b.dir, ".trun.toml"), fmt.Sprintf(`
@@ -600,7 +600,7 @@ func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 	}
 }
 
-func TestSenales(t *testing.T) { // RF-10
+func TestSignals(t *testing.T) { // RF-10
 	t.Parallel()
 	b := newOne(t, "")
 	for _, s := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
@@ -653,7 +653,7 @@ func TestTerminal(t *testing.T) {
 	contains(t, o.String(), "KeyboardInterrupt")
 }
 
-func TestSecretosFueraDeDisco(t *testing.T) { // RNF-12 and RNF-14
+func TestSecretsOffTheDisk(t *testing.T) { // RNF-12 and RNF-14
 	t.Parallel()
 	b := newOne(t, "")
 	one, two := strings.Repeat("ab", 8), strings.Repeat("cd", 8)

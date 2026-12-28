@@ -269,7 +269,7 @@ func (n *browser) finishedJobs(q string) (ts []panelJob) {
 
 // CA-2: without a session there is nothing; with the token, what belongs to a person gives 403;
 // the code is good once; and another page, another name or another machine do not get in.
-func TestPanelEntrar(t *testing.T) {
+func TestPanelEnter(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
 	a := c.eq["a"]
@@ -417,7 +417,7 @@ func TestPanelOldPage(t *testing.T) {
 
 // CA-1, CA-5 and CA-18: what happens on another machine is seen in less than a second, and
 // cancelling one does not touch the one with its same number on another machine.
-func TestPanelEnVivo(t *testing.T) {
+func TestPanelLive(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b, q := c.eq["b"], t.TempDir()
@@ -507,7 +507,7 @@ func pidOfPath(b *bench, f string) (pid int) {
 
 // CA-6 and CA-7: the pause and the order hold on all of them, and are still there after
 // restarting one.
-func TestPanelPausaYOrden(t *testing.T) {
+func TestPanelPauseAndOrder(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	b := c.eq["b"]
@@ -565,7 +565,7 @@ func (b *bench) shutDownAndWait(x interface{ Wait() error }) {
 
 // CA-8 and CA-24: what fails, with its file and line; if it cannot be read, the code. The output
 // can be searched and downloaded whole.
-func TestPanelResultado(t *testing.T) {
+func TestPanelResult(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
@@ -633,7 +633,7 @@ func TestPanelResultado(t *testing.T) {
 }
 
 // CA-9: relaunching, and when it cannot be done.
-func TestPanelRelanzar(t *testing.T) {
+func TestPanelRelaunch(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	n := a.panel()
@@ -670,7 +670,7 @@ func TestPanelRelanzar(t *testing.T) {
 
 // CA-10 and CA-19: linking from the panel leaves the same as `trun link`; the notice of the one
 // that receives it is closed and does not come back.
-func TestPanelVincular(t *testing.T) {
+func TestPanelLink(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
 	a, b := c.eq["a"], c.eq["b"]
@@ -764,7 +764,7 @@ func (n *browser) responds() bool {
 }
 
 // CA-13: the session is still good when trund comes back.
-func TestPanelVuelve(t *testing.T) {
+func TestPanelComesBack(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
 	a := c.eq["a"]
@@ -789,7 +789,7 @@ func TestPanelVuelve(t *testing.T) {
 
 // CA-11 and CA-23: settings hold on all of them at once; an impossible one is not stored; and
 // nothing is deleted for keeping fewer days until a person confirms it.
-func TestPanelAjustes(t *testing.T) {
+func TestPanelSettings(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]
@@ -923,7 +923,7 @@ func TestPanelAjustes(t *testing.T) {
 }
 
 // CA-23: what a person confirmed holds for that lowering, and not for a later one.
-func TestPanelConfirmacionVieja(t *testing.T) {
+func TestPanelOldConfirmation(t *testing.T) {
 	adjusts := func(n *browser, confirms bool, days string) {
 		n.t.Helper()
 		x := map[string]any{"settings": map[string]string{"log_days": days}}
@@ -1060,7 +1060,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 
 // CA-11: with config.toml deleted, changing one setting does not take the others back to the
 // factory ones.
-func TestPanelConfigBorrado(t *testing.T) {
+func TestPanelConfigDeleted(t *testing.T) {
 	for name, changes := range map[string]func(a, b *pc, n *browser){
 		"config set": func(a, _ *pc, _ *browser) { a.trun("config", "set", "admission.admit_spacing_s", "2") },
 		"panel": func(_, _ *pc, n *browser) {
@@ -1104,7 +1104,7 @@ func TestPanelConfigBorrado(t *testing.T) {
 }
 
 // CA-22: a cut stays with its machine even if it is renamed and another takes the name it had.
-func TestPanelCorteYNombres(t *testing.T) {
+func TestPanelCutsAndNames(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	n := a.panel()
@@ -1139,7 +1139,7 @@ func TestPanelCorteYNombres(t *testing.T) {
 
 // CA-12: Claude Code's notice is put in each folder, once, without touching others; where there
 // is no Claude Code nothing is created; and removing it leaves everything as it was.
-func TestPanelAvisoClaude(t *testing.T) {
+func TestPanelClaudeNotice(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
 	a, b := c.eq["a"], c.eq["b"]
@@ -1194,7 +1194,7 @@ func TestPanelAvisoClaude(t *testing.T) {
 }
 
 // CA-16: of a machine that goes away its digest remains, and the figures do not change.
-func TestPanelSinConexion(t *testing.T) {
+func TestPanelOffline(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
@@ -1233,7 +1233,7 @@ func TestPanelSinConexion(t *testing.T) {
 }
 
 // CA-21: a huge output opens right away and is downloaded whole.
-func TestPanelSalidaEnorme(t *testing.T) {
+func TestPanelHugeOutput(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
 	a := c.eq["a"]
@@ -1276,7 +1276,7 @@ func TestPanelSalidaEnorme(t *testing.T) {
 }
 
 // The live output arrives whole, line by line, at two tabs at once.
-func TestPanelEnDirecto(t *testing.T) {
+func TestPanelLiveOutput(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b, n := c.eq["b"], a.panel()
@@ -1336,7 +1336,7 @@ func TestPanelEnDirecto(t *testing.T) {
 // CA-11: a config.toml written with "admission.cpu_high = …" is changed without spoiling it, and
 // one trun cannot change stays as it is. And the notice that it was missing goes away on its
 // own.
-func TestPanelConfigDeOtraForma(t *testing.T) {
+func TestPanelConfigWrittenOtherwise(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
@@ -1389,7 +1389,7 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 // CA-11: with a typo in config.toml, what is changed on another machine is not lost on
 // correcting it, even if trun does not know what the file said before nor its group.json is
 // left.
-func TestPanelErrataYSinMemoria(t *testing.T) {
+func TestPanelTypoAndNoMemory(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "z")
 	c.linkTo("a", "b")
@@ -1438,7 +1438,7 @@ func TestPanelErrataYSinMemoria(t *testing.T) {
 
 // Two machines change settings at once: none is lost, and even less if "already applied" was
 // said.
-func TestPanelAjustesALaVez(t *testing.T) {
+func TestPanelSettingsAtOnce(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
@@ -1463,7 +1463,7 @@ func TestPanelAjustesALaVez(t *testing.T) {
 
 // R-3: a script that was running on another machine when trund stopped is recorded as the person
 // was told, cut off, and not as cancelled.
-func TestPanelCortadoAlParar(t *testing.T) {
+func TestPanelCutOffOnStopping(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	n, m := a.panel(), c.eq["b"].panel()
@@ -1495,7 +1495,7 @@ func TestPanelCortadoAlParar(t *testing.T) {
 
 // R-3 and R-9: what is running when trund restarts goes on, also what was relaunched from the
 // panel, and the other machines find out how it ended and nothing else.
-func TestPanelReinicio(t *testing.T) {
+func TestPanelRestart(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b, q := c.eq["b"], t.TempDir()
@@ -1556,7 +1556,7 @@ func TestPanelReinicio(t *testing.T) {
 
 // R-22: whoever asks for a job's output just as trund comes back, before the job has registered
 // again, goes on receiving it.
-func TestPanelSigueTrasReinicio(t *testing.T) {
+func TestPanelGoesOnAfterRestart(t *testing.T) {
 	t.Parallel()
 	a := freshHome(t, "a").eq["a"]
 	n, end := a.panel(), filepath.Join(t.TempDir(), "fin")

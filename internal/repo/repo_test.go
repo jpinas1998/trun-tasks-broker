@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestDe(t *testing.T) {
+func TestFrom(t *testing.T) {
 	d, _ := filepath.EvalSymlinks(t.TempDir())
 	git := func(a ...string) {
 		t.Helper()

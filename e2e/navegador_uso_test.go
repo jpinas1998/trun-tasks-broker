@@ -19,7 +19,7 @@ func (p *tab) focused(iWant string) {
 // R-5, R-19 and CA-14: the whole row opens the job; the focus is not lost either when changing
 // screen or when what was pressed disappears; what takes long is said; and "Back" leaves the
 // history as it was.
-func TestNavegadorUso(t *testing.T) {
+func TestBrowserUse(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c := freshHome(t, "a")
@@ -194,7 +194,7 @@ func TestNavegadorUso(t *testing.T) {
 
 // CA-2 with the real browser: the code gets in, and stays neither in the address nor in the
 // history.
-func TestNavegadorEntrar(t *testing.T) {
+func TestBrowserEnter(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	root, code, _ := strings.Cut(freshHome(t, "a").eq["a"].address(), "/#c=")
@@ -221,7 +221,7 @@ func TestNavegadorEntrar(t *testing.T) {
 
 // R-3 and R-9: a job that is already open finds out that its machine goes away, and that it
 // comes back.
-func TestNavegadorSinSuEquipo(t *testing.T) {
+func TestBrowserWithoutItsMachine(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c, a := sharing(t, "a", "b")
@@ -257,7 +257,7 @@ func TestNavegadorSinSuEquipo(t *testing.T) {
 }
 
 // States that have no mock-up: they are shown to the person before closing.
-func TestNavegadorMasEstados(t *testing.T) {
+func TestBrowserMoreStates(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	_, a := sharing(t, "a", "b")
@@ -357,7 +357,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 }
 
 // CA-10: linking from the panel, with what is seen at each step.
-func TestNavegadorVincular(t *testing.T) {
+func TestBrowserLink(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c := freshHome(t, "a", "b", "c")

@@ -6,7 +6,7 @@ import (
 )
 
 // The outputs in testdata are real: pytest 9.2, Django 5.2, Vitest 5.1 and Jest 30.5.
-func TestAnalizar(t *testing.T) {
+func TestParse(t *testing.T) {
 	py := []Failure{{"test_a.py", 7, "test_fails", "assert -1 == 3"}, {"test_a.py", 10, "TestThings::test_blows_up", "ValueError: odd value"}}
 	dj := []Failure{{"store/tests/test_price.py", 45, "Setup.setUpClass", "RuntimeError: no store"},
 		{"store/tests/test_price.py", 30, "Price.test_blows_up", "ValueError: odd price"},

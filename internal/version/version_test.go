@@ -2,7 +2,7 @@ package version
 
 import "testing"
 
-func TestComparar(t *testing.T) {
+func TestCompare(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		r    int

@@ -205,7 +205,7 @@ func (m *world) loses(k, days string) {
 // Random histories in which days are lowered and confirmed, and some leave, come back or lose
 // their group.json: nobody deletes without it having been confirmed for them, just as it was
 // (0004, R-25).
-func TestAzarLimpieza(t *testing.T) {
+func TestRandomCleanup(t *testing.T) {
 	n := int64(6000)
 	if s := os.Getenv("TRUN_RANDOM"); s != "" {
 		n, _ = strconv.ParseInt(s, 10, 64)
@@ -425,7 +425,7 @@ func runCmd(seed int64, differentOnes bool) (string, []string) {
 // Random histories with five machines: once they have all talked to each other, the ones that
 // can see each other have to end up knowing the same. The only thing allowed is for one not to
 // know another, because whoever introduced them left the group first: then it is said (R-28).
-func TestAzar(t *testing.T) {
+func TestRandom(t *testing.T) {
 	n := int64(600)
 	if s := os.Getenv("TRUN_RANDOM"); s != "" {
 		n, _ = strconv.ParseInt(s, 10, 64)

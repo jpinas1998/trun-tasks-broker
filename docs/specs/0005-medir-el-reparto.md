@@ -27,7 +27,7 @@ cuello de botella»; y «maziximisar el rendimiento entre las maquinas conectada
 - La espera sale como una media. Con esperas de 0 s y de 50 min, la media no describe a nadie. Y en un trabajo que se repite aquí
   incluye lo que corrió en el otro equipo, porque el inicio se vuelve a poner (`internal/daemon/reserva.go`, `admitir`).
 - Ese inicio se guarda en memoria al admitir y en disco más tarde. Si `trund` se para entre medias, se pierde: «#3 no se pudo
-  guardar: sql: database is closed», y los demás equipos no saben nunca cómo acabó. `TestPanelReinicio` falló por esto 1 de 7 veces.
+  guardar: sql: database is closed», y los demás equipos no saben nunca cómo acabó. `TestPanelRestart` falló por esto 1 de 7 veces.
 - CA-23 mide el sobrecoste sin la pausa entre trabajos (`admit_spacing_s = 0`). Con la de verdad, 1,5 s, 50 trabajos mínimos
   lanzados a la vez tardan 89 s en lugar de 2.
 - No hay integración continua, aunque RNF-22 pide el informe de cobertura en ella. `internal/daemon` e `internal/cliente` salen

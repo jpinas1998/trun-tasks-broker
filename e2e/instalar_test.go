@@ -39,7 +39,7 @@ func files(d string) (r []string) {
 }
 
 // CA-1 (the part about the line) and CA-16.
-func TestInstalarConUnaLinea(t *testing.T) {
+func TestInstallWithOneLine(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
 	a := c.eq["a"]

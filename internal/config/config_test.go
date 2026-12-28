@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestPresupuesto(t *testing.T) {
+func TestBudget(t *testing.T) {
 	for _, c := range []struct {
 		p    any
 		n, e int
@@ -21,7 +21,7 @@ func TestPresupuesto(t *testing.T) {
 	}
 }
 
-func TestInicialEsElPorDefecto(t *testing.T) {
+func TestInitialIsTheDefault(t *testing.T) {
 	g, err := Interpret(Initial)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestInicialEsElPorDefecto(t *testing.T) {
 	}
 }
 
-func TestFijar(t *testing.T) {
+func TestSet(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range [][2]string{{"admission.cpu_high", "80"}, {"admission.concurrency", "worktree"}, {"os.nice", "15"}, {"profile.test.cores", "3"}} {
 		if err := Set(c[0], c[1]); err != nil {
@@ -56,7 +56,7 @@ func TestFijar(t *testing.T) {
 	}
 }
 
-func TestConfigRotaNoImpideTrabajar(t *testing.T) {
+func TestBrokenConfigDoesNotStopWork(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	os.WriteFile(Path("config.toml"), []byte("this is not toml ["), 0o600)
 	g, err := Load()
@@ -66,7 +66,7 @@ func TestConfigRotaNoImpideTrabajar(t *testing.T) {
 }
 
 // An error says where it is, without repeating what is written: it could be a secret.
-func TestErrorEnClaro(t *testing.T) {
+func TestPlainError(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range [][2]string{
 		{"[admission]\ncpu_high = = hunter2\n", "line 2: the value of cpu_high is not valid"},
@@ -99,7 +99,7 @@ func TestProject(t *testing.T) {
 
 // 0004, CA-11: with a typo, empty or deleted, the settings there were stay, also when starting
 // again.
-func TestUltimaValida(t *testing.T) {
+func TestLastValid(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	write := func(s string) { os.WriteFile(Path("config.toml"), []byte(s), 0o600) }
 	write("[admission]\ncpu_high = 60\ncpu_low = 50\n[cleanup]\nlog_ttl_days = 90\n[profile.x]\npatterns=['a']\noutputs=[]\n")
@@ -148,7 +148,7 @@ func TestVariables(t *testing.T) {
 	}
 }
 
-func TestCompartidos(t *testing.T) {
+func TestShared(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	g := Default()
 	n, err := g.Apply(map[string]string{SettingCPU: "[60,50]", SettingCede: CedeDiscreet, SettingAtOnce: `"worktree"`, SettingOutputs: "14"})

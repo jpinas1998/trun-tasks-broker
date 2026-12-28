@@ -128,7 +128,7 @@ func (p *probe) present(want ...string) {
 }
 
 // CA-3: uncommitted changes and new files, without touching anything in the repository.
-func TestTalComoEstaEnElDisco(t *testing.T) {
+func TestAsItIsOnTheDisk(t *testing.T) {
 	p := newer(t, true)
 	r := p.o.Root
 	writes(t, r, map[string]string{"a.txt": "one\n", "b.txt": "two\n", "dir/c.txt": "three\n", "extra.txt": "x"})
@@ -183,7 +183,7 @@ func equal(a, b map[string]string) bool {
 }
 
 // CA-23
-func TestByteAByte(t *testing.T) {
+func TestByteByByte(t *testing.T) {
 	p := newer(t, true)
 	r := p.o.Root
 	writes(t, r, map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n*.txt text eol=lf\n*.id ident\n*.u16 working-tree-encoding=UTF-16\n",
@@ -213,7 +213,7 @@ func TestByteAByte(t *testing.T) {
 }
 
 // R-11: the second time only what changes travels, and nothing if nothing changes.
-func TestSoloLoQueCambia(t *testing.T) {
+func TestOnlyWhatChanges(t *testing.T) {
 	p := newer(t, true)
 	big := make([]byte, 400_000)
 	x := uint32(7)
@@ -246,7 +246,7 @@ func TestSoloLoQueCambia(t *testing.T) {
 }
 
 // CA-29: a transfer cut halfway is noticed, it does not leave the copy half done.
-func TestEnvioCortado(t *testing.T) {
+func TestSendingCutOff(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{"a.txt": "one"})
 	p.carries()
@@ -270,7 +270,7 @@ func TestEnvioCortado(t *testing.T) {
 
 // CA-15: what git ignores does not travel, except what is declared; and it stops travelling if
 // it is ignored later.
-func TestSecretos(t *testing.T) {
+func TestSecrets(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n", ".env": "CLAVE=1", ".env.test": "X=1", "local/a.json": "a", "local/b.txt": "b", "late.key": "s", "a": "a"})
 	p.carries()
@@ -291,7 +291,7 @@ func TestSecretos(t *testing.T) {
 }
 
 // CA-8 and R-12: dependencies and caches are kept, and what the previous job left is removed.
-func TestDestinoLimpio(t *testing.T) {
+func TestCleanDestination(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": "node_modules\ndist\n.next\nsrc/generated\n*.tsbuildinfo\n", "src/a.ts": "a", "package.json": "{}", "old/x.ts": "x"})
 	p.carries()
@@ -329,7 +329,7 @@ func TestDestinoLimpio(t *testing.T) {
 }
 
 // RF-37: the copy is a disposable git: the same files as here and no commits.
-func TestRepositorioDeLaCopia(t *testing.T) {
+func TestRepositoryOfTheCopy(t *testing.T) {
 	p := newer(t, true)
 	add := func() {
 		t.Helper()
@@ -401,7 +401,7 @@ func TestRepositorioDeLaCopia(t *testing.T) {
 
 // CA-39 and R-8: a worktree inside does not prevent leaving and is not copied; another
 // repository does.
-func TestRepositoriosDentro(t *testing.T) {
+func TestRepositoriesInside(t *testing.T) {
 	p := newer(t, true)
 	r := p.o.Root
 	writes(t, r, map[string]string{"a": "a"})
@@ -432,7 +432,7 @@ func TestRepositoriosDentro(t *testing.T) {
 }
 
 // R-8 and RF-44: a folder without git is copied all the same, without dependencies or .env.
-func TestSinGit(t *testing.T) {
+func TestWithoutGit(t *testing.T) {
 	p := newer(t, false)
 	writes(t, p.o.Root, map[string]string{"a.py": "a", "node_modules/x": "x", ".venv/bin/python": "p", ".env": "S=1", "sub/__pycache__/a.pyc": "c", "data.csv": strings.Repeat("1,2\n", 1000)})
 	p.carries()
@@ -462,7 +462,7 @@ func TestSinGit(t *testing.T) {
 }
 
 // A name with accents written in another form, or in another letter case, arrives once.
-func TestNombresDelDisco(t *testing.T) {
+func TestDiskNames(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("only on case-insensitive disks")
 	}
@@ -479,7 +479,7 @@ func TestNombresDelDisco(t *testing.T) {
 }
 
 // The .env files that git ignores are named if nobody has declared them (R-9 and R-13).
-func TestSecretosSinDeclarar(t *testing.T) {
+func TestUndeclaredSecrets(t *testing.T) {
 	for _, withGit := range []bool{true, false} {
 		p := newer(t, withGit)
 		writes(t, p.o.Root, map[string]string{".gitignore": ".env*\n!.env.example\nnode_modules\n", ".env.local": "x", "apps/web/.env": "x", ".env.example": "x",
@@ -497,7 +497,7 @@ func TestSecretosSinDeclarar(t *testing.T) {
 }
 
 // Also in a folder that git ignores whole, which it counts as a single one.
-func TestSecretosEscondidos(t *testing.T) {
+func TestHiddenSecrets(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": "config/local/\n.worktrees\n", "a": "a", "config/local/x/.env": "x", "config/local/y": "y", "config/local/node_modules/.env": "x",
 		".worktrees/branch/.env": "x", ".worktrees/branch/.git": "gitdir: x",
@@ -508,7 +508,7 @@ func TestSecretosEscondidos(t *testing.T) {
 }
 
 // R-30: `build/` is opened if what was expected is inside.
-func TestAbrir(t *testing.T) {
+func TestOpens(t *testing.T) {
 	d := Target{Folder: t.TempDir()}
 	writes(t, d.Folder, map[string]string{"build/client/a.js": "", "other/x": "", "mix/dist/a": "", "mix/rest/b": "", "mix/node_modules/c": ""})
 	if r := d.Open([]string{"build/", "other/", "loose"}, []string{"build/client"}); !slices.Equal(r, []string{"build/client/", "other/", "loose"}) {
@@ -520,7 +520,7 @@ func TestAbrir(t *testing.T) {
 }
 
 // The card remembers where there are copies, to delete them when the folder no longer exists.
-func TestFichas(t *testing.T) {
+func TestTokens(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{"a": "x"})
 	p.carries()
@@ -560,7 +560,7 @@ func TestFichas(t *testing.T) {
 // R-8: a repository that git ignores, or one inside a folder without git, would not travel: if
 // there are tests inside, they would be missing there without anything failing. And replacing an
 // output that is one would lose whatever has not been pushed.
-func TestRepositoriosQueNoSeVen(t *testing.T) {
+func TestRepositoriesNotSeen(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{".gitignore": "/api/\n/dist/\nnode_modules\n", "a": "a", "dist/index.html": "h", "build/x": "x"})
 	for _, n := range []string{"api", "node_modules/x"} {
@@ -593,7 +593,7 @@ func TestRepositoriosQueNoSeVen(t *testing.T) {
 }
 
 // With thousands of paths they cannot all be passed to git at once.
-func TestMuchasRutas(t *testing.T) {
+func TestManyPaths(t *testing.T) {
 	p := newer(t, true)
 	writes(t, p.o.Root, map[string]string{"data/one.json": "1", "data/other.json": "2", "dir/a/b": "3"})
 	gitOne(t, p.o.Root, "add", ".")
@@ -609,7 +609,7 @@ func TestMuchasRutas(t *testing.T) {
 }
 
 // Ctrl-C while another trun of the same folder is reading it.
-func TestCerrojoAtiende(t *testing.T) {
+func TestLockListens(t *testing.T) {
 	p := newer(t, true)
 	release, err := p.o.git().lockFile(ctx)
 	if err != nil {

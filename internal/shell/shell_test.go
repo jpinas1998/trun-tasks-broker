@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestSegmentos(t *testing.T) {
+func TestSegments(t *testing.T) {
 	for src, want := range map[string][][]string{
 		`a b && c "d e" | f`:           {{"a", "b"}, {"c", "d e"}, {"f"}},
 		`a 2>&1 >out.txt <in b`:        {{"a", "b"}},
@@ -43,7 +43,7 @@ func FuzzSegments(f *testing.F) {
 	})
 }
 
-func TestCitarIdaYVuelta(t *testing.T) {
+func TestQuoteAndBack(t *testing.T) {
 	for _, s := range []string{"a", "", "a b", "it's", "$HOME", "a\nb", `\`, "ñ", "*", "-x=1"} {
 		o, err := exec.Command("sh", "-c", "printf %s "+Quote(s)).Output()
 		if err != nil || string(o) != s {

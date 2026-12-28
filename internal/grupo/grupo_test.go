@@ -98,7 +98,7 @@ func (r *network) waits(who, waited string) {
 	}
 }
 
-func TestSeConocenTodos(t *testing.T) {
+func TestTheyAllKnowEachOther(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("a", "c")
@@ -112,7 +112,7 @@ func TestSeConocenTodos(t *testing.T) {
 }
 
 // CA-7: two groups of two with different settings and a repeated name.
-func TestJuntarDosGrupos(t *testing.T) {
+func TestJoinTwoGroups(t *testing.T) {
 	r := newer(t, "a", "b", "c", "d")
 	r.linkTo("a", "b")
 	r.linkTo("c", "d")
@@ -137,7 +137,7 @@ func TestJuntarDosGrupos(t *testing.T) {
 }
 
 // CA-8: undoing the link separates the two sides, with their settings from before.
-func TestNoHeSidoYo(t *testing.T) {
+func TestItWasNotMe(t *testing.T) {
 	r := newer(t, "a", "b", "c", "d", "x")
 	r.linkTo("a", "b")
 	r.linkTo("c", "d")
@@ -165,7 +165,7 @@ func TestNoHeSidoYo(t *testing.T) {
 
 // With another link before: A–B, B–D; on undoing A–B, B and D stay together and A keeps the ones
 // it already had.
-func TestDeshacerConservaLosLados(t *testing.T) {
+func TestUndoKeepsTheSides(t *testing.T) {
 	r := newer(t, "a", "b", "d", "z")
 	r.linkTo("a", "z")
 	u, _ := r.linkTo("a", "b")
@@ -182,7 +182,7 @@ func TestDeshacerConservaLosLados(t *testing.T) {
 
 // Linking again one that was expelled, and undoing it, leaves it out: its old union does not
 // hold it.
-func TestDeshacerTrasVolver(t *testing.T) {
+func TestUndoAfterComingBack(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("b", "c")
@@ -202,7 +202,7 @@ func TestDeshacerTrasVolver(t *testing.T) {
 }
 
 // CA-17: reinstalled, with another key and the same Tailscale node.
-func TestReinstalado(t *testing.T) {
+func TestReinstalled(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("a", "c")
@@ -228,7 +228,7 @@ func TestReinstalado(t *testing.T) {
 }
 
 // CA-21: two changes with no connection between them are kept, without looking at the clock.
-func TestCambiosSinConexion(t *testing.T) {
+func TestChangesOffline(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.speaks()
@@ -242,7 +242,7 @@ func TestCambiosSinConexion(t *testing.T) {
 
 // CA-25: a removal beats any other change, and an old one does not expel the one that comes
 // back.
-func TestLaBajaGana(t *testing.T) {
+func TestRemovalWins(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("a", "c")
@@ -263,7 +263,7 @@ func TestLaBajaGana(t *testing.T) {
 }
 
 // CA-26: the one that leaves says goodbye; the rest stay together.
-func TestSalir(t *testing.T) {
+func TestLeave(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	r.linkTo("a", "c")
@@ -275,7 +275,7 @@ func TestSalir(t *testing.T) {
 }
 
 // CA-27: the settings of whoever had changed them lead.
-func TestAjustesDelQueLosCambio(t *testing.T) {
+func TestSettingsOfWhoChangedThem(t *testing.T) {
 	r := newer(t, "new", "old")
 	r.d["old"].Adjust("old", "admission.cpu", "[60, 50]")
 	_, p := r.linkTo("new", "old")
@@ -287,7 +287,7 @@ func TestAjustesDelQueLosCambio(t *testing.T) {
 	}
 }
 
-func TestNombresRepetidosSinConexion(t *testing.T) {
+func TestRepeatedNamesOffline(t *testing.T) {
 	r := newer(t, "a", "b")
 	r.linkTo("a", "b")
 	r.d["a"].Rename("a", "a", "Home")
@@ -305,7 +305,7 @@ func TestNombresRepetidosSinConexion(t *testing.T) {
 	}
 }
 
-func TestColores(t *testing.T) {
+func TestColours(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	for i := range 8 {
 		c, _ := r.d["a"].Colour("a", fmt.Sprintf("p%d", i), int64(1000+i))
@@ -338,7 +338,7 @@ func TestColores(t *testing.T) {
 
 // 0004, CA-23: what was confirmed holds for that lowering on all those in the group, and not for
 // a later one or for whoever joins.
-func TestConfirmar(t *testing.T) {
+func TestConfirm(t *testing.T) {
 	r := newer(t, "a", "b", "c")
 	r.linkTo("a", "b")
 	si := func(k string) bool { return r.d[k].Confirmed(k, "days") == r.d[k].Settings["days"].V }
@@ -374,7 +374,7 @@ func TestConfirmar(t *testing.T) {
 
 // 0004, R-25: whoever loses their group.json starts with the same joining as before, and another
 // one brings it back to a group that still counted on it.
-func TestConfirmarGrupoPerdido(t *testing.T) {
+func TestConfirmLostGroup(t *testing.T) {
 	r := newer(t, "a", "b", "d", "z")
 	r.linkTo("a", "b")
 	r.linkTo("a", "d")
@@ -405,7 +405,7 @@ func TestConfirmarGrupoPerdido(t *testing.T) {
 
 // 0004, R-25: what is confirmed on a machine without a connection does not hold for whoever has
 // joined in the meantime, nor for whoever has left and come back.
-func TestConfirmarSinConexion(t *testing.T) {
+func TestConfirmOffline(t *testing.T) {
 	for _, attempts := range []int{1, 2} {
 		for _, ks := range [][2]string{{"a", "b"}, {"b", "a"}} {
 			one, two := ks[0], ks[1]

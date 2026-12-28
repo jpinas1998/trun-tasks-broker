@@ -16,7 +16,7 @@ import (
 
 // CA-2: a code is good once and for half a minute; the token is not on disk; the session
 // survives a restart, and the twenty-first one throws out the oldest.
-func TestLlaves(t *testing.T) {
+func TestSessions(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	l, err := openKeys()
 	if err != nil {
@@ -61,7 +61,7 @@ func TestLlaves(t *testing.T) {
 
 // CA-3 and CA-17: the screens ask for nothing outside, do not turn text into HTML and fit in
 // less than 1 MB.
-func TestPantallasSinNadaDeFuera(t *testing.T) {
+func TestScreensWithNothingFromOutside(t *testing.T) {
 	away := regexp.MustCompile(`(?:https?:)?//[a-z0-9-]+\.[a-z0-9.-]+[^\s'"` + "`" + `)]*`)
 	links := map[string]bool{"http://www.w3.org/2000/svg": true, "https://tailscale.com/download": true, "https://login.tailscale.com/admin/machines": true}
 	html := regexp.MustCompile(`innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc|DOMParser`)
@@ -122,7 +122,7 @@ func TestStylesInUse(t *testing.T) {
 }
 
 // The token is made again if the file gets damaged.
-func TestTokenRoto(t *testing.T) {
+func TestBrokenToken(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	if err := config.WriteAtomic(tokenPath(), []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestTokenRoto(t *testing.T) {
 
 // CA-9: if what comes from another machine is cut off, the page knows and asks for it again; it
 // does not take it as the end.
-func TestEnDirecto(t *testing.T) {
+func TestLive(t *testing.T) {
 	for name, x := range map[string]struct {
 		reads io.Reader
 		iWant chunk

@@ -138,7 +138,7 @@ const passes = "echo '1 passed in 0.01s'\n"
 
 // CA-3, CA-5, CA-6, CA-15 and CA-31: it sees there the same as here, and here the same is seen
 // as without trun.
-func TestRemotoCopia(t *testing.T) {
+func TestRemoteCopy(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	d := a.project("one", map[string]string{
@@ -190,7 +190,7 @@ echo "FAILED tests/test_a.py::test_one - $(pwd)/x"; echo "1 failed in 0.01s"; ex
 }
 
 // CA-9, CA-25, CA-27, CA-33 and CA-37: which result counts when a machine is not known.
-func TestRemotoComprobar(t *testing.T) {
+func TestRemoteCheck(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
@@ -287,7 +287,7 @@ echo "5 passed, $n skipped in 0.01s"` + "\n"})
 
 // RF-08: an agent is told that `--local` keeps it here for no reason, and it runs here all the
 // same.
-func TestRemotoLocalDeAgente(t *testing.T) {
+func TestRemoteLocalFromAgent(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	a.project("one", map[string]string{"pytest.sh": `echo "runs on $MACHINE"` + "\n" + passes, "Makefile": "build:\n\techo made on $$MACHINE\n"})
@@ -311,7 +311,7 @@ func TestRemotoLocalDeAgente(t *testing.T) {
 }
 
 // CA-13, CA-24, CA-26, CA-32 and CA-36: the files a job leaves.
-func TestRemotoFicheros(t *testing.T) {
+func TestRemoteFiles(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	reads := func(p ...string) string {
@@ -397,7 +397,7 @@ func dead(b *bench, max time.Duration, ps []int) {
 }
 
 // CA-14: Ctrl-C, --timeout and cancelling from another machine leave nothing there.
-func TestRemotoParar(t *testing.T) {
+func TestRemoteStop(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
@@ -446,7 +446,7 @@ func TestRemotoParar(t *testing.T) {
 }
 
 // CA-11 and CA-12: it is cut off halfway.
-func TestRemotoCorte(t *testing.T) {
+func TestRemoteCut(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
@@ -486,7 +486,7 @@ func TestRemotoCorte(t *testing.T) {
 }
 
 // CA-1, CA-4, CA-8, CA-18 and CA-20: whose turn it is.
-func TestRemotoOrden(t *testing.T) {
+func TestRemoteOrder(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	b, z := c.eq["b"], c.eq["c"]
@@ -573,7 +573,7 @@ func TestRemotoOrden(t *testing.T) {
 }
 
 // CA-10 and CA-40: something is missing there.
-func TestRemotoFalta(t *testing.T) {
+func TestRemoteMissing(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	// A missing program is found out when running: it moves on to the next one and is marked.
@@ -599,7 +599,7 @@ func TestRemotoFalta(t *testing.T) {
 
 // R-16: on a terminal, what is there is a terminal: size, keys and Ctrl-C. And a pipe that
 // looked empty and then brings data (R-8).
-func TestRemotoTerminal(t *testing.T) {
+func TestRemoteTerminal(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	q := t.TempDir()

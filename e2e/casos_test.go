@@ -26,7 +26,7 @@ func (e *pc) learns(other *pc, what string) {
 }
 
 // CA-9 and D-23: it is only taken as good if it is known to fail for the same reason.
-func TestRemotoPorBueno(t *testing.T) {
+func TestRemoteTakenAsGood(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	// b cannot even load the tests; here there is a really red one. Afterwards it is fixed.
@@ -57,7 +57,7 @@ func TestRemotoPorBueno(t *testing.T) {
 
 // R-18 and CA-37: nothing of the person's is deleted or overwritten, and if it is repeated here
 // nothing is touched.
-func TestRemotoNoPisa(t *testing.T) {
+func TestRemoteDoesNotOverwrite(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	d := a.project("api", map[string]string{".trun.toml": "[profile.test]\noutputs = [\"reports\", \"*.csv\"]\n", "pytest.sh": `echo "runs on $MACHINE"
@@ -100,7 +100,7 @@ mkdir -p reports; echo $MACHINE > reports/r.html; echo $MACHINE > output.csv; sl
 }
 
 // R-25: a script is not run twice, however it ends.
-func TestRemotoUnaVez(t *testing.T) {
+func TestRemoteOnce(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
@@ -115,7 +115,7 @@ func TestRemotoUnaVez(t *testing.T) {
 }
 
 // R-20 and R-21: when a mark stops holding, and that it does not count where it is launched.
-func TestRemotoMarcas(t *testing.T) {
+func TestRemoteMarks(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	b := c.eq["b"]
@@ -145,7 +145,7 @@ func TestRemotoMarcas(t *testing.T) {
 }
 
 // R-7: what is missing here may be on another, even if the machines do not announce it.
-func TestRemotoFaltaAqui(t *testing.T) {
+func TestRemoteMissingHere(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
@@ -165,7 +165,7 @@ func TestRemotoFaltaAqui(t *testing.T) {
 
 // R-7 and CA-22: what this machine cannot do leaves even if trun does not know what it leaves
 // behind.
-func TestRemotoRequiere(t *testing.T) {
+func TestRemoteRequires(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
@@ -186,7 +186,7 @@ func TestRemotoRequiere(t *testing.T) {
 }
 
 // CA-6 and R-8: the project opened through a link, and paths that leave it in a roundabout way.
-func TestRemotoRutas(t *testing.T) {
+func TestRemotePaths(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	d := a.project("real", map[string]string{"tests/t.py": "x\n", "pytest.sh": `d=$(cd "$(dirname "$1")" && pwd -P); case $d in "$(pwd -P)"*) echo "in the copy on $MACHINE";; *) echo "outside the copy";; esac
@@ -214,7 +214,7 @@ for x; do case $x in --junitxml=*) echo $MACHINE > "${x#*=}";; esac; done
 }
 
 // RF-56: `trun unlock` does not release what is being asked for at that moment.
-func TestRemotoDesatascar(t *testing.T) {
+func TestRemoteUnblock(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	a.project("api", map[string]string{"pytest.sh": passes})
@@ -236,7 +236,7 @@ func TestRemotoDesatascar(t *testing.T) {
 }
 
 // RNF-14: a secret of the other machine is not stored on this one either.
-func TestRemotoSecretos(t *testing.T) {
+func TestRemoteSecrets(t *testing.T) {
 	t.Parallel()
 	const value = "not-a-real-one-123"
 	c, a := sharing(t, "a", "b")
@@ -259,7 +259,7 @@ func TestRemotoSecretos(t *testing.T) {
 }
 
 // CA-14: a command that ignores Ctrl-C does not last more than 12 s either.
-func TestRemotoSordo(t *testing.T) {
+func TestRemoteDeaf(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	q := t.TempDir()
@@ -277,7 +277,7 @@ func TestRemotoSordo(t *testing.T) {
 }
 
 // CA-13, CA-26, CA-36 and R-9: what builds leave.
-func TestRemotoBuilds(t *testing.T) {
+func TestRemoteBuilds(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
@@ -324,7 +324,7 @@ func TestRemotoBuilds(t *testing.T) {
 }
 
 // CA-16: each case that stays here, with --dry-run.
-func TestRemotoSeQuedan(t *testing.T) {
+func TestRemoteStay(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
@@ -364,7 +364,7 @@ func TestRemotoSeQuedan(t *testing.T) {
 }
 
 // CA-28 and CA-34: `warn` and `forbid`, and checking here with "Use" switched off.
-func TestRemotoVuelta(t *testing.T) {
+func TestRemoteFallback(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	a.trun("config", "set", "admission.machine_wait_s", "2")
@@ -387,7 +387,7 @@ func TestRemotoVuelta(t *testing.T) {
 
 // CA-29 and CA-30: the copy fails on a machine; one without disk; and the copy of a deleted
 // folder.
-func TestRemotoCopias(t *testing.T) {
+func TestRemoteCopies(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	b := c.eq["b"]
@@ -423,7 +423,7 @@ func TestRemotoCopias(t *testing.T) {
 }
 
 // CA-8: two clones of the same project launched from two machines.
-func TestRemotoClones(t *testing.T) {
+func TestRemoteClones(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	z := c.eq["c"]
@@ -444,7 +444,7 @@ func TestRemotoClones(t *testing.T) {
 }
 
 // CA-1 with the default pause: three at once that fit on the first one all go to it.
-func TestRemotoPausa(t *testing.T) {
+func TestRemotePause(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	for _, e := range c.eq {
@@ -461,7 +461,7 @@ func TestRemotoPausa(t *testing.T) {
 
 // R-31: if it is cut off while being checked here, what came out there is shown; and a huge
 // output is let go, and it is said.
-func TestRemotoRepeticion(t *testing.T) {
+func TestRemoteRepeat(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	q := t.TempDir()
@@ -489,7 +489,7 @@ func TestRemotoRepeticion(t *testing.T) {
 }
 
 // R-4 and R-11: reading the project is part of the copy, not of what the test takes.
-func TestRemotoHabitual(t *testing.T) {
+func TestRemoteUsual(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	a.trun("config", "set", "admission.local_preference_s", "1")
@@ -505,7 +505,7 @@ func TestRemotoHabitual(t *testing.T) {
 }
 
 // R-8 and R-18: a known build does not leave if its folder is a repository: it would be lost.
-func TestRemotoSalidaConRepo(t *testing.T) {
+func TestRemoteOutputWithRepo(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
@@ -525,7 +525,7 @@ func TestRemotoSalidaConRepo(t *testing.T) {
 }
 
 // R-9: what only deletes stays, or it would delete nothing here.
-func TestRemotoSoloBorra(t *testing.T) {
+func TestRemoteOnlyDeletes(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	for _, e := range c.eq {
@@ -543,7 +543,7 @@ func TestRemotoSoloBorra(t *testing.T) {
 }
 
 // D-20: a pipe that closes without data before the job leaves is not a cut.
-func TestRemotoTuberiaQueSeCierra(t *testing.T) {
+func TestRemoteClosingPipe(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	a.project("p", map[string]string{"pytest.sh": "echo runs on $MACHINE\n" + passes})
@@ -556,7 +556,7 @@ func TestRemotoTuberiaQueSeCierra(t *testing.T) {
 }
 
 // R-21: when the installation that failed goes well, the machine takes that project again.
-func TestRemotoMarcaDeInstalarSeQuita(t *testing.T) {
+func TestRemoteInstallMarkIsRemoved(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	q := filepath.Join(t.TempDir(), "red")
@@ -572,7 +572,7 @@ func TestRemotoMarcaDeInstalarSeQuita(t *testing.T) {
 
 // R-14: Django's tests go to another machine, and there the environment has the name it has in
 // the command. Here it is a link to another folder, as in a worktree.
-func TestRemotoDjango(t *testing.T) {
+func TestRemoteDjango(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	const python = `#!/bin/sh
@@ -614,7 +614,7 @@ printf 'Ran 3 tests in 0.1s\n\nOK\n' >&2` + "\n"})
 }
 
 // RNF-14: a secret from there does not end up on disk as the name of what is missing.
-func TestRemotoSecretoQueFalta(t *testing.T) {
+func TestRemoteMissingSecret(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
@@ -640,7 +640,7 @@ func TestRemotoSecretoQueFalta(t *testing.T) {
 }
 
 // CA-16: `--dry-run` also says that it stays because it receives data.
-func TestRemotoSimulaConDatos(t *testing.T) {
+func TestRemoteDryRunWithData(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	a.project("p", map[string]string{"pytest.sh": passes})

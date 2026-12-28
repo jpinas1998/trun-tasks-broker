@@ -305,7 +305,7 @@ func (c *homeDir) linkTo(a string, others ...string) string {
 
 // CA-6, CA-18 and CA-19: it is linked once, they all know each other and it says over which
 // network.
-func TestVincular(t *testing.T) {
+func TestLink(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
 	c.eq["b"].trun("status")
@@ -355,7 +355,7 @@ func TestVincular(t *testing.T) {
 
 // CA-3, CA-19 and CA-23: without Wi-Fi it switches to Tailscale on its own, and back; without
 // anything, it says so.
-func TestSinWifi(t *testing.T) {
+func TestWithoutWifi(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
@@ -372,7 +372,7 @@ func TestSinWifi(t *testing.T) {
 }
 
 // CA-3 and R-23: b disappears without a goodbye, as if the power had gone.
-func TestSinLuz(t *testing.T) {
+func TestPowerCut(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
@@ -390,7 +390,7 @@ func TestSinLuz(t *testing.T) {
 }
 
 // CA-10: without a person in front it neither links nor opens the menu.
-func TestSoloUnaPersona(t *testing.T) {
+func TestOnlyAPerson(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	a := c.eq["a"]
@@ -415,7 +415,7 @@ func TestSoloUnaPersona(t *testing.T) {
 }
 
 // CA-22 and CA-14: removing one from the terminal; it is said and cut off.
-func TestDesvincular(t *testing.T) {
+func TestUnlink(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
 	c.linkTo("a", "b", "c")
@@ -438,7 +438,7 @@ func TestDesvincular(t *testing.T) {
 }
 
 // CA-24: with the port taken it says by whom, and what is local goes on working.
-func TestPuertoOcupado(t *testing.T) {
+func TestPortTaken(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a")
 	a := c.eq["a"]
@@ -457,7 +457,7 @@ func TestPuertoOcupado(t *testing.T) {
 
 // CA-13: with different versions there is a notice, and the old one updates without cutting
 // anything off.
-func TestActualizar(t *testing.T) {
+func TestUpdate(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]
@@ -487,7 +487,7 @@ func TestActualizar(t *testing.T) {
 }
 
 // Editing config.toml by hand reaches the other machines; with a typo, nothing changes.
-func TestAjustesComunes(t *testing.T) {
+func TestSettingsShared(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")

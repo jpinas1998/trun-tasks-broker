@@ -52,7 +52,7 @@ func (e *pc) registry() string {
 func (e *pc) carries() string { return strings.TrimSpace(e.trun("--version", "--full").out) }
 
 // What is sent by a machine that is no longer linked is not installed.
-func TestActualizaDesdeUnEchado(t *testing.T) {
+func TestUpdateFromAnUnlinkedOne(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]
@@ -78,7 +78,7 @@ func TestActualizaDesdeUnEchado(t *testing.T) {
 
 // If two machines ask a third one to update at once, the second gets an answer: it does not stay
 // on "Actualizando…" for ever (0004, R-13).
-func TestActualizaPedidoDosVeces(t *testing.T) {
+func TestUpdateAskedForTwice(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b", "c")
 	a, b, z := c.eq["a"], c.eq["b"], c.eq["c"]
@@ -110,7 +110,7 @@ func TestActualizaPedidoDosVeces(t *testing.T) {
 }
 
 // A typo in config.toml does not give the others back their earlier settings on restarting.
-func TestErrataAlReiniciar(t *testing.T) {
+func TestTypoOnRestart(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
@@ -130,7 +130,7 @@ func TestErrataAlReiniciar(t *testing.T) {
 }
 
 // CA-22: with running jobs, they are named and cut off, and the copies are deleted if asked to.
-func TestDesvincularConTrabajos(t *testing.T) {
+func TestUnlinkWithJobs(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
@@ -169,7 +169,7 @@ func TestDesvincularConTrabajos(t *testing.T) {
 }
 
 // What is waiting for a person is said when a job ends, and an agent cannot remove it.
-func TestAvisoTrasUnTrabajo(t *testing.T) {
+func TestNoticeAfterAJob(t *testing.T) {
 	t.Parallel()
 	c := freshHome(t, "a", "b")
 	a, b := c.eq["a"], c.eq["b"]

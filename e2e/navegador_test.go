@@ -370,7 +370,7 @@ func (p *tab) capture(name string) {
 }
 
 // CA-3, CA-4, CA-14 and CA-17: each screen, wide and narrow, light and dark.
-func TestNavegadorPantallas(t *testing.T) {
+func TestBrowserScreens(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c, a := sharing(t, "a", "b", "c", "d")
@@ -524,7 +524,7 @@ func TestNavegadorPantallas(t *testing.T) {
 
 // CA-1, CA-9 and CA-13: eight tabs at once, cancelling and relaunching with their two clicks,
 // and what is seen when trund stops and comes back.
-func TestNavegadorEnVivo(t *testing.T) {
+func TestBrowserLive(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c, a := sharing(t, "a", "b")
@@ -595,7 +595,7 @@ func TestNavegadorEnVivo(t *testing.T) {
 
 // CA-15, CA-20 and CA-23: with nothing there, each screen says what to do; a failure is found
 // with the keyboard; and typing 14 going through 1 asks nothing.
-func TestNavegadorTeclado(t *testing.T) {
+func TestBrowserKeyboard(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c := freshHome(t, "a")
@@ -696,7 +696,7 @@ func TestNavegadorTeclado(t *testing.T) {
 }
 
 // CA-14: the states that do not come up every day, each with what can be done.
-func TestNavegadorEstados(t *testing.T) {
+func TestBrowserStates(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
 	c, a := sharing(t, "a", "b")

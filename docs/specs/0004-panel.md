@@ -264,26 +264,26 @@ saltan. `TRUN_SCREENSHOTS=carpeta` deja una imagen de cada una.
 
 | CA | Prueba |
 |---|---|
-| CA-1 | `e2e/panel_test.go::TestPanelEnVivo` y `TestNavegadorEnVivo`, con ocho pestañas |
-| CA-2 | `e2e/panel_test.go::TestPanelEntrar`, `TestNavegadorEntrar`, `TestNavegadorPuertoAjeno`, y `TestLlaves` en `internal/panel/panel_test.go` |
-| CA-3 | `internal/panel/panel_test.go::TestPantallasSinNadaDeFuera`, y `TestNavegadorPantallas`, que mira cada petición |
-| CA-4 | `e2e/navegador_test.go::TestNavegadorPantallas`, y `TestColores` en `internal/grupo` |
-| CA-5 | `e2e/panel_test.go::TestPanelEnVivo` |
-| CA-6, CA-7 | `e2e/panel_test.go::TestPanelPausaYOrden` |
-| CA-8, CA-24 | `e2e/panel_test.go::TestPanelResultado` |
-| CA-9 | `e2e/panel_test.go::TestPanelRelanzar`, `TestPanelReinicio`, `TestPanelSigueTrasReinicio`, `TestPanelCortadoAlParar`, `TestNavegadorSalida`, `TestEnDirecto`, y los dos clics en `TestNavegadorEnVivo` |
-| CA-10, CA-19 | `e2e/panel_test.go::TestPanelVincular`, `TestNavegadorVincular`, y manual: con los dos equipos |
-| CA-11, CA-23 | `e2e/panel_test.go::TestPanelAjustes`, `TestPanelConfirmacionVieja`, `TestPanelConfigBorrado`, `TestPanelConfigDeOtraForma`, `TestConfirmar` y `TestConfirmarSinConexion` en `internal/grupo`, y los clics en `TestNavegadorTeclado` y `TestNavegadorUso`; al azar, `TestAzarLimpieza`, y con errata, sin memoria o a la vez, `TestPanelErrataYSinMemoria` y `TestPanelAjustesALaVez` |
-| CA-12 | `e2e/panel_test.go::TestPanelAvisoClaude` |
-| CA-13 | `e2e/panel_test.go::TestPanelVuelve` y `TestNavegadorEnVivo` |
-| CA-14 | `e2e/navegador_test.go::TestNavegadorPantallas`, `TestNavegadorEstados`, `TestNavegadorMasEstados`, `TestNavegadorSinSuEquipo` y `TestNavegadorUso`; las láminas y las capturas, manual |
-| CA-15 | `e2e/navegador_test.go::TestNavegadorTeclado` |
-| CA-16 | `e2e/panel_test.go::TestPanelSinConexion`, y las pantallas de un equipo caído en `TestNavegadorPantallas` |
-| CA-17 | `e2e/navegador_test.go::TestNavegadorPantallas` y `TestPantallasSinNadaDeFuera` |
-| CA-18 | `e2e/panel_test.go::TestPanelEnVivo` |
-| CA-20 | `e2e/navegador_test.go::TestNavegadorTeclado` |
-| CA-21 | `e2e/panel_test.go::TestPanelSalidaEnorme` |
-| CA-22 | `internal/historial/historial_test.go` y `TestPanelSinConexion` |
+| CA-1 | `e2e/panel_test.go::TestPanelLive` y `TestBrowserLive`, con ocho pestañas |
+| CA-2 | `e2e/panel_test.go::TestPanelEnter`, `TestBrowserEnter`, `TestBrowserPortTaken`, y `TestSessions` en `internal/panel/panel_test.go` |
+| CA-3 | `internal/panel/panel_test.go::TestScreensWithNothingFromOutside`, y `TestBrowserScreens`, que mira cada petición |
+| CA-4 | `e2e/navegador_test.go::TestBrowserScreens`, y `TestColours` en `internal/grupo` |
+| CA-5 | `e2e/panel_test.go::TestPanelLive` |
+| CA-6, CA-7 | `e2e/panel_test.go::TestPanelPauseAndOrder` |
+| CA-8, CA-24 | `e2e/panel_test.go::TestPanelResult` |
+| CA-9 | `e2e/panel_test.go::TestPanelRelaunch`, `TestPanelRestart`, `TestPanelGoesOnAfterRestart`, `TestPanelCutOffOnStopping`, `TestBrowserOutput`, `TestLive`, y los dos clics en `TestBrowserLive` |
+| CA-10, CA-19 | `e2e/panel_test.go::TestPanelLink`, `TestBrowserLink`, y manual: con los dos equipos |
+| CA-11, CA-23 | `e2e/panel_test.go::TestPanelSettings`, `TestPanelOldConfirmation`, `TestPanelConfigDeleted`, `TestPanelConfigWrittenOtherwise`, `TestConfirm` y `TestConfirmOffline` en `internal/grupo`, y los clics en `TestBrowserKeyboard` y `TestBrowserUse`; al azar, `TestRandomCleanup`, y con errata, sin memoria o a la vez, `TestPanelTypoAndNoMemory` y `TestPanelSettingsAtOnce` |
+| CA-12 | `e2e/panel_test.go::TestPanelClaudeNotice` |
+| CA-13 | `e2e/panel_test.go::TestPanelComesBack` y `TestBrowserLive` |
+| CA-14 | `e2e/navegador_test.go::TestBrowserScreens`, `TestBrowserStates`, `TestBrowserMoreStates`, `TestBrowserWithoutItsMachine` y `TestBrowserUse`; las láminas y las capturas, manual |
+| CA-15 | `e2e/navegador_test.go::TestBrowserKeyboard` |
+| CA-16 | `e2e/panel_test.go::TestPanelOffline`, y las pantallas de un equipo caído en `TestBrowserScreens` |
+| CA-17 | `e2e/navegador_test.go::TestBrowserScreens` y `TestScreensWithNothingFromOutside` |
+| CA-18 | `e2e/panel_test.go::TestPanelLive` |
+| CA-20 | `e2e/navegador_test.go::TestBrowserKeyboard` |
+| CA-21 | `e2e/panel_test.go::TestPanelHugeOutput` |
+| CA-22 | `internal/historial/historial_test.go` y `TestPanelOffline` |
 
 ## Impacto
 
@@ -401,5 +401,5 @@ dé por buenas las capturas (CA-14), y lo del arnés que cuenta la 0002.
 | 2026-12-25 | pruebas | Cada criterio con su prueba, también en un Chrome de verdad: 14 pantallas y 9 estados, anchas y estrechas, sin nada que se salga, con el contraste medido y todo al alcance del tabulador |
 | 2026-12-25 | revisión, vuelta 1 | Cuatro revisores (código, spec, pantallas y documentación). Todo arreglado y con prueba. Graves, 4: una confirmación antigua dejaba borrar salidas más tarde; confirmar un ajuste confirmaba otro que no se había visto; y con `config.toml` borrado, cualquier cambio devolvía a todos los ajustes de fábrica. Importantes: la salida en directo se quedaba parada al abrir o recargar, en blanco con una ráfaga y a medias tras un corte; «Cancelar» se volvía «Relanzar» bajo el cursor; lo relanzado moría al reiniciar trund; un trabajo que atravesaba un reinicio quedaba «cancelado» en los demás; y un `config.toml` con claves con punto se estropeaba. Con las pruebas nuevas salen dos más: al vincular no se decía que hay que aceptarlo en el otro equipo, y un aviso falso de «otra versión» al conectar. De ahí, D-21 y D-22. Otros casos: `grep -rn "ConfirmarLimpieza(" internal` → 2 usos, los dos con los días vistos; `grep -rn "DePartida()" internal` → 3 usos, ninguno con los de fábrica; `grep -rn "io.Copy(" internal/panel` → 2, 1 más arreglado (seguir por la API); `grep -rn "Setsid: true" internal` → 5, solo el de relanzar escribía a trund; `grep -rnE "vivo\.\w+ = " internal/panel/web` → 6, todos en `app.js`, en orden; `grep -rn "key: 'si'" internal/panel/web` → 1, sin otra pregunta en su sitio |
 | 2026-12-25 | revisión, vuelta 2 | Un revisor nuevo del código: 1 grave, 3 importantes y 5 menores, comprobados y arreglados, cada uno con su prueba, que falla con el código de antes. Grave: lo confirmado en un equipo sin conexión valía para otro que hubiera entrado mientras, y le borraba salidas. Importantes: tras reiniciar trun, la salida en directo se daba por acabada; subir los días de un ajuste confirmaba la bajada pendiente del otro; y un `config.toml` que trun no sabe cambiar devolvía a todos los ajustes viejos al reiniciar. Menores: el aviso de limpieza no se iba con un equipo apagado; un cambio rechazado se guardaba; una errata podía dejar el fichero peor; lo que acababa con trun parado constaba como cancelado; y a quien pedía a la vez una actualización no se le contestaba. Otros casos: `grep -rnF 'Confirmada(' internal` → 5, todos con el equipo por el que se pregunta; `grep -rnF 'red.Ajustar(' internal` → 3, y solo uno mandaba lo del fichero sin mirar si había cambiado; `grep -rnF 'T: "done"' internal` → 5, 1 tras haber corrido, el que se perdía; `grep -rnE "^ +cambia(\(|:)" internal/panel/web` → 6, 4 más arreglados: Historial, un equipo, Ajustes y Vincular, si se abrían con trun parado, no se ponían al día al volver |
-| 2026-12-25 | revisión, vuelta 3 | Otro revisor nuevo, solo de lo cambiado: 1 grave, 3 importantes y 6 menores; arreglados todos menos uno, con prueba. Grave: quien perdía los datos de su grupo y se volvía a vincular podía borrar salidas sin que se le preguntara. Era la tercera vez en R-25: ahora hay historias al azar (`TestAzarLimpieza`), que encontraron otro camino y fallan sin cada parte del arreglo. Importantes: corregir una errata devolvía a todos los ajustes viejos si trun no recordaba qué decía el fichero; dos cambios a la vez perdían uno; y un script cortado al pararse trund constaba como cancelado. Menores: una actualización pedida dos veces, los ajustes perdidos con errata y sin grupo, D-23, un campo con días sin guardar y el foco en otra pregunta. Con las pruebas nuevas salen tres más: un cambio del panel podía volver atrás, la pregunta de los días salía dos veces y decía «Guardado» sin estarlo. Sin arreglar: de dos bajadas confirmadas en dos equipos sin conexión, vale una y la otra se vuelve a preguntar. Otros casos: `grep -rnF 'red.Ajustar(' internal` → 3, los tres en fila ahora; `grep -rn 'FijarVarios(' internal` → 3, por donde pasa toda escritura. Es la última: estos arreglos no los ha leído un revisor nuevo |
+| 2026-12-25 | revisión, vuelta 3 | Otro revisor nuevo, solo de lo cambiado: 1 grave, 3 importantes y 6 menores; arreglados todos menos uno, con prueba. Grave: quien perdía los datos de su grupo y se volvía a vincular podía borrar salidas sin que se le preguntara. Era la tercera vez en R-25: ahora hay historias al azar (`TestRandomCleanup`), que encontraron otro camino y fallan sin cada parte del arreglo. Importantes: corregir una errata devolvía a todos los ajustes viejos si trun no recordaba qué decía el fichero; dos cambios a la vez perdían uno; y un script cortado al pararse trund constaba como cancelado. Menores: una actualización pedida dos veces, los ajustes perdidos con errata y sin grupo, D-23, un campo con días sin guardar y el foco en otra pregunta. Con las pruebas nuevas salen tres más: un cambio del panel podía volver atrás, la pregunta de los días salía dos veces y decía «Guardado» sin estarlo. Sin arreglar: de dos bajadas confirmadas en dos equipos sin conexión, vale una y la otra se vuelve a preguntar. Otros casos: `grep -rnF 'red.Ajustar(' internal` → 3, los tres en fila ahora; `grep -rn 'FijarVarios(' internal` → 3, por donde pasa toda escritura. Es la última: estos arreglos no los ha leído un revisor nuevo |
 | 2026-12-25 | puerta | `harness gate feature` en verde, con las pruebas del panel en Chrome; las mismas en el Ubuntu, y sin carreras de datos |

@@ -12,7 +12,7 @@ import (
 func rules() []Rule { return Rules(config.Default(), nil) }
 
 // CA-08: rewriting of flags. N = 4 granted cores.
-func TestAjustar(t *testing.T) {
+func TestAdjust(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
 		"test":"vitest run","test:jest":"NODE_ENV=test jest","test:py":"pytest -n auto",
@@ -98,7 +98,7 @@ func TestAjustar(t *testing.T) {
 	}
 }
 
-func TestClasificar(t *testing.T) {
+func TestClassify(t *testing.T) {
 	n := 8
 	g := config.Default()
 	g.Profiles = map[string]config.Profile{

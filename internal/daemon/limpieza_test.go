@@ -13,7 +13,7 @@ import (
 )
 
 // CA-30: unused copies are deleted on their own; the one that has a job, not.
-func TestLimpiarCopias(t *testing.T) {
+func TestCleanCopies(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	cfg, _ := config.Load()
 	d := &Daemon{cfg: cfg, days: [2]int{30, 30}, reg: &registry{path: config.Path("daemon.log")}, guests: map[plan.Key]*guest{}}

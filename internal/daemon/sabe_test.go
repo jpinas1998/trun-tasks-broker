@@ -7,7 +7,7 @@ import (
 	"trun/internal/plan"
 )
 
-func TestSabe(t *testing.T) {
+func TestKnows(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	now := time.Now()
 	s := readKnown()

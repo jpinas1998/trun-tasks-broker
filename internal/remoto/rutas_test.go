@@ -10,7 +10,7 @@ import (
 )
 
 // CA-6: it does not matter where the output is split.
-func TestRutas(t *testing.T) {
+func TestPaths(t *testing.T) {
 	const there, here = "/home/yo/.trun/work/mac-1a/api@main-9f", "/Users/yo/Documents/mi api"
 	enters := "FAILED " + there + "/tests/a.py:3\n/home/me/another thing\nfile://" + there + "/x.ts:1:2 and " + there + "\n/home/yo/.trun/work/mac-1a/ap"
 	want := strings.ReplaceAll(enters, there, here)
@@ -46,7 +46,7 @@ func TestRutas(t *testing.T) {
 	t.Error("it was held back")
 }
 
-func TestTraducir(t *testing.T) {
+func TestTranslatePaths(t *testing.T) {
 	de := []string{"/p/web/a.ts", "--root=/p/web", "/p/web2/a", "X=/p/web:/p/web/b", "src/a"}
 	want := []string{"/c/x/a.ts", "--root=/c/x", "/p/web2/a", "X=/c/x:/c/x/b", "src/a"}
 	if r := translate(de, "/p/web", "/c/x"); !slices.Equal(r, want) {

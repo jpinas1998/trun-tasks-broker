@@ -59,7 +59,7 @@ echo '{"BackendState":"Running","Self":{"ID":"yo","UserID":1,"TailscaleIPs":["12
 func (b bench) ts() string   { return "127.0.0.1:" + b.dir }
 func (b bench) wifi() string { return "[::1]:" + b.dir }
 
-func TestIdentidad(t *testing.T) {
+func TestIdentity(t *testing.T) {
 	r := filepath.Join(t.TempDir(), "x", "key")
 	a, err := Identify(r)
 	if err != nil {
@@ -147,7 +147,7 @@ func TestOldMachine(t *testing.T) {
 	<-done
 }
 
-func TestVinculadosHablan(t *testing.T) {
+func TestLinkedOnesTalk(t *testing.T) {
 	yo := identity(t)
 	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
 	e, err := yo.MarkIt(context.Background(), []string{b.ts(), b.wifi()}, b.s.ID.Key)
@@ -186,7 +186,7 @@ func TestImpostor(t *testing.T) {
 }
 
 // CA-4 and CA-5: a stranger does not get in, does not reach the program and learns nothing.
-func TestDesconocido(t *testing.T) {
+func TestUnknown(t *testing.T) {
 	yo := identity(t)
 	b := open(t, nil, nil)
 	e, err := yo.MarkIt(context.Background(), []string{b.wifi()}, b.s.ID.Key)
@@ -217,7 +217,7 @@ func TestDesconocido(t *testing.T) {
 }
 
 // First contact: over Tailscale and from the same account, yes; from another, no.
-func TestPrimerContacto(t *testing.T) {
+func TestFirstContact(t *testing.T) {
 	yo := identity(t)
 	b := open(t, nil, nil)
 	e, err := yo.DialNew(context.Background(), b.ts())
@@ -240,7 +240,7 @@ func TestPrimerContacto(t *testing.T) {
 }
 
 // CA-14: the one that was removed may say hello, only to find out.
-func TestDeBaja(t *testing.T) {
+func TestRemoved(t *testing.T) {
 	yo := identity(t)
 	treatments := map[string]Treatment{yo.Key: Member}
 	b := open(t, treatments, nil)
@@ -257,7 +257,7 @@ func TestDeBaja(t *testing.T) {
 }
 
 // CA-16: the installer only over Tailscale and to the same account.
-func TestInstalador(t *testing.T) {
+func TestInstaller(t *testing.T) {
 	b := open(t, nil, nil)
 	read := func(d string) string {
 		c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
@@ -281,7 +281,7 @@ func TestInstalador(t *testing.T) {
 	}
 }
 
-func TestVivo(t *testing.T) {
+func TestAlive(t *testing.T) {
 	yo := identity(t)
 	b := open(t, map[string]Treatment{yo.Key: Member}, nil)
 	e, err := yo.MarkIt(context.Background(), []string{b.wifi()}, b.s.ID.Key)
@@ -308,7 +308,7 @@ func TestVivo(t *testing.T) {
 }
 
 // CA-18 and CA-24: only where it is told to, and it says so if the port is taken.
-func TestEscuchar(t *testing.T) {
+func TestListen(t *testing.T) {
 	b := open(t, nil, nil)
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	d := l.Addr().String()

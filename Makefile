@@ -28,13 +28,13 @@ test:
 # The e2e, in four groups that do not depend on each other. The browser ones are skipped if there
 # is no Chrome; TRUN_SCREENSHOTS=folder leaves there an image of each screen.
 e2e-remote:
-	go test -count=1 -parallel 4 ./e2e -run '^TestRemoto'
+	go test -count=1 -parallel 4 ./e2e -run '^TestRemote'
 e2e-machines:
 	go test -count=1 -parallel 4 ./e2e -run '$(MACHINES)'
 e2e-panel:
 	go test -count=1 -parallel 4 ./e2e -run '$(PANEL)'
 e2e-rest:
-	go test -count=1 -parallel 4 ./e2e -skip '^TestRemoto|$(MACHINES)|$(PANEL)'
+	go test -count=1 -parallel 4 ./e2e -skip '^TestRemote|$(MACHINES)|$(PANEL)'
 
-PANEL := ^Test(Panel|Navegador)
-MACHINES := ^Test(Actualiza|Ajustes|Aviso|Desvincular|Errata|Instalar|Puerto|Sin|SoloUna|Vincular)
+PANEL := ^Test(Panel|Browser)
+MACHINES := ^Test(Install|Link|Notice|OnlyA|Port|Settings|Typo|Unlink|Update|Without)

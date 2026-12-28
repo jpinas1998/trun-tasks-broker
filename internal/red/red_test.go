@@ -12,7 +12,7 @@ import (
 
 const ms = time.Millisecond
 
-func TestElegir(t *testing.T) {
+func TestChoose(t *testing.T) {
 	p := pending
 	cases := []struct {
 		what  string
@@ -58,7 +58,7 @@ func listener(t *testing.T, dir string) string {
 }
 
 // CA-3: it goes over the Wi-Fi; if that stops answering, over Tailscale; and back.
-func TestMarcar(t *testing.T) {
+func TestDial(t *testing.T) {
 	ownOnes([]string{"127.0.0.1"})
 	defer ownOnes(nil)
 	ts, wifi := listener(t, "127.0.0.1:0"), listener(t, "[::1]:0")
@@ -101,7 +101,7 @@ func TestMarcar(t *testing.T) {
 
 // CA-12: the same range with another router is not the same Wi-Fi, and if unknown it is not
 // said.
-func TestMismaRed(t *testing.T) {
+func TestSameNetwork(t *testing.T) {
 	a := Local{Ranges: []string{"192.168.1.0/24"}, Router: normalizeMAC("0:1a:2:3:4:5")}
 	for _, c := range []struct {
 		b  Local
@@ -140,7 +140,7 @@ func fake(t *testing.T, state, who string) {
 	t.Cleanup(func() { ownOnes(nil) })
 }
 
-func TestMiCuenta(t *testing.T) {
+func TestMyAccount(t *testing.T) {
 	fake(t, `{"BackendState":"Running","Self":{"ID":"me","DNSName":"mac.x.ts.net.","OS":"macOS","UserID":1,"TailscaleIPs":["100.1.1.1"]},"Peer":{
 		"a":{"ID":"a","DNSName":"desk.x.ts.net.","OS":"linux","UserID":1,"TailscaleIPs":["100.1.1.2"],"Online":true},
 		"b":{"ID":"b","DNSName":"other.x.ts.net.","OS":"linux","UserID":2,"TailscaleIPs":["100.1.1.3"]},
@@ -166,7 +166,7 @@ func TestMiCuenta(t *testing.T) {
 	}
 }
 
-func TestQuienRechaza(t *testing.T) {
+func TestWhoRejects(t *testing.T) {
 	yo := `{"BackendState":"Running","Self":{"ID":"me","UserID":1,"TailscaleIPs":["100.1.1.1"]}}`
 	for _, w := range []string{
 		`{"Node":{"StableID":"a","User":2},"UserProfile":{"ID":2}}`,
@@ -179,7 +179,7 @@ func TestQuienRechaza(t *testing.T) {
 	}
 }
 
-func TestDeTailscale(t *testing.T) {
+func TestOfTailscale(t *testing.T) {
 	for d, si := range map[string]bool{"100.89.1.2:7879": true, "[fd7a:115c:a1e0::1]:7879": true, "192.168.1.10:7879": false, "mac.local:7879": false, "100.20.1.1:1": false} {
 		if OfTailscale(d) != si {
 			t.Errorf("%s: %v", d, !si)
@@ -190,7 +190,7 @@ func TestDeTailscale(t *testing.T) {
 	}
 }
 
-func TestAquiLocal(t *testing.T) {
+func TestHereLocal(t *testing.T) {
 	l := HereLocal(7879)
 	t.Logf("%+v", l)
 	for _, d := range l.Addresses {

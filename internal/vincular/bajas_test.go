@@ -58,7 +58,7 @@ func (c *homeDir) impersonates(n, con string) (*channel.Conn, *channel.Identity)
 }
 
 // R-17: for one that is unlinked it is not enough to say that it is still in.
-func TestEchadoNoVuelveSolo(t *testing.T) {
+func TestUnlinkedDoesNotComeBack(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()
@@ -80,7 +80,7 @@ func TestEchadoNoVuelveSolo(t *testing.T) {
 }
 
 // CA-14 and CA-22: what was open is cut off, and what it asks for afterwards is not served.
-func TestLaBajaCortaLoAbierto(t *testing.T) {
+func TestRemovalCutsWhatIsOpen(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()
@@ -118,7 +118,7 @@ func TestLaBajaCortaLoAbierto(t *testing.T) {
 }
 
 // R-16: a leaves while b is asleep with the connection open: it finds out on coming back.
-func TestSalirConElOtroDormido(t *testing.T) {
+func TestLeaveWithTheOtherAsleep(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	a, dir := c.eq["a"], c.eq["b"].Dir
@@ -131,7 +131,7 @@ func TestSalirConElOtroDormido(t *testing.T) {
 }
 
 // R-28: a did not find out that b was expelled. It can be linked again from a.
-func TestRevincularSinEnterarse(t *testing.T) {
+func TestRelinkWithoutKnowing(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
 	dirA := c.eq["a"].Dir
@@ -154,7 +154,7 @@ func TestRevincularSinEnterarse(t *testing.T) {
 }
 
 // R-9: if what is about to join is no longer what was shown, it is not linked.
-func TestNoEntranOtros(t *testing.T) {
+func TestOthersDoNotGetIn(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
 	vs := c.choose("a", "b")
@@ -172,7 +172,7 @@ func TestNoEntranOtros(t *testing.T) {
 }
 
 // R-19: with Tailscale stopped on both, neither forgets how to reach the other through it.
-func TestTailscaleParadoEnLosDos(t *testing.T) {
+func TestTailscaleStoppedOnBoth(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	c.missing = network.NeedsStart
@@ -189,7 +189,7 @@ func TestTailscaleParadoEnLosDos(t *testing.T) {
 
 // CA-27: the changed settings a machine already brought also reach the one that was off, and the
 // machines do not swap them for ever.
-func TestAjustesQueTraia(t *testing.T) {
+func TestSettingsItBrought(t *testing.T) {
 	t.Parallel()
 	c := oddNew(t, "a", "a", "b", "c", "d")
 	c.linkTo("a", "b")
@@ -215,7 +215,7 @@ func TestAjustesQueTraia(t *testing.T) {
 
 // R-28: b expels the one that introduced it to c before c met it. b says so, and on linking it
 // again c stops accepting the expelled one.
-func TestSinPresentar(t *testing.T) {
+func TestWithoutIntroduction(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
 	c.linkTo("a", "c")
@@ -240,7 +240,7 @@ func TestSinPresentar(t *testing.T) {
 
 // The one that leaves tells what it knows: b and c, which did not know each other, stay
 // together.
-func TestSalirPresentando(t *testing.T) {
+func TestLeaveWhileIntroducing(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
 	c.linkTo("a", "c")
@@ -258,7 +258,7 @@ func TestSalirPresentando(t *testing.T) {
 	c.waits("c", "c b")
 }
 
-func TestGrupoPerdido(t *testing.T) {
+func TestLostGroup(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	dir := c.eq["b"].Dir
@@ -282,7 +282,7 @@ func TestGrupoPerdido(t *testing.T) {
 }
 
 // CA-25: a removal from before linking again does not expel the one that came back.
-func TestBajaAntigua(t *testing.T) {
+func TestOldRemoval(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	b := c.eq["b"]
@@ -303,7 +303,7 @@ func TestBajaAntigua(t *testing.T) {
 }
 
 // CA-9: if the other one goes down halfway through the union, nothing is left half done.
-func TestSeCortaAMitad(t *testing.T) {
+func TestCutOffHalfway(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
 	vs := c.choose("a", "b")
@@ -328,7 +328,7 @@ func TestSeCortaAMitad(t *testing.T) {
 }
 
 // CA-20: after five minutes it stops waiting for it to be accepted.
-func TestNadieAcepta(t *testing.T) {
+func TestNobodyAccepts(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
 	if c.eq["b"].Deadline != 5*time.Minute {
@@ -342,7 +342,7 @@ func TestNadieAcepta(t *testing.T) {
 }
 
 // R-22 and CA-12: a only reaches b over Tailscale; b dials over the Wi-Fi and that one is used.
-func TestMarcaElOtro(t *testing.T) {
+func TestTheOtherOneDials(t *testing.T) {
 	t.Parallel()
 	c := pair(t)
 	a, b := c.eq["a"], c.eq["b"]
@@ -373,7 +373,7 @@ func TestMarcaElOtro(t *testing.T) {
 
 // R-9 and CA-27: when several are ticked, the settings that stay are the ones that were
 // announced, whoever accepts first, and so is the order.
-func TestVariosALaVez(t *testing.T) {
+func TestSeveralAtOnce(t *testing.T) {
 	t.Parallel()
 	for _, first := range []string{"b", "c", "d"} {
 		t.Run("accepts before "+first, func(t *testing.T) {
@@ -409,7 +409,7 @@ func TestVariosALaVez(t *testing.T) {
 }
 
 // R-9: two that are already a group: accepting on one is enough.
-func TestDosQueYaEstabanJuntos(t *testing.T) {
+func TestTwoAlreadyTogether(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "d")
 	c.linkTo("b", "d")
@@ -432,7 +432,7 @@ func TestDosQueYaEstabanJuntos(t *testing.T) {
 
 // CA-8 and CA-27: whoever undoes a link goes back to its settings, and if they were the factory
 // ones they do not count as its own when linking again.
-func TestDeshacerDevuelveLosAjustes(t *testing.T) {
+func TestUndoGivesBackTheSettings(t *testing.T) {
 	t.Parallel()
 	c := oddNew(t, "a", "a", "b")
 	cpu := func(n string) string { return c.eq[n].Doc().Settings["cpu"].V }
@@ -459,7 +459,7 @@ func TestDeshacerDevuelveLosAjustes(t *testing.T) {
 }
 
 // On changing network it tries again now, without waiting for the next attempt.
-func TestVolverAProbar(t *testing.T) { // R-21
+func TestTryAgain(t *testing.T) { // R-21
 	t.Parallel()
 	c := pair(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()

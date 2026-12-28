@@ -203,7 +203,7 @@ func (c *homeDir) waits(who, waited string) {
 	}
 }
 
-func TestVincularYConocerse(t *testing.T) {
+func TestLinkAndMeet(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
 	r := c.linkTo("a", "b")
@@ -241,7 +241,7 @@ func TestVincularYConocerse(t *testing.T) {
 }
 
 // CA-5: from another account, or over the Wi-Fi, it neither gets in nor leaves a trace.
-func TestDeOtraCuenta(t *testing.T) {
+func TestFromAnotherAccount(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
 	vs := c.choose("a", "b")
@@ -256,7 +256,7 @@ func TestDeOtraCuenta(t *testing.T) {
 }
 
 // CA-9: the one that fails does not drag the others down and says what to do.
-func TestUnoNoContesta(t *testing.T) {
+func TestOneDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c", "d")
 	vs := c.choose("a", "b", "c", "d")
@@ -294,7 +294,7 @@ func TestUnoNoContesta(t *testing.T) {
 }
 
 // CA-11
-func TestSinTailscale(t *testing.T) {
+func TestWithoutTailscale(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b")
 	c.missing = network.NeedsLogin
@@ -304,7 +304,7 @@ func TestSinTailscale(t *testing.T) {
 }
 
 // CA-20: the machine that installed it is accepted without asking; another one, not.
-func TestAceptar(t *testing.T) {
+func TestAccept(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
 	c.eq["b"].stop()
@@ -368,7 +368,7 @@ func threeOf(t *testing.T) *homeDir {
 
 // CA-14: b, switched off, finds out on coming back, and deletes the copies because it was asked
 // to.
-func TestDesvincularApagado(t *testing.T) {
+func TestUnlinkSwitchedOff(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
 	dir, kb := c.eq["b"].Dir, c.eq["b"].Yo()
@@ -389,7 +389,7 @@ func TestDesvincularApagado(t *testing.T) {
 }
 
 // CA-8: it disappears from all of them and accepts no more until linking from it.
-func TestNoHeSidoYo(t *testing.T) {
+func TestItWasNotMe(t *testing.T) {
 	t.Parallel()
 	c := newer(t, "a", "b", "c")
 	c.linkTo("a", "c")
@@ -413,7 +413,7 @@ func TestNoHeSidoYo(t *testing.T) {
 }
 
 // CA-26: a leaves with the others switched off; on coming back they remove it and stay together.
-func TestSalirDelGrupo(t *testing.T) {
+func TestLeaveTheGroup(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
 	dirs := map[string]string{"b": c.eq["b"].Dir, "c": c.eq["c"].Dir}
@@ -438,7 +438,7 @@ func TestSalirDelGrupo(t *testing.T) {
 
 // 0004, R-18: freshly connected, and when going from one network to another, it does not look
 // like another version.
-func TestVersionAlConectar(t *testing.T) {
+func TestVersionOnConnecting(t *testing.T) {
 	t.Parallel()
 	c := threeOf(t)
 	a, kb := c.eq["a"], c.eq["b"].Yo()

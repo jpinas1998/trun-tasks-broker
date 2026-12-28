@@ -366,7 +366,7 @@ Como en «Diseño». Lo que no se ve en él:
   del grupo que todavía no se haya enterado de la baja, hasta que se entere (R-17). Con el programa normal no pasa.
 
 Al probar en Linux por primera vez apareció un fallo del H1: el `systemd` reciente cambia los `$` del comando. Arreglado
-en `internal/sistema/sistema.go`, con su prueba (`TestComandoIntacto`).
+en `internal/sistema/sistema.go`, con su prueba (`TestCommandUntouched`).
 
 ## Resultado
 
