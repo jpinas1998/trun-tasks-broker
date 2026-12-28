@@ -37,7 +37,11 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	binary = filepath.Join(d, "trun")
-	if o, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
+	build := []string{"build", "-o", binary}
+	if os.Getenv("TRUN_E2E_COVER") != "" { // scripts/coverage.sh: what the program goes through counts too
+		build = append(build, "-cover")
+	}
+	if o, err := exec.Command("go", append(build, "..")...).CombinedOutput(); err != nil {
 		fmt.Printf("%s", o)
 		os.Exit(1)
 	}
