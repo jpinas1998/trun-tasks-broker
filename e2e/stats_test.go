@@ -116,7 +116,11 @@ func TestStatsRestart(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
-	for i := range 6 {
+	n := 6
+	if s := os.Getenv("TRUN_RESTARTS"); s != "" { // by hand, many more
+		n, _ = strconv.Atoi(s)
+	}
+	for i := range n {
 		mark := filepath.Join(a.dir, fmt.Sprintf("on-%d", i))
 		x := a.en("p", "--local", "sh", "-c", "echo > "+mark+"; sleep 1; exit 3")
 		x.Start()
@@ -127,13 +131,13 @@ func TestStatsRestart(t *testing.T) {
 			a.kills()
 		}
 		x.Wait()
-		if n := x.ProcessState.ExitCode(); n != 3 {
-			t.Errorf("exit %d", n)
+		if c := x.ProcessState.ExitCode(); c != 3 {
+			t.Errorf("exit %d", c)
 		}
 		a.trun("status")
 	}
-	b.until("b knows the 6", 15*time.Second, func() bool { return b.summary().Now.Jobs == 6 })
-	if r := b.row("p"); r.Runs != 6 || r.FailuresPct != 100 {
+	b.until("b knows all of them", 15*time.Second, func() bool { return b.summary().Now.Jobs == n })
+	if r := b.row("p"); r.Runs != n || r.FailuresPct != 100 {
 		t.Errorf("%+v", r)
 	}
 	if s := reads(filepath.Join(a.home, "daemon.log")); strings.Contains(s, "could not be saved") {
@@ -290,10 +294,11 @@ func TestStatsRepeated(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 	full = a.holds("q", "--local", "--cores", "3")
-	a.agent("two", "--max-wait", "4", "pytest").es(t, "it runs out", 1, "1 failed")
+	out := a.agent("two", "--max-wait", "4", "pytest")
+	out.es(t, "it runs out", 1, "1 failed")
 	full()
 	x := a.row("two")
-	near(t, "how long it took", x.MeanS, 3.5, 1)
+	near(t, "how long it took", x.MeanS, out.d.Seconds()-4, 1)
 	near(t, "its wait", x.WaitS, 4, 1)
 	b := c.eq["b"]
 	b.until("b knows it", 10*time.Second, func() bool { return b.summary().Now.Jobs == 4 })

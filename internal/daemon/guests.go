@@ -150,6 +150,9 @@ func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
 	defer v.Close()
 	c := exec.Command(exe, "executor")
 	c.Dir, c.Env, c.Stderr = "/", append(a.Environ[:len(a.Environ):len(a.Environ)], "TRUN_HOME="+config.Dir()), d.reg
+	if v := os.Getenv("GOCOVERDIR"); v != "" { // scripts/coverage.sh: what it goes through counts too
+		c.Env = append(c.Env, "GOCOVERDIR="+v)
+	}
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	enters, err := c.StdinPipe()
 	if err != nil {
