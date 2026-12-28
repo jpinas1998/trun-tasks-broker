@@ -2,6 +2,7 @@
 import { h, live, api, button, headline, section, selector, square, stroke, color, who, whatItDoes, pathOf, lasts, decimal, hour, when, since, nameOf, count, repaint, wentWrong, elapsed } from '/base.js';
 import { ending } from '/job.js';
 import { launch } from '/now.js';
+import { split } from '/split.js';
 
 const PERIODS = { h1: [60, 'Last hour', '1 h'], h6: [360, 'Last 6 hours', '6 h'], h24: [1440, 'Last 24 hours', '24 h'] };
 const LAYER = 23, HIGH = 18, MIN = 42; // each bar is 18 px high, plus a 5 px gap
@@ -164,6 +165,7 @@ export function history() {
         headline(today.jobs ? `${count(today.jobs, 'job', 'jobs')} today, ${today.failures ? `${today.failures} with failures` : 'none with failures'}.` : 'No job today yet.', today.jobs ? (today.wait_s < 1 ? 'They started without waiting.' : `They waited ${lasts(today.wait_s * 1000)} on average.`) : ''),
         wentWrong(s),
         section('timeline', PERIODS[s.range][1], timeline(), selector('Period', Object.entries(PERIODS).map(([k, v]) => [k, v[2]]), s.range, r => { s.range = r; s.line = null; putAddress(); line(); repaint(); })),
+        split(c.summary, c.blamed),
         section('finished', 'Finished', [s.ts.length ? h('ul', { class: 'list' }, s.ts.map(row)) : h('p', { class: 'note' }, s.shows === 'failed' ? 'None has failed.' : 'None, of the ones that still keep their output.'), s.more && h('div', null, button('See more', more))],
           selector('Which ones', [['all', 'All'], ['failed', 'Only the ones that fail']], s.shows, v => { s.shows = v; s.reads = true; putAddress(); finished(); repaint(); })),
         h('div', { class: 'columns', key: 'accounts' },

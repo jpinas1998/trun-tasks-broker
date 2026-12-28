@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -422,7 +423,7 @@ func TestBrowserScreens(t *testing.T) {
 		}
 	}
 	screens := []struct{ name, path, says string }{
-		{"now", "/", "2 jobs running."}, {"history", "/history", "Finished"}, {"machines", "/machines", "You choose which one goes first."}, {"settings", "/settings", "Copies of your code"},
+		{"now", "/", "2 jobs running."}, {"history", "/history", "Finished"}, {"history-waits", "/history/waits?cause=cores", "They waited because there were no free cores."}, {"history-room", "/history/waits?room=" + url.QueryEscape("missing <b>x</b>"), "None in the last 7 days."}, {"machines", "/machines", "You choose which one goes first."}, {"settings", "/settings", "Copies of your code"},
 		{"machine", "/machines/" + kb, "What it can do"}, {"machine-own", "/machines/" + ka, "Leave the group"}, {"machine-down", "/machines/" + n.key("d"), "Offline since"},
 		{"job-failed", "/jobs/" + ka + "/1", "1 test fails."}, {"job-fine", "/jobs/" + ka + "/2", "1 test passes."}, {"job-script", "/jobs/" + ka + "/3", "It ended well"},
 		{"job-running", fmt.Sprintf("/jobs/%s/%d", ka, aliveID), "live"}, {"job-queued", fmt.Sprintf("/jobs/%s/%d", ka, queueID), "in the queue"},

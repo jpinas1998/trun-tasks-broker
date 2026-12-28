@@ -178,7 +178,7 @@ func (p *panel) static(m *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(html)
 	}
-	for _, x := range []string{"/{$}", "/history", "/machines", "/machines/{peer}", "/jobs/{peer}/{id}", "/settings", "/link"} {
+	for _, x := range []string{"/{$}", "/history", "/history/waits", "/machines", "/machines/{peer}", "/jobs/{peer}/{id}", "/settings", "/link"} {
 		m.HandleFunc("GET "+x, began)
 	}
 	m.HandleFunc("GET /download/{code}", p.downloadFrom)

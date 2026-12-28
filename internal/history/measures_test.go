@@ -400,3 +400,37 @@ func TestQuantile(t *testing.T) {
 		t.Error("the edges")
 	}
 }
+
+// R-11: the jobs that waited because of something, whoever launched them, from the one that did the
+// most; and only with what they waited for that.
+func TestWaitedFor(t *testing.T) {
+	job := func(id int, from string, room string, ws ...plan.Wait) Job {
+		x := Job{ID: id, From: from, Measures: &Measures{Waited: ws}}
+		if room != "" {
+			x.Measures.WithRoom = []plan.Wait{{Reason: room, MS: 5}}
+		}
+		return x
+	}
+	ts := []Job{
+		job(1, "", "", plan.Wait{Cause: plan.CauseResource, ID: 7, MS: 100}, plan.Wait{Cause: plan.CauseResource, ID: 8, MS: 50}, plan.Wait{Cause: plan.CauseCPU, MS: 9000}),
+		job(1, "b", "it is low on disk", plan.Wait{Cause: plan.CauseResource, ID: 7, MS: 200}),
+		job(2, "", "", plan.Wait{Cause: plan.CauseCPU, MS: 1}),
+		{ID: 3},
+	}
+	says := func(r []Waited) (s string) {
+		for _, x := range r {
+			s += fmt.Sprintf("%s%d:%d ", x.From, x.ID, x.MS)
+		}
+		return s
+	}
+	for want, r := range map[string][]Waited{
+		"b1:200 1:150 ": WaitedFor(ts, plan.CauseResource, ""),
+		"1:9000 2:1 ":   WaitedFor(ts, plan.CauseCPU, ""),
+		"b1:5 ":         WaitedFor(ts, "", "it is low on disk"),
+		"":              WaitedFor(ts, "", "another one"),
+	} {
+		if s := says(r); s != want {
+			t.Errorf("%q instead of %q", s, want)
+		}
+	}
+}

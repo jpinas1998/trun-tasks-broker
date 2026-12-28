@@ -3,6 +3,7 @@ import { h, paint, button, link, headline, stroke, T, token, isToken, ifLost, po
 import { Connection } from '/connection.js';
 import { now } from '/now.js';
 import { history as historyScreen } from '/history.js';
+import { waits } from '/split.js';
 import { job } from '/job.js';
 import { machines } from '/machines.js';
 import { machine as oneMachine } from '/machine.js';
@@ -12,6 +13,7 @@ import { link as linking } from '/link.js';
 const ROUTES = [
   [/^\/$/, now, 'Now'],
   [/^\/history$/, historyScreen, 'History'],
+  [/^\/history\/waits$/, waits, 'History'],
   [/^\/jobs\/([^/]+)\/(\d+)$/, job, 'Now'],
   [/^\/machines$/, machines, 'Machines'],
   [/^\/machines\/([^/]+)$/, oneMachine, 'Machines'],

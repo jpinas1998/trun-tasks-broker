@@ -170,6 +170,22 @@ td .p { display: inline-flex; align-items: center; gap: 10px; overflow-wrap: any
 .workers li > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
 .workers .length { height: 6px; min-width: 2px; border-radius: 3px; background: var(--text); }
 
+/* How the split is going */
+.targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 28px 40px; padding: 8px 0 20px; }
+.targets li { display: flex; flex-direction: column; gap: 4px; }
+.targets b { font-size: 34px; font-weight: 500; letter-spacing: -0.028em; line-height: 1.15; }
+.targets b small { font-size: 15px; letter-spacing: 0; margin-left: 2px; color: var(--secondary); }
+.targets span { color: var(--secondary); }
+.targets .why { color: var(--text); }
+.waits li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 16px; padding: 13px 0; }
+.waits .length { grid-column: 1 / -1; height: 6px; min-width: 2px; border-radius: 3px; background: var(--text); }
+.waits a { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.waits li > a::after { content: ''; position: absolute; inset: 0; } /* the whole row is pressed */
+.waits li:hover > a { color: var(--secondary); }
+.waits .under { grid-column: 1 / -1; color: var(--secondary); font-size: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.waits .under a { position: relative; z-index: 1; color: var(--text); }
+.facts .pair { border-bottom: 1px solid var(--line); }
+
 /* Selector of two or three */
 .selector { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 12px; background: var(--surface); }
 .selector button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: var(--secondary); font-weight: 500; cursor: pointer; }
@@ -286,5 +302,5 @@ select { appearance: none; padding: 0 36px 0 16px; background: linear-gradient(4
   @keyframes beats { 50% { opacity: 0.35; } }
 }
 @media (forced-colors: active) {
-  .cores i, .square, .bar, .workers .length { forced-color-adjust: none; }
+  .cores i, .square, .bar, .workers .length, .waits .length { forced-color-adjust: none; }
 }

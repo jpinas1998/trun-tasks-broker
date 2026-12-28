@@ -537,6 +537,7 @@ HTTP at `127.0.0.1:7878` (RNF-11). The `/api/…` routes require one of two head
 | `GET /api/jobs/{peer}/{id}/log` | The last lines of the output (`?n=`, 5,000 at most); with `?q=`, how many contain that text in the whole output and the first 500; with `?follow=1`, whole and live, from byte `?from=`. |
 | `POST /api/jobs/{peer}/{id}/download` | A single-use address, which expires in 30 s, to download the whole output (`GET /download/{code}`). |
 | `GET /api/stats?days=7` | Aggregate statistics. |
+| `GET /api/waits?cause=&room=&days=7&n=` | Jobs that waited because of that. |
 | `GET /api/timeline?minutes=60` | Bars of the timeline per machine. |
 | `GET /api/events` | SSE stream: `job.queued`, `job.admitted`, `job.phase`, `job.output`, `job.finished`, `machine.update`, `machine.down`, `machine.up`, `watch.detected`, `queue.paused`, `config.changed`, `link.update`; on connecting, `hello` with the name of the connection and `link.update`; and `state` with everything, then and on each change. |
 | `POST /api/events/{connection}/follow` · `/unfollow` | Starts or stops sending over that connection the live output of a job (`job.output`). |
@@ -621,7 +622,7 @@ The approved design is the ["For approval" page](https://claude.ai/artifact/RwNq
 | P-05 | A machine | Cores for trun, network in use, which projects it can do, state, name and unlink. | RF-76, RF-87, RF-93 |
 | P-06 | Link | Choose machines, a single "yes", the progress and what to do if one fails. Install trun on another. | RF-86, RF-90 |
 | P-07 | Machines | The order, "In my order" or "To the most idle one", and "Use". | RF-47, RF-80, RF-96 |
-| P-08 | History | The timeline, the finished jobs, what reserves the most cores and how much each machine has done. | RF-72, RF-74 |
+| P-08 | History | The timeline, how the split is going, the finished jobs, what reserves the most cores and what each machine did. | RF-72, RF-74 |
 
 The processes outside trun (RF-69 and RF-70) are added to P-01 and P-04 in H3, with their mock-up approved beforehand.
 
@@ -733,7 +734,7 @@ Any change of scope, requirement or screen is added to this table before it is i
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
-| 28/12/2026 | 1.5 (only 0005 approved) | Jobs wait as long as they run, because of "one per project" and missing environments: lock by resource, ready environments, configurable clean-up and measuring the wait. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 28/12/2026 | 1.5 (only 0005 approved) | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes because of a test that did not even start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
 | 25/12/2026 | 1.4.6 | A test that asks git for the list of files failed on the other machines, because the copy did not carry git. | RF-37 |

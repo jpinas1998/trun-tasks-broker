@@ -126,7 +126,8 @@ What is shown:
   what was reserved, and the help says so; what was used is `cpu_used_h`. Only `mean_wait_s` changes, which in the new
   jobs is that of R-4. The summary comes out with `trun stats --summary --json`.
 - **R-11** The History of the panel shows that summary in a block, "How the split is going", with the targets.
-  Pressing a cause shows the jobs that waited because of it.
+  Pressing a cause, or a reason of waiting with room, shows the jobs that waited because of it, from the one that
+  waited the most to the one that waited the least.
 - **R-12** There are three targets, over the last 7 days of all the machines, the same for all of them. Each one says
   whether it is met and, if not, the cause that weighs most. `stopped` does not count in any of them:
   - 95 % of the jobs asked for wait less than 60 s. One that runs out of `--max-wait` counts as having gone over 60.
@@ -254,7 +255,7 @@ Not getting worse:
 | CA-9 | `e2e/stats_test.go::TestStatsEarlier`, with the program of the earlier version; and manual: go back to it |
 | CA-10 | `internal/history/measures_test.go::TestMeasuresOfOthers`, with the messages of the earlier version |
 | CA-11 | `internal/history/measures_test.go::TestSummary` and `TestUsage`, `internal/daemon/measures_test.go::TestNoteUsage` and `internal/cli/stats_test.go` |
-| CA-12 | `internal/history/measures_test.go::TestGoals` and `internal/cli/stats_test.go`; the panel, `e2e/browser_test.go`, with its block |
+| CA-12 | `internal/history/measures_test.go::TestGoals` and `internal/cli/stats_test.go`; the panel, `e2e/browser_split_test.go` |
 | CA-13 | `internal/history/measures_test.go::TestGoals` and `internal/plan/wait_test.go` |
 | CA-14 | `internal/simulate/simulate_test.go::TestTheWaitDoesNotGetWorse` and `TestCompare` |
 | CA-15 | `internal/simulate/simulate_test.go::TestAnonymous` |
@@ -356,14 +357,13 @@ None.
 - **Between machines.** `give_measures` and `measures`, with a turn of their own: on connecting, on finishing any job and
   every 10 minutes. An earlier version ignores them.
 - **Summary.** `internal/history/summary.go`, with no clock and no database: `trun stats` and `GET /api/stats` use the
-  same one. The block of the panel (R-11) waits for its mock-up to be approved.
+  same one. The block of the panel is `split.js`; the jobs of a cause come from `GET /api/waits`.
 - **Not getting worse.** `internal/simulate`, `TestLoad` and `.github/workflows/tests.yml`, which runs
   `scripts/coverage.sh`.
 
 ## Resultado
 
-Programmed, not closed: the block of the panel (R-11) waits for its mock-up to be approved, and the harness does not
-recognise the tests in Go (told in 0002).
+Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
 
 - **CA-2**, by hand: 50 stops and 50 `kill -9` right after starting a job. The other machine knew how the 100 ended.
 - **CA-9**, by hand: with jobs that did not start, the version before measuring gave its usual figures, and the new one
@@ -385,3 +385,5 @@ recognise the tests in Go (told in 0002).
 | 2026-12-28 | desarrollo | Causes, use, summary, simulation and tests, in English. The panel block, not started |
 | 2026-12-28 | revisión 1 | Two reviewers without context. 2 serious and 9 important, all real and corrected: a day spent suspended came out as data that had not arrived; the panel still said "CPU" of what is reserved cores; reasons with paths did not add up; and several tests would have passed with the rule broken. Known and left: a project whose jobs all left without starting is only in the summary |
 | 2026-12-28 | puerta | `harness gate feature`: the 16 checks in green |
+| 2026-12-28 | revisión 2 | One reviewer, only of what was corrected. 3 important and 5 minor, all real and corrected: the causes did not add up if the queue stopped while a machine was being asked, a job that waited to be repeated when `trund` died counted its queue as duration, and four tests passed with their rule broken |
+| 2026-12-28 | aprobación | Joaquín, on seeing the mock-up of the panel block (R-11): "it is perfect, go all the way. I love it" |

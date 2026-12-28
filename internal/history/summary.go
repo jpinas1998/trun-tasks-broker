@@ -386,3 +386,38 @@ func (g *Goal) close(met bool, worst []Share) {
 // Fault says whether a job ended up elsewhere because of the machine it was given to: not
 // because of the copy, the network or a check that matched.
 func Fault(why string) bool { return why == WorseThere || why == NotLoaded || why == LackedThere }
+
+// Waited is a job that waited for something, and how long for that.
+type Waited struct {
+	Job
+	MS int64
+}
+
+// WaitedFor are the jobs that waited because of a cause or, without it, with room and for that
+// reason; from the one that waited the most (0005, R-11).
+func WaitedFor(ts []Job, cause plan.Cause, room string) (r []Waited) {
+	for _, t := range ts {
+		if t.Measures == nil {
+			continue
+		}
+		x := Waited{Job: t}
+		if cause != "" {
+			for _, w := range t.Measures.Waited {
+				if w.Cause == cause {
+					x.MS += w.MS
+				}
+			}
+		} else {
+			for _, w := range t.Measures.WithRoom {
+				if w.Reason == room {
+					x.MS += w.MS
+				}
+			}
+		}
+		if x.MS > 0 {
+			r = append(r, x)
+		}
+	}
+	slices.SortStableFunc(r, func(a, b Waited) int { return cmp.Compare(b.MS, a.MS) })
+	return r
+}

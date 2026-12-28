@@ -17,6 +17,7 @@ import (
 	"trun/internal/daemon"
 	"trun/internal/history"
 	"trun/internal/install"
+	"trun/internal/plan"
 )
 
 type object = map[string]any
@@ -76,6 +77,7 @@ func (p *panel) api() http.Handler {
 		})
 	}
 	m.HandleFunc("GET /api/stats", p.accounts)
+	m.HandleFunc("GET /api/waits", p.waits)
 	m.HandleFunc("GET /api/timeline", p.line)
 
 	for path, yes := range map[string]bool{"pause": true, "resume": false} {
@@ -438,7 +440,62 @@ func (p *panel) accounts(w http.ResponseWriter, r *http.Request) {
 	for _, f := range now { // the wait that was measured: without what it ran elsewhere before being repeated
 		waits += f.WaitS * float64(f.Runs) / float64(max(1, len(ts)))
 	}
-	reply(w, object{"rows": rows, "summary": summary, "today": object{"jobs": len(ts), "failures": bad, "wait_s": waits, "peers": ks}})
+	reply(w, object{"rows": rows, "summary": summary, "blamed": p.blamed(summary.Now.Causes), "today": object{"jobs": len(ts), "failures": bad, "wait_s": waits, "peers": ks}})
+}
+
+// blamed are the jobs that made others wait, by their machine and number, to name them.
+func (p *panel) blamed(cs []history.Share) map[string]listedJob {
+	r := map[string]listedJob{}
+	for _, c := range cs {
+		if c.ID == 0 {
+			continue
+		}
+		t := p.d.Known(c.From, c.ID)
+		if t == nil {
+			for _, l := range p.d.Snapshot().Jobs { // of another machine, and still going on
+				if l.From == c.From && l.ID == c.ID {
+					t = &history.Job{ID: l.ID, Project: l.Project, Repo: l.Repo, Worktree: l.Worktree, Loose: l.Loose, Runner: l.Runner}
+				}
+			}
+		}
+		if t != nil {
+			t.From = c.From
+			r[fmt.Sprintf("%s/%d", c.From, c.ID)] = listedJob{t.Digest(), t.Bad()}
+		}
+	}
+	return r
+}
+
+// waits are the jobs that waited because of something (0005, R-11).
+func (p *panel) waits(w http.ResponseWriter, r *http.Request) {
+	cause, room := plan.Cause(r.URL.Query().Get("cause")), r.URL.Query().Get("room")
+	if (cause == "") == (room == "") {
+		failWith(w, http.StatusBadRequest, "", "either cause or room is needed")
+		return
+	}
+	ts, err := p.d.Waited(min(max(integer(r, "days", 7), 1), history.MeasuredDays), cause, room)
+	if err != nil {
+		fails(w, err)
+		return
+	}
+	type waited struct {
+		listedJob
+		MS int64 `json:"waited_ms"`
+	}
+	self, row, ms := p.d.Self(), []waited{}, int64(0)
+	for i, t := range ts {
+		if ms += t.MS; i >= min(max(integer(r, "n", 20), 1), 500) {
+			continue
+		}
+		if t.From != "" { // of another machine: what is measured there says little of the job
+			if x := p.d.Known(t.From, t.ID); x != nil {
+				t.Job = *x
+			}
+		}
+		t.From = cmp.Or(t.From, self)
+		row = append(row, waited{listedJob{t.Digest(), t.Bad()}, t.MS})
+	}
+	reply(w, object{"jobs": row, "total": len(ts), "s": float64(ms) / 1000})
 }
 
 // Bar is a job on a machine, in the timeline.

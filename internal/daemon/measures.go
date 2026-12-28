@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"trun/internal/history"
+	"trun/internal/plan"
 )
 
 // This file measures how the jobs are being shared out and takes it to the other machines (0005):
@@ -158,19 +159,14 @@ func (t *job) waiting() *history.Measures {
 	return &history.Measures{Waited: slices.Clone(t.plan.Waited), WithRoom: slices.Clone(t.plan.WithRoom), LocalReason: t.reg.Measures.LocalReason}
 }
 
-// Summary of how the jobs of every machine are being shared out, over some days (0005, R-8).
-// Without d.mu: reading the history may take a while.
-func (d *Daemon) Summary(days int) (*history.Summary, error) {
-	if d.hist == nil {
-		return nil, errNoHistory
-	}
+// present are the machines of the group and the jobs that are in the queue now on any of them.
+func (d *Daemon) present() (self string, members []history.Member, queued []history.Job) {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if !d.stopped {
 		d.saveUsage()
 	}
-	var members []history.Member
-	var queued []history.Job
-	self := d.local.Key
+	self = d.local.Key
 	for _, m := range d.machines() {
 		if members = append(members, history.Member{Key: m.Key, Name: m.Name}); m.State == Down {
 			continue
@@ -179,13 +175,46 @@ func (d *Daemon) Summary(days int) (*history.Summary, error) {
 			if l.State != "queued" || l.Measures == nil {
 				continue
 			}
-			j := history.Job{ID: l.ID, Project: l.Project, Repo: l.Repo, Runner: l.Runner, State: l.State, QueuedAt: l.QueuedAt, Measures: l.Measures}
+			j := history.Job{ID: l.ID, Project: l.Project, Repo: l.Repo, Worktree: l.Worktree, Loose: l.Loose, Runner: l.Runner, State: l.State, QueuedAt: l.QueuedAt, Measures: l.Measures}
 			if m.Key != self {
 				j.From = m.Key
 			}
 			queued = append(queued, j)
 		}
 	}
-	d.mu.Unlock()
+	return self, members, queued
+}
+
+// Summary of how the jobs of every machine are being shared out, over some days (0005, R-8).
+// Without d.mu: reading the history may take a while.
+func (d *Daemon) Summary(days int) (*history.Summary, error) {
+	if d.hist == nil {
+		return nil, errNoHistory
+	}
+	self, members, queued := d.present()
 	return d.hist.Summary(time.Now(), min(days, history.MeasuredDays), self, members, queued)
+}
+
+// Waited are the jobs of those days that waited because of a cause, or with room for a reason.
+func (d *Daemon) Waited(days int, cause plan.Cause, room string) ([]history.Waited, error) {
+	if d.hist == nil {
+		return nil, errNoHistory
+	}
+	_, _, queued := d.present()
+	now := time.Now()
+	ts, err := d.hist.Measured(now.AddDate(0, 0, -min(days, history.MeasuredDays)), now.Add(time.Minute))
+	return history.WaitedFor(append(ts, queued...), cause, room), err
+}
+
+// Known is what is known here about a job of any machine; nil if nothing is.
+func (d *Daemon) Known(from string, id int) *history.Job {
+	if d.hist == nil {
+		return nil
+	}
+	if from == "" || from == d.Self() {
+		t, _ := d.hist.One(id)
+		return t
+	}
+	t, _ := d.hist.Guest(from, id)
+	return t
 }
