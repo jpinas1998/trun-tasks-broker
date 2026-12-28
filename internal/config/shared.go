@@ -115,7 +115,7 @@ func (g Global) tryIt(settings map[string]string) (n Global, cs [][2]string, err
 	if n, err = interpret(text, g); err != nil {
 		return g, nil, err
 	}
-	n.Profiles = g.Profiles
+	n.Profiles, n.Projects = g.Profiles, g.Projects
 	return n, cs, nil
 }
 

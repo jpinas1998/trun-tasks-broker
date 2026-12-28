@@ -128,8 +128,12 @@ func Execute(o Options, args []string) int {
 	if e.cfg, err = config.Load(); err != nil {
 		e.s.Notice("CONFIG_INVALID", err.Error())
 	}
-	if e.projConfig, err = config.LoadProject(e.cwd); err != nil {
+	known, err := repo.Load(e.cwd, e.cfg)
+	if e.projConfig = known.Config; err != nil {
 		e.s.Notice("CONFIG_INVALID", err.Error())
+	}
+	if known.Notice != "" {
+		e.s.Notice("PROJECT_AMBIGUOUS", known.Notice)
 	}
 	e.original = shell.Join(args)
 	e.relaunched = history.Relaunch{Args: append(o.args(), args...), Cwd: e.cwd}

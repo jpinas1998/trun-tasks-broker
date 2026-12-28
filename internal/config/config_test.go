@@ -227,3 +227,75 @@ func TestOldNames(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 }
+
+// 0006, R-13 and R-15.
+func TestResource(t *testing.T) {
+	for _, c := range []struct {
+		v    any
+		mode string
+		n    int
+	}{{nil, "resource", 1}, {"resource", "resource", 1}, {"repo", "repo", 1}, {"worktree", "worktree", 1}, {int64(3), "repo", 3}} {
+		if m, n, err := Concurrency(c.v); m != c.mode || n != c.n || err != nil {
+			t.Errorf("%v: %s %d %v", c.v, m, n, err)
+		}
+	}
+	if g, err := Interpret("[admission]\nfree_ram_pct = 0\n"); err != nil || g.Admission.FreeRAMPct != 0 {
+		t.Errorf("0 switches it off: %v %v", g.Admission.FreeRAMPct, err)
+	}
+	for _, v := range []string{"-1", "95"} {
+		if _, err := Interpret("[admission]\nfree_ram_pct = " + v + "\n"); err == nil {
+			t.Errorf("%s was taken as good", v)
+		}
+	}
+}
+
+// 0006, R-17: a project may be described without touching it, and what it says goes first.
+func TestSection(t *testing.T) {
+	g, err := Interpret(`[profile.test]
+cores = 3
+[project.shop]
+concurrency = "repo"
+requires = ["docker"]
+[project.shop.uses]
+script = []
+django = ["db"]
+[project.shop.copy]
+include = [".env"]
+[project.shop.task.unit]
+run = "vitest run"
+uses = ["web"]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := g.Of(nil, "/r", "acme/shop", "shop")
+	if err != nil || p == nil || p.Root != "/r" || p.File || p.Section == "" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if p.Project.Concurrency != "repo" || !slices.Equal(p.Project.Requires, []string{"docker"}) || !slices.Equal(p.Copy.Include, []string{".env"}) ||
+		p.Uses["script"] == nil || len(p.Uses["script"]) != 0 || !slices.Equal(p.Uses["django"], []string{"db"}) || !slices.Equal(p.Tasks["unit"].Uses, []string{"web"}) {
+		t.Errorf("%+v", p)
+	}
+	if o, err := g.Of(nil, "/r", "acme/other", "other"); o != nil || err != nil {
+		t.Errorf("of another project: %+v %v", o, err)
+	}
+
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, ".trun.toml"), []byte("[project]\nname = \"shop\"\n[uses]\ndjango = []\n[task.unit]\nrun = \"vitest run a\"\n"), 0o644)
+	own, err := LoadProject(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = g.Of(own, "/elsewhere", "shop")
+	if err != nil || !p.File || p.Root != d || p.Project.Name != "shop" || p.Project.Concurrency != "repo" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if len(p.Uses["django"]) != 0 || p.Uses["script"] == nil || p.Tasks["unit"].Run != "vitest run a" || !slices.Equal(p.Tasks["unit"].Uses, []string{"web"}) {
+		t.Errorf("key by key, the repository goes first: %+v", p)
+	}
+	for _, bad := range []string{"[project.shop]\nconcurrency = 0\n", "[project.shop.copy]\ninclude = [\"../x\"]\n", "[project.shop.uses]\ndjango = 1\n"} {
+		if _, err := Interpret(bad); err == nil || !strings.Contains(err.Error(), "shop") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

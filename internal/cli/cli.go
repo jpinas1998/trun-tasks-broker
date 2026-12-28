@@ -19,6 +19,7 @@ import (
 	"trun/internal/hook"
 	"trun/internal/install"
 	"trun/internal/legacy"
+	"trun/internal/repo"
 	"trun/internal/version"
 )
 
@@ -261,12 +262,14 @@ func toJSON(v any) int {
 
 func tasks(_ []string, js bool) int {
 	cwd, _ := os.Getwd()
-	p, err := config.LoadProject(cwd)
+	g, _ := config.Load()
+	k, err := repo.Load(cwd, g)
 	if err != nil {
 		return failure(err)
 	}
+	p := k.Config
 	if p == nil || len(p.Tasks) == 0 {
-		fmt.Println("This repo defines no tasks in .trun.toml.")
+		fmt.Println("This repo defines no tasks in .trun.toml, nor in its section of config.toml.")
 		return 0
 	}
 	if js {

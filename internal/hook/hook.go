@@ -11,6 +11,7 @@ import (
 
 	"trun/internal/config"
 	"trun/internal/profile"
+	"trun/internal/repo"
 	"trun/internal/shell"
 )
 
@@ -117,7 +118,8 @@ func Execute(input io.Reader, stderr io.Writer, hasOthers func() bool) (code int
 	g, _ := config.Load()
 	var p *config.Project
 	if ev.Cwd != "" {
-		p, _ = config.LoadProject(ev.Cwd)
+		k, _ := repo.Load(ev.Cwd, g)
+		p = k.Config
 	}
 	c, yes := Review(ev.Input.Command, profile.Rules(g, p), ev.Cwd)
 	if yes {

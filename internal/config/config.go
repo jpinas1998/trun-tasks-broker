@@ -25,7 +25,8 @@ type Admission struct {
 	CPUHigh         float64 `toml:"cpu_high"`
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
-	Concurrency     any     `toml:"concurrency"` // "repo" | "worktree" | N
+	Concurrency     any     `toml:"concurrency"`  // "resource" | "repo" | "worktree" | N
+	FreeRAMPct      float64 `toml:"free_ram_pct"` // with less available, no other job gets in; 0, it is not looked at
 	LocalPreference float64 `toml:"local_preference_s"`
 	MachineWaitS    float64 `toml:"machine_wait_s"` // for a machine that is not taking jobs and is the only one that can
 }
@@ -80,6 +81,7 @@ type Task struct {
 	Cores         *int     `toml:"cores"`
 	Outputs       []string `toml:"outputs"`
 	Repeat        *bool    `toml:"repeat"`
+	Uses          []string `toml:"uses"` // what it shares with others of the project; nil: it does not say
 }
 
 type Global struct {
@@ -91,6 +93,9 @@ type Global struct {
 	Network   Network            `toml:"network"`
 	Copy      Variables          `toml:"copy"`
 	Profiles  map[string]Profile `toml:"profile"`
+
+	// What a .trun.toml could say, by project: by its short name or by its origin (0006, R-17).
+	Projects map[string]map[string]any `toml:"project"`
 }
 
 // Variables of your terminal, for every project (0003, R-8 and R-13).
@@ -100,7 +105,10 @@ type Variables struct {
 }
 
 type Project struct {
-	Root    string `toml:"-"` // directory of the .trun.toml
+	Root    string `toml:"-"` // directory of the .trun.toml, or of the project if it has none
+	File    bool   `toml:"-"` // there is a .trun.toml
+	Section string `toml:"-"` // what config.toml says of it, whole
+	raw     map[string]any
 	Project struct {
 		Name        string   `toml:"name"`
 		Concurrency any      `toml:"concurrency"`
@@ -114,8 +122,9 @@ type Project struct {
 		Include   []string `toml:"include"`   // ignored by git but copied
 		Variables []string `toml:"variables"` // of your terminal, and they do travel
 	} `toml:"copy"`
-	Profiles map[string]Profile `toml:"profile"`
-	Tasks    map[string]Task    `toml:"task"`
+	Uses     map[string][]string `toml:"uses"` // by runner, what it shares with others of the project
+	Profiles map[string]Profile  `toml:"profile"`
+	Tasks    map[string]Task     `toml:"task"`
 }
 
 // Dir is trun's state folder; TRUN_HOME isolates it.
@@ -131,7 +140,7 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Dir()},
 
 func Default() Global {
 	return Global{
-		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "repo", LocalPreference: 20, MachineWaitS: 600},
+		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
 		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
 		Cleanup:   Cleanup{WorkTTLDays: 30, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
@@ -193,7 +202,7 @@ func Interpret(text string) (Global, error) { return interpret(text, Default()) 
 // are those of the text, so that they can be removed.
 func interpret(text string, base Global) (Global, error) {
 	g := base
-	g.Profiles, g.Copy = nil, Variables{}
+	g.Profiles, g.Projects, g.Copy = nil, nil, Variables{}
 	if _, err := toml.Decode(legacy.TOML(text), &g); err != nil {
 		return base, fmt.Errorf("config.toml: %w", plainly(err, text))
 	}
@@ -242,6 +251,8 @@ func (g Global) validate() error {
 		return fmt.Errorf("admission.admit_spacing_s cannot be negative")
 	case a.MachineWaitS < 0 || a.LocalPreference < 0:
 		return fmt.Errorf("admission: waiting times cannot be negative")
+	case a.FreeRAMPct < 0 || a.FreeRAMPct > 90:
+		return fmt.Errorf("admission.free_ram_pct goes from 0 to 90")
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case !validDays(g.Cleanup.LogTTLDays) || !validDays(g.Cleanup.WorkTTLDays):
@@ -259,6 +270,11 @@ func (g Global) validate() error {
 	}
 	if !one(g.OS.LinuxPolicy, "auto", "background", "systemd", "nice", "none") {
 		return fmt.Errorf("os.linux_policy: %q is not auto, background, systemd, nice or none", g.OS.LinuxPolicy)
+	}
+	for n := range g.Projects {
+		if _, err := g.section(n, nil); err != nil {
+			return fmt.Errorf("project.%q: %w", n, err)
+		}
 	}
 	return validateProfiles(g.Profiles)
 }
@@ -289,13 +305,15 @@ func one(v string, ops ...string) bool {
 	return false
 }
 
-// Concurrency interprets "repo", "worktree" or a number N of jobs per repo.
+// Concurrency interprets "resource", "repo", "worktree" or a number N of jobs per repo. All but
+// the first are a cap on top of what each job uses (0006, R-15). The number of "resource" is for
+// an earlier version, which takes it as one per repo.
 func Concurrency(v any) (mode string, n int, err error) {
 	switch x := v.(type) {
 	case nil:
-		return "repo", 1, nil
+		return "resource", 1, nil
 	case string:
-		if one(x, "repo", "worktree") {
+		if one(x, "resource", "repo", "worktree") {
 			return x, 1, nil
 		}
 	case int64:
@@ -307,7 +325,7 @@ func Concurrency(v any) (mode string, n int, err error) {
 			return "repo", x, nil
 		}
 	}
-	return "repo", 1, fmt.Errorf("concurrency: %v is not \"repo\", \"worktree\" or a number ≥ 1", v)
+	return "repo", 1, fmt.Errorf("concurrency: %v is not \"resource\", \"repo\", \"worktree\" or a number ≥ 1", v)
 }
 
 // CoresBudget are the cores this machine gives to trun (RF-13). A whole number is cores and a
@@ -340,23 +358,15 @@ func LoadProject(dir string) (*Project, error) {
 	for d := dir; ; {
 		f := filepath.Join(d, ".trun.toml")
 		if b, err := os.ReadFile(f); err == nil {
-			p := &Project{Root: d}
-			if _, err := toml.Decode(legacy.TOML(string(b)), p); err != nil {
+			raw := map[string]any{}
+			if _, err := toml.Decode(legacy.TOML(string(b)), &raw); err != nil {
 				return nil, fmt.Errorf("%s: %w", f, plainly(err, string(b)))
 			}
-			if p.Project.Concurrency != nil {
-				if _, _, err := Concurrency(p.Project.Concurrency); err != nil {
-					return nil, fmt.Errorf("%s: %w", f, err)
-				}
+			p, err := projectFrom(raw)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f, plainly(err, string(b)))
 			}
-			if err := validateProfiles(p.Profiles); err != nil {
-				return nil, fmt.Errorf("%s: %w", f, err)
-			}
-			for _, i := range p.Copy.Include { // nothing from outside the project travels
-				if !filepath.IsLocal(i) {
-					return nil, fmt.Errorf("%s: copy.include: %q is not inside the project", f, i)
-				}
-			}
+			p.Root, p.File = d, true
 			return p, nil
 		}
 		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
@@ -370,6 +380,92 @@ func LoadProject(dir string) (*Project, error) {
 	}
 }
 
+// projectFrom reads what a .trun.toml says, once it is known to be TOML.
+func projectFrom(raw map[string]any) (*Project, error) {
+	var b strings.Builder
+	if err := toml.NewEncoder(&b).Encode(raw); err != nil {
+		return nil, err
+	}
+	p := &Project{raw: raw}
+	if _, err := toml.Decode(b.String(), p); err != nil {
+		var x toml.ParseError
+		if errors.As(err, &x) { // its line is not that of the file
+			return nil, fmt.Errorf("the value of %s is not valid", x.LastKey)
+		}
+		return nil, err
+	}
+	if p.Project.Concurrency != nil {
+		if _, _, err := Concurrency(p.Project.Concurrency); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateProfiles(p.Profiles); err != nil {
+		return nil, err
+	}
+	for _, i := range p.Copy.Include { // nothing from outside the project travels
+		if !filepath.IsLocal(i) {
+			return nil, fmt.Errorf("copy.include: %q is not inside the project", i)
+		}
+	}
+	return p, nil
+}
+
+// Of is what is known of a project: what its .trun.toml says (p, nil if it has none) and, key by
+// key, what config.toml says under one of its names. Without either, nil.
+func (g Global) Of(p *Project, root string, names ...string) (*Project, error) {
+	i := slices.IndexFunc(names, func(n string) bool { return n != "" && g.Projects[n] != nil })
+	if i < 0 {
+		return p, nil
+	}
+	n, err := g.section(names[i], p)
+	if err != nil {
+		return p, err
+	}
+	if n.Root = root; p != nil {
+		n.Root, n.File = p.Root, p.File
+	}
+	return n, nil
+}
+
+func (g Global) section(name string, p *Project) (*Project, error) {
+	low, own := map[string]any{}, map[string]any{}
+	for k, v := range g.Projects[name] {
+		if k == "concurrency" || k == "requires" {
+			own[k] = v
+		} else {
+			low[k] = v
+		}
+	}
+	low["project"] = own
+	var b strings.Builder
+	if err := toml.NewEncoder(&b).Encode(low); err != nil {
+		return nil, err
+	}
+	if p != nil {
+		low = over(low, p.raw)
+	}
+	n, err := projectFrom(low)
+	if err == nil {
+		n.Section = b.String()
+	}
+	return n, err
+}
+
+// over puts one table on top of another, key by key.
+func over(low, high map[string]any) map[string]any {
+	r := maps.Clone(low)
+	for k, v := range high {
+		a, x := low[k].(map[string]any)
+		b, y := v.(map[string]any)
+		if x && y {
+			r[k] = over(a, b)
+		} else {
+			r[k] = v
+		}
+	}
+	return r
+}
+
 // Initial is the config.toml that `trun setup` writes, with the default values in sight.
 const Initial = `# Configuration of trun on this machine. It can be changed live with
 # ` + "`trun config set <section.key> <value>`" + `.
@@ -379,7 +475,8 @@ budget = 0.75                 # fraction of cores, or a whole number
 cpu_high = 85                 # total CPU %: stops admitting
 cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
-concurrency = "repo"          # repo | worktree | N
+concurrency = "resource"      # resource | repo | worktree | N
+free_ram_pct = 15             # with less memory available, no other job gets in
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now
 
@@ -474,7 +571,7 @@ func SetSeveral(changesList [][2]string) error {
 	}
 	newOne = legacy.TOML(newOne) // the value too: `prohibir`
 	g := base
-	g.Profiles = nil
+	g.Profiles, g.Projects = nil, nil
 	md, err := toml.Decode(newOne, &g)
 	if err != nil {
 		return plainly(err, newOne)
