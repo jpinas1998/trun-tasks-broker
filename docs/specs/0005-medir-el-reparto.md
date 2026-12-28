@@ -54,7 +54,7 @@ Que no se pierda nada:
   hasta guardar lo que tenga a medias. Si el disco no deja guardar, el trabajo corre igual y se avisa en `daemon.log` (RNF-06).
 - **R-3** Si `trund` se para o muere, un trabajo que vuelve a pedir turno conserva su número y lo que llevaba esperado: es el mismo
   trabajo, no otro. También si `trund` no vuelve y el trabajo corre sin él (RF-11). Lo esperado y sus causas se guardan en disco al cambiar
-  de causa y cada 15 s; lo que falte tras un reinicio cuenta como `parada`. Lo que había empezado y no vuelve se cierra como `cancelado`, con
+  de causa y cada 15 s; lo que falte tras un reinicio cuenta como `stopped`. Lo que había empezado y no vuelve se cierra como `cancelado`, con
   el motivo «trund se paró», y no cuenta como fallo; lo que estaba en la cola, como `abandonado`, a la última hora guardada. Los dos llegan a
   los demás equipos, y si uno dado por ido vuelve, deja de contar como ido en todos.
 
@@ -65,25 +65,25 @@ Por qué se espera:
 
   | Causa | Cuándo |
   |---|---|
-  | `recurso` | otro trabajo usa lo mismo, hay un tope por proyecto, o se espera para correr a solas (0006); y cuál, con su equipo y su número |
-  | `carpeta` | otro trabajo usa su carpeta (0006, R-4), o su copia en ese equipo (0003, R-12) |
-  | `nucleos` | no quedan núcleos libres |
+  | `resource` | otro trabajo usa lo mismo, hay un tope por proyecto, o se espera para correr a solas (0006); y cuál, con su equipo y su número |
+  | `folder` | otro trabajo usa su carpeta (0006, R-4), o su copia en ese equipo (0003, R-12) |
+  | `cores` | no quedan núcleos libres |
   | `cpu` | la CPU está por encima del límite |
-  | `memoria` | queda poca memoria (0006) |
-  | `pausa` | la pausa entre dos trabajos (RF-16) |
-  | `turno` | otro que va delante espera ese mismo sitio; si a ese lo para `pausa`, `respuesta` o `parada`, la causa es la suya |
-  | `respuesta` | se ha pedido sitio a otro equipo y aún no contesta, o dice que no sin otra causa |
-  | `entorno` | ese equipo está preparando el entorno (0007) |
-  | `equipo` | ese equipo no recibe trabajos |
-  | `parada` | la cola está en pausa, o trun está arrancando o actualizándose |
+  | `memory` | queda poca memoria (0006) |
+  | `pause` | la pausa entre dos trabajos (RF-16) |
+  | `turn` | otro que va delante espera ese mismo sitio; si a ese lo para `pause`, `reply` o `stopped`, la causa es la suya |
+  | `reply` | se ha pedido sitio a otro equipo y aún no contesta, o dice que no sin otra causa |
+  | `environment` | ese equipo está preparando el entorno (0007) |
+  | `machine` | ese equipo no recibe trabajos |
+  | `stopped` | la cola está en pausa, o trun está arrancando o actualizándose |
 
-  En cada momento hay una sola causa: `parada`, si la cola está parada; `respuesta`, si hay una petición sin contestar; y si no, la del
+  En cada momento hay una sola causa: `stopped`, si la cola está parada; `reply`, si hay una petición sin contestar; y si no, la del
   primer equipo de la lista que puede hacer el trabajo. Si el otro equipo retuvo la petición, dice cuánto y por qué causa, también cuando da
   sitio, y esos segundos van a esa causa.
 - **R-5** Aparte se guarda la **espera con sitio**: los segundos en que algún equipo conectado, también el que lanza, con «Usar»
   encendido y sin frenar por CPU ni por memoria, tenía libres los núcleos que le habría dado: los que pide el trabajo o todo su presupuesto, lo
   que sea menor. Cuenta aunque ese equipo no pudiera hacerlo, y se reparte por motivo («usa lo mismo que otro», «solo puede correr aquí: usa
-  localhost:3000», «falta el entorno»…); si había varios, el del primero de la lista. No cuentan los ratos de `pausa`, `respuesta` y `parada`. Es la
+  localhost:3000», «falta el entorno»…); si había varios, el del primero de la lista. No cuentan los ratos de `pause`, `reply` y `stopped`. Es la
   cifra que dice si se desaprovechan equipos.
 
 Cuánto se usa:
@@ -109,12 +109,12 @@ Qué se enseña:
   que acabó o se fue; el que sigue en la cola, en el de ahora, con lo que lleva. Los de antes de esta versión no tienen causas y no entran en ellas ni en
   los objetivos: el resumen dice desde cuándo se mide.
 - **R-10** `trun stats --json` sigue dando la lista de hoy: mismas claves, y claves nuevas en cada fila. `horas_cpu` sigue siendo lo
-  reservado, y la ayuda lo dice; lo usado es `cpu_usada_h`. Solo cambia `espera_media_s`, que en los trabajos nuevos es la de R-4. El resumen
+  reservado, y la ayuda lo dice; lo usado es `cpu_used_h`. Solo cambia `espera_media_s`, que en los trabajos nuevos es la de R-4. El resumen
   sale con `trun stats --summary --json`.
 - **R-11** El Historial del panel enseña ese resumen en un bloque, «Cómo va el reparto», con los objetivos. Pulsar una causa enseña los
   trabajos que esperaron por ella.
 - **R-12** Hay tres objetivos, sobre los últimos 7 días de todos los equipos, iguales para todos. Cada uno dice si se cumple y, si no, la causa
-  que más pesa. `parada` no cuenta en ninguno:
+  que más pesa. `stopped` no cuenta en ninguno:
   - El 95 % de los trabajos pedidos espera menos de 60 s. El que agota `--max-wait` cuenta como que pasó de 60.
   - Menos del 10 % de la espera es espera con sitio, o menos de 10 minutos en total.
   - Menos del 5 % de los que salen a otro equipo acaba en otro por algo de ese equipo: allí sale peor que donde se lanzó, no llega a cargar, o
@@ -148,11 +148,11 @@ Que no empeore:
 - **CA-3** Dado un reinicio con 3 trabajos en cola, entonces quedan 3 filas, no 6, con el mismo número y la espera de antes y después del
   reinicio sumada, con sus causas; y ninguna cuenta como fallo. Si `trund` no puede volver, un trabajo en cola corre aquí y queda una sola fila.
 - **CA-4** Dado un trabajo que espera 4 s por otro que usa lo mismo y después 3 s porque no hay núcleos, entonces quedan 4 s de
-  `recurso`, con el equipo y el número del otro, y 3 s de `nucleos`, con 1 s de margen.
+  `resource`, con el equipo y el número del otro, y 3 s de `cores`, con 1 s de margen.
 - **CA-5** Dado un trabajo sin cola que corre 10 s en otro equipo, falla, espera 3 s y se repite aquí, entonces su espera es de 3 s. Dado uno que
   corre 10 s allí, falla y agota 5 minutos de `--max-wait` para repetirse, entonces su duración es de 10 s y su espera, de 5 minutos.
-- **CA-6** Dado un equipo que tarda 5 s en contestar y al final no, entonces son 5 s de `respuesta`, aunque el trabajo corra aquí. Dados 3 trabajos
-  de 3 proyectos que van a la vez a otro equipo con sitio para todos, o que corren aquí, entonces son unos 4,5 s de `pausa` y menos de 1 s de `respuesta`.
+- **CA-6** Dado un equipo que tarda 5 s en contestar y al final no, entonces son 5 s de `reply`, aunque el trabajo corra aquí. Dados 3 trabajos
+  de 3 proyectos que van a la vez a otro equipo con sitio para todos, o que corren aquí, entonces son unos 4,5 s de `pause` y menos de 1 s de `reply`.
 - **CA-7** Dado un trabajo con `--local --reason "usa localhost:3000"` que espera 5 s aquí, con este equipo lleno y otro con todos sus núcleos
   libres, entonces son 5 s de espera con sitio, con ese motivo; también si el otro tiene 3 núcleos en total y el trabajo pide 4; y con los dos
   llenos, 0. Si espera a otro que usa lo mismo con núcleos libres aquí, cuenta, con el suyo.
@@ -188,9 +188,9 @@ Que no empeore:
 - `internal/daemon`: `admitir` guarda antes de contestar; al pararse se espera a lo que esté a medias; y quien vuelve a pedir turno manda el
   número que tenía.
 - `internal/historial`: columnas nuevas para las causas, la espera con sitio por motivo, la CPU (y la de lo que no valió), la memoria, el motivo de
-  `--local`, que pasa por el censor, y por qué acabó en otro equipo: `peor_alli`, `no_cargo`, `falta`, `copia`, `corte`, `coincidio`, `igual` o
-  `no_se_sabe`. Quedan vacías en lo anterior. Dos tablas nuevas: `medidas`, por equipo y número, con lo que se mide de
-  cada trabajo de los demás, empezara o no; y `uso`, lo que cada equipo suma por día: segundos encendido, núcleos de su presupuesto y núcleos reservados por
+  `--local`, que pasa por el censor, y por qué acabó en otro equipo: `worse_there`, `not_loaded`, `missing`, `copy`, `cut`, `matched`, `same` o
+  `unknown`. Quedan vacías en lo anterior. Dos tablas nuevas: `measures`, por equipo y número, con lo que se mide de
+  cada trabajo de los demás, empezara o no; y `usage`, lo que cada equipo suma por día: segundos encendido, núcleos de su presupuesto y núcleos reservados por
   tiempo. A `resumenes` no se le añade nada, porque cada fila se reescribe entera. Las dos se borran cuando se borran los resúmenes (0004, R-23).
 - Todo eso va a los demás equipos en un mensaje nuevo, con su propio turno, que guarda 30 días. `resumenes` queda como hoy, y así vale para la versión
   anterior; al actualizarse, un equipo pide las medidas desde el principio. Lo que sigue en la cola de cada equipo llega con su estado: su
@@ -254,7 +254,7 @@ Ninguna.
 - **D-5** (al escribirla) ¿Dónde corren las pruebas de cada pull request? → En GitHub, solo con Linux; en el Mac, `make probar` como hasta ahora (R-17).
   - Por qué: los minutos de macOS en GitHub cuestan más que los de Linux.
   - Otras opciones: B) también macOS; C) en tus equipos, con trun.
-- **D-6** (idea) ¿Quitar la pausa de 1,5 s entre trabajos? → Fuera. Se mide su coste (causa `pausa`) y se decide con ese dato.
+- **D-6** (idea) ¿Quitar la pausa de 1,5 s entre trabajos? → Fuera. Se mide su coste (causa `pause`) y se decide con ese dato.
   - Por qué: en la simulación cuesta entre 12 y 18 minutos en cuatro días. Solo pesa con muchos trabajos cortos a la vez.
   - Otras opciones: B) que dependa de cuánto pide el trabajo.
 - **D-7** (ronda 1) ¿Cuentan en los objetivos los que se fueron sin empezar? → Sí, con lo que esperaron (R-9).
@@ -272,6 +272,16 @@ Ninguna.
 - **D-11** (ronda 2) ¿Suspende el segundo objetivo si casi no se espera? → No: hacen falta más de 10 minutos en 7 días (R-12).
   - Por qué: en una semana tranquila, 90 s de espera pueden ser el 100 % y no importan a nadie.
   - Otras opciones: B) mirar solo el porcentaje.
+
+- **D-12** (al programar) Which machine gives the cause when the first of the list takes no jobs? → The first one that does; `machine` is only for when none does.
+  - Por qué: it is the text `trun status` already shows, and a machine that is off for a day would hide every other cause.
+  - Otras opciones: B) the first of the list even if it is off.
+- **D-13** (al programar) What if a machine has room and only the pause between jobs is missing? → `pause`, even if the first of the list is full.
+  - Por qué: nothing else holds the job back, and that time must not count as waiting with room (R-5).
+  - Otras opciones: B) the cause of the first machine of the list.
+- **D-14** (al programar) What language do the new names use? → English: causes, columns, tables and `--json` keys (RNF-18).
+  - Por qué: Joaquín, on seeing the code: «TODO TIENE Q SER EN INGLES». What already existed is translated apart, and old names are still read.
+  - Otras opciones: B) Spanish, like the code that was already here.
 
 ## Solución
 

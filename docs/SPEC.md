@@ -314,7 +314,7 @@ La métrica principal es RNF-01.
 | RNF-15 | Compatibilidad | macOS 14 o posterior en Apple Silicon, y Ubuntu 22.04 o posterior; Windows 11 en H2b. Intel Mac sin taskpolicy -b efectivo: solo nice. | Pruebas en cada plataforma. |
 | RNF-16 | Compatibilidad | Sin dependencias del sistema más allá de git y, para vincular, Tailscale. Se distribuye como un único binario de Go por plataforma (macOS arm64, Linux amd64 y arm64; Windows en H2b), con el panel web embebido. | Instalación en una máquina limpia. |
 | RNF-17 | Usabilidad | Instalar y vincular dos equipos en menos de 15 minutos siguiendo el panel o `trun link`. | Prueba con cronómetro. |
-| RNF-18 | Usabilidad | Todos los mensajes de la CLI y del panel en español, con códigos de error en inglés estables. | Revisión. |
+| RNF-18 | Usability | Everything in English: code, CLI, panel and docs. Error codes are stable. | Review. |
 | RNF-19 | Usabilidad | El panel se actualiza en tiempo real. | Menos de 1 s entre un evento y su reflejo en el panel. |
 | RNF-20 | Accesibilidad | El panel cumple contraste 4.5:1, se puede usar con teclado y sus controles son elementos reales con etiqueta. | Revisión con herramienta de accesibilidad. |
 | RNF-21 | Mantenibilidad | El planificador solo ve máquinas con su estado y su sitio; lanzar un proceso es común a las dos formas de ejecutar de la v1: en este equipo y por el canal. | Añadir otro tipo de máquina no toca el planificador. |
@@ -463,7 +463,7 @@ vuelta_a_local = "prohibir"
 | estado | enum | `en_cola`, `copiando`, `instalando`, `ejecutando`, `ok`, `fallido`, `cancelado`, `timeout`, `cortado`, `abandonado`. |
 | t\_encolado, t\_inicio, t\_fin | marca de tiempo | Para la espera, la sincronización y la duración. |
 | t\_sync\_ms, t\_deps\_ms, cpu\_ms, ram\_mb | entero |  |
-| espera\_causas, espera\_con\_sitio, local\_motivo, repetido\_por | JSON y texto | Por qué esperó y se repitió (0005). |
+| wait\_causes, wait\_with\_room, local\_reason, repeated\_for | JSON y texto | Por qué esperó y se repitió (0005). |
 | exit\_code | entero |  |
 | tests\_ok, tests\_fallidos, tests\_omitidos | entero | Nulos si el runner no se analiza. |
 | fallos | JSON | Lista de `{fichero, linea, mensaje}` con rutas locales. |
@@ -476,7 +476,7 @@ vuelta_a_local = "prohibir"
 | repetible, relanzar | booleano, JSON | Si se puede relanzar sin preguntar, y con qué (RF-78). |
 | proyecto, huella, maquina\_clave, suelto | texto y booleano | De qué proyecto es, en qué equipo corrió y si no es de ninguno. |
 
-Lo terminado en los demás equipos se guarda aparte, en la tabla `resumenes`: el mismo trabajo, sin su salida. Lo que se mide de ellos, en `medidas`; y el uso diario de cada equipo, en `uso`.
+Lo terminado en los demás equipos se guarda aparte, en la tabla `resumenes`: el mismo trabajo, sin su salida. Lo que se mide de ellos, en `measures`; y el uso diario de cada equipo, en `usage`.
 
 **Máquina** (estado en memoria y anunciado por latido): nombre, clave pública, direcciones, red en uso, latencia, versión de trun, núcleos lógicos, presupuesto, núcleos en uso, CPU, RAM, disco libre, estado (`en_linea`, `frenada`, `caida`, `sin_usar`, `otra_version`) y por qué no recibe, si es el caso, capacidades, proyectos que puede hacer y último latido.
 
@@ -733,7 +733,7 @@ Cualquier cambio de alcance, requisito o pantalla se añade a esta tabla antes d
 
 | Fecha | Versión del documento | Cambio | IDs afectados |
 | --- | --- | --- | --- |
-| 28/12/2026 | 1.5 (propuesta, sin aprobar) | Se espera tanto como se ejecuta, por «uno por proyecto» y por entornos que faltan: candado por recurso, entornos preparados, limpieza configurable y medir la espera. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 a RF-102, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 28/12/2026 | 1.5 (propuesta, sin aprobar) | Se espera tanto como se ejecuta, por «uno por proyecto» y por entornos que faltan: candado por recurso, entornos preparados, limpieza configurable y medir la espera. Todo en inglés. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 a RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Los tests de Django (`manage.py test`) no salían, y un fallo de Playwright vetaba todo el del proyecto. | RF-26, RF-27, RF-30, RF-64, RF-93 a RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Solo salían 21 de 714 trabajos: `--local`, otra versión de npm y vetos de un día por un test que ni arrancaba. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
 | 25/12/2026 | 1.4.6 | Un test que pide a git la lista de ficheros fallaba en los demás equipos, porque la copia no llevaba git. | RF-37 |
