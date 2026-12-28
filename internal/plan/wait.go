@@ -17,6 +17,7 @@ const (
 	CauseFolder   Cause = "folder"   // another job uses its folder, or its copy on that machine
 	CauseCores    Cause = "cores"    // none left
 	CauseCPU      Cause = "cpu"      // above the limit
+	CauseMemory   Cause = "memory"   // little left (0006, R-13)
 	CausePause    Cause = "pause"    // the one between two jobs
 	CauseTurn     Cause = "turn"     // another job ahead waits for the same room
 	CauseReply    Cause = "reply"    // room was asked for and there is no answer, or a no without a cause
@@ -116,7 +117,7 @@ func (m *Machine) busiest() *Job {
 
 // wasted tells why a waiting job does not run on the first machine that has free the cores it
 // would give it. Empty if none has.
-func (p *Plan) wasted(t *Job, taken map[string]*Job, now time.Time) string {
+func (p *Plan) wasted(t *Job, a *ahead, now time.Time) string {
 	if t.Cause.Cause.inherited() {
 		return ""
 	}
@@ -125,12 +126,12 @@ func (p *Plan) wasted(t *Job, taken map[string]*Job, now time.Time) string {
 		if m.Offline || m.SwitchedOff || m.HeldBack || n < 1 || m.Budget-m.InUse() < n {
 			continue
 		}
-		return t.whyNot(m, taken[m.Key] != nil, now)
+		return t.whyNot(m, a, now)
 	}
 	return ""
 }
 
-var causeText = map[Cause]string{CauseResource: "uses the same as another job", CauseFolder: "uses the same folder as another job"}
+var causeText = map[Cause]string{CauseResource: "uses the same as another job", CauseFolder: "uses the same folder as another job", CauseMemory: "it is low on memory"}
 
 // kind is a reason without what is only of that job, which goes after a colon or in brackets.
 func kind(reason string) string {
@@ -141,7 +142,7 @@ func kind(reason string) string {
 }
 
 // whyNot is the reason without names or numbers: it is added up with that of other jobs.
-func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
+func (t *Job) whyNot(m *Machine, a *ahead, now time.Time) string {
 	switch {
 	case t.Recheck && !m.Self:
 		return "repeated where it was launched"
@@ -168,9 +169,12 @@ func (t *Job) whyNot(m *Machine, taken bool, now time.Time) string {
 		return kind(k.Reason)
 	}
 	c := CauseTurn
-	if o := occupies(m, t); o != nil {
-		c = occupiedCause(t, o)
-	} else if r, ok := t.refusals[m.Key]; ok && !taken && now.Before(r.until) {
+	h := room{free: m.Budget}
+	if o, why, _ := m.occupies(t); o != nil {
+		c = why
+	} else if o, _ := a.before(m, t, &h); o != nil {
+		c = CauseTurn
+	} else if r, ok := t.refusals[m.Key]; ok && now.Before(r.until) {
 		c = r.cause.Cause
 	}
 	return cmp.Or(causeText[c], "waits behind another job")

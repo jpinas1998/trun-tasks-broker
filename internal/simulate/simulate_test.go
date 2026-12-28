@@ -86,10 +86,10 @@ func TestAnonymous(t *testing.T) {
 	}
 }
 
-// By hand: what each one waits with two machines and one job at once per project.
+// By hand: what each one waits with two machines, when those of a project use what is common.
 func TestRun(t *testing.T) {
 	job := func(at int64, project int, leaves bool, ms int64) Job {
-		return Job{AtMS: at, Project: project, Folder: project, Runner: "go", Cores: 2, Leaves: leaves, MS: []int64{ms, ms}, Estimated: []bool{false, true}}
+		return Job{Shares: true, AtMS: at, Project: project, Folder: project, Runner: "go", Cores: 2, Leaves: leaves, MS: []int64{ms, ms}, Estimated: []bool{false, true}}
 	}
 	for _, c := range []struct {
 		name string
@@ -101,7 +101,8 @@ func TestRun(t *testing.T) {
 		{"it goes to the other one", []Job{job(0, 0, false, 5000), job(2000, 0, true, 5000)}, 0},
 		{"another project, with the pause", []Job{job(0, 0, false, 5000), job(1000, 1, false, 5000)}, 0.5},
 		{"no cores", []Job{job(0, 0, false, 9000), job(2000, 1, false, 9000), job(4000, 2, false, 1000)}, 5},
-		{"it leaves the queue", []Job{job(0, 0, false, 9000), {AtMS: 2000, Runner: "go", Cores: 2, LeftMS: 3000}}, 3},
+		{"it leaves the queue", []Job{job(0, 0, false, 9000), {AtMS: 2000, Shares: true, Runner: "go", Cores: 2, LeftMS: 3000}}, 3},
+		{"nothing in common", []Job{{Project: 1, Folder: 1, Runner: "vitest", Cores: 2, MS: []int64{9000, 9000}, Estimated: []bool{false, true}}, {AtMS: 2000, Project: 1, Folder: 2, Runner: "vitest", Cores: 2, MS: []int64{9000, 9000}, Estimated: []bool{false, true}}}, 0},
 	} {
 		if r := Run(History{Cores: []int{4, 4}, Jobs: c.jobs}); r.WaitS != c.want {
 			t.Errorf("%s: %.1f s, and it should be %.1f", c.name, r.WaitS, c.want)

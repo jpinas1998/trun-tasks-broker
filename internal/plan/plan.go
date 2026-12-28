@@ -23,11 +23,23 @@ type Job struct {
 	Origin    string // machine that launched it; empty = this one
 	Project   string // identity of the project, the same on every machine (R-28)
 	Folder    string // a specific folder of a specific machine: its copy is not shared (R-12)
-	Mode      string // "repo" or "worktree"
-	Max       int    // at once per project on a machine
+	Mode      string // "resource", and on top of it "repo" or "worktree" (0006, R-15)
+	Max       int    // with "repo", how many of its project at once on a machine
 	Requested int
 	Runner    string
 	QueuedAt  time.Time
+
+	Uses     []string // what it has in common with others of its project (0006, R-1)
+	UsesHere []string // the same, where it was launched: there it sees its terminal
+	OwnMode  bool     // Mode is its project's, and not the common setting
+	Says     bool     // the project says so: what was learnt does not hold over it
+	Writes   bool     // in its folder (0006, R-4)
+	Alone    bool     // with no other of its project on that machine (0006, R-8)
+	Kind     string   // the runners of all its parts, for the pairs (0006, R-7)
+	Types    bool     // it only checks types: it clashes with nobody
+
+	Usual   time.Duration // how long it usually takes; 0, it is not known
+	Started time.Time     // when it got in
 
 	Requires    []string          // what the project or the system requires
 	Tools       []string          // what the command uses
@@ -64,6 +76,10 @@ type Job struct {
 	noMachineSince time.Time
 	refusals       map[string]refusal
 	waitsFor       map[string]bool // machines whose room it is waiting for
+	inTurn         map[string]bool // machines where it only waits for the ones that get in its way
+	knocks         bool            // it asks for room where there seems to be none, to keep its turn
+	bumped         bool            // a person put it first
+	aloneSince     time.Time       // when it began to wait to run alone
 }
 
 // ByOrder is the reason for Here when the person asks for it.
@@ -73,6 +89,7 @@ type refusal struct {
 	until  time.Time
 	reason string
 	cause  Wait
+	seen   bool // it already seemed busy when it was asked: as soon as it does not, it is asked again
 }
 
 func (t *Job) key() Key { return Key{t.Origin, t.ID} }
@@ -113,8 +130,10 @@ type Machine struct {
 	Budget       int
 	CPU          float64
 	HeldBack     bool
-	SwitchedOff  bool   // "Use" switched off
-	NotTaking    string // why it takes no jobs: offline, another version, low disk
+	FreeRAM      float64 // % of its memory available; negative, not known
+	Apart        []Pair  // of runners that clashed there
+	SwitchedOff  bool    // "Use" switched off
+	NotTaking    string  // why it takes no jobs: offline, another version, low disk
 	Offline      bool
 	Capabilities map[string]string // what it has, with its version if known
 	Marks        []Mark
@@ -157,6 +176,7 @@ func (m *Machine) InUse() int {
 type Thresholds struct {
 	High, Low float64
 	Spacing   time.Duration
+	FreeRAM   float64 // % of the memory below which no other job gets in (0006, R-13)
 }
 
 // Codes a job ends with when it never ran.
@@ -176,6 +196,7 @@ type Plan struct {
 	StillMissing bool // trund has just started and not everything that was running has come back (RF-99)
 	Machines     []*Machine
 	Queue        []*Job
+	Turns        []*Turn // of jobs from other machines that have asked for room here
 }
 
 func (p *Plan) Add(m *Machine) {
@@ -226,6 +247,7 @@ func (p *Plan) Enqueue(t *Job) {
 func (p *Plan) Requeue(t *Job) {
 	p.release(t.key())
 	t.Reserving, t.Granted, t.Machine, t.noMachineSince, t.since = false, 0, "", time.Time{}, time.Time{}
+	t.waitsFor, t.inTurn, t.knocks, t.aloneSince = nil, nil, false, time.Time{}
 	p.Queue = slices.Insert(p.Queue, 0, t)
 }
 
@@ -261,6 +283,7 @@ func (p *Plan) Bump(id int) bool {
 		return false
 	}
 	t := p.Queue[i]
+	t.bumped = true
 	p.Queue = slices.Insert(slices.Delete(p.Queue, i, i+1), 0, t)
 	return true
 }
@@ -287,13 +310,12 @@ func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string)
 	if p.Paused {
 		return nil, 0, "the queue is paused"
 	}
-	taken := map[string]*Job{}
-	for _, c := range p.Queue {
-		for k := range c.waitsFor {
-			taken[k] = c
-		}
+	a := newAhead(now)
+	p.line(now, func(c *Job) bool { a.waits(c); return true }, func(u *Turn) bool { a.keeps(p, u); return true })
+	d := p.decide(t, a, now)
+	if d.knock != nil {
+		d.m = nil
 	}
-	d := p.decide(t, taken, now)
 	if d.before != "" {
 		d.reason += "; " + d.before
 	}
@@ -303,7 +325,11 @@ func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string)
 // Confirm: the other machine gave room, after holding the request for the reasons it reports.
 func (p *Plan) Confirm(t *Job, cores int, held []Wait, now time.Time) {
 	t.answered(now, held)
-	t.Reserving, t.Granted, t.Reason = false, cores, ""
+	t.Started = now
+	if m := p.Machine(t.Machine); m != nil {
+		m.jobs[t.key()] = t
+	}
+	t.Reserving, t.Granted, t.Reason, t.knocks = false, cores, "", false
 	p.Queue = slices.DeleteFunc(p.Queue, func(o *Job) bool { return o == t })
 }
 
@@ -323,9 +349,9 @@ func (p *Plan) Refuse(t *Job, no Refusal, now time.Time) {
 	if t.refusals == nil {
 		t.refusals = map[string]refusal{}
 	}
-	t.refusals[t.Machine] = refusal{no.Until, no.Reason, no.Cause}
+	t.refusals[t.Machine] = refusal{no.Until, no.Reason, no.Cause, t.knocks}
 	p.release(t.key())
-	t.Reserving, t.Granted, t.Machine = false, 0, ""
+	t.Reserving, t.Granted, t.Machine, t.knocks = false, 0, "", false
 }
 
 const justStarted = "trun has just started and waits for what was already running"
@@ -346,40 +372,64 @@ func (p *Plan) next(now time.Time) *Job {
 		}
 		return nil
 	}
-	taken := map[string]*Job{} // machines another job ahead of it is already waiting for (RF-19)
-	for i, t := range p.Queue {
-		if t.Reserving {
+	a := newAhead(now) // what the ones in front leave (RF-19 and 0006, R-6)
+	var out *Job
+	p.line(now, func(t *Job) bool {
+		out = p.look(t, a, now)
+		return out == nil
+	}, func(u *Turn) bool {
+		a.keeps(p, u)
+		return true
+	})
+	return out
+}
+
+// look decides on one job of the queue. It returns it if it leaves it, or if another machine has
+// to be asked for room.
+func (p *Plan) look(t *Job, a *ahead, now time.Time) *Job {
+	if t.Reserving {
+		if t.knocks { // meanwhile it still waits for the others
+			a.waits(t)
+		} else {
 			t.Cause = Wait{Cause: CauseReply}
-			continue
 		}
-		d := p.decide(t, taken, now)
-		t.Reason, t.Notice, t.Last, t.Before, t.waitsFor = d.reason, d.notice, d.last, d.before, nil
-		switch {
-		case d.end != "":
-			t.End = d.end
-			p.Queue = slices.Delete(p.Queue, i, i+1)
-			return t
-		case d.m != nil:
-			t.Machine, t.Granted, t.Assigned, t.Reason = d.m.Key, d.n, d.reason, ""
-			d.m.jobs[t.key()] = t
-			if d.m.Self {
-				p.Queue = slices.Delete(p.Queue, i, i+1)
-				d.m.lastAt = now
-			} else {
-				t.Reserving, t.Reason = true, "asks for room on "+d.m.Name
-				t.Cause, t.roomReason, t.repliesBefore = Wait{Cause: CauseReply}, "", t.replies()
-			}
-			return t
+		return nil
+	}
+	if t.Alone && t.aloneSince.IsZero() {
+		t.aloneSince = now
+	}
+	d := p.decide(t, a, now)
+	t.Reason, t.Notice, t.Last, t.Before, t.waitsFor, t.inTurn = d.reason, d.notice, d.last, d.before, nil, nil
+	switch {
+	case d.end != "":
+		t.End = d.end
+		p.Queue = slices.DeleteFunc(p.Queue, func(o *Job) bool { return o == t })
+		return t
+	case d.m != nil:
+		t.Machine, t.Granted, t.Assigned, t.Reason = d.m.Key, d.n, d.reason, ""
+		d.m.jobs[t.key()] = t
+		if d.m.Self {
+			p.Queue = slices.DeleteFunc(p.Queue, func(o *Job) bool { return o == t })
+			d.m.lastAt, t.Started = now, now
+		} else {
+			t.Reserving, t.Reason = true, "asks for room on "+d.m.Name
+			t.Cause, t.roomReason, t.repliesBefore = Wait{Cause: CauseReply}, "", t.replies()
 		}
-		t.Cause = d.cause
-		t.roomReason = p.wasted(t, taken, now)
-		t.waitsFor = map[string]bool{}
-		for _, m := range d.waits {
-			t.waitsFor[m.Key] = true
-			if taken[m.Key] == nil {
-				taken[m.Key] = t
-			}
-		}
+		return t
+	}
+	t.Cause = d.cause
+	t.roomReason = p.wasted(t, a, now)
+	t.waitsFor, t.inTurn = map[string]bool{}, map[string]bool{}
+	for _, m := range d.waits {
+		t.waitsFor[m.Key] = true
+	}
+	for _, m := range d.turns {
+		t.inTurn[m.Key] = true
+	}
+	a.waits(t)
+	if d.knock != nil {
+		t.Reserving, t.knocks, t.Machine, t.repliesBefore = true, true, d.knock.Key, t.replies()
+		return t
 	}
 	return nil
 }
@@ -393,7 +443,9 @@ type decision struct {
 	last   bool
 	before string
 	end    string
-	waits  []*Machine
+	waits  []*Machine // whose room it waits for
+	turns  []*Machine // where only some jobs get in its way
+	knock  *Machine   // seen busy, and asked all the same to keep the turn there (0006, R-6)
 }
 
 func (d *decision) setCause(c Wait) {
@@ -558,7 +610,7 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 	return able[:1], "", "" // all marked: to the first one, and what it says counts
 }
 
-func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
+func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 	ms, reason, end := p.candidates(t, now)
 	if end != "" {
 		return decision{reason: reason, end: end}
@@ -594,28 +646,45 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 	}
 	var ops []option
 	for _, m := range takers {
-		if r, ok := t.refusals[m.Key]; ok && now.Before(r.until) {
+		h := p.roomFor(m, t)
+		if r, ok := t.refusals[m.Key]; ok && now.Before(r.until) && !(r.seen && h.why == "") {
 			d.reason = r.reason
 			d.setCause(r.cause)
-			d.waits = append(d.waits, m)
-			continue
-		}
-		h := p.roomFor(m, t)
-		if h.why != "" {
-			if d.reason == "" || len(d.waits) == 0 {
-				d.reason = h.why
-			}
-			if d.setCause(h.cause); !h.own {
+			if h.own || r.cause.Cause == CauseResource || r.cause.Cause == CauseFolder {
+				d.turns = append(d.turns, m)
+			} else {
 				d.waits = append(d.waits, m)
 			}
 			continue
 		}
-		if o := taken[m.Key]; o != nil {
-			d.reason = fmt.Sprintf("it waits behind #%d", o.ID)
-			if d.waits = append(d.waits, m); o.Cause.Cause.inherited() {
+		if h.why != "" {
+			if d.reason == "" || len(d.waits) == 0 {
+				d.reason = h.why
+			}
+			if d.setCause(h.cause); h.own {
+				d.turns = append(d.turns, m)
+			} else {
+				d.waits = append(d.waits, m)
+			}
+			if !m.Self && d.knock == nil {
+				d.knock = m
+			}
+			continue
+		}
+		if o, any := a.before(m, t, &h); o != nil {
+			d.reason = "it waits behind " + o.Name()
+			if any {
+				d.waits = append(d.waits, m)
+			} else {
+				d.turns = append(d.turns, m)
+			}
+			if o.Cause.Cause.inherited() {
 				d.setCause(o.Cause)
 			} else {
 				d.setCause(waitFor(CauseTurn, o))
+			}
+			if !m.Self && d.knock == nil {
+				d.knock = m
 			}
 			continue
 		}
@@ -652,7 +721,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 	if e.m.Self && now.Sub(e.m.lastAt) < p.U.Spacing {
 		return decision{reason: "spacing between admissions", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // it is worth waiting for
 	}
-	d.m, d.n, d.waits = e.m, min(t.Requested, e.free), nil
+	d.m, d.n, d.waits, d.turns, d.knock = e.m, min(t.Requested, e.free), nil, nil, nil
 	d.reason = fmt.Sprintf("%d of %d cores free, CPU at %.0f %%", e.free, e.m.Budget, e.m.CPU)
 	if len(p.Machines) > 1 {
 		d.reason = why + ": " + d.reason
@@ -664,7 +733,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 		d.reason = reason
 	}
 	if !forced && !stays {
-		d.before = p.skipped(t, e.m, onlyMe, taken, now)
+		d.before = p.skipped(t, e.m, onlyMe, a, now)
 		d.last = onlyMe && d.before != ""
 	}
 	return d
@@ -673,7 +742,7 @@ func (p *Plan) decide(t *Job, taken map[string]*Job, now time.Time) decision {
 // skipped says why it does not go to the first one of the order, by name: without that, whoever
 // launches it does not understand why it ends up on another. To the most idle, only if no other
 // one could.
-func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, taken map[string]*Job, now time.Time) string {
+func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, a *ahead, now time.Time) string {
 	for _, m := range p.Machines {
 		if m == chosen {
 			if p.ToFreest {
@@ -702,11 +771,12 @@ func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, taken map[strin
 		if r, ok := t.refusals[m.Key]; ok && now.Before(r.until) {
 			return r.reason
 		}
-		if h := p.roomFor(m, t); h.why != "" {
+		h := p.roomFor(m, t)
+		if h.why != "" {
 			return h.why
 		}
-		if o := taken[m.Key]; o != nil {
-			return fmt.Sprintf("%s: #%d is waiting for it first", m.Name, o.ID)
+		if o, _ := a.before(m, t, &h); o != nil {
+			return fmt.Sprintf("%s: %s is waiting for it first", m.Name, o.Name())
 		}
 		return m.Name + " had no room for all the cores"
 	}
@@ -723,15 +793,13 @@ type room struct {
 }
 
 func (p *Plan) roomFor(m *Machine, t *Job) room {
-	if o := occupies(m, t); o != nil {
-		c, what := occupiedCause(t, o), "of the same project"
-		if c == CauseFolder {
-			what = "of the same folder"
-		}
-		return room{why: fmt.Sprintf("another job %s on %s%s", what, m.Name, number(o)), cause: waitFor(c, o), own: true}
+	if o, c, why := m.occupies(t); o != nil {
+		return room{why: fmt.Sprintf("waits for %s on %s: %s", o.Name(), m.Name, why), cause: waitFor(c, o), own: true}
 	}
 	used, present := m.InUse(), len(m.every()) > 0
 	switch {
+	case present && m.FreeRAM >= 0 && m.FreeRAM < p.U.FreeRAM:
+		return room{why: fmt.Sprintf("%s has little memory left (%.0f %% available)", m.Name, m.FreeRAM), cause: Wait{Cause: CauseMemory}}
 	case m.HeldBack && present:
 		return room{why: fmt.Sprintf("CPU held back on %s (%.0f %%)", m.Name, m.CPU), cause: Wait{Cause: CauseCPU}}
 	case m.HeldBack:
@@ -740,20 +808,6 @@ func (p *Plan) roomFor(m *Machine, t *Job) room {
 		return room{why: fmt.Sprintf("no free cores on %s (%d of %d in use)", m.Name, used, m.Budget), cause: waitFor(CauseCores, m.busiest())}
 	}
 	return room{free: m.Budget - used}
-}
-
-func occupiedCause(t, o *Job) Cause {
-	if t.Mode == "worktree" || o.Folder == t.Folder && o.Project != t.Project {
-		return CauseFolder
-	}
-	return CauseResource
-}
-
-func number(t *Job) string {
-	if t.Origin == "" {
-		return fmt.Sprintf(" (#%d)", t.ID)
-	}
-	return ""
 }
 
 // await counts the time of R-7: the ones that can are not taking jobs now.
@@ -779,28 +833,6 @@ func (p *Plan) await(t *Job, ms []*Machine, now time.Time) decision {
 	return d
 }
 
-func occupies(m *Machine, t *Job) *Job {
-	var first *Job
-	n := 0
-	for _, o := range m.every() {
-		sameOne := o.Folder == t.Folder
-		if sameOne && !(m.Self && t.Origin == "") {
-			return o // there both would use the same copy
-		}
-		if o.Project != t.Project || t.Mode == "worktree" && !sameOne {
-			continue
-		}
-		n++
-		if first == nil {
-			first = o
-		}
-	}
-	if n >= max(1, t.Max) {
-		return first
-	}
-	return nil
-}
-
 // Grant is what this machine answers to another one that asks for room (R-6).
 type Grant struct {
 	Cores  int
@@ -824,19 +856,26 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 	case here.SwitchedOff && t.Host == "":
 		return Grant{Reason: "\"Use\" is switched off", Cause: Wait{Cause: CauseMachine}}
 	}
-	for _, o := range p.Queue {
-		if o.waitsFor[here.Key] {
-			return Grant{Reason: "it has jobs of its own waiting", Cause: waitFor(CauseTurn, o)}
+	mine := p.turn(t, now)
+	a := newAhead(now)
+	p.line(now, func(o *Job) bool { a.waits(o); return true }, func(u *Turn) bool {
+		if u != mine {
+			a.keeps(p, u)
 		}
-	}
+		return u != mine
+	})
 	h := p.roomFor(here, t)
 	if h.why != "" {
 		return Grant{Reason: h.why, Cause: h.cause}
+	}
+	if o, _ := a.before(here, t, &h); o != nil {
+		return Grant{Reason: "it waits behind " + o.Name(), Cause: waitFor(CauseTurn, o)}
 	}
 	if now.Sub(here.lastAt) < p.U.Spacing {
 		return Grant{Reason: "spacing between admissions", Cause: Wait{Cause: CausePause}, Retry: true}
 	}
 	t.Granted, t.Machine = min(t.Requested, h.free), here.Key
-	here.jobs[t.key()], here.lastAt = t, now
+	here.jobs[t.key()], here.lastAt, t.Started = t, now, now
+	p.DropTurn(t.key())
 	return Grant{Cores: t.Granted}
 }

@@ -124,7 +124,9 @@ const (
 
 // Run plays the whole history, with a planner on each machine that asks the others for room, as
 // trund does. The CPU holds nothing back: how busy it was is not in the history.
-func Run(h History) Result {
+func Run(h History) Result { r, _ := run(h, "resource"); return r }
+
+func run(h History, mode string) (Result, []float64) {
 	key := func(m int) string { return strconv.Itoa(m) }
 	plans := make([]*plan.Plan, len(h.Cores))
 	for i := range plans {
@@ -159,6 +161,12 @@ func Run(h History) Result {
 			guests[i] = nil
 		}
 	}
+	// gone lets go of the turns of a job that got in somewhere or left: the others see it.
+	gone := func(i, id int) {
+		for _, p := range plans {
+			p.DropTurn(plan.Key{Origin: key(i), ID: id})
+		}
+	}
 	var next int64 = -1 // when to look again
 	for es.Len() > 0 {
 		e := heap.Pop(es).(event)
@@ -167,7 +175,10 @@ func Run(h History) Result {
 		case arrives:
 			x := h.Jobs[e.job]
 			t := &plan.Job{ID: e.job + 1, Project: "p" + strconv.Itoa(x.Project), Folder: "f" + strconv.Itoa(x.Folder), Fingerprint: strconv.Itoa(x.Command),
-				Mode: "repo", Max: 1, Requested: x.Cores, Runner: x.Runner, QueuedAt: now}
+				Mode: mode, Max: 1, Writes: x.Writes, Requested: x.Cores, Runner: x.Runner, QueuedAt: now}
+			if x.Shares {
+				t.Uses, t.UsesHere = []string{plan.Common}, []string{plan.Common}
+			}
 			if !x.Leaves {
 				t.Here = "it cannot leave"
 			}
@@ -181,6 +192,7 @@ func Run(h History) Result {
 				p := plans[h.Jobs[e.job].From]
 				p.Settle(t, now)
 				p.Remove(plan.Key{ID: t.ID})
+				gone(h.Jobs[e.job].From, t.ID)
 			}
 		case ends:
 			t, x := jobs[e.job], h.Jobs[e.job]
@@ -214,6 +226,7 @@ func Run(h History) Result {
 					guests[n] = &g
 					p.Confirm(t, a.Cores, nil, now)
 				}
+				gone(i, t.ID)
 				m, _ := strconv.Atoi(t.Machine)
 				heap.Push(es, event{e.at + max(1, h.Jobs[n].takes(m)), ends, n})
 				share()
@@ -227,7 +240,7 @@ func Run(h History) Result {
 	}
 	var r Result
 	var waits []float64
-	for _, t := range jobs {
+	for _, t := range jobs { // in the order of the history
 		s := 0.0
 		for _, w := range t.Waited {
 			s += float64(w.MS) / 1000
@@ -235,10 +248,10 @@ func Run(h History) Result {
 		r.WaitS += s
 		waits = append(waits, s)
 	}
-	if slices.Sort(waits); len(waits) > 0 {
-		r.P95S = waits[(95*len(waits)+99)/100-1]
+	if s := slices.Sorted(slices.Values(waits)); len(s) > 0 {
+		r.P95S = s[(95*len(s)+99)/100-1]
 	}
-	return r
+	return r, waits
 }
 
 func (j Job) takes(m int) int64 {

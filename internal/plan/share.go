@@ -1,0 +1,317 @@
+package plan
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// This file decides which jobs of one project get in each other's way (docs/specs/0006) and who
+// goes first when they do, also between machines.
+
+// Common is what everything trun cannot tell apart uses, one per project (R-2).
+const Common = "common"
+
+// Pair are two runners of a project, each with the configuration its job carries: what is learnt
+// from them overlapping only holds for the jobs with the same ones (R-9).
+type Pair struct {
+	Project string `json:"project"`
+	Toml    string `json:"toml,omitempty"`
+	A       string `json:"a"`
+	B       string `json:"b"`
+}
+
+// PairOf is the same whichever goes first.
+func PairOf(project, a, tomlA, b, tomlB string) Pair {
+	if b < a || b == a && tomlB < tomlA {
+		a, tomlA, b, tomlB = b, tomlB, a, tomlA
+	}
+	if tomlB != tomlA {
+		tomlA += "+" + tomlB
+	}
+	return Pair{project, tomlA, a, b}
+}
+
+// usesOn is what a job shares on a machine: where it was launched, its terminal may say more.
+func (t *Job) usesOn(m *Machine) []string {
+	if m.Self && t.Origin == "" {
+		return t.UsesHere
+	}
+	return t.Uses
+}
+
+// shared is what two jobs both use; empty if nothing. What is common may be anything, also what
+// another one calls by a name of its own (R-5).
+func shared(a, b []string) string {
+	switch {
+	case len(a) == 0 || len(b) == 0:
+		return ""
+	case slices.Contains(a, Common) || slices.Contains(b, Common):
+		return Common
+	}
+	for _, x := range a {
+		if slices.Contains(b, x) {
+			return x
+		}
+	}
+	return ""
+}
+
+// clash says why two jobs cannot be on a machine at once; an empty cause if they can. The caps
+// of R-15 are apart.
+func (m *Machine) clash(t, o *Job) (c Cause, why string) {
+	if t.Folder == o.Folder {
+		switch {
+		case !m.Self || t.Origin != "" || o.Origin != "":
+			return CauseFolder, "its copy there is for one job at a time"
+		case t.Writes || o.Writes:
+			return CauseFolder, "one of the two writes in their folder"
+		case t.Project == o.Project && (t.Mode == "worktree" || o.Mode == "worktree"):
+			return CauseFolder, "one per worktree"
+		}
+	}
+	if t.Project != o.Project {
+		return "", ""
+	}
+	if t.Alone || o.Alone {
+		return CauseResource, "one of the two runs alone"
+	}
+	if r := shared(t.usesOn(m), o.usesOn(m)); r == Common {
+		return CauseResource, "both use what is common in " + short(t.Project)
+	} else if r != "" {
+		return CauseResource, "both use " + r
+	}
+	if !t.Says && !o.Says && slices.Contains(m.Apart, PairOf(t.Project, t.Kind, t.Toml, o.Kind, o.Toml)) {
+		return CauseResource, "they clashed when they ran at once"
+	}
+	return "", ""
+}
+
+// InTheWay says whether a job running here keeps another one out.
+func (m *Machine) InTheWay(t *Job, k Key) bool {
+	o := m.jobs[k]
+	if o == nil {
+		return false
+	}
+	if c, _ := m.clash(t, o); c != "" {
+		return true
+	}
+	x, _ := m.capped(t)
+	return x != nil && t.Project == o.Project
+}
+
+// Knocks says that the job asks for room where there seems to be none, only to keep its turn.
+func (t *Job) Knocks() bool { return t.knocks }
+
+// EachJob goes through all the ones there are.
+func (p *Plan) EachJob(f func(*Job)) {
+	for _, t := range p.Queue {
+		f(t)
+	}
+	for _, m := range p.Machines {
+		for _, t := range m.jobs {
+			f(t)
+		}
+	}
+	for _, u := range p.Turns {
+		f(u.Job)
+	}
+}
+
+// capped is the job that fills the limit of its project on a machine (R-15): between two with
+// different settings, both limits are met.
+func (m *Machine) capped(t *Job) (o *Job, limit int) {
+	n := 0
+	for _, x := range m.every() {
+		if x.Project != t.Project {
+			continue
+		}
+		n++
+		if o == nil {
+			o = x
+		}
+		if x.Mode == "repo" && (limit == 0 || x.Max < limit) {
+			limit = max(1, x.Max)
+		}
+	}
+	if t.Mode == "repo" && (limit == 0 || t.Max < limit) {
+		limit = max(1, t.Max)
+	}
+	if limit == 0 || n < limit {
+		return nil, 0
+	}
+	return o, limit
+}
+
+// occupies is the job that keeps another one out of a machine even with free cores, and why.
+func (m *Machine) occupies(t *Job) (o *Job, c Cause, why string) {
+	for _, x := range m.every() {
+		if c, why := m.clash(t, x); c != "" {
+			return x, c, why
+		}
+	}
+	if o, n := m.capped(t); o != nil {
+		if why = "one job per project"; n > 1 {
+			why = fmt.Sprintf("at most %d jobs of a project at once", n)
+		}
+		return o, CauseResource, why
+	}
+	return nil, "", ""
+}
+
+// short is the name of a project without its owner.
+func short(project string) string { return project[strings.LastIndexByte(project, '/')+1:] }
+
+// Everything is what runs on a machine, also what others launched there.
+func (m *Machine) Everything() []*Job { return m.every() }
+
+// Name says which job it is, for the reasons.
+func (t *Job) Name() string {
+	r := cmp.Or(t.Kind, t.Runner)
+	switch {
+	case t.Origin == "" && r == "":
+		return fmt.Sprintf("#%d", t.ID)
+	case t.Origin == "":
+		return fmt.Sprintf("#%d (%s)", t.ID, r)
+	case r == "":
+		return "another job"
+	}
+	return "another job (" + r + ")"
+}
+
+// Turn is the place a job from another machine keeps here from the first time it asks for room,
+// whatever is missing (R-6).
+type Turn struct {
+	*Job
+	Since, last time.Time
+}
+
+const (
+	turnLasts  = 10 * time.Second // without asking again: it got in somewhere else, or it is gone
+	aloneHolds = 5 * time.Minute  // how long the one that has to run alone holds back the others of its project (R-8)
+)
+
+// askAgain is how often a machine that is seen busy is asked for room, to keep the turn there.
+const askAgain = 3 * time.Second
+
+// turn notes that a job from another machine asks for room.
+func (p *Plan) turn(t *Job, now time.Time) *Turn {
+	i := slices.IndexFunc(p.Turns, func(u *Turn) bool { return u.key() == t.key() })
+	if i < 0 {
+		i = len(p.Turns)
+		p.Turns = append(p.Turns, &Turn{Since: now})
+	}
+	u := p.Turns[i]
+	u.Job, u.last = t, now
+	return u
+}
+
+// DropTurn lets go of the place of a job that is already running somewhere, or that is gone.
+func (p *Plan) DropTurn(c Key) {
+	p.Turns = slices.DeleteFunc(p.Turns, func(u *Turn) bool { return u.key() == c })
+}
+
+// KeepTurns lets go of the turns of a machine that says which jobs it has in the queue. One that
+// has just asked may not be in what it said.
+func (p *Plan) KeepTurns(origin string, queued []int, now time.Time) {
+	p.Turns = slices.DeleteFunc(p.Turns, func(u *Turn) bool {
+		return u.Origin == origin && !slices.Contains(queued, u.ID) && now.Sub(u.last) > time.Second
+	})
+}
+
+// holds says whether a job that waits for the ones in its way still keeps back those that arrive
+// later. since is when it began to wait.
+func (t *Job) holds(since, now time.Time) bool {
+	return !t.Alone || since.IsZero() || now.Sub(since) <= aloneHolds
+}
+
+// ahead is what the jobs in front leave to the ones behind, by machine.
+type ahead struct {
+	room map[string]*Job   // it waits for any room there: nobody goes in before
+	own  map[string][]*Job // it only stops the ones that get in its way
+	kept map[string]int    // cores a turn is about to take
+	now  time.Time
+}
+
+func newAhead(now time.Time) *ahead {
+	return &ahead{map[string]*Job{}, map[string][]*Job{}, map[string]int{}, now}
+}
+
+// waits notes down what a queued job is waiting for.
+func (a *ahead) waits(t *Job) {
+	for k := range t.waitsFor {
+		if a.room[k] == nil {
+			a.room[k] = t
+		}
+	}
+	if !t.holds(t.aloneSince, a.now) {
+		return
+	}
+	for k := range t.inTurn {
+		a.own[k] = append(a.own[k], t)
+	}
+}
+
+// keeps notes down the turn of a job from another machine: with room for it, it will take it as
+// soon as it asks again.
+func (a *ahead) keeps(p *Plan, u *Turn) {
+	here := p.self()
+	switch h := p.roomFor(here, u.Job); {
+	case h.why == "":
+		a.own[here.Key] = append(a.own[here.Key], u.Job)
+		a.kept[here.Key] += min(u.Requested, h.free)
+	case h.own && !u.holds(u.Since, a.now):
+	case h.own:
+		a.own[here.Key] = append(a.own[here.Key], u.Job)
+	case a.room[here.Key] == nil:
+		a.room[here.Key] = u.Job
+	}
+}
+
+// before is the job in front that keeps t out of m although there is room; free are the cores
+// left to it. room says that the one in front waits for any room, and not only for its own.
+func (a *ahead) before(m *Machine, t *Job, h *room) (o *Job, any bool) {
+	if o := a.room[m.Key]; o != nil {
+		return o, true
+	}
+	for _, o := range a.own[m.Key] {
+		if c, _ := m.clash(t, o); c != "" {
+			return o, false
+		}
+		if t.Project == o.Project {
+			if x, _ := m.capped(o); x != nil { // it waits for the limit: one more would delay it
+				return o, false
+			}
+		}
+	}
+	if h.free -= a.kept[m.Key]; h.free < 1 {
+		return a.own[m.Key][0], true
+	}
+	return nil, false
+}
+
+// line goes through the ones waiting for this machine in the order they arrived: its own queue
+// and, between them, the turns of the others.
+func (p *Plan) line(now time.Time, own func(*Job) bool, turn func(*Turn) bool) {
+	p.Turns = slices.DeleteFunc(p.Turns, func(u *Turn) bool { return now.Sub(u.last) > turnLasts })
+	us := slices.Clone(p.Turns)
+	slices.SortStableFunc(us, func(a, b *Turn) int { return a.Since.Compare(b.Since) })
+	for _, t := range slices.Clone(p.Queue) {
+		for len(us) > 0 && us[0].Since.Before(t.QueuedAt) && !t.bumped {
+			if !turn(us[0]) {
+				return
+			}
+			us = us[1:]
+		}
+		if !own(t) {
+			return
+		}
+	}
+	for _, u := range us {
+		if !turn(u) {
+			return
+		}
+	}
+}

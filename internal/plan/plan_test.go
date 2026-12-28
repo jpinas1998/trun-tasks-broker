@@ -47,11 +47,24 @@ func waits(t *testing.T, got []*Job, want ...int) {
 	}
 }
 
+// evaluate hands out what fits. The machines that are asked although they are seen busy, to keep
+// the turn there, say no, as they would.
+func evaluate(p *Plan, now time.Time) (out []*Job) {
+	for _, s := range p.Evaluate(now) {
+		if s.knocks {
+			p.Refuse(s, Refusal{Reason: s.Reason, Cause: s.Cause, Until: now.Add(askAgain)}, now)
+		} else {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // queues a job and says which machine it is sent to; the others always accept.
 func goes(t *testing.T, p *Plan, x *Job) string {
 	t.Helper()
 	p.Enqueue(x)
-	for _, s := range p.Evaluate(t0) {
+	for _, s := range evaluate(p, t0) {
 		if s.Reserving {
 			p.Confirm(s, s.Granted, nil, t0)
 		}
@@ -127,10 +140,12 @@ func TestProject(t *testing.T) { // RF-18 and RF-19
 	p.Enqueue(b)
 	p.Enqueue(tr(3, "c", 2))
 	waits(t, p.Evaluate(t0), 1, 3)
-	if b.Reason != "another job of the same project on mac (#1)" {
+	if b.Reason != "waits for #1 (vitest) on mac: one job per project" {
 		t.Error(b.Reason)
 	}
 	b.Mode = "worktree"
+	waits(t, p.Evaluate(t0)) // the other one still says one per project, and both limits are met
+	a.Mode = "worktree"
 	waits(t, p.Evaluate(t0), 2)
 
 	p, _ = newOne(6)
@@ -164,7 +179,7 @@ func TestNobodyOvertakesByCapacity(t *testing.T) {
 	p.Enqueue(b)
 	p.Enqueue(c)
 	waits(t, p.Evaluate(t0))
-	if c.Reason != "it waits behind #2" {
+	if c.Reason != "it waits behind #2 (vitest)" {
 		t.Error(c.Reason)
 	}
 }
@@ -471,7 +486,7 @@ func TestRequeue(t *testing.T) {
 	a.Avoid = map[string]string{"nuc": "it was cut off"}
 	p.Requeue(a)
 	p.Remove(Key{"", 2})
-	if s := p.Evaluate(t0); len(s) != 2 || s[0] != a || a.Machine != "pc" || d.Machine != "nuc" {
+	if s := evaluate(p, t0); len(s) != 2 || s[0] != a || a.Machine != "pc" || d.Machine != "nuc" {
 		t.Errorf("%v a=%s d=%s", ids(s), a.Machine, d.Machine)
 	}
 }
@@ -561,6 +576,8 @@ func TestInvariants(t *testing.T) {
 			}
 			for _, s := range p.Evaluate(now) {
 				switch {
+				case s.knocks:
+					p.Refuse(s, Refusal{Reason: s.Reason, Cause: s.Cause, Until: now.Add(askAgain)}, now)
 				case s.Reserving && r.Intn(3) == 0:
 					p.Refuse(s, Refusal{Reason: "no", Until: now.Add(2 * time.Second)}, now)
 				case s.Reserving:

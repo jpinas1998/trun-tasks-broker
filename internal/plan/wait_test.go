@@ -156,13 +156,13 @@ func TestReasonsThatAddUp(t *testing.T) {
 		"it rewrites files of the project (--fix)":        "can only run where it was launched: it rewrites files of the project",
 		"it receives data on standard input":              "can only run where it was launched: it receives data on standard input",
 	} {
-		if x.Here = here; x.whyNot(n, false, t0) != want {
-			t.Errorf("%q", x.whyNot(n, false, t0))
+		if x.Here = here; x.whyNot(n, newAhead(t0), t0) != want {
+			t.Errorf("%q", x.whyNot(n, newAhead(t0), t0))
 		}
 	}
 	x.Here, x.Fingerprint = "", "h"
 	n.Marks = []Mark{{Project: "a", Fingerprint: "h", Only: true, Reason: "there it fails 3 tests and here it passes"}}
-	if s := x.whyNot(n, false, t0); s != "it comes out worse there" {
+	if s := x.whyNot(n, newAhead(t0), t0); s != "it comes out worse there" {
 		t.Errorf("%q", s)
 	}
 }
