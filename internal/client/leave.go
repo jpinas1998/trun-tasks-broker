@@ -214,7 +214,7 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 	}
 	for _, s := range e.outputs {
 		if e.known && e.origin.WithRepo(s) { // it would be lost when replaced
-			return staying{why: "there is a repository in " + s, hard: true}
+			return staying{why: "there is a repository in what it leaves: " + s, hard: true}
 		}
 		if ns, err := e.origin.Tracked(ctx, s); err != nil || len(ns) > 0 {
 			return staying{why: "git tracks what it leaves (" + s + ")", sayIt: true}

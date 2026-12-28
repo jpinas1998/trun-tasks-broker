@@ -54,12 +54,12 @@ type Job struct {
 	Reserving bool   // another machine has been asked for room and has not answered
 	End       string // code it ends with when it never ran (SPEC 7.5)
 
-	Cause      Wait      // why it waits right now, without the time (0005, R-4)
-	Waited     []Wait    // how long it has waited so far, over all its rounds
-	WithRoom   []Wait    // the part of it when some machine had room, by reason (0005, R-5)
-	roomReason string    // the current reason
-	since      time.Time // tallied up to here; zero when it is not in the queue
-	askedAt    time.Time // when another machine was asked for room
+	Cause         Wait      // why it waits right now, without the time (0005, R-4)
+	Waited        []Wait    // how long it has waited so far, over all its rounds
+	WithRoom      []Wait    // the part of it when some machine had room, by reason (0005, R-5)
+	roomReason    string    // the current reason
+	since         time.Time // tallied up to here; zero when it is not in the queue
+	repliesBefore int64     // what it had waited for answers when it asked
 
 	noMachineSince time.Time
 	refusals       map[string]refusal
@@ -349,6 +349,7 @@ func (p *Plan) next(now time.Time) *Job {
 	taken := map[string]*Job{} // machines another job ahead of it is already waiting for (RF-19)
 	for i, t := range p.Queue {
 		if t.Reserving {
+			t.Cause = Wait{Cause: CauseReply}
 			continue
 		}
 		d := p.decide(t, taken, now)
@@ -366,7 +367,7 @@ func (p *Plan) next(now time.Time) *Job {
 				d.m.lastAt = now
 			} else {
 				t.Reserving, t.Reason = true, "asks for room on "+d.m.Name
-				t.Cause, t.roomReason, t.askedAt = Wait{Cause: CauseReply}, "", now
+				t.Cause, t.roomReason, t.repliesBefore = Wait{Cause: CauseReply}, "", t.replies()
 			}
 			return t
 		}

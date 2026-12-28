@@ -85,10 +85,18 @@ func (t *Job) tally(now time.Time) {
 	}
 }
 
+// replies is what it has waited for answers, in ms.
+func (t *Job) replies() int64 {
+	if i := slices.IndexFunc(t.Waited, Wait{Cause: CauseReply}.same); i >= 0 {
+		return t.Waited[i].MS
+	}
+	return 0
+}
+
 // answered closes a request to another machine: the time it was held for is not reply time.
 func (t *Job) answered(now time.Time, held []Wait) {
 	t.tally(now)
-	left := now.Sub(t.askedAt).Milliseconds()
+	left := t.replies() - t.repliesBefore // less than since it was asked, if the queue was stopped meanwhile
 	for _, w := range held {
 		if w.MS = min(w.MS, left); w.MS > 0 {
 			left -= w.MS

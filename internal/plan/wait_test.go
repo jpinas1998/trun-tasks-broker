@@ -180,6 +180,11 @@ func TestStoppedWinsOverTheReply(t *testing.T) {
 	if p.Evaluate(t0.Add(time.Second)); x.Cause.Cause != CauseStopped {
 		t.Errorf("%+v", x.Cause)
 	}
+	p.Paused = false
+	p.Evaluate(t0.Add(1500 * time.Millisecond))
+	// It was held for longer than it was waited for: the causes still add up to the wait.
+	p.Confirm(x, 2, []Wait{{Cause: CausePause, MS: 4300}}, t0.Add(4500*time.Millisecond))
+	same(t, "waited", x.Waited, Wait{Cause: CauseStopped, MS: 500}, Wait{Cause: CausePause, MS: 4000})
 }
 
 // 0005, R-3: a job that comes back after a restart gets its place in the queue back.
