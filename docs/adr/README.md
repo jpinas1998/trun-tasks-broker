@@ -8,3 +8,4 @@ organisation are in Cosmas-Tech/.github › `adr/`.
 |---|---|---|
 | [0001](0001-own-channel-between-machines.md) | The machines talk over a connection of their own, not over SSH | accepted |
 | [0002](0002-copy-with-its-own-git-store.md) | The code is copied with a git store of its own, outside the repository | accepted |
+| [0003](0003-lock-by-resource.md) | Only the jobs that use the same thing wait for each other | accepted |

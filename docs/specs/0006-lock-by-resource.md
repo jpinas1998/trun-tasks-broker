@@ -139,10 +139,10 @@ That it fits on the machine:
 
 Settings and what is seen:
 
-- **R-15** "At once, on the same machine" gains an option, "Those that do not get in each other's way"
-  (`concurrency = "resource"`), which becomes the default. R-1 and R-4 always hold; "One per repo", "One per worktree"
-  and a number are a cap that is added to them. Between two jobs of the same project with different settings both caps
-  are met, and a change also holds for those already in the queue.
+- **R-15** "At once, on the same machine" gains an option, "All that do not clash" (`concurrency = "resource"`), which
+  becomes the default. R-1 and R-4 always hold; "One per repo", "One per worktree" and a number are a cap that is added
+  to them. Between two jobs of the same project with different settings both caps are met, and a change also holds for
+  those already in the queue.
 - **R-16** A group that never changed that setting moves to the new one when all its machines have this version, as one
   more change, and a notice in the panel says so, with "Back to one". Until then it cannot be chosen, and Settings says
   which machine is still to be updated. If someone had changed it, it stays as it is.
@@ -255,27 +255,27 @@ Settings and what is seen:
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/plan/plan_test.go` and `e2e/e2e_test.go` |
-| CA-2 | `internal/plan/plan_test.go` and `e2e/e2e_test.go` |
-| CA-3 | `internal/profile/leave_test.go` |
-| CA-4 | `internal/profile/leave_test.go`, `internal/plan/plan_test.go` and `e2e/remote_test.go` |
-| CA-5 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
-| CA-6 | `internal/plan/plan_test.go` |
-| CA-7 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
-| CA-8 | `e2e/remote_test.go`, with two tests that open the same port |
-| CA-9 | `e2e/e2e_test.go` |
-| CA-10 | `e2e/e2e_test.go` |
-| CA-11 | `e2e/e2e_test.go` |
-| CA-12 | `e2e/remote_test.go` |
-| CA-13 | `e2e/e2e_test.go` |
-| CA-14 | `e2e/e2e_test.go` |
-| CA-15 | `internal/plan/plan_test.go` and `e2e/e2e_test.go` |
-| CA-16 | `internal/plan/plan_test.go` and `e2e/e2e_test.go` |
-| CA-17 | `internal/plan/plan_test.go` |
-| CA-18 | `internal/group`, a new test, `e2e/machines_test.go` and `e2e/browser_test.go` |
-| CA-19 | `e2e/e2e_test.go` |
-| CA-20 | `internal/simulate`, the test of 0005 R-14 |
-| CA-21 | `e2e/e2e_test.go` |
+| CA-1 | `internal/plan/share_test.go` and `e2e/share_test.go` |
+| CA-2 | `internal/plan/share_test.go` and `e2e/share_test.go` |
+| CA-3 | `internal/profile/uses_test.go` |
+| CA-4 | `internal/profile/uses_test.go` and `internal/plan/share_test.go` |
+| CA-5 | `internal/plan/share_test.go` and `e2e/share_test.go` |
+| CA-6 | `internal/plan/share_test.go` |
+| CA-7 | `internal/plan/share_test.go` and `e2e/share_test.go` |
+| CA-8 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
+| CA-9 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
+| CA-10 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
+| CA-11 | `e2e/clash_test.go` |
+| CA-12 | `e2e/clash_test.go` |
+| CA-13 | `e2e/clash_test.go` |
+| CA-14 | `e2e/clash_test.go` |
+| CA-15 | `internal/plan/share_test.go`, `internal/daemon/overlaps_test.go` and `e2e/clash_test.go` |
+| CA-16 | `internal/plan/share_test.go` and `e2e/share_test.go` |
+| CA-17 | `internal/plan/share_test.go` |
+| CA-18 | `internal/group/group_test.go`, `e2e/panel_test.go`, `e2e/old_test.go` and `e2e/browser_use_test.go` |
+| CA-19 | `internal/repo/config_test.go` and `e2e/share_test.go` |
+| CA-20 | `internal/simulate/rule_test.go` |
+| CA-21 | `e2e/clash_test.go` |
 | CA-22 | manual: `trun stats --days 7` before and after, saved in `docs/results/` |
 
 ## Impacto
@@ -356,10 +356,27 @@ None.
 - **D-19** (al programar) What of a `. venv/bin/activate` or an `export` before the command? → They do not make it unknown: the first does not count, and the second sets a variable for what comes after it. And in `[uses]`, a script can be named by its program as well as by `script`.
   - Por qué: agents write almost everything that way, and all of it would have gone to `common`.
   - Otras opciones: B) treat them as unknown, as R-2 says to the letter.
+- **D-20** (al programar) How is it known what a job ran next to on another machine? → It comes with its result.
+  - Por qué: asking afterwards added a trip to every job, and 6 s if the connection was lost.
+  - Otras opciones: B) ask only for the ones that fail: a green with a sign of a clash would be missed.
+- **D-21** (al programar) And if a machine that does not understand the new setting is linked? → The group goes back to "One per repo" by itself, and to the new one when it is updated (R-16).
+  - Por qué: an earlier version that receives a value it does not know applies none of the settings.
+  - Otras opciones: B) not let it link until it is updated.
+- **D-22** (al programar) If two jobs share something and also their folder, what is said? → What they share.
+  - Por qué: in another folder they would wait all the same.
+  - Otras opciones: B) the folder, which is what is seen first.
 
 ## Solución
 
-_Pendiente: written while developing._
+- **Who waits for whom.** `internal/plan/share.go`, with no clock and no I/O: what two jobs share, their folder, the caps,
+  the pairs kept apart and the turns between machines. `internal/profile/uses.go` says what each command uses.
+- **Clashes.** `internal/daemon/overlaps.go` notes down who ran next to whom, on disk, and what is learned goes with the
+  marks. `internal/client/alone.go` decides what is repeated alone, says it and tells what was learned. The signs are in
+  `internal/outcome/clash.go`.
+- **Between machines.** Each job carries what it uses, and its result, what it ran next to.
+- **The setting.** `internal/daemon/at_once.go`. A change made by trun has no author in the group's document, so a
+  person's always wins and is told apart.
+- **Panel.** The option and which machine is behind, in Settings; what clashed, on the machine's page; and the notice.
 
 ## Resultado
 

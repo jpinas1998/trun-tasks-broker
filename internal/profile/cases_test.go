@@ -39,6 +39,15 @@ func TestMapOfCases(t *testing.T) {
 		case comesBack != c[3]:
 			t.Errorf("from %s comes back %s, and the map says %s", c[0], comesBack, c[3])
 		}
+		argv, uses := shell.Segments(c[0])[0].Words, "nothing in common"
+		if kind == Interactive {
+			uses = "–"
+		} else if len(Uses(argv, nil, nil, d, Declares{}).Resources) > 0 {
+			uses = "what is common"
+		}
+		if uses != c[4] {
+			t.Errorf("%s uses %s, and the map says %s", c[0], uses, c[4])
+		}
 	}
 	if n < 20 {
 		t.Errorf("only %d cases of the map were read", n)

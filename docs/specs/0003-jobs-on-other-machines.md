@@ -44,11 +44,10 @@ Which machine it goes to:
 - **R-2** "In my order": the first of the list that can give all the cores asked for; if none can, the first with any
   free. "To the most idle one": the one with the most free cores; in a tie, the order. The pause between two jobs of
   one machine (RF-16) does not change the order: if that is all the first one lacks, it is waited for.
-- **R-3** A machine can do a job if it has the system and the tools it needs and does not carry the mark of R-20 or
-  R-21 for that project. And it admits it right now if it is connected, with "Use" on, the same version of trun and
-  disk (R-15), below its CPU limit (or completely idle: RF-17) and with no other job of the same project (RF-18). The
-  tools come from `requires`, the runner and the lockfile; `xcodebuild` and `flutter build ios`, `ipa` or `macos` need
-  a Mac.
+- **R-3** A machine can do a job if it has the system and the tools it needs and does not carry the mark of R-20 or R-21
+  for that project. And it admits it right now if it is connected, with "Use" on, the same version of trun and disk
+  (R-15), below its CPU limit (or completely idle: RF-17) and with no job in its way (0006 R-1). The tools come from
+  `requires`, the runner and the lockfile; `xcodebuild` and `flutter build ios`, `ipa` or `macos` need a Mac.
 - **R-28** Two folders, on the same machine or on two, are the same project if they share their `[project] name`; with
   none, the owner and repository of their `origin`, however it is written; with no `origin`, the name of the
   repository's main folder, which its worktrees share; and without git, the folder's name. "One per project", the marks
@@ -140,16 +139,16 @@ For the result to be trusted:
 - **R-20** The first time a test or a build fails on a machine where that command has never passed, trun repeats it
   where it was launched, and the result here always counts. Only that same command passing counts as having passed. If
   the same tests fail here (or, with no parser, code and output are the same), the machine is taken as good for that
-  command; if it is unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others
-  fail, that machine stops getting that runner of that project, with the reason in sight, until `.trun.toml` or the
-  lockfile change, 24 hours go by or "Try again" is pressed; then it counts as the first time again. If the code
-  changed between the two runs, the result here counts and nothing is marked. A mark does not count for the machine
-  that launches. If it is Playwright, or no test loaded there or the runner ended without giving its summary, it is
-  only for that command.
+  command; if unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others fail,
+  that machine stops getting that runner of that project, with the reason in sight, until `.trun.toml` or the lockfile
+  change, 24 hours go by or "Try again" is pressed; then it counts as the first time again. If the code changed between
+  the two runs, the result here counts and nothing is marked. A mark does not count for the machine that launches. If it
+  overlapped, 0006 R-10. If it is Playwright, or no test loaded there or the runner ended without giving its summary, it
+  is only for that command.
 - **R-31** While it is not known which one counts, an agent gets the output at the end, only the one that counts, and a
-  notice that it is the first time. In a terminal, or if the machine was already tried, it is shown live and, if it is
-  repeated, it says before the second run that this one counts. If cut off halfway through the repeat, it releases the
-  output it held and says that it was never checked.
+  notice that it is the first time (0006 R-12). In a terminal, or if the machine was already tried, it is shown live
+  and, if it is repeated, it says before the second run that this one counts. If cut off halfway through the repeat, it
+  releases the output it held and says that it was never checked.
 - **R-27** A green is checked here too, even if the machine was already tried, if no test ran there, if more were
   skipped than the last time it was checked, or if any was skipped and it has never been checked. If fewer are skipped
   here or any fails, the result here counts and the machine is marked as in R-20. If as many or more are skipped, the
@@ -384,7 +383,7 @@ None.
 - **D-14** (al escribirla) If the connection is cut, is it waited for? → No: after 15 or 20 seconds it is relaunched on another, and if cut off again, here (R-23, R-24).
   - Por qué: it is simple and never leaves two copies running.
   - Otras opciones: B) go on there and get the output back on return, even over another network: it can be added later.
-- **D-15** (al escribirla) Are there turns between machines? → No: each machine has its queue, and the one that runs gives the room to the first that asks (R-6).
+- **D-15** (al escribirla) Are there turns between machines? → No: each machine has its queue, and the one that runs gives the room to the first that asks (R-6). 0006: yes.
   - Por qué: a common turn would need them all always connected.
   - Otras opciones: B) turns by order of arrival on the machine that runs.
 - **D-16** (al escribirla) First of your list with few cores, or second with all of them? → The second with all (R-2).
