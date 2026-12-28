@@ -43,7 +43,8 @@ Options:
 Look:
   trun status [--json]   what is running and what is waiting
   trun top               the same, live
-  trun stats [--days N] [--json]  what uses the most CPU
+  trun stats [--days N] [--summary] [--json]
+                         how the split is going and what takes the most cores
   trun logs <id> [-f]    output of a job
   trun tasks             tasks of this repo
   trun panel             opens the panel in the browser

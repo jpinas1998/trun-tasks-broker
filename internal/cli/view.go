@@ -209,35 +209,3 @@ func recount(t history.Job) string {
 	}
 	return fmt.Sprintf(" · %s, %s", text.Plural(t.Tests.OK, "passed", "passed"), text.Plural(t.Tests.Failed, "failed", "failed"))
 }
-
-func stats(a []string, js bool) int {
-	days := 7
-	for i := range a {
-		if a[i] == "--days" && i+1 < len(a) {
-			n, err := strconv.Atoi(a[i+1])
-			if err != nil || n < 1 {
-				return usage("invalid value for --days")
-			}
-			days = n
-		}
-	}
-	r, err := client.Ask(daemon.Msg{T: "stats", Days: days})
-	if err != nil {
-		return failure(err)
-	}
-	if js || slices.Contains(a, "--json") {
-		return toJSON(r.Rows)
-	}
-	if len(r.Rows) == 0 {
-		fmt.Printf("No jobs in the last %s.\n", text.Plural(days, "day", "days"))
-		return 0
-	}
-	fmt.Printf("Last %s, from most to least CPU\n\n", text.Plural(days, "day", "days"))
-	fmt.Printf("%-24s %-12s %6s %9s %9s %9s %8s %9s\n", "REPO", "RUNNER", "RUNS", "MEAN", "MAX", "WAIT", "FAILURES", "CPU HOURS")
-	s := func(f float64) string { return text.Duration(time.Duration(f * float64(time.Second))) }
-	for _, f := range r.Rows {
-		fmt.Printf("%-24s %-12s %6d %9s %9s %9s %6.0f %% %9s\n", trim(f.Repo, 24), trim(f.Runner, 12), f.Runs,
-			s(f.MeanS), s(f.MaxS), s(f.WaitS), f.FailuresPct, text.Decimal(f.ReservedHours))
-	}
-	return 0
-}
