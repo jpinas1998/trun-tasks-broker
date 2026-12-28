@@ -20,6 +20,7 @@ const (
 type usage struct {
 	last    time.Time
 	savedAt time.Time
+	day     string                   // the last one that has its row
 	pending map[string]history.Usage // by day
 }
 
@@ -29,6 +30,12 @@ func (d *Daemon) noteUsage(now time.Time) {
 		return
 	}
 	u := &d.usage
+	if day := now.Format(history.Day); day != u.day { // also the ones it was suspended for whole
+		if err := d.hist.FillUsage(now); err != nil {
+			d.reg.Printf("how much this machine is used could not be saved: %v", err)
+		}
+		u.day = day
+	}
 	if u.pending == nil {
 		u.last, u.savedAt, u.pending = now, now, map[string]history.Usage{}
 		return
@@ -112,6 +119,12 @@ func (d *Daemon) giveMeasures(key string, turn int64) {
 }
 
 func (d *Daemon) measuresArrive(key string, r measured) {
+	d.mu.Lock()
+	stopped := d.stopped
+	d.mu.Unlock()
+	if stopped {
+		return
+	}
 	if skew := d.skewOf(key); skew != 0 {
 		for i := range r.Jobs {
 			r.Jobs[i].Shift(skew)
@@ -147,6 +160,9 @@ func (d *Daemon) Summary(days int) (*history.Summary, error) {
 		return nil, errNoHistory
 	}
 	d.mu.Lock()
+	if !d.stopped {
+		d.saveUsage()
+	}
 	var members []history.Member
 	var queued []history.Job
 	self := d.local.Key

@@ -211,7 +211,7 @@ func (d *DB) FillUsage(now time.Time) error {
 
 // UsageOf the days of a machine from one on; this one has no owner.
 func (d *DB) UsageOf(owner, since string) (us []Usage, err error) {
-	f, err := d.db.Query(`SELECT day, on_ms, budget_ms, reserved_ms FROM usage WHERE owner=? AND day>=? ORDER BY day`, owner, since)
+	f, err := d.reads.Query(`SELECT day, on_ms, budget_ms, reserved_ms FROM usage WHERE owner=? AND day>=? ORDER BY day`, owner, since)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +277,7 @@ func (d *DB) Measured(since, until time.Time) ([]Job, error) {
 // MeasuredFrom is when the first measured job was asked for; zero if there is none.
 func (d *DB) MeasuredFrom() (t time.Time) {
 	var n sql.NullInt64
-	_ = d.db.QueryRow(`SELECT MIN(t) FROM (SELECT MIN(t_end) t FROM jobs WHERE wait_causes IS NOT NULL UNION ALL SELECT MIN(t_end) FROM measures)`).Scan(&n)
+	_ = d.reads.QueryRow(`SELECT MIN(t) FROM (SELECT MIN(t_end) t FROM jobs WHERE wait_causes IS NOT NULL UNION ALL SELECT MIN(t_end) FROM measures)`).Scan(&n)
 	if n.Valid {
 		t = time.UnixMilli(n.Int64)
 	}

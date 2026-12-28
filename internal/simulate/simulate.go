@@ -192,9 +192,7 @@ func Run(h History) Result {
 				plans[x.From].Remove(plan.Key{ID: t.ID})
 			}
 		case looks:
-			if next = -1; es.Len() > 0 && (*es)[0].at == e.at {
-				break
-			}
+			next = -1
 		}
 		if es.Len() > 0 && (*es)[0].at == e.at {
 			continue // all that happens at once is looked at together

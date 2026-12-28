@@ -101,7 +101,9 @@ const peersSchema = `CREATE TABLE IF NOT EXISTS digests (owner TEXT, id INTEGER,
 CREATE INDEX IF NOT EXISTS digests_end ON digests(t_end);
 CREATE INDEX IF NOT EXISTS jobs_turn ON jobs(turn);`
 
-type DB struct{ db *sql.DB }
+// DB is the history. What is read to be shown goes over reads: a long one does not hold back
+// what is stored while admitting (RNF-02).
+type DB struct{ db, reads *sql.DB }
 
 func (d *DB) extend() error {
 	f, err := d.db.Query(`SELECT name FROM pragma_table_info('jobs')`)
@@ -132,7 +134,8 @@ func (d *DB) extend() error {
 }
 
 func Open() (*DB, error) {
-	db, err := sql.Open("sqlite", "file:"+config.Path("trun.db")+"?_pragma=busy_timeout(2000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	name := "file:" + config.Path("trun.db") + "?_pragma=busy_timeout(2000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	db, err := sql.Open("sqlite", name)
 	if err != nil {
 		return nil, err
 	}
@@ -146,9 +149,15 @@ func Open() (*DB, error) {
 		return nil, err
 	}
 	_ = os.Chmod(config.Path("trun.db"), 0o600)
-	d := &DB{db}
-	if err := d.extend(); err != nil {
+	reads, err := sql.Open("sqlite", name+"&_pragma=query_only(1)")
+	if err != nil {
 		db.Close()
+		return nil, err
+	}
+	reads.SetMaxOpenConns(2)
+	d := &DB{db, reads}
+	if err := d.extend(); err != nil {
+		d.Shut()
 		return nil, err
 	}
 	return d, nil
@@ -156,6 +165,7 @@ func Open() (*DB, error) {
 
 func (d *DB) Shut() {
 	if d != nil {
+		d.reads.Close()
 		d.db.Close()
 	}
 }
@@ -240,7 +250,7 @@ func (d *DB) Orphans(stillGoing []int) (n int, err error) {
 	}
 	for i := range ts {
 		t := &ts[i]
-		if t.StartedAt.IsZero() {
+		if t.State == "queued" { // also if it was going to be repeated
 			if t.State, t.End = "abandoned", t.seen; t.End.Before(t.QueuedAt) {
 				t.End = t.QueuedAt
 			}
@@ -279,7 +289,7 @@ func (d *DB) One(id int) (*Job, error) {
 }
 
 func (d *DB) read(where string, args ...any) ([]Job, error) {
-	f, err := d.db.Query(`SELECT id, origin, repo, worktree, cwd, profile, COALESCE(runner,''), cmd_original, COALESCE(cmd_final,''), COALESCE(machine,''),
+	f, err := d.reads.Query(`SELECT id, origin, repo, worktree, cwd, profile, COALESCE(runner,''), cmd_original, COALESCE(cmd_final,''), COALESCE(machine,''),
 		cores_requested, COALESCE(cores_granted,0), COALESCE(os_limit,''), state, t_queued, COALESCE(t_start,0), COALESCE(t_end,0),
 		exit_code, tests_ok, tests_failed, tests_skipped, COALESCE(failures,''), COALESCE(fallback_reason,''), COALESCE(log,''),
 		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(project,''), COALESCE(fingerprint,''), COALESCE(machine_key,''), COALESCE(network,''),

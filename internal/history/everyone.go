@@ -106,7 +106,7 @@ func (d *DB) readPeers(where string, args ...any) ([]Job, error) {
 }
 
 func (d *DB) jobsIn(query string, args ...any) ([]Job, error) {
-	f, err := d.db.Query(query, args...)
+	f, err := d.reads.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

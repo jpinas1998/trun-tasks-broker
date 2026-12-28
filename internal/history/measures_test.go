@@ -130,15 +130,23 @@ func TestOrphans(t *testing.T) {
 		}
 		return x
 	}
-	queued, running, goesOn := add(), add(), add()
+	queued, running, goesOn, repeats := add(), add(), add(), add()
+	repeats.StartedAt = now.Add(-50 * time.Minute) // it ran elsewhere and waits to be repeated
+	_ = d.Save(repeats)
+	if err := d.SaveWaits([]*Job{repeats}, now.Add(-10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	queued.Measures.Waited = waited(plan.CauseCPU, 40*time.Minute)
 	if err := d.SaveWaits([]*Job{queued}, now.Add(-20*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	running.State, running.StartedAt = "running", now.Add(-30*time.Minute)
 	_ = d.Save(running)
-	if n, err := d.Orphans([]int{goesOn.ID}); n != 2 || err != nil {
+	if n, err := d.Orphans([]int{goesOn.ID}); n != 3 || err != nil {
 		t.Fatal(n, err)
+	}
+	if x, _ := d.One(repeats.ID); x.State != "abandoned" || !x.End.Equal(now.Add(-10*time.Minute)) {
+		t.Errorf("%+v", x)
 	}
 	q, _ := d.One(queued.ID)
 	r, _ := d.One(running.ID)
@@ -221,6 +229,24 @@ func TestSummary(t *testing.T) {
 	if s := Summarise(x); s.Before != nil || s.Machines[0].BeforePct != nil || fmt.Sprint(s.Machines[0].MissingDays) != "[2026-12-25]" {
 		t.Errorf("%+v", s.Machines)
 	}
+	// The same if what is missing is of the days before.
+	x.Usage["a"] = daysOn(now, slices.Delete(upTo(14), 9, 10)...)
+	if s := Summarise(x); s.Before != nil || fmt.Sprint(s.Machines[0].MissingDays) != "[2026-12-19]" {
+		t.Errorf("%+v", s.Machines)
+	}
+	// Just after midnight what the others did today has not been told yet, and that is normal.
+	y := x
+	y.Now = time.Date(2026, 12, 28, 0, 5, 0, 0, time.Local)
+	y.Usage = map[string][]Usage{"a": daysOn(now, upTo(14)[1:]...)}
+	if s := Summarise(y); s.Before == nil || s.Machines[0].MissingDays != nil {
+		t.Errorf("%+v", s.Machines)
+	}
+	// A machine that has just been linked was not there in the days before.
+	y = x
+	y.Members, y.Usage = append(y.Members, Member{"b", "nuc"}), map[string][]Usage{"a": daysOn(now, upTo(14)...), "b": daysOn(now, 0, 1, 2)}
+	if s := Summarise(y); s.Before != nil || s.Machines[1].MissingDays != nil || s.Machines[1].OnH != 3 {
+		t.Errorf("%+v", s.Machines)
+	}
 	// Measured for less than two periods: there is nothing to compare with.
 	x.Usage["a"], x.Since = daysOn(now, upTo(14)...), now.AddDate(0, 0, -10)
 	if s := Summarise(x); s.Before != nil {
@@ -253,7 +279,7 @@ func TestGoals(t *testing.T) {
 		{"10 of 100 cancelled after 20 minutes", 100, func(i int, t *Job) {
 			if i < 10 {
 				t.State, t.StartedAt = "cancelled", time.Time{}
-				t.Measures.Waited = []plan.Wait{{Cause: plan.CauseResource, ID: 3, MS: 1_200_000}}
+				t.Measures.Waited = []plan.Wait{{Cause: plan.CauseResource, From: "a", ID: 3, Project: "p", MS: 1_200_000}}
 			}
 		}, [3]string{Missed, Met, TooFew}, "resource"},
 		{"10 of 100 use up 30 s of --max-wait", 100, func(i int, t *Job) {
@@ -286,6 +312,9 @@ func TestGoals(t *testing.T) {
 		x := material(now, c.n, c.f)
 		check := func(how string, x Material) {
 			t.Helper()
+			if w := Summarise(x).Goals[0].Worst; c.worst == "resource" && (w == nil || w.ID != 3 || w.From != "a" || w.Project != "p") {
+				t.Errorf("%s, %s: the job is %+v", c.name, how, w)
+			}
 			gs, worst := Summarise(x).Goals, ""
 			for i, g := range gs {
 				if g.State != c.states[i] {
@@ -305,6 +334,9 @@ func TestGoals(t *testing.T) {
 		for _, j := range x.Jobs {
 			if j.StartedAt.IsZero() && !j.Measures.Exhausted {
 				j.End, j.State = time.Time{}, "queued"
+				if j.ID%2 == 0 { // half of them, launched on the other one
+					j.From = "b"
+				}
 				y.Queued = append(y.Queued, j)
 			} else {
 				y.Jobs = append(y.Jobs, j)

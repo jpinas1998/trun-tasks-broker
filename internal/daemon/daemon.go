@@ -52,6 +52,8 @@ type job struct {
 	warnedAt time.Time
 	reason   string // last reason recorded
 
+	ranUntil time.Time // when what it ran ended, if it waits to be repeated
+
 	savedAt    time.Time // when its wait was last stored, and what it was waiting for
 	savedCause plan.Wait
 }
@@ -184,9 +186,6 @@ func ServeAll() error {
 		d.reg.Printf("no history: %v", err)
 	} else {
 		defer d.hist.Shut()
-		if err := d.hist.FillUsage(time.Now()); err != nil {
-			d.reg.Printf("how much this machine is used could not be saved: %v", err)
-		}
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
@@ -533,7 +532,11 @@ func (d *Daemon) serve(c *connection) {
 	}
 	d.mu.Lock()
 	d.reg.Printf("#%d: the client disappeared", myOne.reg.ID)
-	d.shut(myOne, "cancelled")
+	state := "cancelled"
+	if myOne.reg.State == "queued" { // 0005, R-1
+		state, myOne.reg.End = "abandoned", myOne.ranUntil
+	}
+	d.shut(myOne, state)
 	d.mu.Unlock()
 }
 
@@ -697,7 +700,7 @@ func (d *Daemon) takesBack(t *job, m Msg) bool {
 		return false
 	}
 	gap := time.Duration(m.LostMS) * time.Millisecond
-	if was.State == "queued" || was.StartedAt.IsZero() { // nothing is known since the last time it was stored
+	if was.State == "queued" || was.State == "abandoned" { // nothing is known since the last time it was stored
 		gap = time.Since(was.Seen())
 	}
 	mine := t.reg

@@ -32,10 +32,11 @@ var ticksPerSecond = sync.OnceValue(func() uint64 {
 })
 
 // UseOf a process, as told by the system; false if it is no longer there or belongs to somebody
-// else.
+// else. The wrapper of libSystem, proc_pid_rusage, cannot be called without cgo; if this number
+// ever stopped being valid, the job would come out as not measured.
 func UseOf(pid int) (u Use, ok bool) {
 	var t usageInfo
-	if _, _, e := syscall.Syscall6(unix.SYS_PROC_INFO, callPIDUsage, uintptr(pid), 0, 0, uintptr(unsafe.Pointer(&t)), 0); e != 0 {
+	if _, _, e := syscall.Syscall6(syscall.SYS_PROC_INFO, callPIDUsage, uintptr(pid), 0, 0, uintptr(unsafe.Pointer(&t)), 0); e != 0 {
 		return u, false
 	}
 	high, low := bits.Mul64(t.user+t.system, uint64(time.Second))

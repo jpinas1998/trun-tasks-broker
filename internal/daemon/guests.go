@@ -59,6 +59,8 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 		}
 		r = givesRoom{}
 		switch {
+		case d.stopped:
+			r.Reason = "it is stopping"
 		case d.guests[k] != nil:
 			r.Reason = "it is still finishing that same job"
 		case d.environ == nil:

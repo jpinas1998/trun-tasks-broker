@@ -77,6 +77,12 @@ func (d *Daemon) reserve(t *job, key string) {
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.stopped { // it will ask for its turn again
+		if e != nil {
+			e.Close()
+		}
+		return
+	}
 	now := time.Now()
 	r.Cause = seenFrom(d.local.Key, key, r.Cause)
 	for i := range r.Held {
@@ -167,7 +173,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	t.release()
 	t.request, t.pid = p, 0
 	p.putInto(t.plan)
-	t.reg.State, t.position = "queued", -1
+	t.reg.State, t.position, t.ranUntil = "queued", -1, time.Now()
 	d.plan.Requeue(t.plan)
 	d.save(t)
 	d.reg.Printf("#%d goes back to the queue: check here %v, without %d machines", t.reg.ID, p.Recheck, len(p.Avoid))

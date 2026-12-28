@@ -83,7 +83,7 @@ const (
 	GoalAway = "away" // less than 5 % of the ones that leave end up elsewhere because of that machine
 
 	GoalDays     = 7
-	fewJobs      = 50
+	FewJobs      = 50
 	waitGoal     = 60 * time.Second
 	waitGoalPct  = 95
 	roomGoalPct  = 10
@@ -151,7 +151,7 @@ func Summarise(x Material) *Summary {
 	whole := 2*x.Days <= MeasuredDays && !x.Since.IsZero() && !x.Since.After(since(2*x.Days))
 	for _, m := range x.Members {
 		u := x.use(m)
-		whole = whole && len(u.MissingDays) == 0 && !u.NotMeasured
+		whole = whole && u.BeforePct != nil
 		s.Machines = append(s.Machines, u)
 	}
 	if whole {
@@ -173,14 +173,17 @@ func (x *Material) use(m Member) MachineUse {
 		return u
 	}
 	first := slices.Min(slices.Collect(maps.Keys(by)))
-	add := func(from, to int, missing *[]string) (t Usage, whole bool) {
+	add := func(from, to int) (t Usage, whole bool) {
 		whole = true
 		for n := from; n < to; n++ {
 			day := x.Now.AddDate(0, 0, -n).Format(Day)
 			d, ok := by[day]
+			if !ok && n == 0 && x.Now.Hour() == 0 { // it has just begun: the others tell it every few minutes
+				continue
+			}
 			if !ok {
-				if whole = false; day > first && missing != nil {
-					*missing = append(*missing, day)
+				if whole = false; day > first {
+					u.MissingDays = append(u.MissingDays, day)
 				}
 				continue
 			}
@@ -188,13 +191,13 @@ func (x *Material) use(m Member) MachineUse {
 		}
 		return t, whole
 	}
-	now, ok := add(0, x.Days, &u.MissingDays)
-	slices.Sort(u.MissingDays)
+	now, ok := add(0, x.Days)
 	u.OnH, u.UsedPct = float64(now.OnMS)/3.6e6, percent(float64(now.ReservedMS), float64(now.BudgetMS))
-	if before, whole := add(x.Days, 2*x.Days, nil); ok && whole {
+	if before, whole := add(x.Days, 2*x.Days); ok && whole {
 		p := percent(float64(before.ReservedMS), float64(before.BudgetMS))
 		u.BeforePct = &p
 	}
+	slices.Sort(u.MissingDays)
 	return u
 }
 
@@ -369,7 +372,7 @@ func (x *Material) goals(ts []Job) []Goal {
 
 func (g *Goal) close(met bool, worst []Share) {
 	switch {
-	case g.Jobs < fewJobs:
+	case g.Jobs < FewJobs:
 		g.State = TooFew
 	case met:
 		g.State = Met
