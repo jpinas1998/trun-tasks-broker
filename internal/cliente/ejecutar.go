@@ -723,7 +723,7 @@ func (e *execution) noDaemon() int {
 		e.s.Error("DAEMON_UNAVAILABLE", "without trund it cannot be sent to "+e.o.Host)
 		return ExitRetry
 	case e.ped.Forbid && e.ped.Here == "":
-		e.s.Error(plan.NoFallback, "without trund it cannot be sent to another machine, and `vuelta_a_local = \"prohibir\"` does not let it run here")
+		e.s.Error(plan.NoFallback, "without trund it cannot be sent to another machine, and `local_fallback = \"forbid\"` does not let it run here")
 		return ExitRetry
 	}
 	if code := e.missingHere(); code != 0 {

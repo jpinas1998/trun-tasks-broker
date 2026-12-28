@@ -132,7 +132,7 @@ func freshHome(t *testing.T, names ...string) *homeDir {
 	c := &homeDir{t, map[string]*pc{}}
 	for _, n := range names {
 		e := &pc{name: n, port: freePort(t), ts: t.TempDir()}
-		e.bench = newOne(t, fmt.Sprintf("presupuesto = 3\n[red]\npuerto = %d\n", e.port))
+		e.bench = newOne(t, fmt.Sprintf("budget = 3\n[network]\nport = %d\n", e.port))
 		e.wifi = &step{a: fmt.Sprintf("[::1]:%d", e.port)}
 		e.wifi.open(t)
 		t.Cleanup(e.wifi.cut)
@@ -495,9 +495,9 @@ func TestAjustesComunes(t *testing.T) {
 	path := filepath.Join(a.home, "config.toml")
 	before, _ := os.ReadFile(path)
 	os.WriteFile(path, []byte(strings.Replace(string(before), "admit_spacing_s = 0", "admit_spacing_s = 1.5", 1)), 0o600)
-	value := func(e *pc) string { return strings.TrimSpace(e.trun("config", "get", "admision.admit_spacing_s").out) }
+	value := func(e *pc) string { return strings.TrimSpace(e.trun("config", "get", "admission.admit_spacing_s").out) }
 	b.until("it reaches b", 8*time.Second, func() bool { return value(b) == "1.5" })
-	os.WriteFile(path, []byte("[admision\nadmit_spacing_s = 9"), 0o600)
+	os.WriteFile(path, []byte("[admission\nadmit_spacing_s = 9"), 0o600)
 	a.until("it is said", 5*time.Second, func() bool { return strings.Contains(a.trun("status").out, "config.toml has an error") })
 	if value(b) != "1.5" {
 		t.Errorf("the typo reached b: %s", value(b))

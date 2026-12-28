@@ -659,7 +659,7 @@ func TestNavegadorTeclado(t *testing.T) {
 			p.keyCode(k)
 		}
 	}
-	placed := func() string { return strings.TrimSpace(a.trun("config", "get", "limpieza.log_ttl_days").out) }
+	placed := func() string { return strings.TrimSpace(a.trun("config", "get", "cleanup.log_ttl_days").out) }
 	writes("1", "4")
 	time.Sleep(300 * time.Millisecond)
 	if v := placed(); v != "7" {
@@ -720,7 +720,7 @@ func TestNavegadorEstados(t *testing.T) {
 	}
 	// b is missing the program: it is marked, and can be tried again.
 	a.program("revisa", "echo revisado")
-	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
+	a.project("lint", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n"})
 	a.launches("lint", "revisa").es(t, "falta en b", 0, "revisado")
 	looks(p, "equipo-marcado", "/equipos/"+kb, "revisa", "Volver a probar")
 	p.presses("Volver a probar lint")
@@ -736,7 +736,7 @@ func TestNavegadorEstados(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(a.home, "logs", "2.log"), fiveDaysAgo, fiveDaysAgo); err != nil {
 		t.Fatal(err)
 	}
-	a.agent(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "un agente lo baja", 0)
+	a.agent(".", "config", "set", "cleanup.log_ttl_days", "3").es(t, "un agente lo baja", 0)
 	a.until("queda pendiente", 8*time.Second, func() bool {
 		return slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Key == ka && m.Cleanup != nil && m.Cleanup.Asks != nil })
 	})
@@ -749,7 +749,7 @@ func TestNavegadorEstados(t *testing.T) {
 		os.Mkdir(filepath.Join(q, d), 0o755)
 	}
 	a.project("api", map[string]string{"pytest.sh": slow(filepath.Join(q, "uno"), "a")})
-	a.project("guion", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": slow(filepath.Join(q, "guion"), "a")})
+	a.project("guion", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n", "x.sh": slow(filepath.Join(q, "guion"), "a")})
 	x, y := a.en("api", "--cores", "1", "pytest"), a.en("guion", "--cores", "1", "sh", "x.sh")
 	x.Start()
 	notedOnes(a.bench, filepath.Join(q, "uno", "b"))

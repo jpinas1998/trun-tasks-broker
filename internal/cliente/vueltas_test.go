@@ -113,10 +113,10 @@ func TestLineaPropuesta(t *testing.T) {
 	_ = os.Mkdir(filepath.Join(root, "web"), 0o755)
 	e := &execution{root: resolvedDir(root), projConfig: &config.Project{Root: filepath.Join(root, "web")}}
 	var v struct {
-		Include []string `toml:"incluir"`
+		Include []string `toml:"include"`
 	}
 	l := e.toToml([]string{"web/.env.test", `web/with "quotes"`, ".env"})
-	if _, err := toml.Decode("incluir = "+l, &v); err != nil || !slices.Equal(v.Include, []string{".env.test", `with "quotes"`, "../.env"}) {
+	if _, err := toml.Decode("include = "+l, &v); err != nil || !slices.Equal(v.Include, []string{".env.test", `with "quotes"`, "../.env"}) {
 		t.Errorf("%s: %q %v", l, v.Include, err)
 	}
 }

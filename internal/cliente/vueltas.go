@@ -422,7 +422,7 @@ func (e *execution) here(c *Connection, ch <-chan response, m daemon.Msg, waits 
 	if v := e.earlier; v != nil {
 		e.compare(v, p, equal)
 	}
-	if m.Last && e.class.LocalFallback == "avisar" {
+	if m.Last && e.class.LocalFallback == "warn" {
 		e.remark("Not equivalent: it ran here because no other machine could (%s).", m.Before)
 	}
 	if m.Last {

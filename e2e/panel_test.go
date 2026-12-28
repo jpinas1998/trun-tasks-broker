@@ -695,7 +695,7 @@ func TestPanelVincular(t *testing.T) {
 		e.until("they are all seen from "+e.name, 10*time.Second, func() bool { return len(e.machines()) == 3 && !strings.Contains(e.trun("status").out, "offline") })
 	}
 	// Two notices: the linked one and one more. Once the first is closed, the second comes up.
-	os.WriteFile(filepath.Join(b.home, "config.toml"), []byte("[admision\n"), 0o600)
+	os.WriteFile(filepath.Join(b.home, "config.toml"), []byte("[admission\n"), 0o600)
 	var before []struct {
 		ID       string
 		Kind     string `json:"tipo"`
@@ -772,7 +772,7 @@ func TestPanelAjustes(t *testing.T) {
 		return f
 	}
 	this := func(f string) bool { _, err := os.Stat(f); return err == nil }
-	b.trun("config", "set", "limpieza.log_ttl_days", "120").es(t, "b keeps more", 0)
+	b.trun("config", "set", "cleanup.log_ttl_days", "120").es(t, "b keeps more", 0)
 	a5, b5, b90 := oldOne(a, 1, 5), oldOne(b, 1, 5), oldOne(b, 2, 90)
 	c.linkTo("a", "b")
 	n, m := a.panel(), b.panel()
@@ -826,7 +826,7 @@ func TestPanelAjustes(t *testing.T) {
 	if x.Outputs != 3 || x.Peers != 2 || !x.Removal {
 		t.Errorf("%+v would be deleted", x)
 	}
-	r := a.agent(".", "config", "set", "limpieza.log_ttl_days", "3")
+	r := a.agent(".", "config", "set", "cleanup.log_ttl_days", "3")
 	r.es(t, "an agent lowers it", 0)
 	time.Sleep(time.Second)
 	restarts()
@@ -857,17 +857,17 @@ func TestPanelAjustes(t *testing.T) {
 	if code, s := adjusts(n, "cpu", "[60, 40]"); code != 204 {
 		t.Fatalf("cpu: %d %s", code, s)
 	}
-	en("cpu from the panel", "admision.cpu_high", "60")
-	en("cpu from the panel", "admision.cpu_low", "40")
-	b.trun("config", "set", "admision.cpu_high", "90").es(t, "config set", 0)
-	en("config set", "admision.cpu_high", "90")
+	en("cpu from the panel", "admission.cpu_high", "60")
+	en("cpu from the panel", "admission.cpu_low", "40")
+	b.trun("config", "set", "admission.cpu_high", "90").es(t, "config set", 0)
+	en("config set", "admission.cpu_high", "90")
 	path := filepath.Join(a.home, "config.toml")
 	good := reads(path)
 	os.WriteFile(path, []byte(strings.Replace(good, "cpu_high = 90", "cpu_high = 95", 1)), 0o600)
-	en("a mano", "admision.cpu_high", "95")
+	en("a mano", "admission.cpu_high", "95")
 	good = reads(path)
 	// Empty, broken or deleted: nobody changes anything, and there is a notice.
-	for _, bad := range []string{"", "[admision]\ncpu_high = = 3\n", "-"} {
+	for _, bad := range []string{"", "[admission]\ncpu_high = = 3\n", "-"} {
 		if bad == "-" {
 			os.Remove(path)
 		} else {
@@ -880,7 +880,7 @@ func TestPanelAjustes(t *testing.T) {
 		a.shutDown()
 		a.trun("status")
 		a.until("it comes back", 10*time.Second, n.responds)
-		if v := value(b, "admision.cpu_high"); v != "95" || n.snapshot().Settings["cpu"] != "[95,40]" && n.snapshot().Settings["cpu"] != "[95, 40]" {
+		if v := value(b, "admission.cpu_high"); v != "95" || n.snapshot().Settings["cpu"] != "[95,40]" && n.snapshot().Settings["cpu"] != "[95, 40]" {
 			t.Errorf("with %q: b has %s and a %s", bad, v, n.snapshot().Settings["cpu"])
 		}
 		os.WriteFile(path, []byte(good), 0o600)
@@ -908,7 +908,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 	}
 	keeps := func(e *pc, days string) {
 		e.t.Helper()
-		e.until(days+" on "+e.name, 8*time.Second, func() bool { return strings.TrimSpace(e.trun("config", "get", "limpieza.log_ttl_days").out) == days })
+		e.until(days+" on "+e.name, 8*time.Second, func() bool { return strings.TrimSpace(e.trun("config", "get", "cleanup.log_ttl_days").out) == days })
 	}
 	waits := func(n *browser, k string, days int) func() bool {
 		return func() bool {
@@ -932,7 +932,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		keeps(b, "90")
 		time.Sleep(time.Second)
 		ea, eb, kb := oldOne(t, a), oldOne(t, b), n.key("b")
-		a.agent(".", "config", "set", "limpieza.log_ttl_days", "7").es(t, "agente", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "agente", 0)
 		a.until("it stays pending", 8*time.Second, waits(n, kb, 7))
 		c.linkTo("a", "c")
 		time.Sleep(3 * time.Second)
@@ -950,7 +950,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		keeps(a, "90")
 		time.Sleep(time.Second)
 		ea := oldOne(t, a)
-		a.agent(".", "config", "set", "limpieza.log_ttl_days", "3").es(t, "agente", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "3").es(t, "agente", 0)
 		a.until("it stays pending", 8*time.Second, waits(n, n.key("a"), 3))
 		// Whoever confirms another setting does not confirm this one, which they have not seen.
 		var s string
@@ -975,12 +975,12 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 		c := freshHome(t, "a", "b", "c")
 		c.linkTo("a", "b")
 		a, b, z := c.eq["a"], c.eq["b"], c.eq["c"]
-		z.trun("config", "set", "limpieza.log_ttl_days", "90").es(t, "c", 0)
+		z.trun("config", "set", "cleanup.log_ttl_days", "90").es(t, "c", 0)
 		z.trun("true")
 		time.Sleep(time.Second)
 		ez, m := oldOne(t, z), b.panel()
-		a.agent(".", "config", "set", "limpieza.log_ttl_days", "30").es(t, "30", 0)
-		a.agent(".", "config", "set", "limpieza.log_ttl_days", "7").es(t, "7", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "30").es(t, "30", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "7", 0)
 		b.until("it arrives", 8*time.Second, func() bool { return m.snapshot().Settings["dias_salidas"] == "7" })
 		a.shutDown()
 		adjusts(m, true, "7")
@@ -1014,7 +1014,7 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 			return !slices.ContainsFunc(n.snapshot().Peers, func(m panelPeer) bool { return m.Cleanup.Asks != nil || m.Cleanup.Uses[0] != 3 })
 		})
 		adjusts(n, false, "90")
-		a.agent(".", "config", "set", "limpieza.log_ttl_days", "7").es(t, "agente", 0)
+		a.agent(".", "config", "set", "cleanup.log_ttl_days", "7").es(t, "agente", 0)
 		b.trun("status")
 		a.until("it comes back and waits", 20*time.Second, waits(n, kb, 7))
 		time.Sleep(2 * time.Second)
@@ -1028,12 +1028,12 @@ func TestPanelConfirmacionVieja(t *testing.T) {
 // factory ones.
 func TestPanelConfigBorrado(t *testing.T) {
 	for name, changes := range map[string]func(a, b *pc, n *browser){
-		"config set": func(a, _ *pc, _ *browser) { a.trun("config", "set", "admision.admit_spacing_s", "2") },
+		"config set": func(a, _ *pc, _ *browser) { a.trun("config", "set", "admission.admit_spacing_s", "2") },
 		"panel": func(_, _ *pc, n *browser) {
 			n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "2"}}, nil)
 		},
 		"another machine and a restart": func(a, b *pc, _ *browser) {
-			b.trun("config", "set", "admision.admit_spacing_s", "2")
+			b.trun("config", "set", "admission.admit_spacing_s", "2")
 			a.until("made again", 8*time.Second, func() bool { _, err := os.Stat(filepath.Join(a.home, "config.toml")); return err == nil })
 			a.shutDown()
 			a.trun("status")
@@ -1045,24 +1045,24 @@ func TestPanelConfigBorrado(t *testing.T) {
 			c.linkTo("a", "b")
 			a, b := c.eq["a"], c.eq["b"]
 			value := func(e *pc, k string) string { return strings.TrimSpace(e.trun("config", "get", k).out) }
-			for _, kv := range [][2]string{{"admision.cpu_low", "40"}, {"admision.cpu_high", "60"}, {"limpieza.log_ttl_days", "90"}} {
+			for _, kv := range [][2]string{{"admission.cpu_low", "40"}, {"admission.cpu_high", "60"}, {"cleanup.log_ttl_days", "90"}} {
 				a.trun("config", "set", kv[0], kv[1]).es(t, kv[0], 0)
 			}
-			b.until("they arrive", 8*time.Second, func() bool { return value(b, "admision.cpu_high") == "60" && value(b, "limpieza.log_ttl_days") == "90" })
-			n, port := a.panel(), value(a, "panel.puerto")
+			b.until("they arrive", 8*time.Second, func() bool { return value(b, "admission.cpu_high") == "60" && value(b, "cleanup.log_ttl_days") == "90" })
+			n, port := a.panel(), value(a, "panel.port")
 			os.Remove(filepath.Join(a.home, "config.toml"))
 			a.until("it is said", 8*time.Second, func() bool { return n.snapshot().Config != "" })
 			changes(a, b, n)
 			for _, e := range []*pc{a, b} {
-				e.until("the pause arrives", 10*time.Second, func() bool { return value(e, "admision.admit_spacing_s") == "2" })
+				e.until("the pause arrives", 10*time.Second, func() bool { return value(e, "admission.admit_spacing_s") == "2" })
 			}
 			a.until("the panel is still there", 10*time.Second, func() bool { return n.responds() && n.snapshot().Config == "" })
 			for _, e := range []*pc{a, b} {
-				if x := []string{value(e, "admision.cpu_high"), value(e, "admision.cpu_low"), value(e, "limpieza.log_ttl_days")}; !slices.Equal(x, []string{"60", "40", "90"}) {
+				if x := []string{value(e, "admission.cpu_high"), value(e, "admission.cpu_low"), value(e, "cleanup.log_ttl_days")}; !slices.Equal(x, []string{"60", "40", "90"}) {
 					t.Errorf("on %s they have changed: %v", e.name, x)
 				}
 			}
-			if p := value(a, "panel.puerto"); p != port {
+			if p := value(a, "panel.port"); p != port {
 				t.Errorf("the port was %s and is %s", port, p)
 			}
 		})
@@ -1299,7 +1299,7 @@ func TestPanelEnDirecto(t *testing.T) {
 	x.Wait()
 }
 
-// CA-11: a config.toml written with "admision.cpu_high = …" is changed without spoiling it, and
+// CA-11: a config.toml written with "admission.cpu_high = …" is changed without spoiling it, and
 // one trun cannot change stays as it is. And the notice that it was missing goes away on its
 // own.
 func TestPanelConfigDeOtraForma(t *testing.T) {
@@ -1309,23 +1309,23 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 	a, b := c.eq["a"], c.eq["b"]
 	n, f := a.panel(), filepath.Join(a.home, "config.toml")
 	_, panel, _ := strings.Cut(reads(f), "[panel]")
-	a.write(f, "admision.cpu_high = 90 # top\nadmision.cpu_low = 80\nadmision.presupuesto = 3\n[panel]"+panel)
+	a.write(f, "admission.cpu_high = 90 # top\nadmission.cpu_low = 80\nadmission.budget = 3\n[panel]"+panel)
 	a.until("it is read", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[90,80]" })
 	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "3", "cpu": "[91, 80]"}}, nil)
 	a.until("it is changed", 5*time.Second, func() bool {
 		x := reads(f)
-		return strings.Contains(x, "admision.cpu_high = 91") && strings.Contains(x, "# top") && strings.Contains(x, "admision.admit_spacing_s = 3")
+		return strings.Contains(x, "admission.cpu_high = 91") && strings.Contains(x, "# top") && strings.Contains(x, "admission.admit_spacing_s = 3")
 	})
 	time.Sleep(3 * time.Second)
 	if x := n.snapshot(); x.Config != "" || x.Settings["pausa_s"] != "3" {
 		t.Errorf("it is %q %v\n%s", x.Config, x.Settings, reads(f))
 	}
-	odd := "admision = { cpu_high = 92, cpu_low = 80, presupuesto = 3, admit_spacing_s = 3 }\n[panel]" + panel
+	odd := "admission = { cpu_high = 92, cpu_low = 80, budget = 3, admit_spacing_s = 3 }\n[panel]" + panel
 	a.write(f, odd)
 	a.until("it is read", 8*time.Second, func() bool { return n.snapshot().Settings["cpu"] == "[92,80]" })
 	n.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"pausa_s": "4"}}, nil)
 	b.until("it applies just the same", 5*time.Second, func() bool { return b.panel().snapshot().Settings["pausa_s"] == "4" })
-	if v := strings.TrimSpace(a.trun("config", "get", "admision.admit_spacing_s").out); v != "4" || reads(f) != odd {
+	if v := strings.TrimSpace(a.trun("config", "get", "admission.admit_spacing_s").out); v != "4" || reads(f) != odd {
 		t.Errorf("in use %s\n%s", v, reads(f))
 	}
 	// What is changed on the other one holds here all the same, and on restarting what the file
@@ -1348,7 +1348,7 @@ func TestPanelConfigDeOtraForma(t *testing.T) {
 	b.until("and what somebody changes there does arrive", 8*time.Second, func() bool { x := m.snapshot().Settings; return x["cpu"] == "[93,80]" && x["pausa_s"] == "5" })
 	os.Remove(f)
 	a.until("it is said", 8*time.Second, func() bool { return n.snapshot().Config != "" })
-	b.trun("config", "set", "admision.admit_spacing_s", "2").es(t, "a change on b", 0)
+	b.trun("config", "set", "admission.admit_spacing_s", "2").es(t, "a change on b", 0)
 	a.until("it is removed", 8*time.Second, func() bool { return n.snapshot().Config == "" && n.snapshot().Settings["pausa_s"] == "2" })
 }
 
@@ -1415,7 +1415,7 @@ func TestPanelAjustesALaVez(t *testing.T) {
 		doneCh := make(chan struct{})
 		go func() {
 			defer close(doneCh)
-			a.trun("config", "set", "admision.admit_spacing_s", pause)
+			a.trun("config", "set", "admission.admit_spacing_s", pause)
 		}()
 		time.Sleep(time.Duration(i*3) * time.Millisecond)
 		m.fine("PATCH", "/config", map[string]any{"ajustes": map[string]string{"cpu": cpu}}, nil)

@@ -21,7 +21,7 @@ func reads(f string) string { b, _ := os.ReadFile(f); return string(b) }
 // learns rereads on each machine which programs there are, and waits for a to know.
 func (e *pc) learns(other *pc, what string) {
 	e.t.Helper()
-	other.trun("config", "set", "limpieza.log_ttl_days", "15")
+	other.trun("config", "set", "cleanup.log_ttl_days", "15")
 	e.until("it knows there is "+what, 15*time.Second, func() bool { return strings.Contains(e.trun("status", "--json").out, `"`+what) })
 }
 
@@ -60,7 +60,7 @@ func TestRemotoPorBueno(t *testing.T) {
 func TestRemotoNoPisa(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
-	d := a.project("api", map[string]string{".trun.toml": "[perfil.test]\nsalidas = [\"reports\", \"*.csv\"]\n", "pytest.sh": `echo "runs on $MACHINE"
+	d := a.project("api", map[string]string{".trun.toml": "[profile.test]\noutputs = [\"reports\", \"*.csv\"]\n", "pytest.sh": `echo "runs on $MACHINE"
 mkdir -p reports; echo $MACHINE > reports/r.html; echo $MACHINE > output.csv; sleep 1.5; [ $MACHINE = a ] || [ -f pass ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
 	a.write(filepath.Join(d, "reports", "notes.md"), "version 1")
@@ -90,7 +90,7 @@ mkdir -p reports; echo $MACHINE > reports/r.html; echo $MACHINE > output.csv; sl
 	a.agent("rep", "pytest", "--junitxml=r.xml").es(t, "report", 0, "!The code changed", "stops taking pytest")
 
 	// A report inside a declared output comes back once.
-	d = a.project("cob", map[string]string{".gitignore": "coverage\n", ".trun.toml": "[perfil.test]\nsalidas = [\"coverage\"]\n",
+	d = a.project("cob", map[string]string{".gitignore": "coverage\n", ".trun.toml": "[profile.test]\noutputs = [\"coverage\"]\n",
 		"pytest.sh": "mkdir -p coverage; echo $PWD > coverage/coverage.xml; echo y > coverage/other\n" + passes})
 	a.launches("cob", "--host", "b", "pytest", "--cov-report=xml:coverage/coverage.xml").es(t, "they overlap", 0, "!SYNC_FAILED")
 	real, _ := filepath.EvalSymlinks(d)
@@ -104,7 +104,7 @@ func TestRemotoUnaVez(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
-	a.project("sends", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": "echo \"mail from $MACHINE\" >> " + q + "/done\nthis_does_not_exist\n"})
+	a.project("sends", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n", "x.sh": "echo \"mail from $MACHINE\" >> " + q + "/done\nthis_does_not_exist\n"})
 	a.agent("sends", "sh", "x.sh").es(t, "it ends with 127", 127, "this_does_not_exist", "!REMOTE_PATH_MISSING")
 	if h := reads(q + "/done"); h != "mail from b\n" {
 		t.Errorf("times: %q", h)
@@ -123,7 +123,7 @@ func TestRemotoMarcas(t *testing.T) {
 	for _, n := range []string{"a", "c"} {
 		c.eq[n].program("review", `echo "reviews on $MACHINE"`)
 	}
-	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
+	a.project("lint", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n"})
 	a.launches("lint", "review").es(t, "missing on b", 0, "reviews on c", "it does not have review")
 	a.launches("lint", "review").es(t, "marked", 0, "reviews on c")
 	b.program("review", `echo "reviews on $MACHINE"`)
@@ -133,7 +133,7 @@ func TestRemotoMarcas(t *testing.T) {
 
 	// b launches something that fails on a and passes on b: a is marked for the others, not for
 	// itself.
-	fs := map[string]string{".trun.toml": "[proyecto]\nnombre = \"api\"\n", ".gitignore": "base\n", "pytest.sh": `echo "runs on $MACHINE"
+	fs := map[string]string{".trun.toml": "[project]\nname = \"api\"\n", ".gitignore": "base\n", "pytest.sh": `echo "runs on $MACHINE"
 [ -f base ] || { echo "FAILED t.py::t_db - no database"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes}
 	a.write(filepath.Join(a.project("api", fs), "base"), "")
@@ -150,7 +150,7 @@ func TestRemotoFaltaAqui(t *testing.T) {
 	c, a := sharing(t, "a", "b")
 	b := c.eq["b"]
 	b.program("only-b", `echo "on $MACHINE"; exit $1`)
-	a.project("p", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\nrepetir = true\n"})
+	a.project("p", map[string]string{".trun.toml": "[profile.script]\noutputs = []\nrepeat = true\n"})
 	a.launches("p", "only-b", "0").es(t, "it is on b", 0, "on b")
 	a.launches("p", "only-b", "5").es(t, "it fails and cannot be checked here", 5, "on b", "!it is repeated here")
 	a.launches("p", "not-there").es(t, "on none", 127, "it does not have not-there")
@@ -171,10 +171,10 @@ func TestRemotoRequiere(t *testing.T) {
 	b := c.eq["b"]
 	b.program("deno", "mkdir -p dist; echo v > dist/v.mp4; echo made on $MACHINE")
 	a.learns(b, "deno")
-	a.project("p", map[string]string{".gitignore": "dist\n", ".trun.toml": "[tarea.video]\nrun = \"sh x.sh\"\nrequiere = [\"deno\"]\n[tarea.two]\nrun = \"sh x.sh > r.txt\"\nrequiere = [\"deno\"]\n", "x.sh": "deno\n"})
+	a.project("p", map[string]string{".gitignore": "dist\n", ".trun.toml": "[task.video]\nrun = \"sh x.sh\"\nrequires = [\"deno\"]\n[task.two]\nrun = \"sh x.sh > r.txt\"\nrequires = [\"deno\"]\n", "x.sh": "deno\n"})
 	a.launches("p", "video").es(t, "without declared outputs", 0, "made on b", "FILES_LEFT", "dist")
 	a.launches("p", "--host", "b", "sh", "x.sh").es(t, "with --host what is ignored counts too", 0, "made on b", "FILES_LEFT", "dist")
-	a.trun("config", "set", "admision.espera_equipo_s", "2")
+	a.trun("config", "set", "admission.machine_wait_s", "2")
 	a.trun("drain", "b")
 	a.until("b takes no jobs", 5*time.Second, func() bool { return !a.relaunched("b").Use })
 	a.launches("p", "video").es(t, "nobody else can", 75, "PEER_UNREACHABLE", "waits for b (\"Use\" is switched off)")
@@ -310,7 +310,7 @@ func TestRemotoBuilds(t *testing.T) {
 	d = a.project("more", map[string]string{".gitignore": ".next\noutside\n", "next.sh": "mkdir -p .next outside; echo $MACHINE > .next/x; echo $MACHINE > outside/x\n"})
 	r := a.launches("more", "next", "build")
 	r.es(t, "it leaves more", 0, "it is repeated here")
-	a.write(filepath.Join(d, ".trun.toml"), "[perfil.build]\n"+paste(r, "salidas"))
+	a.write(filepath.Join(d, ".trun.toml"), "[profile.build]\n"+paste(r, "outputs"))
 	a.launches("more", "next", "build").es(t, "declared", 0, "!CONFIG_INVALID", "over local Wi-Fi")
 	if reads(d+"/outside/x") != "b\n" {
 		t.Errorf("%q", reads(d+"/outside/x"))
@@ -318,8 +318,8 @@ func TestRemotoBuilds(t *testing.T) {
 	d = a.project("mono", map[string]string{".gitignore": ".next\n.env.local\n", "apps/web/next.sh": "mkdir -p .next; echo ve $(cat .env.local)\n", "apps/web/.trun.toml": "\n"})
 	a.write(filepath.Join(d, "apps/web/.env.local"), "X=1")
 	r = a.launches("mono/apps/web", "next", "build")
-	r.es(t, "with .env", 0, "`incluir = [\".env.local\"]`")
-	a.write(filepath.Join(d, "apps/web/.trun.toml"), "[copia]\n"+paste(r, "incluir"))
+	r.es(t, "with .env", 0, "`include = [\".env.local\"]`")
+	a.write(filepath.Join(d, "apps/web/.trun.toml"), "[copy]\n"+paste(r, "include"))
 	a.launches("mono/apps/web", "next", "build").es(t, "declared", 0, "ve X=1", "over local Wi-Fi")
 }
 
@@ -359,17 +359,17 @@ func TestRemotoSeQuedan(t *testing.T) {
 	a.launches("loose", "pytest").es(t, "no git", 0, "runs on b")
 	a.trun("drain", "a")
 	a.launches("p", "jest", "-u").es(t, "\"Use\" switched off and it cannot leave", 0, "this machine takes no jobs, but this one cannot leave it")
-	a.project("pro", map[string]string{".trun.toml": "[perfil.test]\nvuelta_a_local = \"prohibir\"\n"})
+	a.project("pro", map[string]string{".trun.toml": "[profile.test]\nlocal_fallback = \"forbid\"\n"})
 	a.launches("pro", "pytest", "--snapshot-update").es(t, "forbidden and it cannot leave", 75, "FALLBACK_FORBIDDEN")
 }
 
-// CA-28 and CA-34: `avisar` and `prohibir`, and checking here with "Use" switched off.
+// CA-28 and CA-34: `warn` and `forbid`, and checking here with "Use" switched off.
 func TestRemotoVuelta(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
-	a.trun("config", "set", "admision.espera_equipo_s", "2")
-	a.project("pro", map[string]string{".trun.toml": "[perfil.test]\nvuelta_a_local = \"prohibir\"\n", "pytest.sh": "echo runs on $MACHINE\n" + passes})
-	a.project("avi", map[string]string{".trun.toml": "[perfil.test]\nvuelta_a_local = \"avisar\"\n", "pytest.sh": "echo runs on $MACHINE\n" + passes})
+	a.trun("config", "set", "admission.machine_wait_s", "2")
+	a.project("pro", map[string]string{".trun.toml": "[profile.test]\nlocal_fallback = \"forbid\"\n", "pytest.sh": "echo runs on $MACHINE\n" + passes})
+	a.project("avi", map[string]string{".trun.toml": "[profile.test]\nlocal_fallback = \"warn\"\n", "pytest.sh": "echo runs on $MACHINE\n" + passes})
 	a.project("red", map[string]string{"pytest.sh": `[ $MACHINE = a ] || { echo "1 failed in 0.01s"; exit 1; }; echo runs on $MACHINE` + "\n" + passes})
 	a.trun("drain", "a")
 	a.agent("red", "pytest").es(t, "it is checked here even if it takes no jobs", 0, "runs on a", "stops taking")
@@ -417,7 +417,7 @@ func TestRemotoCopias(t *testing.T) {
 		a.launches("q", "pytest").es(t, "the copy fails on b", 0, "runs on c", "SYNC_FAILED", "b: the copy failed")
 	}
 	_ = os.Chmod(m, 0o700)
-	b.trun("config", "set", "limpieza.min_free_gb", "1000000")
+	b.trun("config", "set", "cleanup.min_free_gb", "1000000")
 	a.until("b takes no jobs", 10*time.Second, func() bool { return strings.Contains(a.trun("status").out, "low on disk") })
 	a.launches("q", "pytest").es(t, "low on disk", 0, "runs on c")
 }
@@ -448,7 +448,7 @@ func TestRemotoPausa(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	for _, e := range c.eq {
-		e.trun("config", "set", "admision.admit_spacing_s", "1.5")
+		e.trun("config", "set", "admission.admit_spacing_s", "1.5")
 	}
 	var w sync.WaitGroup
 	for i := range 3 {
@@ -492,7 +492,7 @@ func TestRemotoRepeticion(t *testing.T) {
 func TestRemotoHabitual(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
-	a.trun("config", "set", "admision.local_preference_s", "1")
+	a.trun("config", "set", "admission.local_preference_s", "1")
 	d := a.project("p", map[string]string{"pytest.sh": "echo runs on $MACHINE\n" + passes})
 	for i := range 60 {
 		_ = os.MkdirAll(filepath.Join(d, fmt.Sprint("d", i)), 0o755)
@@ -560,7 +560,7 @@ func TestRemotoMarcaDeInstalarSeQuita(t *testing.T) {
 	t.Parallel()
 	_, a := sharing(t, "a", "b")
 	q := filepath.Join(t.TempDir(), "red")
-	a.project("p", map[string]string{"x.lock": "1", ".trun.toml": "[dependencias]\ninstalar = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
+	a.project("p", map[string]string{"x.lock": "1", ".trun.toml": "[dependencies]\ninstall = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
 		"i.sh": "[ $MACHINE = a ] || [ -f " + q + " ] || { echo no network; exit 1; }\n", "pytest.sh": "echo runs on $MACHINE\n" + passes})
 	a.launches("p", "pytest").es(t, "no network on b", 0, "DEPS_INSTALL_FAILED", "runs on a")
 	a.launches("p", "pytest").es(t, "marked", 0, "runs on a", "!DEPS_INSTALL_FAILED")
@@ -604,7 +604,7 @@ printf 'Ran 3 tests in 0.1s\n\nOK\n' >&2` + "\n"})
 	}
 	con("SECRET_KEY=x2", "WITH_DB=1").es(t, "without saying it", 0, "runs on b", "!, x2")
 	cfg := filepath.Join(a.home, "config.toml")
-	a.write(cfg, reads(cfg)+"\n[copia]\nvariables = [\"SECRET_KEY\"]\nse_quedan = [\"WITH_DB\"]\n")
+	a.write(cfg, reads(cfg)+"\n[copy]\nvariables = [\"SECRET_KEY\"]\nstay_here = [\"WITH_DB\"]\n")
 	con("SECRET_KEY=x2").es(t, "it travels", 0, "runs on b", ", x2")
 	con("SECRET_KEY=x2", "WITH_DB=1").es(t, "it stays", 0, "runs on a", "!runs on b")
 	a.agent("dj/backend", "--dry-run", "WITH_DB=1", "venv/bin/python", "manage.py", "test").es(t, "the reason", 0, "it uses WITH_DB, which belongs to this machine")

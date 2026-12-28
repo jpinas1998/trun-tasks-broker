@@ -250,7 +250,7 @@ Estados que no tienen lámina. Cada uno se enseña a la persona, en captura, ant
 - Un cambio del panel y la lectura de `config.toml` van en fila, y dos trun que lo escriben a la vez se esperan. trund contesta
   que ha guardado el final de un trabajo; si no llega a decirlo, lo apunta quien lo lanzó.
 - «Que no se note»: «Automático» es `auto`; «Siempre lo más discreto», `background` en Mac y el peso más bajo de CPU en Linux; «A toda
-  potencia», `none`. Cada sistema traduce a lo suyo (`mac_politica`, `linux_politica`).
+  potencia», `none`. Cada sistema traduce a lo suyo (`mac_policy`, `linux_policy`).
 - `internal/instalar` da todas las carpetas de Claude Code (`carpetasClaude`), leídas del entorno del terminal y no del servicio.
 - `internal/grupo` (0002) reparte los ajustes; cada equipo los escribe en su `config.toml` con `config.Fijar`, que ya aplica en
   caliente. Los núcleos para trun son de cada equipo y no se reparten.

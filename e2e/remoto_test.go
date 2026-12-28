@@ -43,7 +43,7 @@ func sharing(t *testing.T, names ...string) (*homeDir, *pc) {
 		}
 		e.env = append(e.env, "HOME="+homeDir, "MACHINE="+n, "PATH="+path, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 		cfg, _ := os.ReadFile(filepath.Join(e.home, "config.toml"))
-		e.write(filepath.Join(e.home, "config.toml"), strings.Replace(string(cfg), "[admision]", "[limpieza]\nmin_free_gb = 0\n[admision]\nlocal_preference_s = 0", 1))
+		e.write(filepath.Join(e.home, "config.toml"), strings.Replace(string(cfg), "[admission]", "[cleanup]\nmin_free_gb = 0\n[admission]\nlocal_preference_s = 0", 1))
 	}
 	a := c.eq[names[0]]
 	c.linkTo(names[0], names[1:]...)
@@ -143,7 +143,7 @@ func TestRemotoCopia(t *testing.T) {
 	c, a := sharing(t, "a", "b")
 	d := a.project("one", map[string]string{
 		".gitignore": ".env\n.env.test\n", "datum": "old\n", "sub/x": "x\n",
-		".trun.toml": "[copia]\nincluir = [\".env.test\"]\nvariables = [\"DATABASE_URL\"]\n",
+		".trun.toml": "[copy]\ninclude = [\".env.test\"]\nvariables = [\"DATABASE_URL\"]\n",
 		"pytest.sh": `echo "I am $MACHINE in $(pwd)"; cat datum new; ls -A
 echo "key=$SECRET_API url=$DATABASE_URL loose=$LOOSE"
 umask 2>&1; touch t; ls -l t | cut -c1-10; rm t
@@ -267,14 +267,14 @@ echo "5 passed, $n skipped in 0.01s"` + "\n"})
 ` + passes})
 	a.agent("fixes", "pytest").es(t, "fixed halfway", 0, "runs on a", "The code changed", "!stops taking")
 	a.agent("fixes", "pytest").es(t, "it still takes jobs", 0, "runs on b", "!runs on a")
-	a.write(filepath.Join(a.dir, "base", ".trun.toml"), "[proyecto]\nconcurrencia = 1\n")
+	a.write(filepath.Join(a.dir, "base", ".trun.toml"), "[project]\nconcurrency = 1\n")
 	a.agent("base", "pytest", "unit").es(t, "without a mark", 0, "runs on b", "!runs on a")
 
-	// What is not checked: --host and prohibir.
+	// What is not checked: --host and `forbid`.
 	a.project("orders", map[string]string{"pytest.sh": `echo "runs on $MACHINE"; [ $MACHINE = a ] || { echo "1 failed in 0.01s"; exit 1; }` + "\n"})
 	a.agent("orders", "--host", "b", "pytest").es(t, "--host", 1, "runs on b", "!runs on a", "unchecked")
-	a.project("forbids", map[string]string{".trun.toml": "[perfil.test]\nvuelta_a_local = \"prohibir\"\n", "pytest.sh": `echo "runs on $MACHINE"; echo "1 failed in 0.01s"; exit 1` + "\n"})
-	a.agent("forbids", "pytest").es(t, "prohibir", 1, "runs on b", "!runs on a", "unchecked")
+	a.project("forbids", map[string]string{".trun.toml": "[profile.test]\nlocal_fallback = \"forbid\"\n", "pytest.sh": `echo "runs on $MACHINE"; echo "1 failed in 0.01s"; exit 1` + "\n"})
+	a.agent("forbids", "pytest").es(t, "forbid", 1, "runs on b", "!runs on a", "unchecked")
 
 	// CA-34: with "Use" switched off here, it is checked all the same.
 	if r := a.trun("drain", "a"); r.code != 0 {
@@ -328,22 +328,22 @@ func TestRemotoFicheros(t *testing.T) {
 	}
 	// With an undeclared .env it stays, and says so.
 	a.write(filepath.Join(a.dir, "web", ".env.local"), "X=1")
-	a.launches("web", "next", "build").es(t, "with .env", 0, "!over local Wi-Fi", ".env.local", "incluir")
+	a.launches("web", "next", "build").es(t, "with .env", 0, "!over local Wi-Fi", ".env.local", "include")
 	if reads("web", ".next", "who") != "a" {
 		t.Error("it had to run here")
 	}
-	a.launches("web", "--dry-run", "next", "build").es(t, "dry-run", 0, "reason    there is a .env.local", "declare   `incluir")
-	a.write(filepath.Join(a.dir, "web", ".trun.toml"), "[copia]\nincluir = [\".env.local\"]\n")
+	a.launches("web", "--dry-run", "next", "build").es(t, "dry-run", 0, "reason    there is a .env.local", "declare   `include")
+	a.write(filepath.Join(a.dir, "web", ".trun.toml"), "[copy]\ninclude = [\".env.local\"]\n")
 	a.launches("web", "next", "build").es(t, "declared", 0, "b over local Wi-Fi")
 
 	// One that trun does not know.
 	a.project("odd", map[string]string{"Makefile": "build:\n\techo made on $$MACHINE\n"})
-	a.launches("odd", "make", "build").es(t, "unknown", 0, "made on a", "does not know which files it leaves", "salidas")
+	a.launches("odd", "make", "build").es(t, "unknown", 0, "made on a", "does not know which files it leaves", "outputs")
 
 	// It leaves more than trun knows about: it is repeated here and stays from then on.
 	web["next.sh"] += "mkdir -p outside; echo $MACHINE > outside/who\n"
 	a.project("more", web)
-	a.launches("more", "next", "build").es(t, "extra", 0, "it is repeated here", `salidas = [".next", "outside"]`)
+	a.launches("more", "next", "build").es(t, "extra", 0, "it is repeated here", `outputs = [".next", "outside"]`)
 	if reads("more", ".next", "who") != "a" || reads("more", "outside", "who") != "a" {
 		t.Error("both folders have to be from here")
 	}
@@ -454,7 +454,7 @@ func TestRemotoCorte(t *testing.T) {
 		os.Mkdir(filepath.Join(q, n), 0o755)
 	}
 	a.project("test", map[string]string{"pytest.sh": slow(filepath.Join(q, "one"), "a")})
-	a.project("script", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n", "x.sh": slow(filepath.Join(q, "script"), "a")})
+	a.project("script", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n", "x.sh": slow(filepath.Join(q, "script"), "a")})
 	type doneCh struct {
 		r output
 		t time.Time
@@ -580,12 +580,12 @@ func TestRemotoFalta(t *testing.T) {
 	for _, n := range []string{"a", "c"} {
 		c.eq[n].program("review", `echo "reviews on $MACHINE"`)
 	}
-	a.project("lint", map[string]string{".trun.toml": "[perfil.script]\nsalidas = []\n"})
+	a.project("lint", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n"})
 	a.launches("lint", "review").es(t, "without the program", 0, "reviews on c", "REMOTE_PATH_MISSING")
 	contains(t, a.trun("status").out, "it does not have review")
 	// The only one with flutter cannot install: output and code of that installation.
 	c.eq["b"].program("flutter", `[ "$1" = pub ] && { echo "pub cannot find x" >&2; exit 69; }; echo no`)
-	c.eq["b"].trun("config", "set", "limpieza.log_ttl_days", "15") // it also rereads the environment
+	c.eq["b"].trun("config", "set", "cleanup.log_ttl_days", "15") // it also rereads the environment
 	a.until("a knows that b has flutter", 10*time.Second, func() bool { return strings.Contains(a.trun("status", "--json").out, `"flutter`) })
 	a.project("app", map[string]string{"pubspec.yaml": "name: app\n", "pubspec.lock": "x\n"})
 	for _, what := range []string{"the first one", "the second one"} {

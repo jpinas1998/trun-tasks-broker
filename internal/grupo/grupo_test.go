@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var factory = Factory{"admision.cpu": "[85, 70]", "limpieza.log_ttl_days": "7"}
+var factory = Factory{"admission.cpu": "[85, 70]", "cleanup.log_ttl_days": "7"}
 
 func only(k string) *Doc {
 	d := New(k, k, Card{System: "linux", PeerNode: "node-" + k})
@@ -118,9 +118,9 @@ func TestJuntarDosGrupos(t *testing.T) {
 	r.linkTo("c", "d")
 	r.d["c"].Sort("c", []string{"d", "c"})
 	for i := range 5 { // the other group has changed more times: its counter is higher
-		r.d["c"].Adjust("c", "admision.cpu", fmt.Sprintf("[%d, 60]", 70+i))
+		r.d["c"].Adjust("c", "admission.cpu", fmt.Sprintf("[%d, 60]", 70+i))
 	}
-	r.d["a"].Adjust("a", "admision.cpu", "[90, 80]")
+	r.d["a"].Adjust("a", "admission.cpu", "[90, 80]")
 	r.d["c"].Rename("c", "c", "B")
 	r.speaks()
 	_, p := r.linkTo("a", "c")
@@ -130,7 +130,7 @@ func TestJuntarDosGrupos(t *testing.T) {
 	r.speaks()
 	for _, k := range []string{"a", "b", "c", "d"} {
 		r.waits(k, "a b d c")
-		if v := r.d[k].Settings["admision.cpu"].V; v != "[90, 80]" {
+		if v := r.d[k].Settings["admission.cpu"].V; v != "[90, 80]" {
 			t.Errorf("%s has %s", k, v)
 		}
 	}
@@ -277,9 +277,9 @@ func TestSalir(t *testing.T) {
 // CA-27: the settings of whoever had changed them lead.
 func TestAjustesDelQueLosCambio(t *testing.T) {
 	r := newer(t, "new", "old")
-	r.d["old"].Adjust("old", "admision.cpu", "[60, 50]")
+	r.d["old"].Adjust("old", "admission.cpu", "[60, 50]")
 	_, p := r.linkTo("new", "old")
-	if p.SettingsOf != "old" || r.d["new"].Settings["admision.cpu"].V != "[60, 50]" {
+	if p.SettingsOf != "old" || r.d["new"].Settings["admission.cpu"].V != "[60, 50]" {
 		t.Errorf("%+v %v", p, r.d["new"].Settings)
 	}
 	if fmt.Sprint(p.Joining) != "[new]" {
@@ -319,7 +319,7 @@ func TestColores(t *testing.T) {
 	r.d["b"].Colour("b", "x", 1)
 	r.d["c"].Colour("c", "a-antes", 1)
 	r.d["c"].Colour("c", "x", 1)
-	r.d["b"].Adjust("b", "admision.cpu", "[60, 50]")
+	r.d["b"].Adjust("b", "admission.cpu", "[60, 50]")
 	r.linkTo("c", "b") // b leads: x keeps its colour and the other one takes a free one
 	if x, y := r.d["c"].Colours["x"].V.C, r.d["c"].Colours["a-antes"].V.C; x != 0 || y == 0 || y == NoColour {
 		t.Errorf("x=%d a-antes=%d", x, y)

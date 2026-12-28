@@ -111,7 +111,7 @@ func TestNavegadorUso(t *testing.T) {
 
 	// Raising the days of one does not confirm the lowering of the other that an agent has asked
 	// for.
-	a.agent(".", "config", "set", "limpieza.log_ttl_days", "2").es(t, "agente", 0)
+	a.agent(".", "config", "set", "cleanup.log_ttl_days", "2").es(t, "agente", 0)
 	p.says("Se ha pedido guardar menos tiempo: las salidas 2 días.")
 	writes := func(id, v string) {
 		p.js("(e => (e.focus(), e.select(), 0))(document.getElementById('"+id+"'))", nil)
@@ -143,7 +143,7 @@ func TestNavegadorUso(t *testing.T) {
 	p.until("ninguna", "!document.querySelector('[role=alertdialog]')")
 	writes("cop", "10")
 	p.focused("No")
-	a.agent(".", "config", "set", "limpieza.log_ttl_days", "2").es(t, "agente", 0)
+	a.agent(".", "config", "set", "cleanup.log_ttl_days", "2").es(t, "agente", 0)
 	p.until("dos preguntas", "document.querySelectorAll('[role=alertdialog]').length === 2")
 	time.Sleep(200 * time.Millisecond)
 	if p.js("!!document.activeElement.closest('.ajuste')?.querySelector('#cop')", &si); !si {
@@ -310,7 +310,7 @@ func TestNavegadorMasEstados(t *testing.T) {
 
 	// While the dependencies are being installed, the row says so instead of the machine.
 	ready := filepath.Join(t.TempDir(), "listo")
-	a.project("web", map[string]string{"x.lock": "1", "pytest.sh": "echo '3 passed in 0.10s'\n", ".trun.toml": "[dependencias]\ninstalar = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
+	a.project("web", map[string]string{"x.lock": "1", "pytest.sh": "echo '3 passed in 0.10s'\n", ".trun.toml": "[dependencies]\ninstall = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
 		"i.sh": "while [ ! -f " + ready + " ]; do sleep 0.1; done\n"})
 	z := a.en("web", "--host", "b", "--cores", "1", "pytest")
 	if err := z.Start(); err != nil {
@@ -342,8 +342,8 @@ func TestNavegadorMasEstados(t *testing.T) {
 
 	// b is missing what the project asks for: it can be looked at again.
 	a.program("flutter", "echo '00:01 +1: All tests passed!'")
-	a.trun("config", "set", "admision.admit_spacing_s", "0") // it also rereads the environment
-	a.project("app", map[string]string{".trun.toml": "[proyecto]\nrequiere = [\"flutter\"]\n", "pubspec.yaml": "name: app\n"})
+	a.trun("config", "set", "admission.admit_spacing_s", "0") // it also rereads the environment
+	a.project("app", map[string]string{".trun.toml": "[project]\nrequires = [\"flutter\"]\n", "pubspec.yaml": "name: app\n"})
 	a.until("a lo tiene", 15*time.Second, func() bool { return a.launches("app", "flutter", "test").code == 0 })
 	looks("equipo-falta", "/equipos/"+kb, "Le falta flutter", "Volver a probar")
 

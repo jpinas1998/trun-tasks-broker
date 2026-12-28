@@ -155,7 +155,7 @@ Hay 102 requisitos: 91 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están
 | RF-15 | La admisión debe usar histéresis sobre la CPU total: no admitir por encima de `cpu_high` (85 %) y volver a admitir por debajo de `cpu_low` (70 %). | v1 |
 | RF-16 | Entre dos admisiones en la misma máquina deben pasar al menos `admit_spacing_s` segundos (1,5 s), para que la medida de CPU refleje el trabajo anterior. | v1 |
 | RF-17 | Si la CPU está por encima del umbral pero no hay ningún trabajo en ejecución, debe admitirse uno con 1 núcleo, para que la cola no se detenga del todo. | v1 |
-| RF-18 | En un equipo, dos trabajos del mismo proyecto no deben correr a la vez si usan lo mismo: Vitest, Jest, pytest, Flutter y `tsc` no usan nada en común; Django, Playwright, los builds, los scripts y lo desconocido van de uno en uno. Debe poder cambiarse por proyecto, con `usa` o a uno, "por worktree" o N. Son el mismo proyecto si comparten `[proyecto] nombre` o, sin él, `origin`. Detalle en `docs/specs/0006-candado-por-recurso.md`. | v1 |
+| RF-18 | En un equipo, dos trabajos del mismo proyecto no deben correr a la vez si usan lo mismo: Vitest, Jest, pytest, Flutter y `tsc` no usan nada en común; Django, Playwright, los builds, los scripts y lo desconocido van de uno en uno. Debe poder cambiarse por proyecto, con `usa` o a uno, "por worktree" o N. Son el mismo proyecto si comparten `[project] nombre` o, sin él, `origin`. Detalle en `docs/specs/0006-candado-por-recurso.md`. | v1 |
 | RF-19 | La cola de cada equipo debe ser FIFO. Un trabajo que espera no debe impedir que avancen otros que caben en equipos que a él no le sirven, ni los de otros proyectos. | v1 |
 | RF-20 | Si un cliente desaparece (proceso muerto, conexión cerrada), su concesión debe liberarse en menos de 2 s en local. | v1 |
 | RF-99 | Al reiniciarse `trund`, los trabajos en marcha siguen y se vuelven a contar. Hasta que vuelven todos, o pasan 5 s, no se admite ninguno nuevo, tampoco de otro equipo. | v1 |
@@ -178,7 +178,7 @@ Hay 102 requisitos: 91 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están
 | ID | Requisito | Versión |
 | --- | --- | --- |
 | RF-29 | trun debe reconocer el runner real aunque vaya detrás de `VAR=x`, `env`, `time`, `nice`, `timeout`, `npx`, `pnpm exec`, `uv run`, `poetry run` o `python -m`. | v1 |
-| RF-30 | Debe incluir los perfiles base `test`, `build` y `script`, y el perfil `interactivo` (servidores de desarrollo, watch, simuladores), que nunca va a remoto. | v1 |
+| RF-30 | Debe incluir los perfiles base `test`, `build` y `script`, y el perfil `interactive` (servidores de desarrollo, watch, simuladores), que nunca va a remoto. | v1 |
 | RF-31 | Cada perfil debe definir patrones, núcleos por defecto, si puede ir a remoto, capacidades exigidas, política de vuelta a local y salidas. | v1 |
 | RF-32 | Los perfiles deben poder ampliarse o sobrescribirse en la configuración global y en `.trun.toml` de cada repo. | v1 |
 | RF-33 | Deben poder definirse tareas con nombre en `.trun.toml` (`trun test`, `trun e2e -- tests/auth`), con marcador `{args}` y descripción. `trun tasks` las lista. | v1 |
@@ -198,13 +198,13 @@ Hay 102 requisitos: 91 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están
 | RF-42 | En la salida, las rutas absolutas del directorio remoto deben reescribirse a las locales equivalentes; en el comando, las del proyecto, a las remotas. | v1 |
 | RF-43 | `trun prune` y una limpieza cada `cada_dias` días (1) deben borrar las copias de worktrees eliminados o sin uso en `work_ttl_days` (30) y, por encima de `deps_max_gb` (10), las dependencias menos usadas. Nunca lo que esté en uso. | v1 |
 | RF-44 | Una carpeta que no es un repo git debe copiarse con el mismo mecanismo, con su índice fuera de ella y exclusiones por defecto (`node_modules`, `.venv`, cachés y los `.env*` menos `.env.example`). La carpeta personal y las de más de 500 MB no se copian. | v1 |
-| RF-45 | Al terminar, pase o falle, deben volver los ficheros de `salidas` y los que el comando nombra (`--junitxml`, cobertura), sin sobrescribir lo que git sigue ni lo que cambie aquí mientras tanto; los demás que cambien se nombran. De lo declarado vuelve lo creado o cambiado, sin borrar nada; lo conocido sustituye la carpeta entera. Un build o un script sin salidas conocidas, o un build con un `.env` ignorado y sin declarar, no debe ir a otro equipo. | v1 |
+| RF-45 | Al terminar, pase o falle, deben volver los ficheros de `outputs` y los que el comando nombra (`--junitxml`, cobertura), sin sobrescribir lo que git sigue ni lo que cambie aquí mientras tanto; los demás que cambien se nombran. De lo declarado vuelve lo creado o cambiado, sin borrar nada; lo conocido sustituye la carpeta entera. Un build o un script sin salidas conocidas, o un build con un `.env` ignorado y sin declarar, no debe ir a otro equipo. | v1 |
 
 ### 4.6 Selección de máquina y vuelta a local
 
 | ID | Requisito | Versión |
 | --- | --- | --- |
-| RF-46 | El coordinador debe descartar los equipos sin las capacidades exigidas: las de `requiere`, las del runner y el lockfile, y macOS para lo que solo existe allí (`xcodebuild`, builds de iOS). | v1 |
+| RF-46 | El coordinador debe descartar los equipos sin las capacidades exigidas: las de `requires`, las del runner y el lockfile, y macOS para lo que solo existe allí (`xcodebuild`, builds de iOS). | v1 |
 | RF-47 | Con «En mi orden» debe elegir el primero de la lista que pueda dar todos los núcleos pedidos y, si ninguno puede, el primero con alguno libre. Con «Al más libre», el que más tenga. Un trabajo que suele durar menos de `local_preference_s` (20 s) se queda donde se lanza, si hay sitio. | v1 |
 | RF-48 | trun debe elegir solo la red entre dos equipos: la red local si responde, y Tailscale solo si no. Se prueban a la vez, con un margen de 500 ms para abrir el puerto y 2 s para validar la local, y se vuelve a la local en menos de 40 s. Las direcciones se descubren solas, y basta con que uno de los dos pueda abrir la conexión. | v1 |
 | RF-49 | Los trabajos deben correr con el entorno del terminal de la persona en cada equipo, que `trund` lee al arrancar y cada hora, con las herramientas del proyecto (`.venv/bin`, `node_modules/.bin`) delante. | v1 |
@@ -212,8 +212,8 @@ Hay 102 requisitos: 91 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están
 | RF-51 | El sitio que un equipo da a un trabajo de otro debe durar lo que dura la conexión que lo pidió, y soltarse a los 20 s como mucho de perderla. | v1 |
 | RF-52 | Si ningún otro equipo puede con el trabajo y la política lo permite, debe ejecutarse donde se lanzó, y decirlo. | v1 |
 | RF-53 | Si la conexión se corta a mitad de un trabajo remoto, trun debe relanzarlo una vez en el siguiente equipo con sitio y, si vuelve a cortarse, donde se lanzó, avisándolo en la salida y en el panel. Un script no se repite salvo que su perfil lo permita. | v1 |
-| RF-54 | La política de vuelta a local debe configurarse por perfil o proyecto: `permitir` (por defecto), `prohibir` (nunca donde se lanzó; pasada la espera de RF-55, 75) o `avisar` (ejecutar y marcar como "no equivalente" lo que volvió porque ningún otro pudo). | v1 |
-| RF-55 | Mientras un trabajo espera, debe decirse qué trabajos o qué equipo lo retienen. Al único equipo que puede, si ahora no recibe trabajos (sin conexión, «Usar» apagado, otra versión o poco disco), se le espera `espera_equipo_s` (600 s) como mucho. | v1 |
+| RF-54 | La política de vuelta a local debe configurarse por perfil o proyecto: `allow` (por defecto), `forbid` (nunca donde se lanzó; pasada la espera de RF-55, 75) o `warn` (ejecutar y marcar como "no equivalente" lo que volvió porque ningún otro pudo). | v1 |
+| RF-55 | Mientras un trabajo espera, debe decirse qué trabajos o qué equipo lo retienen. Al único equipo que puede, si ahora no recibe trabajos (sin conexión, «Usar» apagado, otra versión o poco disco), se le espera `machine_wait_s` (600 s) como mucho. | v1 |
 | RF-56 | `trun unlock <equipo>` debe soltar los sitios dados o pedidos entre los dos cuyo trabajo ya no exista. | v1 |
 | RF-57 | Retirado en la 1.4: todos los equipos llevan `trund`. | — |
 
@@ -274,8 +274,8 @@ Hay 102 requisitos: 91 son de la v1 (RF-76 solo en parte), 9 de la v2 y 2 están
 | RF-91 | `trun` sin argumentos debe abrir un menú si lo ejecuta una persona en un terminal; con un agente o sin terminal, la ayuda y exit 2. | v1 |
 | RF-92 | Con versiones distintas de trun no deben mandarse trabajos; una persona debe poder poner al día el más viejo desde el más nuevo. | v1 |
 | RF-93 | La primera vez que un test o un build falla en un equipo donde ese comando nunca ha pasado, trun debe repetirlo donde se lanzó. Vale ese resultado y, si es mejor, el equipo no recibe durante 24 horas, o hasta «Volver a probar», ese comando. Un verde sin tests, o con más omitidos que la última vez comprobada, se comprueba igual. Detalle en 0003 y 0007. | v1 |
-| RF-94 | Lo que en otro equipo saldría mal debe quedarse donde se lanza: datos por la entrada estándar, rutas de fuera del proyecto, órdenes que reescriben ficheros o miran el historial de git, proyectos con submódulos, la carpeta personal y lo que use una variable de `se_quedan`. | v1 |
-| RF-95 | Lo que git ignora y las variables de entorno no deben viajar, salvo lo declarado en `[copia]` (de `.trun.toml`; las variables, también en `config.toml`, para todos los proyectos) y una lista fija sin secretos (idioma, zona horaria, colores). | v1 |
+| RF-94 | Lo que en otro equipo saldría mal debe quedarse donde se lanza: datos por la entrada estándar, rutas de fuera del proyecto, órdenes que reescriben ficheros o miran el historial de git, proyectos con submódulos, la carpeta personal y lo que use una variable de `stay_here`. | v1 |
+| RF-95 | Lo que git ignora y las variables de entorno no deben viajar, salvo lo declarado en `[copy]` (de `.trun.toml`; las variables, también en `config.toml`, para todos los proyectos) y una lista fija sin secretos (idioma, zona horaria, colores). | v1 |
 | RF-96 | El orden, el modo, «Usar», la pausa y los ajustes deben valer para todo el grupo, se cambien donde se cambien. | v1 |
 | RF-97 | El panel debe enseñar y manejar lo de todos los equipos conectados, se abra en el que se abra. Detalle en `docs/specs/0004-panel.md`. | v1 |
 | RF-98 | El panel debe poder poner el hook en los equipos conectados, en cada carpeta de Claude Code que usen, y quitarlo, al pedirlo una persona. | v1 |
@@ -325,7 +325,7 @@ La métrica principal es RNF-01.
 
 ## 6. Configuración, perfiles y modelo de datos
 
-Hay dos niveles de configuración: la global de cada máquina en `~/.trun/config.toml` (no se versiona) y la de cada repo en `.trun.toml` (se versiona). La del repo sobrescribe a la global, que puede llevar lo mismo para un proyecto en `[proyecto."dueño/repo"]`.
+Hay dos niveles de configuración: la global de cada máquina en `~/.trun/config.toml` (no se versiona) y la de cada repo en `.trun.toml` (se versiona). La del repo sobrescribe a la global, que puede llevar lo mismo para un proyecto en `[project."dueño/repo"]`.
 
 ### 6.1 Ficheros en disco
 
@@ -355,45 +355,45 @@ Hay dos niveles de configuración: la global de cada máquina en `~/.trun/config
 ### 6.2 Configuración global (valores por defecto)
 
 ```toml
-[admision]
-presupuesto = 0.75            # fracción de núcleos, o un entero
+[admission]
+budget = 0.75            # fracción de núcleos, o un entero
 cpu_high = 85                 # % CPU total: deja de admitir
 cpu_low = 70                  # % CPU total: vuelve a admitir
 admit_spacing_s = 1.5
-concurrencia = "recurso"      # recurso | repo | worktree | N
+concurrency = "recurso"      # recurso | repo | worktree | N
 ram_libre_pct = 15            # con menos, y algo en marcha, no admite más
 local_preference_s = 20
-espera_equipo_s = 600         # al único equipo que puede, si ahora no recibe trabajos
+machine_wait_s = 600         # al único equipo que puede, si ahora no recibe trabajos
 
-[so]
-mac_politica = "auto"         # auto | background | nice | none
+[os]
+mac_policy = "auto"         # auto | background | nice | none
 mac_background_above = 60
-linux_politica = "auto"       # auto | systemd | background | nice | none
+linux_policy = "auto"       # auto | systemd | background | nice | none
 nice = 10
-hilos_blas_a_uno = true
+one_blas_thread = true
 
-[limpieza]
+[cleanup]
 work_ttl_days = 30
 log_ttl_days = 7
 min_free_gb = 5               # con menos disco libre, no recibe trabajos de otros
 cada_dias = 1
 deps_max_gb = 10
 
-[vigilante]
-activo = true
+[watchdog]
+active = true
 watch_cpu_pct = 200
 watch_seconds = 60
-lista_blanca = ["Google Chrome", "Safari", "Camtasia", "Code", "trund"]
+allow_list = ["Google Chrome", "Safari", "Camtasia", "Code", "trund"]
 
 [panel]
-puerto = 7878
+port = 7878
 
-[red]
-puerto = 7879                 # el mismo en todos los equipos
+[network]
+port = 7879                 # el mismo en todos los equipos
 
-[copia]                       # para todos los proyectos
+[copy]                       # para todos los proyectos
 variables = ["SECRET_KEY"]    # de tu terminal, que viajan
-se_quedan = ["USE_POSTGRES"]  # con una de estas, el trabajo no sale de aquí
+stay_here = ["USE_POSTGRES"]  # con una de estas, el trabajo no sale de aquí
 ```
 
 ### 6.3 Perfiles base
@@ -409,41 +409,41 @@ se_quedan = ["USE_POSTGRES"]  # con una de estas, el trabajo no sale de aquí
 ### 6.4 Configuración del repo (ejemplo)
 
 ```toml
-[proyecto]
-nombre = "api-core"
-concurrencia = "recurso"      # recurso | repo | worktree | N
-requiere = ["python>=3.12", "uv"]
+[project]
+name = "api-core"
+concurrency = "recurso"      # recurso | repo | worktree | N
+requires = ["python>=3.12", "uv"]
 
-[dependencias]
+[dependencies]
 lockfiles = ["uv.lock"]
-instalar = "uv sync --frozen"
+install = "uv sync --frozen"
 
-[copia]
-incluir = [".env.test"]       # ignorados por git que sí se copian
+[copy]
+include = [".env.test"]       # ignorados por git que sí se copian
 variables = ["DATABASE_URL"]  # variables de entorno que sí viajan
 valores = { SECRET_KEY = "solo-pruebas" }
 
-[perfil.build]
-salidas = ["dist"]            # vuelven al terminar
+[profile.build]
+outputs = ["dist"]            # vuelven al terminar
 
 [usa]
 django = []                   # nada en común con otros trabajos
 
-[perfil.test]
-nucleos = 4
-vuelta_a_local = "permitir"
+[profile.test]
+cores = 4
+local_fallback = "allow"
 
-[perfil.script]
-patrones = ["python scripts/heavy_*.py"]
+[profile.script]
+patterns = ["python scripts/heavy_*.py"]
 
-[tarea.test]
+[task.test]
 run = "pytest -n auto {args}"
-descripcion = "Batería completa"
+summary = "Batería completa"
 
-[tarea.e2e]
+[task.e2e]
 run = "pytest tests/e2e {args}"
-requiere = ["docker"]
-vuelta_a_local = "prohibir"
+requires = ["docker"]
+local_fallback = "forbid"
 ```
 
 ### 6.5 Modelo de datos
@@ -453,7 +453,7 @@ vuelta_a_local = "prohibir"
 | Campo | Tipo | Notas |
 | --- | --- | --- |
 | id | entero | Correlativo en el equipo que lo lanza, que guarda su salida; los demás guardan un resumen. Entre equipos se nombra por la clave del equipo y el número. |
-| origen | texto | `agente`, `terminal`, `panel` (relanzado desde él), `vigilante`; con el nombre del agente si se conoce. |
+| origen | texto | `agente`, `terminal`, `panel` (relanzado desde él), `watchdog`; con el nombre del agente si se conoce. |
 | repo, worktree, cwd | texto | Raíz del repo, nombre del worktree y directorio de lanzamiento. |
 | perfil, runner | texto | Por ejemplo `test`, `pytest`. |
 | cmd\_original, cmd\_final | texto | El que pidió el agente y el que se ejecutó. |
@@ -571,7 +571,7 @@ Los clientes locales (`trun`) usan el socket Unix con mensajes JSON por línea: 
 | El del comando | Ejecución normal. |
 | 128+N | El comando murió por la señal N. |
 | 124 | Timeout de trun (`--timeout`). |
-| 75 | No llegó a ejecutarse: se agotó `--max-wait`, ningún equipo puede o `prohibir` no lo deja correr aquí. El motivo sale en el mensaje. |
+| 75 | No llegó a ejecutarse: se agotó `--max-wait`, ningún equipo puede o `forbid` no lo deja correr aquí. El motivo sale en el mensaje. |
 | 76 | Se cortó a mitad en otro equipo y no se sabe si terminó: un script, o un test o un build que ya no se puede repetir en ningún otro sitio. |
 | 127 | Comando no encontrado. |
 | 2 | Uso incorrecto de trun, o bloqueo del hook. |
@@ -580,7 +580,7 @@ Los clientes locales (`trun`) usan el socket Unix con mensajes JSON por línea: 
 | --- | --- | --- |
 | `DAEMON_UNAVAILABLE` | El daemon no arranca ni responde. | Revisar `~/.trun/daemon.log`; se ejecutó en local. |
 | `QUEUE_TIMEOUT` | Se superó `--max-wait`. | Reintentar o subir `--max-wait`. |
-| `NO_CAPABLE_MACHINE` | Ninguna máquina cumple las capacidades exigidas (75), o la de `--host` no existe (2). | Ejecutar `trun doctor` o revisar `requiere`. |
+| `NO_CAPABLE_MACHINE` | Ninguna máquina cumple las capacidades exigidas (75), o la de `--host` no existe (2). | Ejecutar `trun doctor` o revisar `requires`. |
 | `FALLBACK_FORBIDDEN` | No hay otro equipo, o el comando no puede salir, y la política prohíbe la vuelta a local. | Esperar o cambiar la política. |
 | `PEER_UNREACHABLE` | El equipo pedido con `--host`, o el único que puede, no responde. | Comprobar que está encendido y con red. |
 | `VERSION_MISMATCH` | El otro equipo lleva otra versión de trun. Lo dice `trun doctor`. | Actualizarlo desde el panel o con `trun link`. |
@@ -588,7 +588,7 @@ Los clientes locales (`trun`) usan el socket Unix con mensajes JSON por línea: 
 | `REMOTE_PATH_MISSING` | Falta un comando en el PATH remoto. | Instalarlo en ese equipo; mientras tanto, el trabajo va a otro. |
 | `SYNC_FAILED` | Aviso: no se pudo copiar el proyecto a un equipo, en dos intentos, o escribir aquí lo que vuelve. | El trabajo va a otro equipo. |
 | `DEPS_INSTALL_FAILED` | Falló la instalación de dependencias en el otro equipo. | Ver el log; el trabajo va a otro. |
-| `FILES_LEFT` | Aviso: el trabajo creó o cambió ficheros en el otro equipo. | Declararlos en `salidas` o repetir con `--local`. |
+| `FILES_LEFT` | Aviso: el trabajo creó o cambió ficheros en el otro equipo. | Declararlos en `outputs` o repetir con `--local`. |
 | `FOREIGN_BINARIES` | Aviso: lo que ha vuelto lleva programas de otro sistema. | Repetir con `--local` si se va a ejecutar aquí. |
 | `LOCAL_FORCED` | Aviso: un agente ha pedido `--local` sin motivo y el trabajo podría ir a otro equipo. | Quitar `--local` o dar el motivo con `--reason`. |
 | `COMMAND_NOT_FOUND` | No se encuentra el programa (127). | Revisar el nombre o el PATH del terminal. |
@@ -659,7 +659,7 @@ Entorno de prueba: un Mac, un Linux de escritorio y tres repos de referencia, un
 | CA-11 | Con un cambio sin commitear y un fichero nuevo, lanzar un test que dependa de ellos en otro equipo. | El test los ve allí. `git status`, `git stash list`, `git log` y `.git` son idénticos antes y después. Ningún push a remotos del usuario. | RF-35 a RF-37, RF-41, RNF-13 |
 | CA-12 | Cambiar `uv.lock` y lanzar un test en otro equipo; lanzar otro sin cambios. | El primero instala dependencias antes; el segundo las reutiliza (fase "dependencias: 0 s"). | RF-38, RF-39 |
 | CA-13 | Provocar un fallo de test en otro equipo. | El fallo y el resumen muestran la ruta del equipo donde se lanzó, no `~/.trun/work/…`. | RF-42, RF-64 |
-| CA-14 | (a) Desconectar los demás equipos y lanzar un trabajo. (b) Igual, con política `prohibir`. (c) Cortar la red a mitad de un trabajo remoto. | (a) Se ejecuta donde se lanza, y se dice. (b) Espera. (c) Se relanza una sola vez en otro equipo, o donde se lanzó si no hay, y se avisa. | RF-50 a RF-54 |
+| CA-14 | (a) Desconectar los demás equipos y lanzar un trabajo. (b) Igual, con política `forbid`. (c) Cortar la red a mitad de un trabajo remoto. | (a) Se ejecuta donde se lanza, y se dice. (b) Espera. (c) Se relanza una sola vez en otro equipo, o donde se lanzó si no hay, y se avisa. | RF-50 a RF-54 |
 | CA-15 | Dos worktrees del mismo repo, y el mismo repo desde otro equipo, lanzan tests en un tercero. | Directorios distintos, sin interferencias. | RF-37, RF-40 |
 | CA-16 | Con la red local caída y Tailscale activo. | Usa Tailscale sin intervención, y vuelve a la local cuando está. | RF-48 |
 | CA-17 | `trun pytest -k nada_que_coincida` | Resumen con "0 tests ejecutados" y el aviso `NO_TESTS_COLLECTED`. | RF-65 |
@@ -698,10 +698,10 @@ Entorno de prueba: un Mac, un Linux de escritorio y tres repos de referencia, un
 
 | Riesgo | Efecto | Mitigación |
 | --- | --- | --- |
-| Diferencias entre macOS y Linux (rutas, mayúsculas en nombres de fichero, binarios nativos) | Un test pasa en una y falla en otra. | Repetición la primera vez (RF-93); el resultado indica dónde se ejecutó; capacidad `macos` para fijar tests; política de vuelta a local `avisar`. |
-| Tests que necesitan servicios (base de datos, Docker), o que chocan al coincidir | Fallan en otro equipo si el servicio no existe. | Repetición la primera vez (RF-93); capacidad `docker`, `requiere` por tarea y `se_quedan` (RF-94); a solas si chocan (RF-101). |
+| Diferencias entre macOS y Linux (rutas, mayúsculas en nombres de fichero, binarios nativos) | Un test pasa en una y falla en otra. | Repetición la primera vez (RF-93); el resultado indica dónde se ejecutó; capacidad `macos` para fijar tests; política de vuelta a local `warn`. |
+| Tests que necesitan servicios (base de datos, Docker), o que chocan al coincidir | Fallan en otro equipo si el servicio no existe. | Repetición la primera vez (RF-93); capacidad `docker`, `requires` por tarea y `stay_here` (RF-94); a solas si chocan (RF-101). |
 | Timeouts de Bash de los agentes | El agente corta un trabajo que solo estaba en cola. | `trun setup --timeouts`; mensaje de cola periódico; `--max-wait` con exit 75. |
-| Tests que modifican ficheros (`jest -u`, generadores) | Los cambios se quedan en el otro equipo. | Esas órdenes se quedan donde se lanzan (RF-94); `salidas` (RF-45). |
+| Tests que modifican ficheros (`jest -u`, generadores) | Los cambios se quedan en el otro equipo. | Esas órdenes se quedan donde se lanzan (RF-94); `outputs` (RF-45). |
 | El servicio no encuentra las herramientas de tu terminal | `command not found` en el otro equipo. | Se lee el PATH de su shell interactivo (RF-49); `trun doctor` lo detecta. |
 | Un programa malicioso en un equipo de tu cuenta | Podría vincularse con otro que tenga trun. | Solo por Tailscale y de tu cuenta; fuera del que lo instaló hace falta aceptarlo allí; aviso con «No he sido yo» (RF-87). |
 | `taskpolicy -b` hace los trabajos mucho más lentos | Más espera para los agentes. | Política `auto`: E-cores solo con la CPU por encima del 60 %. |

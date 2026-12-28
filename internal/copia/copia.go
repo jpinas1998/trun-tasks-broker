@@ -423,7 +423,7 @@ func (o Origin) byForce(ctx context.Context) (map[string]bool, error) {
 		}
 		present, err := filepath.Glob(filepath.Join(literalGlob(o.Root), p))
 		if err != nil {
-			return nil, fmt.Errorf("[copia] incluir: %q is not a valid pattern", p)
+			return nil, fmt.Errorf("[copy] include: %q is not a valid pattern", p)
 		}
 		for _, h := range present {
 			_ = filepath.WalkDir(h, func(path string, d fs.DirEntry, err error) error {

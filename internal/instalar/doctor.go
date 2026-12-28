@@ -132,7 +132,7 @@ func peers(e *daemon.State, port int, hasNetwork bool, fine, notice func(string,
 	linked := len(e.Machines) > 1
 	switch {
 	case e.Port != "":
-		notice("Port", "%s: the other machines cannot connect to this one, although everything goes on working here. Close it, or set another one in [red] puerto on all your machines", e.Port)
+		notice("Port", "%s: the other machines cannot connect to this one, although everything goes on working here. Close it, or set another one in [network] port on all your machines", e.Port)
 	case linked:
 		fine("Port", "%d, open on every network, only for your machines", port)
 	case hasNetwork:

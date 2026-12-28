@@ -120,7 +120,7 @@ Desvincular:
 
 Elegir la red:
 
-- **R-18** trun escucha en un solo puerto, el 7879 (`[red] puerto`, el mismo en todos). Sin nada vinculado, solo en la
+- **R-18** trun escucha en un solo puerto, el 7879 (`[network] port`, el mismo en todos). Sin nada vinculado, solo en la
   dirección de Tailscale; si Tailscale aún no está listo, espera y escucha cuando aparezca. Con equipos vinculados, en
   todas las redes. Si está ocupado, `trun doctor` y el panel dicen por quién.
 - **R-19** Las direcciones se descubren solas: cada equipo anuncia las suyas y se añade su nombre `.local`. Nadie escribe una IP,
@@ -231,7 +231,7 @@ Menú:
   equipos se la dicen, también en el primer contacto; si no se sabe, solo se afirma «en tu misma wifi» cuando Tailscale
   ya va directo por una dirección local.
 - `tailscale` se busca en el PATH y, en Mac, también dentro de la aplicación.
-- `config.toml` pierde `[[maquina]]` y gana `[red] puerto`; `trun doctor` deja de probar SSH y rsync. `trun peer` no llega a
+- `config.toml` pierde `[[maquina]]` y gana `[network] port`; `trun doctor` deja de probar SSH y rsync. `trun peer` no llega a
   existir.
 
 ## Plan de pruebas

@@ -145,7 +145,7 @@ func (m *world) calls(a, b string) {
 func (m *world) snapshot() string {
 	var b strings.Builder
 	for _, k := range m.keys() {
-		fmt.Fprintf(&b, "%s: %v off=%v cpu=%v order=%v\n", k, keys(m.e[k].d.Members(k)), m.e[k].off, m.e[k].d.Settings["admision.cpu"], m.e[k].d.Order)
+		fmt.Fprintf(&b, "%s: %v off=%v cpu=%v order=%v\n", k, keys(m.e[k].d.Members(k)), m.e[k].off, m.e[k].d.Settings["admission.cpu"], m.e[k].d.Order)
 	}
 	return b.String()
 }
@@ -293,7 +293,7 @@ func runCmd(seed int64, differentOnes bool) (string, []string) {
 	for i, k := range ks {
 		d := only(k)
 		if differentOnes && i%2 == 0 {
-			d.Settings["admision.cpu"] = Datum[string]{V: "[" + fmt.Sprint(50+i) + ",40]"}
+			d.Settings["admission.cpu"] = Datum[string]{V: "[" + fmt.Sprint(50+i) + ",40]"}
 		}
 		m.e[k] = &eq{d: d, before: map[string]Before{}, farewell: map[string]bool{}}
 	}

@@ -28,9 +28,9 @@ const (
 
 func (g *Global) policy() (*string, string) {
 	if runtime.GOOS == "darwin" {
-		return &g.SO.MacPolicy, "so.mac_politica"
+		return &g.SO.MacPolicy, "os.mac_policy"
 	}
-	return &g.SO.LinuxPolicy, "so.linux_politica"
+	return &g.SO.LinuxPolicy, "os.linux_policy"
 }
 
 var policies = map[string]string{CedeAuto: "auto", CedeDiscreet: "background", CedePower: "none"}
@@ -65,11 +65,11 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 		if json.Unmarshal([]byte(value), &p) != nil || len(p) != 2 {
 			return nil, fmt.Errorf("the CPU limits are two numbers")
 		}
-		return [][2]string{{"admision.cpu_high", number(p[0])}, {"admision.cpu_low", number(p[1])}}, nil
+		return [][2]string{{"admission.cpu_high", number(p[0])}, {"admission.cpu_low", number(p[1])}}, nil
 	case SettingAtOnce:
-		return [][2]string{{"admision.concurrencia", value}}, nil
+		return [][2]string{{"admission.concurrency", value}}, nil
 	case SettingPause:
-		return [][2]string{{"admision.admit_spacing_s", value}}, nil
+		return [][2]string{{"admission.admit_spacing_s", value}}, nil
 	case SettingCede:
 		v, ok := policies[value]
 		if !ok {
@@ -78,9 +78,9 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 		_, k := g.policy()
 		return [][2]string{{k, `"` + v + `"`}}, nil
 	case SettingOutputs:
-		return [][2]string{{"limpieza.log_ttl_days", value}}, nil
+		return [][2]string{{"cleanup.log_ttl_days", value}}, nil
 	case SettingCopies:
-		return [][2]string{{"limpieza.work_ttl_days", value}}, nil
+		return [][2]string{{"cleanup.work_ttl_days", value}}, nil
 	}
 	return nil, fmt.Errorf("there is no setting %q", setting)
 }

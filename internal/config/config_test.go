@@ -33,7 +33,7 @@ func TestInicialEsElPorDefecto(t *testing.T) {
 
 func TestFijar(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
-	for _, c := range [][2]string{{"admision.cpu_high", "80"}, {"admision.concurrencia", "worktree"}, {"so.nice", "15"}, {"perfil.test.nucleos", "3"}} {
+	for _, c := range [][2]string{{"admission.cpu_high", "80"}, {"admission.concurrency", "worktree"}, {"os.nice", "15"}, {"profile.test.cores", "3"}} {
 		if err := Set(c[0], c[1]); err != nil {
 			t.Fatalf("%v: %v", c, err)
 		}
@@ -46,7 +46,7 @@ func TestFijar(t *testing.T) {
 	if !strings.Contains(string(before), "# total CPU %: stops admitting") {
 		t.Error("the comments were lost")
 	}
-	for _, c := range [][2]string{{"admision.cpu_high", "20"}, {"admision.not_there", "1"}, {"loose", "1"}, {"admision.presupuesto", "0"}, {"admision.presupuesto", "1.5"}, {"so.mac_politica", "odd"}, {"admision.concurrencia", "0"}} {
+	for _, c := range [][2]string{{"admission.cpu_high", "20"}, {"admission.not_there", "1"}, {"loose", "1"}, {"admission.budget", "0"}, {"admission.budget", "1.5"}, {"os.mac_policy", "odd"}, {"admission.concurrency", "0"}} {
 		if Set(c[0], c[1]) == nil {
 			t.Errorf("%v should be rejected", c)
 		}
@@ -69,9 +69,9 @@ func TestConfigRotaNoImpideTrabajar(t *testing.T) {
 func TestErrorEnClaro(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	for _, c := range [][2]string{
-		{"[admision]\ncpu_high = = hunter2\n", "line 2: the value of cpu_high is not valid"},
-		{"[admision]\ncpu_high\n", `line 2: "cpu_high" cannot be understood`},
-		{"[admision\n", `line 1: "[admision" cannot be understood`},
+		{"[admission]\ncpu_high = = hunter2\n", "line 2: the value of cpu_high is not valid"},
+		{"[admission]\ncpu_high\n", `line 2: "cpu_high" cannot be understood`},
+		{"[admission\n", `line 1: "[admission" cannot be understood`},
 	} {
 		os.WriteFile(Path("config.toml"), []byte(c[0]), 0o600)
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), c[1]) || strings.Contains(err.Error(), "hunter2") {
@@ -83,13 +83,13 @@ func TestErrorEnClaro(t *testing.T) {
 func TestProject(t *testing.T) {
 	d := t.TempDir()
 	os.MkdirAll(filepath.Join(d, "a", "b"), 0o755)
-	os.WriteFile(filepath.Join(d, ".trun.toml"), []byte("[proyecto]\nnombre='x'\nconcurrencia=2\n[tarea.test]\nrun='pytest {args}'\n"), 0o644)
+	os.WriteFile(filepath.Join(d, ".trun.toml"), []byte("[project]\nname='x'\nconcurrency=2\n[task.test]\nrun='pytest {args}'\n"), 0o644)
 	p, err := LoadProject(filepath.Join(d, "a", "b"))
 	if err != nil || p == nil || p.Tasks["test"].Run != "pytest {args}" {
 		t.Fatalf("%v %+v", err, p)
 	}
 	if _, n, _ := Concurrency(p.Project.Concurrency); n != 2 {
-		t.Errorf("concurrencia = %d", n)
+		t.Errorf("concurrency = %d", n)
 	}
 	os.Mkdir(filepath.Join(d, "a", ".git"), 0o755) // otro repo: no hereda
 	if p, _ := LoadProject(filepath.Join(d, "a", "b")); p != nil {
@@ -102,12 +102,12 @@ func TestProject(t *testing.T) {
 func TestUltimaValida(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	write := func(s string) { os.WriteFile(Path("config.toml"), []byte(s), 0o600) }
-	write("[admision]\ncpu_high = 60\ncpu_low = 50\n[limpieza]\nlog_ttl_days = 90\n[perfil.x]\npatrones=['a']\nsalidas=[]\n")
+	write("[admission]\ncpu_high = 60\ncpu_low = 50\n[cleanup]\nlog_ttl_days = 90\n[profile.x]\npatterns=['a']\noutputs=[]\n")
 	g, err := Load()
 	if err != nil || SaveValid(g) != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"[limpieza\nlog", "", "  \n", "[admision]\ncpu_high = 10\ncpu_low = 50\n", "[limpieza]\nlog_ttl_days = 0\n"} {
+	for _, s := range []string{"[cleanup\nlog", "", "  \n", "[admission]\ncpu_high = 10\ncpu_low = 50\n", "[cleanup]\nlog_ttl_days = 0\n"} {
 		write(s)
 		if g, err := Load(); err == nil || g.Cleanup.LogTTLDays != 90 || g.Admission.CPUHigh != 60 || g.Profiles["x"].Outputs == nil {
 			t.Errorf("%q: %v %+v", s, err, g)
@@ -122,7 +122,7 @@ func TestUltimaValida(t *testing.T) {
 		if write(s); s == "-" {
 			os.Remove(Path("config.toml"))
 		}
-		if err := Set("admision.admit_spacing_s", "2"); err != nil {
+		if err := Set("admission.admit_spacing_s", "2"); err != nil {
 			t.Fatal(err)
 		}
 		b, _ := os.ReadFile(Path("config.toml"))
@@ -131,7 +131,7 @@ func TestUltimaValida(t *testing.T) {
 		}
 	}
 	// A missing setting is not a change; a missing profile has indeed been removed.
-	write("[admision]\ncpu_low = 40\n")
+	write("[admission]\ncpu_low = 40\n")
 	if g, err := Load(); err != nil || g.Cleanup.LogTTLDays != 90 || g.Admission.CPUHigh != 60 || g.Admission.CPULow != 40 || len(g.Profiles) != 0 {
 		t.Errorf("%v %+v", err, g)
 	}
@@ -139,11 +139,11 @@ func TestUltimaValida(t *testing.T) {
 
 // The variables of config.toml hold for every project, and once deleted they stop travelling.
 func TestVariables(t *testing.T) {
-	g, err := Interpret("[copia]\nvariables = [\"A\"]\nse_quedan = [\"B\"]\n")
+	g, err := Interpret("[copy]\nvariables = [\"A\"]\nstay_here = [\"B\"]\n")
 	if err != nil || !slices.Equal(g.Copy.Travel, []string{"A"}) || !slices.Equal(g.Copy.StayHere, []string{"B"}) {
 		t.Fatalf("%+v %v", g.Copy, err)
 	}
-	if g, err = interpret("[admision]\n", g); err != nil || g.Copy.Travel != nil || g.Copy.StayHere != nil {
+	if g, err = interpret("[admission]\n", g); err != nil || g.Copy.Travel != nil || g.Copy.StayHere != nil {
 		t.Errorf("they still apply: %+v %v", g.Copy, err)
 	}
 }
@@ -178,7 +178,7 @@ func TestCompartidos(t *testing.T) {
 	}
 	// With a typo, or in a way it cannot change, it holds all the same and the file is not
 	// touched.
-	for _, x := range []string{"[not this\n", "limpieza = { log_ttl_days = 7 }\n[admision]\ncpu_high = = 85\n", "admision = { cpu_high = 85, cpu_low = 65 }\n"} {
+	for _, x := range []string{"[not this\n", "cleanup = { log_ttl_days = 7 }\n[admission]\ncpu_high = = 85\n", "admission = { cpu_high = 85, cpu_low = 65 }\n"} {
 		os.WriteFile(Path("config.toml"), []byte(x), 0o600)
 		if m, err := n.Apply(map[string]string{SettingCPU: "[70,65]", SettingOutputs: "21"}); err == nil || m.Admission.CPUHigh != 70 || m.Cleanup.LogTTLDays != 21 {
 			t.Errorf("%v %+v", err, m)
@@ -186,5 +186,44 @@ func TestCompartidos(t *testing.T) {
 		if b, _ := os.ReadFile(Path("config.toml")); string(b) != x {
 			t.Errorf("%q leaves\n%s", x, b)
 		}
+	}
+}
+
+// RNF-18: the names of the versions that spoke Spanish are still understood, and what a person
+// writes in their projects is never changed.
+func TestOldNames(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("TRUN_HOME", h)
+	path := filepath.Join(h, "config.toml")
+	write := func(f, s string) {
+		t.Helper()
+		if err := os.WriteFile(f, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path, "[admision]\npresupuesto = 3 # mine\nconcurrencia = 2\n[red]\npuerto = 9001\n[perfil.test]\nvuelta_a_local = \"avisar\"\n")
+	g, err := Load()
+	if err != nil || g.CoresBudget(8) != 3 || g.Network.Port != 9001 || g.Profiles["test"].LocalFallback != "warn" {
+		t.Fatalf("%+v %v", g, err)
+	}
+	if v, err := ValueOf("red.puerto"); err != nil || v != int64(9001) {
+		t.Errorf("%v %v", v, err)
+	}
+	if err := SetSeveral([][2]string{{"admision.presupuesto", "4"}, {"perfil.test.vuelta_a_local", "prohibir"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := "[admission]\nbudget = 4                    # mine\nconcurrency = 2\n[network]\nport = 9001\n[profile.test]\nlocal_fallback = \"forbid\"\n"
+	if b, _ := os.ReadFile(path); string(b) != want {
+		t.Errorf("%q", b)
+	}
+	d := t.TempDir()
+	old := "[proyecto]\nnombre = 'x'\nrequiere = ['docker']\n[copia]\nincluir = ['.env.test']\n[tarea.salidas]\nrun = 'x'\nsalidas = ['dist']\nperfil = 'interactivo'\n"
+	write(filepath.Join(d, ".trun.toml"), old)
+	p, err := LoadProject(d)
+	if err != nil || p.Project.Name != "x" || len(p.Project.Requires) != 1 || len(p.Copy.Include) != 1 || len(p.Tasks["salidas"].Outputs) != 1 || p.Tasks["salidas"].Profile != "interactive" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, ".trun.toml")); string(b) != old {
+		t.Errorf("%q", b)
 	}
 }

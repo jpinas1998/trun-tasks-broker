@@ -29,7 +29,7 @@ espera de hoy un 27 % y no cuenta la memoria, los choques ni las repeticiones: s
 si prueba el servidor del otro, puede pasar sin probar nada. En el historial no hay casos que lo descarten, porque hoy nunca coinciden. Lo
 cubren R-2 a R-12, con un hueco que se dice en D-4.
 
-**Descartado:** `concurrencia = 2` para todos, que ya existe. Quita más espera en la simulación (a 7,7 h), pero juntaría dos tests
+**Descartado:** `concurrency = 2` para todos, que ya existe. Quita más espera en la simulación (a 7,7 h), pero juntaría dos tests
 con la misma base de datos sin enterarse.
 
 ## Alcance
@@ -57,11 +57,11 @@ Quién espera a quién:
   que hay dentro del comando, no su nombre ni su perfil: `sh -c`, un script de npm o una tarea usan lo de todos sus comandos, y basta uno de la
   segunda fila para usar `comun`. `cd`, `echo`, `true` y `rm` no cuentan.
 - **R-3** Un trabajo de la primera fila pasa a usar `comun` si tiene puesta una variable de base de datos (`DATABASE_URL`, o un nombre con
-  `POSTGRES`, `MYSQL` o `MONGO`) o una de `se_quedan`. Se miran las que verá donde corra: las del comando, también las escritas dentro de un `sh -c`, un
+  `POSTGRES`, `MYSQL` o `MONGO`) o una de `stay_here`. Se miran las que verá donde corra: las del comando, también las escritas dentro de un `sh -c`, un
   script de npm o una tarea; las que viajan; los valores de prueba de 0007; y las del terminal de ese equipo, que lo comprueba al dar sitio. También
   con `--local` y con un solo equipo. Vacía, 0, `false`, `no` u `off` no cuentan; una `DATABASE_URL` de SQLite, tampoco.
 - **R-4** En la misma carpeta, un trabajo que escribe en ella no coincide con ningún otro. Escriben los builds, los scripts, la puerta y lo
-  desconocido de la segunda fila, `rm`, y cualquiera que deje ficheros (`--coverage`, `--junitxml`, `salidas`). Y en otro equipo la copia sigue
+  desconocido de la segunda fila, `rm`, y cualquiera que deje ficheros (`--coverage`, `--junitxml`, `outputs`). Y en otro equipo la copia sigue
   siendo de un solo trabajo (0003, R-12): otro de la misma carpeta espera o va a otro equipo.
 - **R-5** El proyecto puede decirlo por runner en `.trun.toml`, en una tabla `[usa]`: `django = []`, si no usa nada en común; o con los
   nombres que quiera, `playwright = ["web"]`, y solo se esperan los que comparten alguno. `script` vale para todos los scripts. En una tarea,
@@ -94,7 +94,7 @@ Si dos chocan:
   sin ir a solas. Si aquí fallan los mismos tests y sin señal de choque, vale ese rojo. Si no, y R-7 lo pide por algo de aquí, se repite una vez más, a solas:
   es la última. Si aquí va mejor, con señal en la de allí cuenta como choque, y sin ella, como cosa del equipo: solo se apunta uno de los dos.
 - **R-11** Qué se repite por coincidir se decide mirando dentro del comando, como en R-2: solo si todas sus partes son tests o builds que trun conoce. Con un script
-  o algo desconocido dentro, no se repite, se llame como se llame, salvo con `repetir = true`; el resumen dice con quién coincidió. Tampoco lo cancelado ni lo que
+  o algo desconocido dentro, no se repite, se llame como se llame, salvo con `repeat = true`; el resumen dice con quién coincidió. Tampoco lo cancelado ni lo que
   agotó su tiempo. Con `--host` sí, porque es en el mismo equipo.
 - **R-12** La salida que se lee es una sola. Sin terminal, un test o un build guarda su salida desde que empieza y suelta al acabar solo la que
   vale, como en 0003 R-31; si lo cortan, suelta la que tenga. Al empezar dice cómo verla mientras: `trun logs <id> -f`. No la guardan los que no se repiten por
@@ -104,19 +104,19 @@ Si dos chocan:
 Que quepa en el equipo:
 
 - **R-13** Un equipo con menos del 15 % de la memoria disponible, y con algún trabajo en marcha, no admite otro. Sin ninguno en marcha,
-  admite uno: la cola nunca se para por esto. Se mira al decidir, no cada 30 s como hoy. Se cambia en `[admision] ram_libre_pct`, en cada equipo.
+  admite uno: la cola nunca se para por esto. Se mira al decidir, no cada 30 s como hoy. Se cambia en `[admission] ram_libre_pct`, en cada equipo.
 - **R-14** El presupuesto de núcleos, el límite de CPU, la pausa entre trabajos y el orden de llegada siguen igual.
 
 Ajustes y lo que se ve:
 
-- **R-15** «Cuántos a la vez por proyecto» gana una opción, «Los que no se estorben» (`concurrencia = "recurso"`), que pasa a ser la de por
+- **R-15** «Cuántos a la vez por proyecto» gana una opción, «Los que no se estorben» (`concurrency = "recurso"`), que pasa a ser la de por
   defecto. R-1 y R-4 valen siempre; «uno», «uno por carpeta» y un número son un tope que se suma a ellas. Entre dos trabajos del mismo proyecto con
   ajustes distintos se cumplen los dos topes, y al cambiarlo vale también para los que ya están en la cola.
 - **R-16** Un grupo que nunca cambió ese ajuste pasa al nuevo cuando todos sus equipos llevan esta versión, como un cambio más, y un aviso en el
   panel lo dice, con «Volver a uno». Hasta entonces no se puede elegir, y Ajustes dice qué equipo falta por actualizar. Si alguien lo había
   cambiado, se queda como está.
 - **R-17** Lo que se puede escribir en `.trun.toml` se puede escribir también, para un proyecto, en `config.toml` del equipo que lanza, bajo
-  `[proyecto."<nombre>"]`: así no hay que tocar cada repositorio. El nombre es el corto, que enseña `trun status`, o el de `origin`, que enseña
+  `[project."<nombre>"]`: así no hay que tocar cada repositorio. El nombre es el corto, que enseña `trun status`, o el de `origin`, que enseña
   `--dry-run`. Si dos proyectos comparten el corto, ese no vale para ninguno y se avisa. Manda sobre los perfiles globales, y el `.trun.toml` del
   repositorio manda sobre él, clave a clave.
 - **R-18** Un trabajo que espera por esto, por su carpeta o por el tope de R-15, dice qué usa y quién lo tiene: «espera a #2334 (django): los dos usan lo común de voltia». `trun
@@ -129,7 +129,7 @@ Ajustes y lo que se ve:
 - **CA-2** Dados dos `manage.py test` del mismo proyecto y un `vitest run`, entonces los de Django van uno tras otro, y Vitest no espera a ninguno.
 - **CA-3** Dados `sh -c "vitest run && playwright test"`, un `npm test` que hace `playwright test && vitest run`, y `next build`, entonces los tres
   usan `comun`; y `npm run typecheck`, que hace `tsc --noEmit`, y `rm -rf coverage && vitest run`, no.
-- **CA-4** Dado `USA_REDIS=1 pytest`, con esa variable en `se_quedan`; `TEST_USE_POSTGRES=1 pytest --local` con un solo equipo; y un script de npm que
+- **CA-4** Dado `USA_REDIS=1 pytest`, con esa variable en `stay_here`; `TEST_USE_POSTGRES=1 pytest --local` con un solo equipo; y un script de npm que
   hace `TEST_USE_POSTGRES=1 vitest run`, entonces los tres usan `comun`; con `DATABASE_URL=sqlite://` o `TEST_USE_POSTGRES=0`, no. Y si la variable solo
   está en el terminal del otro equipo, allí también.
 - **CA-5** Dados `next build` y `tsc --noEmit` de la misma carpeta, o dos `vitest run --coverage`, entonces van uno tras otro; de dos carpetas, los
@@ -160,11 +160,11 @@ Ajustes y lo que se ve:
   con su primer resultado y «sin comprobar», y los demás del proyecto no se paran.
 - **CA-16** Dado un equipo con el 10 % de la memoria disponible y un trabajo en marcha, entonces el siguiente va a otro equipo o espera, y
   dice que es por la memoria; sin ninguno en marcha, entra. Si la memoria baja entre dos admisiones seguidas, la segunda ya lo ve.
-- **CA-17** Dado un proyecto con `concurrencia = 2`, entonces dos Django van uno tras otro, dos Vitest a la vez, y un tercero espera.
+- **CA-17** Dado un proyecto con `concurrency = 2`, entonces dos Django van uno tras otro, dos Vitest a la vez, y un tercero espera.
 - **CA-18** Dado un grupo de dos equipos que nunca cambió el ajuste, con uno sin actualizar, entonces sigue en «uno» y los demás ajustes llegan a los
   dos; al actualizar el segundo, pasa al nuevo en los dos y sale el aviso. Dado uno con `2` puesto por una persona, también antes de vincularse, sigue en
   2. «Volver a uno» vale también para lo que ya está en la cola.
-- **CA-19** Dado `[proyecto."voltia".usa]` con `script = []` en `config.toml`, entonces vale sin tocar el repositorio; si su `.trun.toml` dice otra
+- **CA-19** Dado `[project."voltia".usa]` con `script = []` en `config.toml`, entonces vale sin tocar el repositorio; si su `.trun.toml` dice otra
   cosa, vale la del repositorio; y con dos proyectos que se llaman igual, no vale para ninguno y se avisa.
 - **CA-20** Dado el historial de 0005 R-15, entonces con R-1, R-2 y R-4 la espera total baja al menos un 50 % respecto a «uno», y ningún proyecto con más de 25
   trabajos espera más que antes.
@@ -184,7 +184,7 @@ Ajustes y lo que se ve:
   (`sabe.go`). `Corre` lleva qué usa cada trabajo.
 - `internal/resultado`: las señales de choque de R-7, una lista corta con sus pruebas.
 - `internal/cliente`: la repetición a solas y guardar la salida son las piezas de 0003 R-20 y R-31, con otro motivo, también para los que corren aquí.
-- `internal/config`: la tabla `[usa]`, `usa` en las tareas, `[proyecto."…"]` en la global y `concurrencia = "recurso"`. La huella que suelta lo aprendido mira
+- `internal/config`: la tabla `[usa]`, `usa` en las tareas, `[project."…"]` en la global y `concurrency = "recurso"`. La huella que suelta lo aprendido mira
   también esa sección. «Nunca cambió el ajuste» es que el contador del grupo está a cero y el valor es `"repo"`: un número puesto antes de vincularse no lo mueve.
 - El canal lleva qué usa cada trabajo, para que el equipo que lo recibe decida igual (0003, R-6).
 - Panel: la opción nueva en Ajustes, el motivo en la cola, y las parejas que no coinciden en la página del equipo, con «Volver a probar».

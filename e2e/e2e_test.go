@@ -76,10 +76,10 @@ func newOne(t *testing.T, cfg string) *bench {
 	}
 	b.env = append(b.env, "TRUN_HOME="+h, "HOME="+homeDir, "TRUN_TAILSCALE=/not/there")
 	if !strings.Contains(cfg, "cpu_high") {
-		cfg = "[admision]\ncpu_high = 100\ncpu_low = 100\nadmit_spacing_s = 0\n" + cfg
+		cfg = "[admission]\ncpu_high = 100\ncpu_low = 100\nadmit_spacing_s = 0\n" + cfg
 	}
 	if !strings.Contains(cfg, "[panel]") {
-		cfg += fmt.Sprintf("\n[panel]\npuerto = %d\n", freePort(t))
+		cfg += fmt.Sprintf("\n[panel]\nport = %d\n", freePort(t))
 	}
 	b.write(filepath.Join(h, "config.toml"), cfg)
 	t.Cleanup(func() {
@@ -239,7 +239,7 @@ func TestCA01Transparente(t *testing.T) {
 
 func TestCA03MismoRepo(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "presupuesto = 4\n")
+	b := newOne(t, "budget = 4\n")
 	git := func(a ...string) {
 		c := exec.Command("git", append([]string{"-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"}, a...)...)
 		c.Dir = b.dir
@@ -280,7 +280,7 @@ func TestCA03MismoRepo(t *testing.T) {
 
 func TestCA04ClienteMuerto(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "presupuesto = 2\n")
+	b := newOne(t, "budget = 2\n")
 	// The job leaves a grandchild in another process group, which ignores SIGTERM.
 	b.write(filepath.Join(b.dir, "a", "child.py"), `import os,subprocess,time
 p=subprocess.Popen(["sh","-c","trap '' TERM; echo $$ > ../grandchild; while :; do sleep 0.2; done"], process_group=0)
@@ -335,7 +335,7 @@ func TestCA05Timeout(t *testing.T) {
 
 func TestCA06MaxEspera(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "presupuesto = 1\n")
+	b := newOne(t, "budget = 1\n")
 	o := b.en("a", "sleep", "30")
 	o.Start()
 	defer func() { o.Process.Signal(syscall.SIGTERM); o.Wait() }()
@@ -376,7 +376,7 @@ func TestCA07Daemon(t *testing.T) {
 // If trund dies with a job running, the job goes on and is counted again.
 func TestReinicioDelDaemon(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "presupuesto = 2\n")
+	b := newOne(t, "budget = 2\n")
 	c := b.en("a", "--cores", "2", "sh", "-c", "sleep 8; exit 7")
 	c.Start()
 	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
@@ -399,7 +399,7 @@ func TestReinicioDelDaemon(t *testing.T) {
 // its project; and a job that no longer exists does not hold up the queue.
 func TestReinicioNoAdelanta(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "presupuesto = 4\n")
+	b := newOne(t, "budget = 4\n")
 	marks := filepath.Join(b.dir, "marks")
 	script := func(n string, s int) string {
 		return fmt.Sprintf("echo enters %s >> %s; sleep %d; echo leaves %s >> %s", n, marks, s, n, marks)
@@ -536,12 +536,12 @@ func TestCA23Sobrecoste(t *testing.T) {
 
 func TestTareasYAnidado(t *testing.T) { // RF-12 and RF-33
 	t.Parallel()
-	b := newOne(t, "presupuesto = 1\n")
+	b := newOne(t, "budget = 1\n")
 	b.write(filepath.Join(b.dir, ".trun.toml"), fmt.Sprintf(`
-[tarea.greet]
+[task.greet]
 run = "echo hello {args} end"
-descripcion = "Greets"
-[tarea.double]
+summary = "Greets"
+[task.double]
 run = "echo one && %s echo two $TRUN_CORES"
 `, binary))
 	r := runCmd(b.en("sub", "greet", "a b", "--", "-x"))
@@ -558,7 +558,7 @@ run = "echo one && %s echo two $TRUN_CORES"
 
 func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 	t.Parallel()
-	b := newOne(t, "presupuesto = 1\n")
+	b := newOne(t, "budget = 1\n")
 	b.write(filepath.Join(b.dir, "bin", "pytest"), "#!/bin/sh\n") // here it is only simulated
 	b.env = append(b.env, "PATH="+filepath.Join(b.dir, "bin")+":"+os.Getenv("PATH"))
 	b.trun("pause")
@@ -590,12 +590,12 @@ func TestControl(t *testing.T) { // RF-09, RF-21, RF-22, RF-23, RF-73, RF-74
 	}
 	d.Wait()
 	e.Wait()
-	if r := b.trun("config", "set", "admision.presupuesto", "3"); r.code != 0 {
+	if r := b.trun("config", "set", "admission.budget", "3"); r.code != 0 {
 		t.Errorf("%+v", r)
 	}
 	contains(t, b.trun("status").out, "cores 0 of 3", "cancelled, exit 143")
 	contains(t, b.trun("stats").out, "REPO", "sh")
-	if r := b.trun("config", "set", "admision.cpu_high", "900"); r.code == 0 {
+	if r := b.trun("config", "set", "admission.cpu_high", "900"); r.code == 0 {
 		t.Error("it accepted an impossible value")
 	}
 }

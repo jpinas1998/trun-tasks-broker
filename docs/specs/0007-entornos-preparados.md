@@ -71,9 +71,9 @@ La receta:
   proyecto. Si no hay esa versión no se usa otra: «falta Python 3.14».
 - **R-6** Si aquí no hay entorno con el que comparar, como en un worktree recién creado, se usan los mismos ficheros, la misma versión de Python y la misma
   ruta que en la última receta que funcionó para esa carpeta y ese lenguaje, si esos ficheros siguen estando. Si no, los de la carpeta, como hasta ahora.
-- **R-7** Los `.env` siguen sin viajar (0003, R-13). Un proyecto puede poner valores de prueba, `[copia] valores = { SECRET_KEY = "solo-pruebas" }`. Solo se
+- **R-7** Los `.env` siguen sin viajar (0003, R-13). Un proyecto puede poner valores de prueba, `[copy] valores = { SECRET_KEY = "solo-pruebas" }`. Solo se
   ponen en los tests y en la comprobación, nunca en un build ni en un script, y solo si ese nombre no viene ya en el comando, en las variables que viajan ni en
-  un `.env` declarado en `incluir`. No son secretos, porque van en un fichero de configuración; `trun recipe` enseña los nombres, no los valores. trun nunca saca un
+  un `.env` declarado en `include`. No son secretos, porque van en un fichero de configuración; `trun recipe` enseña los nombres, no los valores. trun nunca saca un
   valor de un `.env`: dice qué nombre falta y en qué fichero de aquí está.
 
 Probarla antes:
@@ -174,7 +174,7 @@ Lo que se ve:
   usa lo que quedó a medias.
 - **CA-14** Dada una limpieza que borra unas dependencias justo cuando llega un trabajo a esa copia, repetido 100 veces, entonces el trabajo nunca corre con ellas a medias.
 - **CA-15** Dado un equipo que prueba una receta, entonces no pasa de su presupuesto de núcleos ni empieza otra, y cancelarla desde «Ahora» la termina en menos de 12 s. Con «Usar»
-  apagado no se prueba nada allí. Dado un script con `salidas`, no se ejecuta ninguna vez más que las que lanza el agente.
+  apagado no se prueba nada allí. Dado un script con `outputs`, no se ejecuta ninguna vez más que las que lanza el agente.
 - **CA-16** Dado que el único equipo con Flutter no puede instalar las dependencias, entonces el trabajo termina con esa salida y ese código, la primera vez y las siguientes, sin quedarse
   esperando; y si a los 10 minutos ya se puede instalar, el siguiente trabajo corre. Con otro equipo que sí puede, el que falló vuelve a recibir trabajos sin que nadie haga nada.
 - **CA-17** Dado que el único equipo que puede tiene la CPU al 95 % por otro programa, sin trabajos de trun, entonces prueba la receta con un núcleo y el trabajo corre. Si se cancela esa
@@ -202,11 +202,11 @@ Lo que se ve:
 - `.trun.toml`, y lo mismo en `config.toml` por proyecto:
 
   ```toml
-  [dependencias]
-  pasos = [{ para = "python", en = "services", instalar = "pip install -r docker/requirements.txt", segun = ["docker/requirements.txt"] }]
+  [dependencies]
+  pasos = [{ para = "python", en = "services", install = "pip install -r docker/requirements.txt", segun = ["docker/requirements.txt"] }]
   comprobar = { pytest = "pytest --collect-only -q" }
 
-  [copia]
+  [copy]
   valores = { SECRET_KEY = "solo-pruebas", DEBUG = "True" }
   ```
 
@@ -268,7 +268,7 @@ Ninguna.
   - Otras opciones: B) declararla siempre: más exacta, y nadie la mantiene.
 - **D-4** (al escribirla, delicada) ¿De dónde sale `SECRET_KEY`? → De un valor de prueba que pones tú; trun nunca copia el del `.env` (R-7).
   - Por qué: puede ser la de producción. Mantiene lo que ya se decidió en la 0003 (D-5).
-  - Otras opciones: B) copiar el `.env` entre tus equipos si lo declaras, que ya se puede con `incluir`; C) que trun invente un valor.
+  - Otras opciones: B) copiar el `.env` entre tus equipos si lo declaras, que ya se puede con `include`; C) que trun invente un valor.
 - **D-5** (al escribirla) ¿Espera el trabajo a que se pruebe el entorno? → No, salvo que solo pueda ir allí (R-8, R-9).
   - Por qué: puede tardar minutos, y el trabajo puede empezar ya en otro sitio.
   - Otras opciones: B) esperar si aquí hay mucha cola.

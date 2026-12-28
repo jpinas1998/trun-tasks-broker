@@ -10,29 +10,32 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"trun/internal/legacy"
 )
 
 type Admission struct {
-	Budget          any     `toml:"presupuesto"` // fraction (0.75) or whole number of cores
+	Budget          any     `toml:"budget"` // fraction (0.75) or whole number of cores
 	CPUHigh         float64 `toml:"cpu_high"`
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
-	Concurrency     any     `toml:"concurrencia"` // "repo" | "worktree" | N
+	Concurrency     any     `toml:"concurrency"` // "repo" | "worktree" | N
 	LocalPreference float64 `toml:"local_preference_s"`
-	MachineWaitS    float64 `toml:"espera_equipo_s"` // for a machine that is not taking jobs and is the only one that can
+	MachineWaitS    float64 `toml:"machine_wait_s"` // for a machine that is not taking jobs and is the only one that can
 }
 
 type SO struct {
-	MacPolicy          string  `toml:"mac_politica"`
+	MacPolicy          string  `toml:"mac_policy"`
 	MacBackgroundAbove float64 `toml:"mac_background_above"`
-	LinuxPolicy        string  `toml:"linux_politica"`
+	LinuxPolicy        string  `toml:"linux_policy"`
 	Nice               int     `toml:"nice"`
-	OneBlasThread      bool    `toml:"hilos_blas_a_uno"`
+	OneBlasThread      bool    `toml:"one_blas_thread"`
 }
 
 type Cleanup struct {
@@ -42,77 +45,77 @@ type Cleanup struct {
 }
 
 type Watchdog struct {
-	Active       bool     `toml:"activo"`
+	Active       bool     `toml:"active"`
 	WatchCPUPct  float64  `toml:"watch_cpu_pct"`
 	WatchSeconds float64  `toml:"watch_seconds"`
-	AllowList    []string `toml:"lista_blanca"`
+	AllowList    []string `toml:"allow_list"`
 }
 
 type Panel struct {
-	Port int `toml:"puerto"`
+	Port int `toml:"port"`
 }
 
 type Network struct {
-	Port int `toml:"puerto"` // the same on every machine
+	Port int `toml:"port"` // the same on every machine
 }
 
 // Profile is a rule that recognises a kind of command (RF-31). Pointers tell "not defined" from
 // "zero" when levels are combined.
 type Profile struct {
-	Patterns      []string `toml:"patrones"`
-	Cores         *int     `toml:"nucleos"`
-	Remote        *bool    `toml:"remoto"`
-	Requires      []string `toml:"requiere"`
-	LocalFallback string   `toml:"vuelta_a_local"`
-	Outputs       []string `toml:"salidas"` // nil: it does not say; empty: none
-	Repeat        *bool    `toml:"repetir"` // a script that can be launched twice
+	Patterns      []string `toml:"patterns"`
+	Cores         *int     `toml:"cores"`
+	Remote        *bool    `toml:"remote"`
+	Requires      []string `toml:"requires"`
+	LocalFallback string   `toml:"local_fallback"`
+	Outputs       []string `toml:"outputs"` // nil: it does not say; empty: none
+	Repeat        *bool    `toml:"repeat"`  // a script that can be launched twice
 }
 
 type Task struct {
 	Run           string   `toml:"run"`
-	Summary       string   `toml:"descripcion"`
-	Requires      []string `toml:"requiere"`
-	LocalFallback string   `toml:"vuelta_a_local"`
-	Profile       string   `toml:"perfil"`
-	Cores         *int     `toml:"nucleos"`
-	Outputs       []string `toml:"salidas"`
-	Repeat        *bool    `toml:"repetir"`
+	Summary       string   `toml:"summary"`
+	Requires      []string `toml:"requires"`
+	LocalFallback string   `toml:"local_fallback"`
+	Profile       string   `toml:"profile"`
+	Cores         *int     `toml:"cores"`
+	Outputs       []string `toml:"outputs"`
+	Repeat        *bool    `toml:"repeat"`
 }
 
 type Global struct {
-	Admission Admission          `toml:"admision"`
-	SO        SO                 `toml:"so"`
-	Cleanup   Cleanup            `toml:"limpieza"`
-	Watchdog  Watchdog           `toml:"vigilante"`
+	Admission Admission          `toml:"admission"`
+	SO        SO                 `toml:"os"`
+	Cleanup   Cleanup            `toml:"cleanup"`
+	Watchdog  Watchdog           `toml:"watchdog"`
 	Panel     Panel              `toml:"panel"`
-	Network   Network            `toml:"red"`
-	Copy      Variables          `toml:"copia"`
-	Profiles  map[string]Profile `toml:"perfil"`
+	Network   Network            `toml:"network"`
+	Copy      Variables          `toml:"copy"`
+	Profiles  map[string]Profile `toml:"profile"`
 }
 
 // Variables of your terminal, for every project (0003, R-8 and R-13).
 type Variables struct {
 	Travel   []string `toml:"variables"`
-	StayHere []string `toml:"se_quedan"` // with one of these, the job does not leave
+	StayHere []string `toml:"stay_here"` // with one of these, the job does not leave
 }
 
 type Project struct {
 	Root    string `toml:"-"` // directory of the .trun.toml
 	Project struct {
-		Name        string   `toml:"nombre"`
-		Concurrency any      `toml:"concurrencia"`
-		Requires    []string `toml:"requiere"`
-	} `toml:"proyecto"`
+		Name        string   `toml:"name"`
+		Concurrency any      `toml:"concurrency"`
+		Requires    []string `toml:"requires"`
+	} `toml:"project"`
 	Dependencies struct {
 		Lockfiles []string `toml:"lockfiles"`
-		Install   string   `toml:"instalar"`
-	} `toml:"dependencias"`
+		Install   string   `toml:"install"`
+	} `toml:"dependencies"`
 	Copy struct {
-		Include   []string `toml:"incluir"`   // ignored by git but copied
+		Include   []string `toml:"include"`   // ignored by git but copied
 		Variables []string `toml:"variables"` // of your terminal, and they do travel
-	} `toml:"copia"`
-	Profiles map[string]Profile `toml:"perfil"`
-	Tasks    map[string]Task    `toml:"tarea"`
+	} `toml:"copy"`
+	Profiles map[string]Profile `toml:"profile"`
+	Tasks    map[string]Task    `toml:"task"`
 }
 
 // Dir is trun's state folder; TRUN_HOME isolates it.
@@ -191,7 +194,7 @@ func Interpret(text string) (Global, error) { return interpret(text, Default()) 
 func interpret(text string, base Global) (Global, error) {
 	g := base
 	g.Profiles, g.Copy = nil, Variables{}
-	if _, err := toml.Decode(text, &g); err != nil {
+	if _, err := toml.Decode(legacy.TOML(text), &g); err != nil {
 		return base, fmt.Errorf("config.toml: %w", plainly(err, text))
 	}
 	if err := g.validate(); err != nil {
@@ -232,30 +235,30 @@ func (g Global) validate() error {
 	a := g.Admission
 	switch {
 	case !validBudget(a.Budget):
-		return fmt.Errorf("admision.presupuesto must be a fraction between 0 and 1 (0.75) or a whole number of cores")
+		return fmt.Errorf("admission.budget must be a fraction between 0 and 1 (0.75) or a whole number of cores")
 	case a.CPUHigh <= 0 || a.CPUHigh > 100 || a.CPULow <= 0 || a.CPULow > a.CPUHigh:
-		return fmt.Errorf("admision: it must hold that 0 < cpu_low ≤ cpu_high ≤ 100")
+		return fmt.Errorf("admission: it must hold that 0 < cpu_low ≤ cpu_high ≤ 100")
 	case a.AdmitSpacingS < 0:
-		return fmt.Errorf("admision.admit_spacing_s cannot be negative")
+		return fmt.Errorf("admission.admit_spacing_s cannot be negative")
 	case a.MachineWaitS < 0 || a.LocalPreference < 0:
-		return fmt.Errorf("admision: waiting times cannot be negative")
+		return fmt.Errorf("admission: waiting times cannot be negative")
 	case g.Cleanup.MinFreeGB < 0:
-		return fmt.Errorf("limpieza.min_free_gb cannot be negative")
+		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case !validDays(g.Cleanup.LogTTLDays) || !validDays(g.Cleanup.WorkTTLDays):
 		return fmt.Errorf("limpieza: days go from 1 to %d", maxDays)
 	case !validPort(g.Network.Port) || !validPort(g.Panel.Port) || g.Network.Port == g.Panel.Port:
-		return fmt.Errorf("red.puerto and panel.puerto must be different and between 1024 and 65535")
+		return fmt.Errorf("network.port and panel.port must be different and between 1024 and 65535")
 	case g.SO.Nice < 0 || g.SO.Nice > 20:
-		return fmt.Errorf("so.nice must be between 0 and 20")
+		return fmt.Errorf("os.nice must be between 0 and 20")
 	}
 	if _, _, err := Concurrency(a.Concurrency); err != nil {
 		return err
 	}
 	if !one(g.SO.MacPolicy, "auto", "background", "nice", "none") {
-		return fmt.Errorf("so.mac_politica: %q is not auto, background, nice or none", g.SO.MacPolicy)
+		return fmt.Errorf("os.mac_policy: %q is not auto, background, nice or none", g.SO.MacPolicy)
 	}
 	if !one(g.SO.LinuxPolicy, "auto", "background", "systemd", "nice", "none") {
-		return fmt.Errorf("so.linux_politica: %q is not auto, background, systemd, nice or none", g.SO.LinuxPolicy)
+		return fmt.Errorf("os.linux_policy: %q is not auto, background, systemd, nice or none", g.SO.LinuxPolicy)
 	}
 	return validateProfiles(g.Profiles)
 }
@@ -268,10 +271,10 @@ func validPort(n int) bool { return n >= 1024 && n <= 65535 }
 func validateProfiles(ps map[string]Profile) error {
 	for n, p := range ps {
 		if p.Cores != nil && *p.Cores < 1 {
-			return fmt.Errorf("perfil.%s.nucleos must be at least 1", n)
+			return fmt.Errorf("profile.%s.cores must be at least 1", n)
 		}
-		if p.LocalFallback != "" && !one(p.LocalFallback, "permitir", "prohibir", "avisar") {
-			return fmt.Errorf("perfil.%s.vuelta_a_local: %q is not permitir, prohibir or avisar", n, p.LocalFallback)
+		if p.LocalFallback != "" && !one(p.LocalFallback, "allow", "forbid", "warn") {
+			return fmt.Errorf("profile.%s.local_fallback: %q is not allow, forbid or warn", n, p.LocalFallback)
 		}
 	}
 	return nil
@@ -304,7 +307,7 @@ func Concurrency(v any) (mode string, n int, err error) {
 			return "repo", x, nil
 		}
 	}
-	return "repo", 1, fmt.Errorf("concurrencia: %v is not \"repo\", \"worktree\" or a number ≥ 1", v)
+	return "repo", 1, fmt.Errorf("concurrency: %v is not \"repo\", \"worktree\" or a number ≥ 1", v)
 }
 
 // CoresBudget are the cores this machine gives to trun (RF-13). A whole number is cores and a
@@ -338,7 +341,7 @@ func LoadProject(dir string) (*Project, error) {
 		f := filepath.Join(d, ".trun.toml")
 		if b, err := os.ReadFile(f); err == nil {
 			p := &Project{Root: d}
-			if _, err := toml.Decode(string(b), p); err != nil {
+			if _, err := toml.Decode(legacy.TOML(string(b)), p); err != nil {
 				return nil, fmt.Errorf("%s: %w", f, plainly(err, string(b)))
 			}
 			if p.Project.Concurrency != nil {
@@ -351,7 +354,7 @@ func LoadProject(dir string) (*Project, error) {
 			}
 			for _, i := range p.Copy.Include { // nothing from outside the project travels
 				if !filepath.IsLocal(i) {
-					return nil, fmt.Errorf("%s: copia.incluir: %q is not inside the project", f, i)
+					return nil, fmt.Errorf("%s: copy.include: %q is not inside the project", f, i)
 				}
 			}
 			return p, nil
@@ -371,38 +374,38 @@ func LoadProject(dir string) (*Project, error) {
 const Initial = `# Configuration of trun on this machine. It can be changed live with
 # ` + "`trun config set <section.key> <value>`" + `.
 
-[admision]
-presupuesto = 0.75            # fraction of cores, or a whole number
+[admission]
+budget = 0.75                 # fraction of cores, or a whole number
 cpu_high = 85                 # total CPU %: stops admitting
 cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
-concurrencia = "repo"         # repo | worktree | N
+concurrency = "repo"          # repo | worktree | N
 local_preference_s = 20
-espera_equipo_s = 600         # for the only machine that can, if it takes no jobs now
+machine_wait_s = 600          # for the only machine that can, if it takes no jobs now
 
-[so]
-mac_politica = "auto"         # auto | background | nice | none
+[os]
+mac_policy = "auto"           # auto | background | nice | none
 mac_background_above = 60
-linux_politica = "auto"       # auto | background | systemd | nice | none
+linux_policy = "auto"         # auto | background | systemd | nice | none
 nice = 10
-hilos_blas_a_uno = true
+one_blas_thread = true
 
-[limpieza]
+[cleanup]
 work_ttl_days = 30
 log_ttl_days = 7
 min_free_gb = 5               # with less free disk, it takes no jobs from others
 
-[vigilante]
-activo = true
+[watchdog]
+active = true
 watch_cpu_pct = 200
 watch_seconds = 60
-lista_blanca = ["Google Chrome", "Safari", "Camtasia", "Code", "trund"]
+allow_list = ["Google Chrome", "Safari", "Camtasia", "Code", "trund"]
 
 [panel]
-puerto = 7878
+port = 7878
 
-[red]
-puerto = 7879                 # the same on every machine
+[network]
+port = 7879                   # the same on every machine
 `
 
 // WriteAtomic replaces a file without ever leaving it half written (RNF-09). If it is a symbolic
@@ -458,14 +461,18 @@ func SetSeveral(changesList [][2]string) error {
 		return err
 	}
 	base, _ := lastValid()
-	newOne := string(b)
-	for _, c := range changesList {
+	newOne := legacy.TOML(string(b))
+	changesList = slices.Clone(changesList)
+	for n := range changesList {
+		c := &changesList[n]
+		c[0] = legacy.TOMLKey(c[0])
 		i := strings.LastIndex(c[0], ".")
 		if i <= 0 || i == len(c[0])-1 {
-			return fmt.Errorf("the key must be section.key, for example admision.cpu_high")
+			return fmt.Errorf("the key must be section.key, for example admission.cpu_high")
 		}
 		newOne = setIn(newOne, c[0][:i], c[0][i+1:], literal(c[1]))
 	}
+	newOne = legacy.TOML(newOne) // the value too: `prohibir`
 	g := base
 	g.Profiles = nil
 	md, err := toml.Decode(newOne, &g)
@@ -558,8 +565,9 @@ func setIn(text, secs, k, value string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// ValueOf returns a key of the effective configuration, for example admision.cpu_high.
+// ValueOf returns a key of the effective configuration, for example admission.cpu_high.
 func ValueOf(key string) (any, error) {
+	key = legacy.TOMLKey(key)
 	g, err := Load()
 	if err != nil {
 		return nil, err

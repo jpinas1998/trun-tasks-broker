@@ -105,7 +105,7 @@ func TestClasificar(t *testing.T) {
 		"script": {Patterns: []string{"python scripts/heavy_*.py", "ffmpeg *"}},
 		"video":  {Patterns: []string{"HandBrakeCLI"}, Cores: &n},
 	}
-	p := &config.Project{Profiles: map[string]config.Profile{"test": {Patterns: []string{"make check"}, Cores: &n, LocalFallback: "prohibir"}}}
+	p := &config.Project{Profiles: map[string]config.Profile{"test": {Patterns: []string{"make check"}, Cores: &n, LocalFallback: "forbid"}}}
 	rs := Rules(g, p)
 	cases := []struct {
 		cmd, profile string
@@ -118,13 +118,13 @@ func TestClasificar(t *testing.T) {
 		{"ffmpeg -i a b", "script", true}, {"HandBrakeCLI -i x", "video", true},
 		{"make check", "test", true}, {"make", "script", false},
 		{"next build", "build", true}, {"npx next build", "build", true},
-		{"next dev", "interactivo", false}, {"vite", "interactivo", false}, {"vite build", "build", true},
-		{"vitest --watch", "interactivo", false}, {"vitest watch", "interactivo", false}, {"vitest run", "test", true},
-		{"tsc -w", "interactivo", false}, {"tsc -p .", "build", true},
-		{"npm run test:watch", "interactivo", false}, {"npm run test:unit", "test", true},
+		{"next dev", "interactive", false}, {"vite", "interactive", false}, {"vite build", "build", true},
+		{"vitest --watch", "interactive", false}, {"vitest watch", "interactive", false}, {"vitest run", "test", true},
+		{"tsc -w", "interactive", false}, {"tsc -p .", "build", true},
+		{"npm run test:watch", "interactive", false}, {"npm run test:unit", "test", true},
 		{"npm --prefix web run build", "build", true}, {"pnpm --filter web build", "build", true}, {"pnpm -C web test", "test", true},
-		{"npm install", "script", false}, {"npm run dev", "interactivo", false}, {"yarn build", "build", true},
-		{"flutter run", "interactivo", false}, {"flutter test", "test", true}, {"flutter pub get", "script", false},
+		{"npm install", "script", false}, {"npm run dev", "interactive", false}, {"yarn build", "build", true},
+		{"flutter run", "interactive", false}, {"flutter test", "test", true}, {"flutter pub get", "script", false},
 		{"pytest --help", "script", false}, {"jest --watch=false", "test", true},
 		{"venv/bin/python manage.py test apps.web", "test", true}, {"SECRET_KEY=x ENVIRONMENT=local python3 manage.py test", "test", true},
 		{"python backend/manage.py test", "test", true}, {"uv run manage.py test", "test", true}, {"django-admin test", "test", true}, {"python -m django test", "test", true},
@@ -139,7 +139,7 @@ func TestClasificar(t *testing.T) {
 	if k := Classify(rs, []string{"bash", "-lc", "cd x && pytest -n auto"}, "/"); k.Name != "test" || !k.Heavy {
 		t.Errorf("bash -lc: %+v", k)
 	}
-	if k := Classify(rs, []string{"pytest"}, "/"); k.Cores != 8 || k.LocalFallback != "prohibir" {
+	if k := Classify(rs, []string{"pytest"}, "/"); k.Cores != 8 || k.LocalFallback != "forbid" {
 		t.Errorf("the repo must override the profile: %+v", k.Rule)
 	}
 }

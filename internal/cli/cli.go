@@ -18,6 +18,7 @@ import (
 	"trun/internal/daemon"
 	"trun/internal/hook"
 	"trun/internal/instalar"
+	"trun/internal/legacy"
 	"trun/internal/version"
 )
 
@@ -308,7 +309,7 @@ func configure(a []string, _ bool) int {
 			return failure(fmt.Errorf("saved, but trund does not answer: %w", err))
 		}
 		fmt.Printf("%s = %s, already applied.\n", a[1], a[2])
-		if strings.HasPrefix(a[1], "limpieza.") {
+		if strings.HasPrefix(legacy.TOMLKey(a[1]), "cleanup.") {
 			return afterCleanup()
 		}
 		return 0

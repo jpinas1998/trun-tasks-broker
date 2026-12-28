@@ -46,9 +46,9 @@ A qué equipo va:
 - **R-3** Un equipo puede hacer un trabajo si tiene el sistema y las herramientas que hacen falta y no lleva la marca
   de R-20 o R-21 para ese proyecto. Y ahora mismo lo admite si está conectado, con «Usar» encendido, con la misma
   versión de trun, con disco (R-15), por debajo de su límite de CPU (o parado del todo: RF-17) y sin otro trabajo del
-  mismo proyecto (RF-18). Las herramientas salen de `requiere`, del runner y del lockfile; `xcodebuild` y `flutter
+  mismo proyecto (RF-18). Las herramientas salen de `requires`, del runner y del lockfile; `xcodebuild` y `flutter
   build ios`, `ipa` o `macos` exigen un Mac.
-- **R-28** Dos carpetas, en el mismo equipo o en dos, son el mismo proyecto si coincide su `[proyecto] nombre`; si no
+- **R-28** Dos carpetas, en el mismo equipo o en dos, son el mismo proyecto si coincide su `[project] nombre`; si no
   lo tienen, el dueño y el repositorio de su `origin`, se escriba como se escriba; sin `origin`, el nombre de la
   carpeta principal del repositorio, que comparten sus worktrees; y sin git, el de la carpeta. De eso dependen el «uno
   por proyecto», las marcas y el color.
@@ -62,8 +62,8 @@ A qué equipo va:
 - **R-7** Si ninguno lo admite ahora, el trabajo espera en cola y se dice por qué, con el nombre del equipo o del
   trabajo que lo ocupa. No retiene a los de detrás que caben en equipos que a él no le sirven. Si los únicos que
   pueden hacerlo no reciben trabajos (sin conexión, «Usar» apagado, otra versión o poco disco), los espera 10 minutos
-  como mucho («Espera a Mac mini»; `[admision] espera_equipo_s`, y `--max-wait` manda) y termina con 75 y
-  `PEER_UNREACHABLE`. Si no puede ninguno del grupo por `requiere`, `NO_CAPABLE_MACHINE`. Si solo falta una
+  como mucho («Espera a Mac mini»; `[admission] machine_wait_s`, y `--max-wait` manda) y termina con 75 y
+  `PEER_UNREACHABLE`. Si no puede ninguno del grupo por `requires`, `NO_CAPABLE_MACHINE`. Si solo falta una
   herramienta que nadie tiene, falla ya, como sin trun; si los equipos no la anuncian, antes se prueba en otro. Una marca tampoco deja un trabajo sin
   equipo: si todos los que tienen el sistema y las herramientas están marcados, va al primero de ellos, y si allí
   vuelve a faltar algo termina con la salida y el código de lo que falló. `--local` y `--host` mandan sobre el orden,
@@ -77,10 +77,10 @@ Qué se queda donde se lanza:
   `--update`, `--update-snapshots`, `--snapshot-update`, `--update-goldens`, `--fix`, `--write`); el que mira el historial
   de git (`-o`, `--onlyChanged`, `--only-changed`, `--changed`, `--changedSince`, `--lastCommit`, `--affected`); un proyecto con submódulos o con otro repositorio dentro (sus propios worktrees no
   cuentan, y no se copian); la carpeta personal; sin git, una de más de 500 MB; y el que lleva, en el comando o en el terminal,
-  una variable de `se_quedan` (`[copia]` de `config.toml`). Vale también si la opción está
+  una variable de `stay_here` (`[copy]` de `config.toml`). Vale también si la opción está
   dentro de un script de npm, pnpm o yarn. `trun --dry-run` dice el motivo.
 - **R-9** Un build o un script solo va a otro equipo si trun sabe qué ficheros deja: los que declara el proyecto en
-  `salidas` (vacío: ninguno) o los conocidos (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit`: ninguno).
+  `outputs` (vacío: ninguno) o los conocidos (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit`: ninguno).
   Se queda si no lo sabe, si git sigue esas salidas, o si aquí hay un `.env*` que git ignora, aunque esté dentro de una carpeta ignorada, y el proyecto no
   ha declarado (R-13): sin él, el build terminaría bien con los valores vacíos. El resumen dice por qué se quedó y cómo
   declararlo.
@@ -100,7 +100,7 @@ La copia del código:
   quita lo que dejó el trabajo anterior. Sin git viajan también `vendor`, `Pods`, `.yarn` y `target` (este no, con Cargo o Maven).
 - **R-13** Lo que git ignora no se copia y las variables de tu terminal no viajan, salvo las escritas en el comando y
   una lista fija sin secretos: `LANG`, `LC_ALL`, `TZ`, `CI`, `TERM`, `COLUMNS`, `NO_COLOR`, `FORCE_COLOR` y la marca
-  del agente. El proyecto puede pedir las que necesite en `.trun.toml`: `[copia] incluir = [".env.test"]` y `variables
+  del agente. El proyecto puede pedir las que necesite en `.trun.toml`: `[copy] include = [".env.test"]` y `variables
   = ["DATABASE_URL"]`; y tú, en `config.toml`, `variables` para todos los proyectos. Si un trabajo falla allí y aquí hay un `.env` sin declarar, el resumen lo dice.
 - **R-14** Si cambia el lockfile, allí se instalan antes las dependencias, con el gestor del proyecto o la orden de `.trun.toml`.
   npm, en la versión exacta que fije `package.json`; el entorno de Python, con el nombre que use el comando (`venv` o `.venv`).
@@ -116,7 +116,7 @@ Ejecutar allí:
 - **R-17** El trabajo corre con los mismos límites que uno propio de ese equipo, con el entorno del terminal de ese
   equipo (se lee al arrancar y cada hora, 5 s como mucho; si falla, vale el anterior), con los permisos por defecto de
   quien lanza y con las herramientas del proyecto delante (`.venv/bin`, `node_modules/.bin`).
-- **R-18** Al terminar, pase o falle, vuelven los ficheros de `salidas` y los que el propio comando nombra
+- **R-18** Al terminar, pase o falle, vuelven los ficheros de `outputs` y los que el propio comando nombra
   (`--junitxml`, `--outputFile`, los informes de cobertura), estos con las rutas de aquí. Una carpeta
   de salida conocida sustituye entera a la de aquí, sin restos; de las declaradas y los informes vuelve solo lo que allí se creó o
   cambió, sin borrar nada (D-13), y sin pisar lo que haya cambiado aquí mientras tanto. De `.next` se quedan `cache`, `dev` y
@@ -127,7 +127,7 @@ Ejecutar allí:
   (`FOREIGN_BINARIES`).
 - **R-30** Si un build con salidas conocidas, no declaradas, termina bien pero falta alguna o dejó ficheros en otro
   sitio, ignorados o no (sin contar dependencias, cachés, `*.tsbuildinfo` ni `next-env.d.ts`), se repite aquí. Desde
-  entonces se queda aquí hasta que el proyecto declare `salidas`, y el resumen dice qué línea poner.
+  entonces se queda aquí hasta que el proyecto declare `outputs`, y el resumen dice qué línea poner.
 - **R-19** El resumen dice en qué equipo corrió, por qué red, y si se relanzó o se repitió. El historial lo guarda.
 
 Para que el resultado sea de fiar:
@@ -149,7 +149,7 @@ Para que el resultado sea de fiar:
   omiten menos o falla alguno, vale lo de aquí y el equipo queda marcado como en R-20. Si se omiten los mismos o más,
   el número queda guardado como bueno: es una repetición por comando, no una cada vez. Sin analizador, el resumen dice
   que no se sabe cuántos corrieron.
-- **R-29** No se repite aquí lo cancelado, lo que agotó su tiempo, lo lanzado con `--host`, lo que tiene `prohibir`,
+- **R-29** No se repite aquí lo cancelado, lo que agotó su tiempo, lo lanzado con `--host`, lo que tiene `forbid`,
   ni lo que este equipo no puede hacer por sistema o herramientas: entonces vale lo de allí, el resumen dice «Primera
   vez en Mac mini, sin comprobar» y el equipo sigue sin estrenar. Si este equipo solo está ocupado, espera su turno, y
   si se agota `--max-wait` esperando, vale lo de allí, sin comprobar; con «Usar» apagado, se comprueba igual y se
@@ -164,12 +164,12 @@ Si se corta a mitad:
 
 - **R-23** Un equipo que pierde la conexión con quien lanzó el trabajo lo termina en menos de 20 s y libera sus núcleos.
 - **R-24** Los tests y los builds se relanzan una vez en el siguiente equipo con sitio, avisando; si se corta otra vez, corren
-  donde se lanzaron. Si no pueden (`--host`, `prohibir`), 76, como en R-25.
+  donde se lanzaron. Si no pueden (`--host`, `forbid`), 76, como en R-25.
 - **R-25** Un script no se repite nunca solo, ni por R-20 ni por R-24, porque podría hacer dos veces lo mismo: termina con
-  `LINK_LOST` y código 76, y se dice que no se sabe si acabó. Con `repetir = true` en su perfil, se trata como un test. Si se
+  `LINK_LOST` y código 76, y se dice que no se sabe si acabó. Con `repeat = true` en su perfil, se trata como un test. Si se
   corta antes de haber empezado, sí va a otro equipo; y un 127 suyo no se toma por una herramienta que falta.
-- **R-26** `vuelta_a_local` sigue mandando por perfil o proyecto. `permitir`: lo normal. `prohibir`: nunca corre donde
-  se lanzó, tampoco por orden; pasada la espera de R-7, o si R-8 no lo deja salir, 75 y `FALLBACK_FORBIDDEN`. `avisar`: marca como «no
+- **R-26** `local_fallback` sigue mandando por perfil o proyecto. `allow`: lo normal. `forbid`: nunca corre donde
+  se lanzó, tampoco por orden; pasada la espera de R-7, o si R-8 no lo deja salir, 75 y `FALLBACK_FORBIDDEN`. `warn`: marca como «no
   equivalente» solo lo que volvió aquí porque ningún otro pudo.
 
 ## Criterios de aceptación
@@ -204,7 +204,7 @@ Si se corta a mitad:
   ignora `next-env.d.ts`; igual con `tsc --noEmit` e `incremental`; y un build sin salidas conocidas se queda aquí y
   dice cómo declararlas.
 - **CA-14** Dado Ctrl-C, `--timeout` o cancelar desde otro equipo, entonces en menos de 12 s no queda allí ningún proceso.
-- **CA-15** Dado un `.env` ignorado por git, entonces no está en la copia; y declarado en `incluir`, sí. Ninguna
+- **CA-15** Dado un `.env` ignorado por git, entonces no está en la copia; y declarado en `include`, sí. Ninguna
   variable de mi terminal llega allí si no está en el comando, declarada o en la lista de R-13.
 - **CA-16** Dado cada caso de R-8, entonces corre aquí y `--dry-run` dice el motivo.
 - **CA-17** Dado un equipo con «Usar» apagado, entonces no recibe nada y puede mandar; y si es el único, corre en él con un aviso.
@@ -213,7 +213,7 @@ Si se corta a mitad:
 - **CA-20** Dados dos equipos que piden a la vez los últimos núcleos de un tercero, entonces entra uno, y el otro va al siguiente
   o espera.
 - **CA-21** Dado un trabajo que suele durar 5 s, entonces corre donde se lanza; uno de 60 s sigue el orden.
-- **CA-22** Dada una tarea con `requiere = ["macos"]` y el único Mac apagado, entonces espera, dice a quién y, pasado
+- **CA-22** Dada una tarea con `requires = ["macos"]` y el único Mac apagado, entonces espera, dice a quién y, pasado
   el máximo, termina con 75 y `PEER_UNREACHABLE`; mientras tanto, los demás trabajos avanzan. Si no hay ningún Mac en
   el grupo, `NO_CAPABLE_MACHINE`.
 - **CA-23** Dado un repositorio con un fichero de Git LFS, uno con finales de línea CRLF, uno con `skip-worktree`
@@ -224,9 +224,9 @@ Si se corta a mitad:
   de aquí.
 - **CA-26** Dado `trun pytest --junitxml=r.xml` en otro equipo, entonces `r.xml` es el de esa ejecución, pase o falle;
   y un snapshot nuevo sale nombrado con `FILES_LEFT`. Un fichero que git sigue no se sobrescribe.
-- **CA-27** Dado un trabajo lanzado con `--host`, con `prohibir` o que aquí no podría correr, cuando falla allí por
+- **CA-27** Dado un trabajo lanzado con `--host`, con `forbid` o que aquí no podría correr, cuando falla allí por
   primera vez, entonces no se repite y el resumen dice «sin comprobar».
-- **CA-28** Dado `prohibir`, entonces no corre donde se lanzó ni aunque sea el primero de la lista; y dado `avisar`,
+- **CA-28** Dado `forbid`, entonces no corre donde se lanzó ni aunque sea el primero de la lista; y dado `warn`,
   solo se marca lo que volvió aquí porque ningún otro pudo.
 - **CA-29** Dada una copia que falla a mitad, entonces la segunda va entera, y si también falla, el trabajo va a otro
   equipo.
@@ -271,7 +271,7 @@ Si se corta a mitad:
   anuncia con su estado.
 - `internal/cliente`: guardar la salida en la primera vez (R-20) y relanzar (R-24) viven aquí, junto a la vuelta a local que ya
   hay sin daemon.
-- `.trun.toml` gana `[copia]`, `salidas` y `repetir`. Orden nueva: `trun order [equipo…] [--free]`.
+- `.trun.toml` gana `[copy]`, `outputs` y `repeat`. Orden nueva: `trun order [equipo…] [--free]`.
 
 ## Plan de pruebas
 

@@ -23,8 +23,8 @@ exit code always come back; the last column says which files come back too.
 | `npx vitest run -u` | test | here: it rewrites files of the project | none |
 | `npx vitest run --changed` | test | here: it looks at the git history | none |
 | `npx vitest run --config /tmp/other.mjs` | test | here: it names a path outside the project | none |
-| `npx vitest watch` | interactivo | here: it stays waiting for changes | none |
-| `npm run dev` | interactivo | here: it is a development server | none |
+| `npx vitest watch` | interactive | here: it stays waiting for changes | none |
+| `npm run dev` | interactive | here: it is a development server | none |
 | `npx next build` | build | wherever there is room | `.next` |
 | `npx vite build` | build | wherever there is room | `dist` |
 | `npx tsc --noEmit` | build | wherever there is room | none |
@@ -42,7 +42,7 @@ exit code always come back; the last column says which files come back too.
 - A script run with `npm run`, `pnpm` or `yarn` counts as the commands it has inside: a single one that trun does not
   know is enough for it to stay.
 - "Trun does not know which files it leaves" is fixed by declaring it in the project's `.trun.toml`:
-  `salidas = ["dist"]`, or `salidas = []` if it leaves nothing.
+  `outputs = ["dist"]`, or `outputs = []` if it leaves nothing.
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job
@@ -50,16 +50,16 @@ exit code always come back; the last column says which files come back too.
 | What | Does it travel? | What to do if it is needed | Rule |
 |---|---|---|---|
 | Uncommitted code and new files | yes, as they are on disk | nothing | R-10 |
-| Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `salidas` | R-8, R-11 |
-| What git ignores | no | `incluir` in `[copia]` | R-13 |
-| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves and the summary says so if it fails | `incluir` in `[copia]` | R-9, R-13 |
-| Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copia]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
-| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there with the lockfile or `requirements*.txt`, and the Python environment is called as in the command | `instalar` in `[dependencias]` | R-14 |
+| Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `outputs` | R-8, R-11 |
+| What git ignores | no | `include` in `[copy]` | R-13 |
+| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves and the summary says so if it fails | `include` in `[copy]` | R-9, R-13 |
+| Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copy]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
+| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there with the lockfile or `requirements*.txt`, and the Python environment is called as in the command | `instalar` in `[dependencies]` | R-14 |
 | Caches in `node_modules/.cache` | no | the command should not depend on them | R-12 |
 | Programs (node, flutter, docker…) | no: it goes to a machine that has them | install them there | R-3, R-21 |
 | Data on standard input | no: the job stays | `< /dev/null` if the command does not read it | R-8 |
 | Submodules or another repository inside | no: the job stays | nothing | R-8 |
-| Database and servers on `localhost` | no, and trun does not detect it | if a variable says so, put it in `se_quedan` in `~/.trun/config.toml` (in voltia, `TEST_USE_POSTGRES`); if not, `--local --reason "…"` | R-8, RF-08 |
+| Database and servers on `localhost` | no, and trun does not detect it | if a variable says so, put it in `stay_here` in `~/.trun/config.toml` (in voltia, `TEST_USE_POSTGRES`); if not, `--local --reason "…"` | R-8, RF-08 |
 | Playwright browsers | no, and trun does not detect it: if they are missing, it fails there and is repeated here | install them there | R-20 |
 
 ## 3. If it goes wrong there

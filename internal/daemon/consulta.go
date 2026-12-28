@@ -251,7 +251,7 @@ func (d *Daemon) setCores(n int) error {
 	if n < 1 || n > config.Logical() {
 		return fmt.Errorf("it can be from 1 to %d cores", config.Logical())
 	}
-	if err := config.Set("admision.presupuesto", itoa(n)); err != nil {
+	if err := config.Set("admission.budget", itoa(n)); err != nil {
 		return err
 	}
 	d.reload()

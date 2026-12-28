@@ -18,7 +18,7 @@ const (
 	Test        = "test"
 	Build       = "build"
 	Script      = "script"
-	Interactive = "interactivo"
+	Interactive = "interactive"
 )
 
 // Rule is a profile already combined: base + global + repo.
@@ -49,19 +49,19 @@ var order = []string{Interactive, Test, Build, Script}
 
 func baseRules() map[string]*Rule {
 	return map[string]*Rule{
-		Interactive: {Name: Interactive, LocalFallback: "permitir", base: []string{
+		Interactive: {Name: Interactive, LocalFallback: "allow", base: []string{
 			"next dev", "vite", "vite dev", "vite serve", "vite preview", "vitest watch", "vitest dev",
 			"flutter run", "flutter attach", "flutter emulators", "xcrun simctl", "emulator",
 			"npm start*", "npm run start*", "npm run dev*", "npm run *watch*",
 			"pnpm start*", "pnpm dev*", "pnpm run start*", "pnpm run dev*", "pnpm run *watch*",
 			"yarn start*", "yarn dev*", "yarn run start*", "yarn run dev*", "yarn run *watch*"}},
-		Test: {Name: Test, Cores: 2, Remote: true, LocalFallback: "permitir", base: []string{
+		Test: {Name: Test, Cores: 2, Remote: true, LocalFallback: "allow", base: []string{
 			"pytest", "py.test", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test",
 			"npm test*", "npm t", "npm run test*", "pnpm test*", "pnpm t", "pnpm run test*", "yarn test*", "yarn run test*"}},
-		Build: {Name: Build, Cores: 4, Remote: true, LocalFallback: "permitir", base: []string{
+		Build: {Name: Build, Cores: 4, Remote: true, LocalFallback: "allow", base: []string{
 			"next build", "tsc", "vue-tsc", "vite build", "flutter build",
 			"npm run build*", "pnpm build*", "pnpm run build*", "yarn build*", "yarn run build*"}},
-		Script: {Name: Script, Cores: 4, Remote: true, LocalFallback: "permitir"},
+		Script: {Name: Script, Cores: 4, Remote: true, LocalFallback: "allow"},
 	}
 }
 
@@ -74,7 +74,7 @@ func Rules(g config.Global, p *config.Project) []Rule {
 		for n, c := range ps {
 			r := m[n]
 			if r == nil {
-				r = &Rule{Name: n, Cores: 4, Remote: true, LocalFallback: "permitir"}
+				r = &Rule{Name: n, Cores: 4, Remote: true, LocalFallback: "allow"}
 				m[n] = r
 				newOnes = append(newOnes, n)
 			}

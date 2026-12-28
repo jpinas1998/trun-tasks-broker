@@ -89,7 +89,7 @@ func (e *execution) greet() (code int) {
 			fmt.Fprintf(os.Stderr, "trun: it cannot go to another machine: %s\n", e.staying.why)
 			return ExitUsage
 		case e.ped.Forbid:
-			e.s.Error(plan.NoFallback, "it cannot leave ("+e.staying.why+"), and `vuelta_a_local = \"prohibir\"` does not let it run here")
+			e.s.Error(plan.NoFallback, "it cannot leave ("+e.staying.why+"), and `local_fallback = \"forbid\"` does not let it run here")
 			return ExitRetry
 		}
 		e.ped.Here = e.staying.why
@@ -132,7 +132,7 @@ func (e *execution) staysHere(stays string) staying {
 	ctx := context.Background()
 	withHost := e.o.Host != ""
 	if !e.class.Remote && !withHost {
-		return staying{why: "its profile has `remoto = false`"}
+		return staying{why: "its profile has `remote = false`"}
 	}
 	data, quiet := input()
 	if data || quiet && !e.repeats {
@@ -140,7 +140,7 @@ func (e *execution) staysHere(stays string) staying {
 	}
 	e.quiet = quiet
 	if v := usesFromHere(e.cfg.Copy.StayHere, slices.Concat(e.vars, e.argv)); v != "" {
-		return staying{why: "it uses " + v + ", which belongs to this machine (`se_quedan` in config.toml)", hard: true}
+		return staying{why: "it uses " + v + ", which belongs to this machine (`stay_here` in config.toml)", hard: true}
 	}
 	if p := profile.StaysHere(e.argv, e.vars, e.cwd, e.root); p != "" {
 		return staying{why: p, hard: true}
@@ -230,15 +230,15 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 
 // declare writes the .trun.toml line that says which files this job leaves.
 func (e *execution) declare(list string) string {
-	where := "[perfil." + e.class.Name + "]"
+	where := "[profile." + e.class.Name + "]"
 	if e.taskName != "" {
-		where = "[tarea." + e.taskName + "]"
+		where = "[task." + e.taskName + "]"
 	}
-	return fmt.Sprintf("`salidas = %s` in %s of .trun.toml (or `[]` if it leaves nothing)", list, where)
+	return fmt.Sprintf("`outputs = %s` in %s of .trun.toml (or `[]` if it leaves nothing)", list, where)
 }
 
 func (e *execution) include(fs []string) string {
-	return fmt.Sprintf("`incluir = %s` in [copia] of .trun.toml", e.toToml(fs[:min(len(fs), 3)]))
+	return fmt.Sprintf("`include = %s` in [copy] of .trun.toml", e.toToml(fs[:min(len(fs), 3)]))
 }
 
 // toToml writes a list of the project's paths as they go in .trun.toml: relative to its folder.
@@ -347,7 +347,7 @@ func (e *execution) request() daemon.Request {
 	mode, n, _ := config.Concurrency(conc)
 	rel, _ := filepath.Rel(e.root, e.cwd)
 	return daemon.Request{Project: e.repo.Project(name), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Runner: e.class.Runner,
-		Loose: e.projConfig == nil && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "prohibir", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
+		Loose: e.projConfig == nil && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
 		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
 }
 

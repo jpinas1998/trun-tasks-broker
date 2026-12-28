@@ -11,7 +11,7 @@ import (
 var suggestions = map[string]string{
 	"DAEMON_UNAVAILABLE": "check ~/.trun/daemon.log; it runs locally with low priority",
 	"QUEUE_TIMEOUT":      "try again later or raise --max-wait",
-	"NO_CAPABLE_MACHINE": "run `trun doctor` or check `requiere`",
+	"NO_CAPABLE_MACHINE": "run `trun doctor` or check `requires`",
 	"NO_TESTS_COLLECTED": "check the filter or the path",
 	"COMMAND_NOT_FOUND":  "check the name and the PATH",
 	"CONFIG_INVALID":     "fix the file; in the meantime the previous settings still apply",
@@ -19,11 +19,11 @@ var suggestions = map[string]string{
 	"VERSION_MISMATCH":   "update it from the panel or run `trun link` again",
 	"LINK_LOST":          "check on the other machine whether it finished before launching it again",
 
-	"FALLBACK_FORBIDDEN":  "wait for another machine or change `vuelta_a_local`",
+	"FALLBACK_FORBIDDEN":  "wait for another machine or change `local_fallback`",
 	"REMOTE_PATH_MISSING": "install it on that machine; in the meantime the job goes to another one",
 	"SYNC_FAILED":         "the job goes to another machine",
 	"DEPS_INSTALL_FAILED": "find out why on that machine; the job goes to another one",
-	"FILES_LEFT":          "declare them in `salidas` or repeat with --local",
+	"FILES_LEFT":          "declare them in `outputs` or repeat with --local",
 	"LOCAL_FORCED":        "remove --local and trun chooses the one with room, or say with --reason what it needs from this one",
 	"FOREIGN_BINARIES":    "repeat with --local if it is going to run here",
 }

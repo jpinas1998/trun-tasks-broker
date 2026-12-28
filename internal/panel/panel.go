@@ -90,7 +90,7 @@ func (p *panel) listen(ready chan struct{}) {
 				if x := system.WhoListens(n); x != "" {
 					q = " by " + x
 				}
-				p.busy = fmt.Sprintf("port %d, the panel's, is taken%s. Close that program or choose another one with `trun config set panel.puerto %d`", n, q, n+100)
+				p.busy = fmt.Sprintf("port %d, the panel's, is taken%s. Close that program or choose another one with `trun config set panel.port %d`", n, q, n+100)
 			default:
 				p.busy = fmt.Sprintf("port %d, the panel's, cannot be opened: %v", n, err)
 			}

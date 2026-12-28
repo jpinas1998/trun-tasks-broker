@@ -115,10 +115,10 @@ func TestErrataAlReiniciar(t *testing.T) {
 	c := freshHome(t, "a", "b")
 	c.linkTo("a", "b")
 	a, b := c.eq["a"], c.eq["b"]
-	value := func(e *pc) string { return strings.TrimSpace(e.trun("config", "get", "admision.admit_spacing_s").out) }
-	a.trun("config", "set", "admision.admit_spacing_s", "1.5")
+	value := func(e *pc) string { return strings.TrimSpace(e.trun("config", "get", "admission.admit_spacing_s").out) }
+	a.trun("config", "set", "admission.admit_spacing_s", "1.5")
 	b.until("it reaches b", 8*time.Second, func() bool { return value(b) == "1.5" })
-	b.write(filepath.Join(b.home, "config.toml"), "[admision\ntypo")
+	b.write(filepath.Join(b.home, "config.toml"), "[admission\ntypo")
 	b.shutDown()
 	a.until("a sees that it is not there", 10*time.Second, func() bool { return a.relaunched("b").State == "caida" })
 	b.trun("status")
