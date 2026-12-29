@@ -33,8 +33,8 @@ failure that does not exist; and if it tests the other one's server, it can pass
 cases in the history that rule it out, because today they never overlap. It is covered by R-2 to R-12, with two gaps
 that are told in D-4.
 
-**Discarded:** `concurrency = 2` for everyone, which already exists. It removes more wait in the simulation (down to
-7.7 h), but it would put together two tests with the same database without noticing.
+**Discarded:** `concurrency = 2` for everyone. It removes more wait in the simulation (down to 7.7 h), but it would put
+together two tests with the same database without noticing.
 
 ## Alcance
 
@@ -284,14 +284,12 @@ Settings and what is seen:
   approval its ADR is written and `CLAUDE.md` is corrected.
 - **The machines will be busier:** the cores that are idle today while there is a queue get used. The limits of RNF-01
   do not change, and are checked again with `e2e/ca02.py`.
-- **Some failures will take twice as long to come out**, the ones that are repeated. In those four days it would have
-  been 6.7 h at most, if all of them were repeated.
+- **Some failures will take twice as long to come out**, the ones that are repeated: 6.7 h at most in those four days.
 - **The Mac has 8 GB:** without R-13, several jobs at once would make it use the disk as memory. It holds back the next
   ones, not those that already got in and keep growing.
 - **Agents see the output of tests and builds at the end**, not as it comes out. Scripts are still live.
 - **CA-03 of the SPEC** changes: of the same repo, only those that use the same thing wait for each other.
-- **Documentation:** `docs/SPEC.md` 1.5 (3.3, RF-01, RF-18, RF-41, RF-101, 6.2, 6.4, 7.1 and CA-03), `docs/cases.md` (a
-  column "What it uses"), 0003 (R-3, R-20, R-31 and D-15) and 0004 (R-15).
+- **Documentation:** `docs/SPEC.md` 1.5, `docs/cases.md`, 0003 (R-3, R-20, R-31 and D-15) and 0004 (R-15).
 
 ## Preguntas abiertas
 
@@ -352,7 +350,7 @@ None.
   - Otras opciones: B) a common piece of data of the group, as the first version said.
 - **D-18** (al programar) Does anyone wait longer than before? → Yes, and CA-20 said they would not. It was changed: the longest wait cannot grow, and per job a project waits at most 2 minutes more.
   - Por qué: the history put all the jobs of the other machine in the same folder. Once corrected (0005), four projects of the twelve with more than 25 jobs wait longer at peak times, because the cores that a single project left idle are now in use: 82, 49, 6 and 1 s more per job. All together they wait 71 % less.
-  - Otras opciones: B) let the project with least running go first: tried, it goes from 82 to 55 s and from 11.8 h to 11.6. It is not worth breaking the order of arrival (R-14). C) keep a core or two for a second project, as a reviewer proposed: it goes from 11.8 h to 8.1, but only if a job takes the same with fewer cores. If half of it depends on them, waiting plus running stays the same, and if almost all of it does, it goes from 79.5 h to 88.6.
+  - Otras opciones: B) let the project with least running go first: tried, it goes from 82 to 55 s and from 11.8 h to 11.6. It is not worth breaking the order of arrival (R-14). C) keep a core or two for a second project, as a reviewer proposed: from 11.8 h to 8.1, but only if a job takes the same with fewer cores; if almost all of it depends on them, waiting plus running goes from 79.5 h to 88.6.
 - **D-19** (al programar) What of a `. venv/bin/activate` or an `export` before the command? → They do not make it unknown: the first does not count, and the second sets a variable for what comes after it. And in `[uses]`, a script can be named by its program as well as by `script`.
   - Por qué: agents write almost everything that way, and all of it would have gone to `common`.
   - Otras opciones: B) treat them as unknown, as R-2 says to the letter.
@@ -396,7 +394,15 @@ None.
 
 ## Resultado
 
-_Pendiente: written when closing._
+Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
+
+- **RNF-01**, by hand, 5 minutes with 4 suites at once and not the 30 of the criterion: 90 jobs, none failed, and the
+  CPU at 70 % on average, with one second over 90 %.
+- **An earlier version**, updated in a throwaway folder: the setting moves by itself.
+- **Coverage**, with the e2e: planner 96 %, group 96 %, `outcome` 97 %, client 87 % and `daemon` 82 %.
+- **Not checked:** CA-22, which needs a week of use, and everything on the Ubuntu, which needs its permission.
+- **Known and left:** a file deleted before launching can count as "the code changed" if its folder changes: nothing is
+  learned from that clash, and the result is still right.
 
 ## Registro del ciclo
 
@@ -410,3 +416,7 @@ _Pendiente: written when closing._
 | 2026-12-28 | aprobación | Joaquín, who had already asked to go on without stopping: "it is perfect, go all the way". The report was shown in the conversation when starting; on the branch of 0005, with nothing pushed or installed |
 | 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 3 serious, 7 important and 5 minor, all accepted but one: a repeat alone on another machine could give the false red of that machine, the same clash on both came out red, and a job fed through its standard input was repeated without it. What was learned got lost between branches, and a single clash cost 30 days. Keeping cores for a second project was tried and left out (D-18). 18 rules and 22 criteria are left |
 | 2026-12-28 | aprobación | Joaquín, on asking for that round, with 0006 already started: "go all the way, and do more rounds on the specs if there are gaps or improvements left". What round 4 changed goes in the final report: they have not read it yet |
+| 2026-12-29 | desarrollo | Everything, with D-18 to D-22 |
+| 2026-12-29 | revisión 1 | Two reviewers without context. 3 serious, 9 important and some 20 minor. Corrected: a job overtook the one waiting to be alone, the setting went back and forth among three machines, and what was stopped with Ctrl-C was repeated. D-23 to D-26 |
+| 2026-12-29 | revisión 2 | Two reviewers, only of what was corrected. 1 serious, 3 important and 6 minor. The serious one: a build repeated alone on another machine lost its files and still came out well. Corrected, except the one told above and two that do not happen when updating for real. D-27 |
+| 2026-12-29 | puerta | `harness gate feature`: the 16 checks in green |
