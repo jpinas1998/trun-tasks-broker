@@ -202,14 +202,21 @@ func (s *knowledge) tryRecipes(project string, now time.Time) {
 
 var errNoTrial = errors.New("that environment is no longer being prepared")
 
-// outputOf is what came out the last time that something of what a job needs did not install here.
-func (s *knowledge) outputOf(project string, ns []plan.Need) *NotInstalled {
+// outputOf is what came out the last time that something of what a job needs did not install here or,
+// if it did, when it was checked.
+func (s *knowledge) outputOf(project string, ns []plan.Need) (r *NotInstalled) {
 	for _, k := range s.Recipes {
-		if k.Install && k.Project == project && slices.ContainsFunc(ns, func(n plan.Need) bool { return n.Recipe == k.Recipe }) {
-			return &NotInstalled{k.Ready, k.Code, k.Output}
+		if k.Project != project || !slices.ContainsFunc(ns, func(n plan.Need) bool { return n.Recipe == k.Recipe && (k.Runner == "" || k.Runner == n.Runner) }) {
+			continue
+		}
+		if k.Install || r == nil && len(k.Output) > 0 {
+			r = &NotInstalled{k.Ready, k.Code, k.Output}
+		}
+		if k.Install {
+			return r
 		}
 	}
-	return nil
+	return r
 }
 
 // notInstalled ends a job that can only run where its recipe did not install a moment ago: with the
@@ -327,7 +334,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 		r.Reason = "it is already preparing it"
 	default:
 		d.setMachines()
-		if !p.Untried(d.recipes(now), d.local.Capabilities, now) {
+		if !x.Now && !p.Untried(d.recipes(now), d.local.Capabilities, now) {
 			r.Reason = "it has just prepared it"
 			break
 		}

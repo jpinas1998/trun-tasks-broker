@@ -51,6 +51,8 @@ Look:
                          reserved and cpu_used_h what was used
   trun logs <id> [-f]    output of a job
   trun tasks             tasks of this repo
+  trun recipe            what the tests of this folder need on the other machines, and
+                         how to fix it; trun recipe prepare [machine] tries it now
   trun panel             opens the panel in the browser
 
 Control:
@@ -229,6 +231,7 @@ func init() {
 		"undrain":  use(true),
 		"unlock":   unstick,
 		"prune":    clean,
+		"recipe":   showRecipe,
 		"panel":    openPanel,
 		"executor": executor,
 		"environ":  readEnviron,

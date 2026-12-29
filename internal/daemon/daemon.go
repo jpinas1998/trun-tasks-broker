@@ -121,6 +121,7 @@ type Daemon struct {
 	updating       map[string]bool   // which ones are being updated
 	guests         map[plan.Key]*guest
 	serial         int
+	prepared       int // trials somebody has asked for with trun recipe prepare
 	knowledge      *knowledge
 	said           map[string]time.Time // when it was last said that a recipe is broken on a machine
 	loaded         []loadedOne          // what has loaded here, for the machines where the same code does not
@@ -501,6 +502,10 @@ func (d *Daemon) serve(c *connection) {
 		}
 		if m.T == "tunnel" && myOne == nil {
 			d.tunnel(c, m.ID, m.Key)
+			return
+		}
+		if m.T == "prepare" && myOne == nil {
+			d.prepare(c, m)
 			return
 		}
 		if d.withoutLock(ctx, c, m) {

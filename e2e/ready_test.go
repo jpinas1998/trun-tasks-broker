@@ -105,6 +105,7 @@ func TestReadyValues(t *testing.T) {
 	if r := a.recipeIs("b", "dj", "broken"); r.Cause != "KeyError: 'SECRET_KEY'" || r.Runner != "pytest" {
 		t.Errorf("%+v", r)
 	}
+	a.starts(a.en("dj", "recipe")).ends(t).es(t, "how to fix it", 0, "b: does not work: KeyError: 'SECRET_KEY'", "SECRET_KEY is in .env", "values = { SECRET_KEY = ", "!the-real-one")
 	a.launches("dj", "pytest").es(t, "broken there", 0, "runs on a", "KeyError: 'SECRET_KEY'", "!repeated here", "`trun recipe` says how to fix it")
 	a.launches("dj", "pytest").es(t, "it is said once a day", 0, "runs on a", "!`trun recipe`")
 	a.write(filepath.Join(d, ".trun.toml"), files[".trun.toml"]+"[copy]\nvalues = { SECRET_KEY = \"only-for-tests\" }\n")
@@ -247,4 +248,39 @@ printf ' Test Files  1 passed (1)\n      Tests  5 passed (5)\n'` + "\n"})
 	a.agent("w", "vitest", "run", "src/pages/clients").es(t, "that one no longer goes", 0, "runs on a", "src/pages/clients/c.test.ts > sums > bad", "!it is repeated")
 	a.agent("w", "vitest", "run", "src/other").es(t, "the others do", 0, "runs on b")
 	a.agent("w", "vitest", "run").es(t, "it had passed, and is repeated", 0, "runs on a", "Repeated here")
+}
+
+// CA-3, CA-4 and CA-22: `trun recipe` says where each part comes from, how it is on each machine and
+// the line that fixes it, without values; and `prepare` tries it now.
+func TestReadyRecipe(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	q := t.TempDir()
+	a.write(filepath.Join(q, "go"), "")
+	files := needy(q, "[ -n \"$SECRET_KEY\" ] || { echo \"KeyError: 'SECRET_KEY'\"; exit 1; }; "+lists, "echo with $SECRET_KEY\n"+passes)
+	files["conftest.py"] = ""
+	d := a.project("dj", files)
+	a.write(filepath.Join(d, ".env"), "DEBUG=1\nSECRET_KEY=the-real-one\n")
+	in := func(args ...string) output { c := a.en("dj", args...); return a.starts(c).ends(t) }
+	in("recipe").es(t, "nothing launched yet", 0, "dj\n", "  sh ./i.sh", "`install` in the configuration", "it depends on x.lock", "pytest (pytest)", "b: not tried yet", "trun recipe prepare")
+	in("recipe", "prepare", "b").es(t, "it fails there", 1, "installing and checking", "b: it takes jobs, but when trying it nothing loaded: KeyError: 'SECRET_KEY'", "SECRET_KEY is in .env", "in .trun.toml", "values = { SECRET_KEY = ", "!the-real-one", "!DEBUG")
+	a.write(filepath.Join(d, ".trun.toml"), files[".trun.toml"]+"[copy]\nvalues = { SECRET_KEY = \"only-for-tests\" }\n")
+	in("recipe", "prepare").es(t, "with its value", 0, "b: ready", "with a value for the tests in SECRET_KEY", "!only-for-tests", "!does not work")
+	if x := in("recipe", "--json").out; !strings.Contains(x, `"state": "ready"`) || strings.Contains(x, "only-for-tests") {
+		t.Errorf("in JSON:\n%s", x)
+	}
+	a.launches("dj", "pytest", "one").es(t, "it goes straight there", 0, "runs on b", "with only-for-tests")
+	in("recipe", "prepare", "nobody").es(t, "another one", 1, "no other machine called")
+	in("recipe", "x").es(t, "a mistake", 2, "usage")
+	c.eq["b"].trun("config", "set", "cleanup.min_free_gb", "1000000")
+	a.until("b is full", 10*time.Second, func() bool { return strings.Contains(a.trun("status").out, "low on disk") })
+	in("recipe").es(t, "it cannot now", 0, "b: ready (it is low on disk")
+}
+
+// CA-23: `trun env` is still the program env.
+func TestReadyEnv(t *testing.T) {
+	t.Parallel()
+	_, a := sharing(t, "a", "b")
+	a.project("p", map[string]string{"pytest.sh": "echo CI is $CI; echo 'FAILED t.py::t_x - no'; echo '1 failed in 0.01s'; exit 1\n"})
+	a.launches("p", "env", "CI=1", "pytest").es(t, "env", 1, "CI is 1", "1 failed")
 }

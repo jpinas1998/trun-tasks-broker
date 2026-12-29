@@ -448,6 +448,8 @@ type petition struct {
 	Yes     bool               `json:"yes"`
 	Delete  bool               `json:"delete"`
 
+	Requests []*Request        `json:"requests"`
+	Folder   string            `json:"folder"`
 	N        int               `json:"n"`
 	Days     [2]int            `json:"days"`
 	Settings map[string]string `json:"settings"`
@@ -585,6 +587,10 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			}
 		}
 		return Cleaned{len(gone), gone, a}, nil
+	case "recipes":
+		return d.onMachines(ctx, p.Requests), nil
+	case "last_commands":
+		return d.lastCommands(p.Folder), nil
 	case "rubbish": // what "prune" would delete
 		return d.wouldDelete(ctx), nil
 	case "deps":

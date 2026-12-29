@@ -28,6 +28,7 @@ type asksRoom struct {
 	Request    *Request   `json:"request"`
 	RunningJob RunningJob `json:"running_job"`
 	Alive      []int      `json:"alive,omitempty"` // the ones it already has there; the rest are ending
+	Now        bool       `json:"now,omitempty"`   // it is to be tried even if it has just been (0007, R-24)
 }
 
 type givesRoom struct {

@@ -125,6 +125,18 @@ func only(args []string, names ...string) (r []string) {
 	return r
 }
 
+// Plain is a part of a command without what chooses which tests to run.
+func Plain(p profile.Part) []string {
+	first := append(slices.Clone(p.Before), p.Word[0])
+	switch p.Runner {
+	case "pytest":
+		return first
+	case "django":
+		return append(append(first, "test"), only(p.Word[1:], "--settings", "--pythonpath")...)
+	}
+	return append(first, p.Word[1:]...)
+}
+
 // NamesFiles says whether a command chooses which files to load: what it does not load says
 // nothing of the rest.
 func NamesFiles(argv []string, cwd string) bool {

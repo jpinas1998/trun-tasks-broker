@@ -76,6 +76,9 @@ var (
 
 func normal(name string) string { return strings.ToLower(reSep.ReplaceAllString(name, "-")) }
 
+// SameName says whether two names are of the same package, also as a module: ruamel_yaml, ruamel.yaml.
+func SameName(a, b string) bool { return normal(a) == normal(b) }
+
 // ask reads `name[extras]==1.2; marker`, as in a requirements file or in what a package says of
 // itself.
 func ask(s string) (w wanted, ok bool) {
