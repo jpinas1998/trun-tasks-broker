@@ -214,3 +214,34 @@ func TestCores(t *testing.T) {
 		}
 	}
 }
+
+// 0011, CA-5: which tests can be given more cores, and up to how many.
+func TestMost(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"test":"vitest run","test:fixed":"jest --maxWorkers=50%"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const all = 1 << 10
+	for cmd, most := range map[string]int{
+		"pytest -n auto": all, "pytest -nauto tests": all, "uv run pytest -n logical": all, "pytest -n 4": 4, "pytest -n 6": 6, "pytest --numprocesses=6": 6, "pytest -n 2": 2, "pytest -n 0": 0,
+		"pytest": 0, "pytest -k name": 0,
+		"vitest run": all, "npx vitest run --maxWorkers=2": 2, "vitest run --maxWorkers=50%": 0, "vitest run --no-file-parallelism": 0, "npm test": all, "npm test -- --maxWorkers=3": 0,
+		"jest": all, "jest -w 4": 4, "jest --runInBand": 0, "npm run test:fixed": 0,
+		"playwright test": 0, "flutter test": 0, "python manage.py test": 0, "tsc": 0, "next build": 0, "sh all.sh": 0,
+	} {
+		argv := strings.Fields(cmd)
+		if n := Classify(rules(), argv, dir).Most(argv); n != most {
+			t.Errorf("%s: %d, and it should be %d", cmd, n, most)
+		}
+	}
+	two := 2
+	argv := []string{"vitest", "run"}
+	if c := Classify(Rules(config.Default(), &config.Project{Profiles: map[string]config.Profile{Test: {Cores: &two}}}), argv, dir); c.Most(argv) != 0 {
+		t.Error("its project says how many")
+	}
+	if c := Classify(rules(), argv, dir); c.Most(argv) != all {
+		t.Error("nobody says how many")
+	} else if c.Asks(4); c.Most(argv) != 0 || c.Cores != 4 {
+		t.Error("its task says how many")
+	}
+}

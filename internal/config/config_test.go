@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -332,5 +333,17 @@ func TestSteps(t *testing.T) {
 	g := Global{Projects: map[string]map[string]any{"web": {"dependencies": map[string]any{"install": "make", "check": map[string]any{"pytest": "x"}}}}}
 	if p, err = g.Of(p, p.Root, "web"); err != nil || p.Dependencies.Install != "" || len(p.Dependencies.Steps) != 1 {
 		t.Errorf("%+v %v", p, err)
+	}
+}
+
+// 0011, R-9 and CA-7: how many cores a long test may be given.
+func TestTestCoresMax(t *testing.T) {
+	if testCoresMax("linux") != 8 || testCoresMax("darwin") != 2 {
+		t.Error("by default")
+	}
+	for n, ok := range map[string]bool{"2": true, "4": true, "8": true, "0": false, "3": false, "16": false, "'8'": false} {
+		if g, err := Interpret("[admission]\ntest_cores_max = " + n + "\n"); (err == nil) != ok || ok && fmt.Sprint(g.Admission.TestCoresMax) != n {
+			t.Errorf("%s: %d %v", n, g.Admission.TestCoresMax, err)
+		}
 	}
 }

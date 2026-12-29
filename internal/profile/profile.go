@@ -782,9 +782,44 @@ func bound(v string, n int) string {
 	return strconv.Itoa(n)
 }
 
+// Asks sets the cores a task says it needs.
+func (c *Class) Asks(cores int) { c.Cores, c.ownCores = cores, true }
+
+// steps are the runners that share their tests out among more workers without starting to fail (0011,
+// D-2).
+var steps = []string{"pytest", "vitest", "jest"}
+
+// Most is how many workers a test can be given: all of them if trun sets them, or the ones the person
+// wrote. 0, it always runs with the ones it asks for (0011, R-1 and R-6).
+func (c Class) Most(argv []string) int {
+	const all = 1 << 10
+	if c.Name != Test || c.ownCores || !slices.Contains(steps, c.Runner) {
+		return 0
+	}
+	most := 0
+	c.setWorkers(argv, func(written string) string {
+		switch k, err := strconv.Atoi(written); {
+		case written == "", written == "auto", written == "logical":
+			most = all
+		case err == nil:
+			most = k
+		default: // a percentage
+			most = 0
+		}
+		return written
+	})
+	return most
+}
+
 // Adjust returns the command with its workers limited to n (RF-26). What comes after `--` is not
 // touched (RF-28).
 func (c Class) Adjust(argv []string, n int) []string {
+	return c.setWorkers(argv, func(written string) string { return bound(written, n) })
+}
+
+// setWorkers returns the command with the workers that set says, from the ones written; empty if there
+// are none.
+func (c Class) setWorkers(argv []string, set func(written string) string) []string {
 	f, ok := workers[c.Runner]
 	if !ok || c.idx < 0 {
 		return argv
@@ -797,7 +832,7 @@ func (c Class) Adjust(argv []string, n int) []string {
 		if c.manager == "npm" {
 			out = append(out, "--")
 		}
-		return append(out, f.flag+"="+strconv.Itoa(n))
+		return append(out, f.flag+"="+set(""))
 	}
 	if c.idx >= len(argv) || base(argv[c.idx]) != c.Runner {
 		return argv
@@ -820,14 +855,14 @@ func (c Class) Adjust(argv []string, n int) []string {
 		}
 		found = true
 		if together {
-			out = append(out, strings.TrimSuffix(argv[i], v)+bound(v, n))
+			out = append(out, strings.TrimSuffix(argv[i], v)+set(v))
 		} else {
-			out = append(out, argv[i], bound(v, n))
+			out = append(out, argv[i], set(v))
 			i++
 		}
 	}
 	if !found && f.flag != "" {
-		out = append(out, f.flag+"="+strconv.Itoa(n))
+		out = append(out, f.flag+"="+set(""))
 	}
 	return append(out, argv[end:]...)
 }

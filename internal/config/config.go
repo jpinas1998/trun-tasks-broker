@@ -26,9 +26,10 @@ type Admission struct {
 	CPUHigh         float64 `toml:"cpu_high"`
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
-	Concurrency     any     `toml:"concurrency"`  // "resource" | "repo" | "worktree" | N
-	Reserve         string  `toml:"reserve"`      // what a job takes from the budget: "used", what it is expected to use | "asked"
-	FreeRAMPct      float64 `toml:"free_ram_pct"` // with less available, no other job gets in; 0, it is not looked at
+	Concurrency     any     `toml:"concurrency"`    // "resource" | "repo" | "worktree" | N
+	Reserve         string  `toml:"reserve"`        // what a job takes from the budget: "used", what it is expected to use | "asked"
+	TestCoresMax    int     `toml:"test_cores_max"` // for a long test suite that uses up the ones it gets: 2, 4 or 8 (0011, R-9)
+	FreeRAMPct      float64 `toml:"free_ram_pct"`   // with less available, no other job gets in; 0, it is not looked at
 	LocalPreference float64 `toml:"local_preference_s"`
 	MachineWaitS    float64 `toml:"machine_wait_s"` // for a machine that is not taking jobs and is the only one that can
 }
@@ -181,7 +182,7 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Dir()},
 
 func Default() Global {
 	return Global{
-		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
+		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", TestCoresMax: testCoresMax(runtime.GOOS), FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
 		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
 		Cleanup:   Cleanup{EveryDays: 1, WorkTTLDays: 30, DepsMaxGB: 10, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
@@ -189,6 +190,14 @@ func Default() Global {
 		Panel:   Panel{Port: 7878},
 		Network: Network{Port: 7879},
 	}
+}
+
+// testCoresMax: on a Mac nothing is measured yet (0011, CA-13).
+func testCoresMax(system string) int {
+	if system == "darwin" {
+		return 2
+	}
+	return 8
 }
 
 const (
@@ -296,6 +305,8 @@ func (g Global) validate() error {
 		return fmt.Errorf("admission.free_ram_pct goes from 0 to 90")
 	case !one(a.Reserve, "used", "asked"):
 		return fmt.Errorf("admission.reserve: %q is not valid: it is \"used\" or \"asked\"", a.Reserve)
+	case a.TestCoresMax != 2 && a.TestCoresMax != 4 && a.TestCoresMax != 8:
+		return fmt.Errorf("admission.test_cores_max: %d is not 2, 4 or 8", a.TestCoresMax)
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case g.Cleanup.DepsMaxGB <= 0:
@@ -536,6 +547,7 @@ cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"      # resource | repo | worktree | N
 reserve = "used"              # used | asked: a job takes what its last runs used, or all it is granted
+# test_cores_max = 8          # for a long test suite that uses up its cores: 2, 4 or 8. If it says nothing, 8 on Linux and 2 on macOS
 free_ram_pct = 15             # with less memory available, no other job gets in
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now
