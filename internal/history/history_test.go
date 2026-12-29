@@ -94,7 +94,7 @@ func TestOldHistory(t *testing.T) {
 		}
 		x := r[0]
 		if x.Origin != "agent: Codex" || x.Worktree != "main" || x.State != "cut_off" || x.Network != "local Wi-Fi" || x.CmdOriginal != "pytest salida" || x.Machine != "nuc" || x.CoresGranted != 2 || x.Turn != 7 ||
-			x.Journey[0].Phase != "wait" || x.Journey[1] != (Stage{"copy", "nuc", "k", 6, "salida"}) || x.Tests.Failed != 1 || x.Tests.Failures[0].Msg != "copia" || x.Tests.Failures[0].Line != 3 ||
+			x.Journey[0].Phase != "wait" || x.Journey[1] != (Stage{Phase: "copy", Peer: "nuc", Key: "k", MS: 6, TextLine: "salida"}) || x.Tests.Failed != 1 || x.Tests.Failures[0].Msg != "copia" || x.Tests.Failures[0].Line != 3 ||
 			x.Relaunch.Args[1] != "salida" || !x.Relaunch.Secret || x.Needs[0] != "docker" || x.LocalFallback != "x" {
 			t.Errorf("%+v %+v %+v", x, x.Tests, x.Relaunch)
 		}

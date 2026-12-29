@@ -599,6 +599,9 @@ func (e *execution) compare(there, here *round, equal bool) {
 	}
 	digest := fmt.Sprintf("there %s and here %s", there.went(), here.went())
 	better, knowledge, stays := e.betterHere(there, here)
+	if equal && there.state == "failed" {
+		e.failedThere(there)
+	}
 	switch {
 	case stays != "" && here.state == "ok":
 		e.note(daemon.Learned{Stays: stays})

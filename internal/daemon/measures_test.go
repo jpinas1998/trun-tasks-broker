@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"strings"
@@ -260,5 +261,15 @@ func TestNothingAfterStopping(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(config.Path("daemon.log")); strings.Contains(string(b), "could not") {
 		t.Errorf("%s", b)
+	}
+}
+
+// 0011, R-7: it failed where it was repeated and, with more cores than those, where it had been before;
+// not where it passed, nor with other code, nor with as many.
+func TestWhereItFailed(t *testing.T) {
+	x := &history.Job{Key: "a", Machine: "one", RepeatedFrom: "two", Journey: []history.Stage{
+		{Phase: "run", Peer: "two", Key: "b", FailedWith: 4}, {Phase: "run", Peer: "three", Key: "c", FailedWith: 2}, {Phase: "run", Peer: "four", Key: "d"}}}
+	if r := whereItFailed(x, 2); !maps.Equal(r, map[string]string{"a": "one", "b": "two"}) {
+		t.Errorf("%v", r)
 	}
 }

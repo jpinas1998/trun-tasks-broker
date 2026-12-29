@@ -648,14 +648,14 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 		r, of := Msg{T: "ok"}, history.Of{Project: m.Request.Project, Fingerprint: m.Request.Fingerprint}
 		var err error
 		if r.Passed, err = d.hist.Passed(of); err == nil {
-			if r.Fewer, err = d.hist.FailedWithFewer(of, m.Cores); err == nil {
+			if r.Fewer, err = d.hist.FailedWithin(of, m.Request.Cores); err == nil {
 				r.Job, err = d.hist.FailedWithMore(of, m.Cores)
 			}
 		}
 		if err != nil {
 			r = Msg{T: "error", Error: err.Error()}
 		} else if r.Job != nil {
-			r.Failing = d.whereItFailed(r.Job)
+			r.Failing = whereItFailed(r.Job, m.Cores)
 		}
 		c.send(r)
 	case "untried": // no copy of its project can be made here: the job itself will say why
@@ -755,15 +755,13 @@ func (d *Daemon) steps(p *Request) map[string]plan.Step {
 	return r
 }
 
-// whereItFailed are the machines where a job failed: one that failed on another one and was repeated
-// here failed on both, and the history only keeps the last run.
-func (d *Daemon) whereItFailed(x *history.Job) map[string]string {
+// whereItFailed are the machines where a job failed with more than some cores: one that failed on another
+// one and was repeated here may have failed on both, and the history only keeps the last run.
+func whereItFailed(x *history.Job, cores int) map[string]string {
 	r := map[string]string{x.Key: x.Machine}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for _, m := range d.plan.Machines {
-		if m.Name == x.RepeatedFrom {
-			r[m.Key] = m.Name
+	for _, s := range x.Journey {
+		if s.FailedWith > cores {
+			r[s.Key] = s.Peer
 		}
 	}
 	return r

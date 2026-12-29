@@ -84,13 +84,13 @@ func TestRan(t *testing.T) {
 	if n, err := d.Passed(b); n != 0 || err != nil {
 		t.Errorf("it never passed: %v %v", n, err)
 	}
-	if x, err := d.FailedWithFewer(b, 8); err != nil || x == nil || x.CoresGranted != 4 {
+	if x, err := d.FailedWithin(b, 4); err != nil || x == nil || x.CoresGranted != 4 {
 		t.Errorf("with 4 it failed: %+v %v", x, err)
 	}
-	if x, err := d.FailedWithFewer(b, 4); err != nil || x != nil {
-		t.Errorf("with fewer than 4 it has not run: %+v %v", x, err)
+	if x, err := d.FailedWithin(b, 2); err != nil || x != nil {
+		t.Errorf("with 2 it has not run: %+v %v", x, err)
 	}
-	if x, err := d.FailedWithFewer(a, 8); err != nil || x != nil {
+	if x, err := d.FailedWithin(a, 8); err != nil || x != nil {
 		t.Errorf("the last one passed: %+v %v", x, err)
 	}
 	if x, err := d.FailedWithMore(b, 2); err != nil || x == nil || x.CoresGranted != 4 {
@@ -114,7 +114,7 @@ func TestRan(t *testing.T) {
 	if x, err := d.FailedWithMore(Of{Project: "acme/web", Fingerprint: "d"}, 2); err != nil || x != nil {
 		t.Errorf("it did not get to run: %+v %v", x, err)
 	}
-	if x, err := d.FailedWithFewer(Of{Project: "acme/web", Fingerprint: "d"}, 9); err != nil || x != nil {
+	if x, err := d.FailedWithin(Of{Project: "acme/web", Fingerprint: "d"}, 8); err != nil || x != nil {
 		t.Errorf("nor with fewer: %+v %v", x, err)
 	}
 	if err := d.Fits(b, "", 3, now); err != nil {

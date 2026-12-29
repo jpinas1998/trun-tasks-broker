@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -24,11 +26,16 @@ func (p *round) with() string { return "with " + text.Plural(p.admission.Cores, 
 // has never passed with that many: then the cores may be to blame of what went worse in it.
 func (e *execution) tooMany(more, fewer *round) bool {
 	n := more.admission.Cores
-	if n <= fewer.admission.Cores || n <= e.ped.Cores {
+	if n <= fewer.admission.Cores || n <= e.ped.Cores || more.lacksTests() {
 		return false
 	}
 	r, err := e.withCores(n)
 	return err == nil && r.Passed < n
+}
+
+// lacksTests says whether some test did not even load: the cores have nothing to do with that.
+func (p *round) lacksTests() bool {
+	return p.res != nil && (p.res.LoadsNothing() || len(p.res.NotLoaded()) > 0)
 }
 
 // atMost notes that where a run went worse than another with fewer cores it does not get more than
@@ -64,16 +71,27 @@ func (e *execution) byCores(p *round) (checks bool) {
 	if e.class.Most(e.argv) == 0 || p.didNotRun() || p.code == 126 || p.code == 127 || p.state != "ok" && p.state != "failed" { // 127: something that it runs is not there
 		return false
 	}
-	files := e.filesDigest()
+	if p.state == "failed" && (e.alone == history.Unchecked || p.lacksTests()) { // it may be because of the ones around it, or of a test that does not load
+		return false
+	}
+	names := e.names()
+	files, n := digestOf(names), p.admission.Cores
 	if p.state == "failed" {
-		if e.files = files; p.admission.Cores <= e.ped.Cores {
+		if e.files = files; n <= e.ped.Cores {
 			return false
 		}
+		if slices.ContainsFunc(p.names, func(f string) bool { return !slices.Contains(names, f) }) {
+			e.files = "" // somebody has deleted one in the meantime: it is not known what failed
+		}
 	}
-	n := p.admission.Cores
 	r, err := e.withCores(n)
 	if err != nil {
 		return false
+	}
+	for _, s := range e.journey {
+		if s.FailedWith > 0 { // it has just failed there too, and that has been said already (R-8)
+			delete(r.Failing, s.Key)
+		}
 	}
 	same := func(x *history.Job) bool {
 		return x != nil && x.Cwd == e.cwd && files != "" && x.Measures != nil && x.Measures.Files == files && e.unchanged(x.StartedAt, p)
@@ -87,15 +105,15 @@ func (e *execution) byCores(p *round) (checks bool) {
 	case p.state == "failed":
 		e.remark("It ran %s, and it has never passed. If the code looks right, check it with %d: %s", p.with(), e.ped.Cores, check)
 		return true
-	case p.state == "ok" && same(r.Job) && r.Passed < r.Job.CoresGranted:
-		var names []string
+	case p.state == "ok" && same(r.Job) && r.Passed < r.Job.CoresGranted && len(r.Failing) > 0:
+		var where, there string
+		var on []string
 		for key, name := range r.Failing {
 			e.note(daemon.Learned{Peer: key, Fits: n})
-			names = append(names, name)
+			on = append(on, name)
 		}
-		where, there := "", ""
-		if slices.Sort(names); e.others > 0 {
-			where, there = " on "+list(names), " there"
+		if slices.Sort(on); e.others > 0 {
+			where, there = " on "+list(on), " there"
 		}
 		more := text.Plural(r.Job.CoresGranted, "core", "cores")
 		e.remark("The same code failed with %s%s. %s To give it more: trun --cores %d %s", more, where, e.gets(n, there, true), r.Job.CoresGranted, e.censor.Redact(e.original))
@@ -103,15 +121,44 @@ func (e *execution) byCores(p *round) (checks bool) {
 	return false
 }
 
-// filesDigest is a digest of the names of the files of the project: one that is deleted leaves no trace in
-// the others. Without git it is not known, and it is empty.
-func (e *execution) filesDigest() string {
+// names are the files that the project has now: one that is deleted leaves no trace in the others.
+// Without git it is not known, and there are none.
+func (e *execution) names() []string {
 	all, err := e.changedSince(&round{})
-	if err != nil || len(all) == 0 {
+	if err != nil {
+		return nil
+	}
+	all = slices.DeleteFunc(all, func(f string) bool { // git still names what was deleted without telling it
+		_, err := os.Lstat(filepath.Join(e.origin.Root, f))
+		return err != nil
+	})
+	slices.Sort(all)
+	return all
+}
+
+// namesBefore are the ones a run that may fail because of its cores starts with.
+func (e *execution) namesBefore(m daemon.Msg) []string {
+	if m.Cores <= e.ped.Cores || e.class.Most(e.argv) == 0 {
+		return nil
+	}
+	return e.names()
+}
+
+func digestOf(names []string) string {
+	if len(names) == 0 {
 		return ""
 	}
-	slices.Sort(all)
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(all, "\x00"))))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(names, "\x00"))))
+}
+
+// failedThere notes in the journey the cores with which the same code failed on another machine, before
+// being repeated here.
+func (e *execution) failedThere(there *round) {
+	for i := range e.journey {
+		if s := &e.journey[i]; s.Phase == "run" && s.Key == there.admission.Key {
+			s.FailedWith = there.admission.Cores
+		}
+	}
 }
 
 // unchanged says whether nobody has written in the project since a moment: what this run has written

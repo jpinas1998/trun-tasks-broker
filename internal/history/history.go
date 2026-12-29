@@ -83,6 +83,8 @@ type Stage struct {
 	Key      string `json:"key,omitempty"` // the machine's, which may change its name
 	MS       int64  `json:"ms"`
 	TextLine string `json:"text,omitempty"`
+	// FailedWith are the cores it failed with there, if the same code was then repeated here (0011, R-7).
+	FailedWith int `json:"failed_with,omitempty"`
 }
 
 const schema = `CREATE TABLE IF NOT EXISTS jobs (

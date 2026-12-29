@@ -78,9 +78,10 @@ func (d *DB) Passed(of Of) (cores int, err error) {
 	return cores, err
 }
 
-// FailedWithFewer is the last run of a command, of the ones that got to run, that got fewer cores than these, if it failed; nil if not.
-func (d *DB) FailedWithFewer(of Of, cores int) (*Job, error) {
-	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted<?3 ORDER BY id DESC LIMIT 1`, of, cores)
+// FailedWithin is the last run of a command, of the ones that got to run, that had these cores at the
+// most, if it failed; nil if not.
+func (d *DB) FailedWithin(of Of, cores int) (*Job, error) {
+	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted<=?3 ORDER BY id DESC LIMIT 1`, of, cores)
 }
 
 // FailedWithMore is the last run of a command that was given more cores than these, on top of what it

@@ -565,7 +565,7 @@ func (e *execution) listen(c *Connection) <-chan response {
 // those of the new one.
 func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, waits time.Duration) *round {
 	argv := e.final(m.Cores)
-	p := &round{admission: m, began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
+	p := &round{admission: m, names: e.namesBefore(m), began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
 	e.s.phase("admission", fields{"id": m.ID, "machine": m.Machine, "cores": m.Cores, "reason": m.Reason, "wait_ms": waits.Milliseconds()}, "")
 	changedCh := ""
 	if p.cmd != e.censor.Redact(e.original) {
