@@ -179,7 +179,7 @@ func (p *panel) do(w http.ResponseWriter, r *http.Request, what string, c object
 // which is the job in the address: machine and number (R-3).
 func (p *panel) which(w http.ResponseWriter, r *http.Request) (key string, id int, ok bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id < 1 {
+	if err != nil || id == 0 || id < 0 && !strings.HasSuffix(r.URL.Path, "/cancel") { // a trial has a negative one (0007, R-10)
 		failWith(w, http.StatusNotFound, daemon.NotThere, "that job does not exist")
 		return "", 0, false
 	}

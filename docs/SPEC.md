@@ -530,7 +530,7 @@ HTTP at `127.0.0.1:7878` (RNF-11). The `/api/…` routes require one of two head
 | --- | --- |
 | `POST /api/session` · `GET` · `DELETE` | Changes the single-use code for the browser's token, with its expiry; says whether the one asking is a person or a program; and closes the session. |
 | `GET /api/status` | Summary: machines, running, queued, CPU, pause, settings and notices. |
-| `GET /api/machines` | Detailed state of each machine (model 6.5). |
+| `GET /api/machines` | State of each machine (6.5). |
 | `GET /api/machines/{peer}/networks` · `/projects` | The two networks with their time, and which projects it can do. |
 | `GET /api/jobs?state=&repo=&since=&before=&n=` | Filtered jobs: `state` is `active`, `finished` or `failed`. |
 | `GET /api/jobs/{peer}/{id}` | Detail and journey by phases of a job. |
@@ -543,7 +543,7 @@ HTTP at `127.0.0.1:7878` (RNF-11). The `/api/…` routes require one of two head
 | `POST /api/events/{connection}/follow` · `/unfollow` | Starts or stops sending over that connection the live output of a job (`job.output`). |
 | `POST /api/jobs/{peer}/{id}/cancel` · `/bump` · `/rerun` | Actions on a job, from any machine. |
 | `POST /api/queue/pause` · `/resume` | Pause of the queue. |
-| `POST /api/machines/{peer}/drain` · `/undrain` · `/unlock` · `/rename` · `/cores` · `/update` · `/retry` · `/hook` | Actions on a machine. |
+| `POST /api/machines/{peer}/drain` · `/undrain` · `/unlock` · `/rename` · `/cores` · `/update` · `/retry` · `/hook` · `/deps` · `/deps_max` | Actions on it. |
 | `PUT /api/order` | Order and mode of sharing out. |
 | `PATCH /api/config` | Live settings, for all the machines: `{"settings": {key: value}, "days": [outputs, copies]}`. The keys are `cpu` (`[stop, resume]`), `at_once`, `pause_s`, `cede` (`auto`, `discreet`, `power`), `log_days` and `copy_days`. `days`, to lower the days by deleting, are the ones the person has seen, with a zero in the one that does not go down: if they are no longer those, nothing is saved. Only with the session. |
 | `GET /api/cleanup?outputs=&copies=` · `POST` | How many outputs and copies would be deleted on all the machines if those days were saved; and confirm or reject the pending clean-up: `{"yes": bool, "days": [outputs, copies]}`. |
@@ -551,7 +551,7 @@ HTTP at `127.0.0.1:7878` (RNF-11). The `/api/…` routes require one of two head
 | `GET /api/agents` · `POST /api/hook` | The text for other agents, and put or remove the hook on all the machines. |
 | `GET /api/link` · `POST /api/link/preview` · `/start` · `/cancel` · `/answer` · `/undo` | Assistant to link: machines, what is going to happen, state, the person's answers and "It wasn't me". |
 | `GET /api/install` | The line to install trun on another machine. |
-| `POST /api/machines/{peer}/unlink` | Unlinks a machine. |
+| `POST /api/machines/{peer}/unlink` | Unlinks it. |
 | `POST /api/watch/{pid}/restore` | Undoes the lowered priority of a watched process. |
 
 Local clients (`trun`) use the Unix socket with one JSON message per line: `run`, `queued`, `admit`, `phase`, `done`, `status`, `reload` and `stop`, among others (`internal/daemon/protocol.go`). The local lease lasts as long as the connection does (RF-20).

@@ -71,12 +71,15 @@ const STEPS = [['Sign in with the same Tailscale account', 'On all of them. That
 export function now() {
   const s = { asks: '', error: '' };
 
+  // What is being prepared is not a job: it is told apart, and it can be cancelled too (0007, R-10).
+  const prepared = f => f.peers.flatMap(m => m.state === 'down' ? [] : (m.running_jobs || []).filter(c => c.trial).map(c => ({ ...c, from: c.origin, trial: m.name })));
+
   function row(t, waiting) {
     const k = `${t.from}/${t.id}`, asks = s.asks === k, id = 'remove-' + k;
     const t0 = !waiting && t.started_at ? t.started_at : t.queued_at;
     return h('li', { class: 'row', key: k },
-      h('span', { class: 'what', title: t.command_line }, square(color(t), waiting ? 'hollow' : ''), h('span', null, h('a', { href: pathOf(t) }, who(t)), ' ', h('span', { class: 'faint' }, whatItDoes(t)))),
-      h('span', { class: 'where' }, waiting ? whyItWaits(t.reason, t.from) : where(t)),
+      h('span', { class: 'what', title: t.command_line }, square(color(t), waiting || t.trial ? 'hollow' : ''), h('span', null, t.trial ? h('span', { class: 'strong' }, who(t)) : h('a', { href: pathOf(t) }, who(t)), ' ', h('span', { class: 'faint' }, whatItDoes(t)))),
+      h('span', { class: 'where' }, t.trial ? `Preparing its environment on ${t.trial}` : waiting ? whyItWaits(t.reason, t.from) : where(t)),
       h('span', { class: 'time' }, elapsed(Date.now() - new Date(t0))),
       h('span', { class: 'remove' }, cancelling(t.from, t.id) ? h('span', { class: 'faint' }, 'Cancelling…') : asks
         ? [button('Cancel', () => { s.asks = ''; cancel(t.from, t.id, s); }, 'danger', { key: 'yes', 'aria-label': `Cancel ${who(t)}, yes`, onCreate: el => queueMicrotask(() => el.focus()) }), button('No', () => { s.asks = ''; focusOn(id); repaint(); }, '', { key: 'no' })]
@@ -90,10 +93,10 @@ export function now() {
       const n = live.snapshot.jobs.filter(t => t.state !== 'queued').length;
       return n ? `(${n}) Now` : 'Now';
     },
-    beats: () => live.snapshot?.jobs.length > 0,
+    beats: () => live.snapshot?.jobs.length > 0 || live.snapshot && prepared(live.snapshot).length > 0,
     view() {
       const f = live.snapshot, running = f.jobs.filter(t => t.state !== 'queued'), waiting = f.jobs.filter(t => t.state === 'queued');
-      const free = f.peers.reduce((n, m) => n + freeOn(m), 0), onlyOne = f.peers.length < 2, nothing = !f.jobs.length;
+      const free = f.peers.reduce((n, m) => n + freeOn(m), 0), onlyOne = f.peers.length < 2, prep = prepared(f), nothing = !f.jobs.length && !prep.length;
       const pause = button(f.paused ? 'Resume' : 'Pause', () => attempt(() => post(`/queue/${f.paused ? 'resume' : 'pause'}`), s), f.paused ? 'primary' : '', { key: 'pause' });
       if (isAlone()) return first(s);
       const some = `${count(running.length, 'job', 'jobs')} running.`, queued = `${count(waiting.length, 'job', 'jobs')} waiting.`;
@@ -105,6 +108,8 @@ export function now() {
         h('ol', { 'aria-label': f.mode === 'order' ? 'Your machines, in your order' : 'Your machines', class: 'machines', key: 'machines' }, f.peers.map(m => device(m))),
         running.length > 0 && section('running', 'Running', h('ul', { class: 'list' }, running.map(t => row(t, false)))),
         waiting.length > 0 && section('queued', 'Queued', h('ul', { class: 'list' }, waiting.map(t => row(t, true)))),
+        prep.length > 0 && section('prepared', 'Being prepared', [h('ul', { class: 'list' }, prep.map(t => row(t, false))),
+          h('p', { class: 'note' }, 'The first time, or when its dependencies change. Meanwhile, its jobs go to the machines that are ready.')]),
         nothing && launch(),
         onlyOne && h('div', { class: 'foot', key: 'invites' }, link('Link machines', '/link'), h('span', { class: 'faint' }, 'With another machine, trun shares the work between the two.'))];
     },

@@ -1,20 +1,13 @@
 // Settings: they hold for all the machines and are saved by themselves (R-15, R-16 and R-25).
-import { h, live, api, post, button, headline, attempt, wentWrong, repaint, copy, count, thousands, list, announce, leave, focusOn } from '/base.js';
+import { h, live, api, post, button, headline, attempt, wentWrong, repaint, copy, count, thousands, list, leave, focusOn } from '/base.js';
+import { fields } from '/fields.js';
 
 export function settings() {
-  const s = { saved: null, cpu: null, value: {}, bad: {}, deletes: null, counts: {}, sent: {}, text: '', notice: '', place: {} };
-  let clears = null;
+  const s = { cpu: null, deletes: null, counts: {}, text: '', notice: '' };
+  const { place, said, field, setting } = fields(s);
   const texts = () => api('/agents').then(x => { s.text = x.text; repaint(); }).catch(() => {});
   texts();
 
-  // What happens with a setting is said in its row, which is where one is looking.
-  const place = id => s.place[id] ||= { error: '' };
-  const said = (id, t) => {
-    s.saved = { id, t };
-    announce(t);
-    clearTimeout(clears);
-    clears = setTimeout(() => { s.saved = null; repaint(); }, 4000);
-  };
   const save = (id, settings, days) => attempt(async () => {
     await api('/config', 'PATCH', { settings, days }); // days: the ones with which what is deleted has been seen
     said(id, 'Saved');
@@ -40,38 +33,12 @@ export function settings() {
       onchange: async () => { const p = s.cpu; if (p) { await save(id, { cpu: JSON.stringify(p) }); if (s.cpu === p) s.cpu = null; repaint(); } } }), h('output', { for: id }, `${v} %`));
   };
 
-  // A field is saved on leaving it or with Enter. What is not valid is said and not saved.
-  function field(id, unit, now, reads, leaves) {
-    const bad = s.bad[id];
-    if (s.sent[id] === now || place(id).error) delete s.sent[id]; // it holds already, or it could not be
-    const ready = e => {
-      const t = e.target.value.trim(), v = reads(t);
-      if (typeof v === 'string') {
-        s.value[id] = t;
-        s.bad[id] = v;
-        announce(v);
-        return repaint();
-      }
-      delete s.bad[id];
-      delete s.value[id];
-      if (v !== now && v !== s.sent[id]) leaves(v);
-      repaint();
-    };
-    return h('span', { class: 'field' }, h('input', { id, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: s.value[id] ?? String(now), 'aria-invalid': bad ? 'true' : null, 'aria-describedby': bad ? id + '-bad' : null,
-      oninput: e => { s.value[id] = e.target.value; }, onblur: ready, onkeydown: e => {
-        if (e.key === 'Enter') ready(e);
-        if (e.key === 'Escape') { delete s.value[id]; delete s.bad[id]; e.target.value = String(now); repaint(); }
-      } }), h('span', null, unit));
-  }
-  const setting = (id, title, note, put, below) => h('div', { class: 'setting', key: id }, h('div', { class: 'says' },
-    h('div', { class: 't' }, h(typeof put === 'function' ? 'span' : 'label', typeof put === 'function' ? null : { for: id }, title), s.saved?.id === id && s.value[id] === undefined && h('span', { class: 'faint' }, s.saved.t)), h('div', { class: 'faint' }, note)),
-    h('div', { class: 'put' }, typeof put === 'function' ? put() : put), (s.bad[id] || place(id).error) && h('p', { class: 'full bad', id: id + '-bad' }, s.bad[id] || place(id).error), below);
-
   const seconds = t => {
     const v = Number(t.replace(',', '.'));
     return t !== '' && Number.isFinite(v) && v >= 0 ? v : 'Type a number of seconds, such as 1.5. It has not been saved.';
   };
-  const days = t => /^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= 365 ? Number(t) : 'Type from 1 to 365 days. It has not been saved.';
+  const upTo = max => t => /^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= max ? Number(t) : `Type from 1 to ${max} days. It has not been saved.`;
+  const days = upTo(365);
 
   // Keeping fewer days deletes: how much is counted and another click is asked for (R-15).
   const ROW = { log_days: 'logs', copy_days: 'copies' }, CLEANS = Object.keys(ROW);
@@ -162,6 +129,7 @@ export function settings() {
         group('g2', 'While you use the machine', setting('cede', 'Without being noticed', 'Jobs give way to whatever you are doing.', choose('cede', [['auto', 'Automatic'], ['discreet', 'Always as discreet as possible'], ['power', 'At full power']], a.cede, 'cede'))),
         group('g3', 'Agents', claude(), setting('others', 'Other agents', 'A short text to paste into your AGENTS.md.', () => s.text && copy(s.text, 'Copy the text'))),
         group('g4', 'Clean-up',
+          setting('every', 'Clean every', 'Also when a machine runs low on disk.', field('every', 'days', Number(a.every_days), upTo(30), v => save('every', { every_days: String(v) }))),
           setting('logs', 'Output of the jobs', 'After that it is deleted by itself. The history stays.', field('logs', 'days', inUse(0), days, v => clean('log_days', v)), [requested(0), lowered('log_days')]),
           setting('copies', 'Copies of your code', 'The ones that are not used are deleted from the other machines.', field('copies', 'days', inUse(1), days, v => clean('copy_days', v)), [requested(1), lowered('copy_days')])),
         group('g5', 'This browser', setting('session', 'Panel session', 'It lasts 30 days. To get in again, run trun panel.', () => button('Close the session', () => attempt(async () => { await api('/session', 'DELETE'); leave(); }, place('session'))))),

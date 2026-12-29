@@ -1,5 +1,6 @@
 // A machine: its cores, its CPU, how it is reached, what it can do and how it is (R-13).
-import { h, live, api, post, button, headline, section, square, color, machine as find, since, upper, stop, list, thousands, decimal, count, attempt, wentWrong, repaint, go, copy, announce, focusOn } from '/base.js';
+import { h, live, api, post, button, headline, section, square, color, machine as find, since, elapsed, upper, stop, list, thousands, decimal, count, attempt, wentWrong, repaint, go, copy, announce, focusOn } from '/base.js';
+import { installed } from '/installed.js';
 import { cores, notTaking, via } from '/now.js';
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
@@ -14,8 +15,21 @@ function chart(m, high) {
     h('line', { x1: 0, y1: y(high), x2: 300, y2: y(high), 'vector-effect': 'non-scaling-stroke' }), parts.filter(t => t.length > 1).map(t => h('polyline', { points: t.join(' '), 'vector-effect': 'non-scaling-stroke' })));
 }
 
+// How what a project needs is there (0007, R-25): what is said, and why. In which folder it is fixed
+// is not known here; trun recipe says how.
+const FIX = what => [what, ' ', h('span', { class: 'mono' }, 'trun recipe'), ', in its folder.'];
+function there(r) {
+  if (r.state === 'trying') return { says: `Being prepared for ${elapsed(Date.now() - new Date(r.when))}` };
+  if (r.state === 'unchecked') return { says: 'Ready', why: FIX('When it was tried, no test loaded. To see what came out:') };
+  if (r.state === 'cancelled') return { says: 'Its preparation was cancelled' };
+  if (r.state !== 'broken') return { says: 'Ready' };
+  if (r.missing) return { says: `It lacks ${upper(r.missing)}`, why: FIX('To see how to install it:'), no: true };
+  return { says: 'Does not work', why: FIX(`${r.cause ? stop(r.cause) + ' ' : ''}To see how to fix it:`), no: true };
+}
+
 export function machine(key) {
   const s = { error: '', sure: false, deletes: false, names: null, n: null, networks: null, ps: null };
+  const has = installed(key);
   let open = true, was = '', changes = -1, clock = 0;
 
   const networks = async () => { try { const x = await api(`/machines/${key}/networks`); if (open) s.networks = x; } catch { s.networks = null; } repaint(); };
@@ -24,7 +38,7 @@ export function machine(key) {
     const m = find(key);
     if (!m) return;
     if (m.state !== was && !m.self) { was = m.state; if (m.state !== 'down') networks(); }
-    const c = live.snapshot.changes + JSON.stringify([m.marks, m.apart]);
+    const c = live.snapshot.changes + JSON.stringify([m.marks, m.apart, m.recipes]);
     if (c !== changes) { changes = c; projects(); }
     if (s.n === m.budget) s.n = null;
   }
@@ -59,9 +73,18 @@ export function machine(key) {
     if (!s.ps) return h('p', { class: 'note' }, 'Looking…');
     const can = s.ps.filter(p => !p.loose);
     if (!s.ps.length) return h('p', { class: 'note' }, 'It will appear here when you launch a job.');
-    const again = p => button('Try again', () => attempt(async () => { await post(`/machines/${key}/retry`, { project: p.project }); announce('It will be tried again'); }, s), 'plain', { 'aria-label': `Try ${p.name} again` });
+    const again = (p, name = p.name) => button('Try again', () => attempt(async () => { await post(`/machines/${key}/retry`, { project: p.project }); announce('It will be tried again'); }, s), 'plain', { 'aria-label': `Try ${name} again` });
+    // One line per runner only if they are not all the same.
+    const byRunner = p => {
+      const all = p.recipes.map(r => ({ r, x: there(r), same: JSON.stringify([r.state, r.cause, r.missing]) })), equal = all.every(q => q.same === all[0].same);
+      return (equal ? all.slice(0, 1) : all).map(({ r, x }) => {
+        const name = r.runner && (!equal || x.no) ? `${p.name}: ${equal ? list(all.map(q => q.r.runner)) : r.runner}` : p.name;
+        return h('li', { class: 'pair', key: `${p.project} ${r.runner}` }, h('span', null, square(color(p), 'small'), name), h('span', { class: x.no ? 'stands' : '' }, x.says, x.no && again(p, name)), x.why && h('span', { class: 'cause' }, x.why));
+      });
+    };
     const one = p => {
       const q = p.marks?.[0];
+      if (!p.missing && !q && p.recipes) return byRunner(p);
       const what = p.missing ? (SYSTEM[p.missing] ? `It needs ${SYSTEM[p.missing]}` : `It lacks ${p.missing}`) : q ? upper(q.missing ? `It lacks ${q.missing}` : q.reason) + (q.runner ? ` (${q.runner})` : '') : 'Ready';
       return pair([square(color(p), 'small'), p.name], [what, what !== 'Ready' && !SYSTEM[p.missing] && again(p)], what !== 'Ready', p.project);
     };
@@ -80,7 +103,7 @@ export function machine(key) {
     },
     beats() {
       if (++clock % 20 === 0 && s.networks) networks();
-      return false;
+      return !!s.ps?.some(p => p.recipes?.some(r => r.state === 'trying'));
     },
     view() {
       const f = live.snapshot, i = f.peers.findIndex(m => m.key === key), m = f.peers[i];
@@ -96,6 +119,7 @@ export function machine(key) {
         s.names !== null && h('form', { class: 'rename', key: 'name', onsubmit: rename }, h('label', null, h('span', { class: 'strong' }, 'Name'), h('input', { type: 'text', class: 'text-line', maxlength: '40', autocomplete: 'off', spellcheck: 'false', value: s.names, oninput: e => { s.names = e.target.value; }, onkeydown: e => { if (e.key === 'Escape') giveUp(); }, onCreate: el => queueMicrotask(() => { el.focus(); el.select(); }) })),
           h('button', { type: 'submit', class: 'button primary' }, 'Save'), button('Cancel', giveUp)),
         s.sure && confirm(m),
+        has.asks(m),
         down && h('p', { class: 'note', key: 'down' }, 'This is the last that is known about it. It connects by itself as soon as it answers.'),
         no && !down && h('p', { class: 'note', key: 'no' }, `It takes no jobs now: ${{ 'Not used': '"Use" is switched off', 'Another version': 'it has another version of trun', 'Low on disk': 'it is low on disk' }[no] || `its ${no}`}.`),
         h('section', { 'aria-label': 'Cores', class: 'budget', key: 'cores' }, cores(s.n === null || down ? m : { ...m, budget: n }, 'thick'),
@@ -111,6 +135,7 @@ export function machine(key) {
           m.self && section('claude', 'Claude Code', h('p', { class: 'note' }, !m.claude.folders ? 'It is not on this machine.' : m.claude.with === m.claude.folders ? 'With the notice in place: its agents know how to ask for a turn.' : ['Without the notice. It is put in ', h('a', { href: '/settings' }, 'Settings'), '.']))),
         h('div', { class: 'columns', key: 'two' },
           section('projects', 'What it can do', canDo()),
+          has.part(m),
           section('state', 'State', [h('ul', { class: 'list' },
             pair(`trun ${m.version.split('+')[0]}`, m.state === 'other_version' ? m.updating ? 'Updating…' : ['Another version', button('Update it', () => attempt(() => post(`/machines/${key}/update`), s), 'plain')] : down ? '' : 'Up to date', m.state === 'other_version', 'v'),
             m.updating && h('li', { class: 'pair', key: 'updating' }, h('span', { class: 'faint' }, 'It is applied when what is running finishes.')),

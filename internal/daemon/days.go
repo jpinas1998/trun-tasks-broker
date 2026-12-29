@@ -28,6 +28,7 @@ type Cleanup struct {
 type Deps struct {
 	Bytes int64   `json:"bytes"`
 	MaxGB float64 `json:"max_gb"`          // what is asked for
+	Uses  float64 `json:"uses_gb"`         // the one in use; 0, none until the first clean-up is confirmed
 	Asks  bool    `json:"asks,omitempty"`  // it waits for a person
 	Frees int64   `json:"frees,omitempty"` // with a "yes", now
 }

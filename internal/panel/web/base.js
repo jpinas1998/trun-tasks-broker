@@ -170,6 +170,11 @@ export const date = t => new Date(t).toLocaleDateString('en', { day: 'numeric', 
 export const isToday = t => new Date(t).toDateString() === new Date().toDateString();
 export const when = t => isToday(t) ? hour(t) : new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short' });
 export const since = t => isToday(t) ? hour(t) : `${date(t)} at ${hour(t)}`;
+// day is the same with its name if it is near, also one to come.
+export function day(t) {
+  const n = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5), near = { '-1': 'Yesterday', 0: 'Today', 1: 'Tomorrow' }[n];
+  return near ? `${near}, ${hour(t)}` : `${date(t)}, ${hour(t)}`;
+}
 export const list = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
 // withCommands shows as code what goes between backticks.
 export const withCommands = s => s.split('`').map((x, i) => i % 2 ? h('code', { class: 'mono' }, x) : x);

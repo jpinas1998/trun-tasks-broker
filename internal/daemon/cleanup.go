@@ -319,7 +319,7 @@ func (d *Daemon) depsNow() *Deps {
 	if !d.lookedDeps {
 		return nil
 	}
-	r := &Deps{Bytes: d.depsBytes(), MaxGB: d.cfg.Cleanup.DepsMaxGB, Asks: d.depsAsk()}
+	r := &Deps{Bytes: d.depsBytes(), MaxGB: d.cfg.Cleanup.DepsMaxGB, Uses: d.cleaned.DepsMax, Asks: d.depsAsk()}
 	if r.Asks {
 		now := time.Now()
 		for _, x := range tooMany(d.withDeps, inBytes(r.MaxGB), d.lacks(freeDisk(config.Dir())), func(x withDeps) bool { return now.Sub(x.used) >= notLately && !d.inUse(x.folder) }) {
@@ -403,6 +403,17 @@ func (d *Daemon) confirmDeps(yes bool, seen float64, cleans bool) error {
 	}
 	return config.Set("cleanup.deps_max_gb", fmt.Sprint(uses)) // it is read again by itself
 }
+
+// setDepsMax changes the maximum of this machine, from the panel. A lower one that would delete
+// something waits for a person, like any other.
+func (d *Daemon) setDepsMax(gb float64) error {
+	if gb <= 0 || gb > maxDepsGB {
+		return fmt.Errorf("it can be up to %d GB", maxDepsGB)
+	}
+	return d.set("cleanup.deps_max_gb", fmt.Sprint(gb))
+}
+
+const maxDepsGB = 10_000
 
 // delete takes all that out of the way and says what is gone and what has to be deleted from the
 // disk. A job that arrives in between finds it whole or does not find it: renaming is done with

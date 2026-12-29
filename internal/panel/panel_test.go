@@ -12,7 +12,31 @@ import (
 	"time"
 
 	"trun/internal/config"
+	"trun/internal/plan"
 )
+
+// 0007, R-25: of each runner, the last thing known; what is being tried says more than what was
+// there; and what fails on installing holds for all of them.
+func TestLastOnes(t *testing.T) {
+	at := func(m int) time.Time { return time.Date(2026, 12, 29, 10, m, 0, 0, time.UTC) }
+	rs := []plan.Ready{{Project: "p", Recipe: "1", Runner: "vitest", State: plan.Prepared, When: at(1)}, {Project: "p", Recipe: "1", Runner: "pytest", State: plan.Broken, When: at(2)},
+		{Project: "p", Recipe: "2", Runner: "pytest", State: plan.Prepared, When: at(3)}, {Project: "other", Recipe: "1", Runner: "tsc", State: plan.Broken, When: at(9)}}
+	says := func(rs []plan.Ready) (s string) {
+		for _, r := range lastOnes(rs, "p") {
+			s += r.Runner + ":" + r.State + " "
+		}
+		return s
+	}
+	for want, more := range map[string][]plan.Ready{
+		"pytest:ready vitest:ready ":  nil,
+		"pytest:trying vitest:ready ": {{Project: "p", Recipe: "3", Runner: "pytest", State: plan.Trying, When: at(0)}},
+		":broken ":                    {{Project: "p", Recipe: "3", State: plan.Broken, Install: true, When: at(4)}},
+	} {
+		if s := says(append(rs[:len(rs):len(rs)], more...)); s != want {
+			t.Errorf("%q and not %q", s, want)
+		}
+	}
+}
 
 // CA-2: a code is good once and for half a minute; the token is not on disk; the session
 // survives a restart, and the twenty-first one throws out the oldest.

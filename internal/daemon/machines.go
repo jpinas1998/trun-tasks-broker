@@ -608,6 +608,13 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 		}
 		_, _, err = d.query(ctx, k, Query{What: "deps", Yes: p.Yes, GB: p.GB[k]})
 		return nil, err
+	case "deps_max":
+		k, err := who()
+		if err != nil {
+			return nil, err
+		}
+		_, _, err = d.query(ctx, k, Query{What: "deps_max", GB: p.GB[k]})
+		return nil, err
 	case "surplus": // what would be deleted with the days asked for now
 		d.mu.Lock()
 		days := d.asks()

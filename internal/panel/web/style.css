@@ -305,3 +305,13 @@ select { appearance: none; padding: 0 36px 0 16px; background: linear-gradient(4
   .cores i, .square, .bar, .workers .length, .waits .length { forced-color-adjust: none; }
 }
 .note + .minor { margin-top: 32px; }
+
+/* What is installed for others, and how what a project needs is there */
+.uses { display: flex; flex-direction: column; gap: 10px; padding: 14px 0 6px; }
+.uses > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; }
+.fill { height: 6px; border-radius: 3px; background: var(--cell); overflow: hidden; }
+.fill i { display: block; height: 100%; border-radius: 3px; background: var(--text); }
+.setting .put:has(.field) { flex: 0 0 auto; }
+.uses + .setting .says { flex-basis: 200px; }
+.pair .cause { flex: 1 1 100%; color: var(--secondary); font-size: 14px; padding-left: 20px; }
+.pair .cause .mono { font-size: 13px; }

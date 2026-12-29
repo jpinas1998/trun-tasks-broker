@@ -34,6 +34,9 @@ func (p *panel) apiPeers(m *http.ServeMux) {
 				x = with(&c)
 			}
 			x["peer"] = k
+			if gb, ok := x["gb"]; ok { // what a person has seen is told by machine
+				x["gb"] = object{k: gb}
+			}
 			p.do(w, r, what, x)
 		})
 	}
@@ -46,6 +49,8 @@ func (p *panel) apiPeers(m *http.ServeMux) {
 	action("hook", "notice", func(c *asks) object { return object{"yes": c.Yes} })
 	action("cores", "cores", func(c *asks) object { return object{"n": c.Cores} })
 	action("unlink", "unlink", func(c *asks) object { return object{"delete": c.Delete} })
+	action("deps", "deps", func(c *asks) object { return object{"yes": c.Yes, "gb": c.GB} })
+	action("deps_max", "deps_max", func(c *asks) object { return object{"gb": c.GB} })
 	m.HandleFunc("GET /api/machines/{peer}/networks", func(w http.ResponseWriter, r *http.Request) {
 		if k, err := p.d.Peer(r.PathValue("peer")); err != nil {
 			fails(w, err)
@@ -62,6 +67,8 @@ type asks struct {
 	Yes     bool   `json:"yes"`
 	Delete  bool   `json:"delete"`
 	Cores   int    `json:"cores"`
+
+	GB float64 `json:"gb"`
 }
 
 // Project says whether a machine can do one, and if not, why (R-13).
@@ -72,7 +79,8 @@ type Project struct {
 	Marks   []plan.Mark `json:"marks,omitempty"`
 	Loose   bool        `json:"loose,omitempty"` // a folder with neither git nor .trun.toml: only for what clashed in it
 
-	Apart []daemon.ApartPair `json:"apart,omitempty"` // runners that do not overlap there (0006, R-9)
+	Recipes []plan.Ready       `json:"recipes,omitempty"` // how what it needs is there, by runner (0007, R-25)
+	Apart   []daemon.ApartPair `json:"apart,omitempty"`   // runners that do not overlap there (0006, R-9)
 }
 
 func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
@@ -113,10 +121,39 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 		if x.Loose && len(x.Apart) == 0 {
 			continue
 		}
+		x.Recipes = lastOnes(m.Recipes, t.Project)
 		rs = append(rs, x)
+	}
+	for _, q := range m.Recipes { // the first time, while its job is still in the queue
+		if q.State == plan.Trying && !seenList[q.Project] {
+			seenList[q.Project] = true
+			rs = append(rs, Project{Project: q.Project, Name: plan.Short(q.Project), Recipes: lastOnes(m.Recipes, q.Project)})
+		}
 	}
 	slices.SortFunc(rs, func(a, b Project) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	reply(w, rs)
+}
+
+// lastOnes is the last thing known on a machine of each runner of a project. When installing fails
+// it is for all of them, and what was known before no longer counts.
+func lastOnes(rs []plan.Ready, project string) (r []plan.Ready) {
+	rs = slices.DeleteFunc(slices.Clone(rs), func(x plan.Ready) bool { return x.Project != project })
+	slices.SortStableFunc(rs, func(a, b plan.Ready) int {
+		if a.State == plan.Trying != (b.State == plan.Trying) { // it says more than anything from before
+			return map[bool]int{true: -1, false: 1}[a.State == plan.Trying]
+		}
+		return b.When.Compare(a.When)
+	})
+	for _, x := range rs {
+		if !slices.ContainsFunc(r, func(y plan.Ready) bool { return y.Runner == x.Runner }) {
+			r = append(r, x)
+		}
+		if x.Runner == "" {
+			break
+		}
+	}
+	slices.SortFunc(r, func(a, b plan.Ready) int { return cmp.Compare(a.Runner, b.Runner) })
+	return r
 }
 
 // linkMsg is the assistant: one at a time, and every tab sees it (R-14).

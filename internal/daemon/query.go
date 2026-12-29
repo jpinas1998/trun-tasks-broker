@@ -232,6 +232,8 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		return g, nil, nil
 	case "deps":
 		return nil, nil, d.confirmDeps(c.Yes, c.GB, true)
+	case "deps_max":
+		return nil, nil, d.setDepsMax(c.GB)
 	case "notice": // Claude Code's (R-16)
 		if PutNotice == nil {
 			return nil, nil, errors.New("the notice cannot be set")
@@ -282,7 +284,12 @@ func (d *Daemon) setCores(n int) error {
 	if n < 1 || n > config.Logical() {
 		return fmt.Errorf("it can be from 1 to %d cores", config.Logical())
 	}
-	if err := config.Set("admission.budget", itoa(n)); err != nil {
+	return d.set("admission.budget", itoa(n))
+}
+
+// set writes a setting of this machine and puts it to work.
+func (d *Daemon) set(key, value string) error {
+	if err := config.Set(key, value); err != nil {
 		return err
 	}
 	d.reload()
