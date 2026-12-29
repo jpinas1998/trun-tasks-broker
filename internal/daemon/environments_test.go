@@ -205,6 +205,8 @@ func TestEnvironmentInUse(t *testing.T) {
 	e := s.environment("k", nil, 10, busy)
 	idle, clean := s.clone("idle", e, 72*time.Hour), s.clone("clean", e, 72*time.Hour)
 	put(t, filepath.Join(idle, "node_modules", "written"), make([]byte, 5*mb))
+	put(t, filepath.Join(clean, "node_modules", "written"), make([]byte, 5<<10))
+	_ = os.Chtimes(clean, time.Now().Add(-72*time.Hour), time.Now().Add(-72*time.Hour))
 	_ = os.Chtimes(idle, time.Now().Add(-72*time.Hour), time.Now().Add(-72*time.Hour))
 	s.unused("k", 72*time.Hour)
 	s.d.guests[plan.Key{Origin: "k", ID: 1}] = &guest{runs: RunningJob{Origin: "k", Folder: "k:/a/busy"}}

@@ -132,6 +132,8 @@ type surplusOne struct {
 	bytes int64 // what it frees
 }
 
+const worthIt = 1 << 20 // for less than that, a clone is not deleted: it would only have to be made again
+
 // tooMany are the ones unused for longest, until the rest fits in the maximum and the disk has what
 // it lacks (R-16). The ones that are not free stay, and count; of those, only what was written in the
 // clones that nobody uses can go.
@@ -145,7 +147,7 @@ func tooMany(es []*environment, max, short int64, free func(folder string, used 
 			continue
 		}
 		for _, c := range idle {
-			if c.Store != "" && c.Own > 0 {
+			if c.Store != "" && c.Own >= worthIt {
 				could = append(could, surplusOne{&environment{id: e.id, clones: []clone{c}, used: c.used}, false, c.Own})
 			}
 		}

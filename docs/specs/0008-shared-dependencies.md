@@ -157,8 +157,8 @@ Cleaning up:
   announced as "up to": it also keeps it in its own cache.
 - **R-16** Above the maximum, or with the disk below `min_free_gb`, the environment unused for longest goes first, with all its
   clones. It counts as used when any of its copies is. It is not deleted if one of them is in use or was used in the last hour,
-  nor while a job installs it, waits for it or clones it; then, only the clones of its idle copies can go, and they free what
-  was written in them. Only what is installed by that recipe is deleted: with Node's, Python's stays. The code of the copies
+  nor while a job installs it, waits for it or clones it; then, only the clones of its idle copies can go, if they free 1 MB
+  or more: what was written in them. Only what is installed by that recipe is deleted: with Node's, Python's stays. The code of the copies
   stays (0007, R-20 and R-21).
 - **R-17** Deleting a copy does not delete the environment it used. One that no copy uses any more is deleted after
   `work_ttl_days` without use, or earlier by R-16. The store keeps when each one was last used. Deleting the copies of the other
