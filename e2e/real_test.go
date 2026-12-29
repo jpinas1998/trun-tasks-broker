@@ -38,6 +38,15 @@ func real(t *testing.T, names ...string) (a *pc, prepares func(dir, line string)
 			for _, e := range c.eq {
 				e.program("python3", `exec "`+f+`" "$@"`)
 			}
+			if exec.Command(f, "-c", "import ensurepip").Run() != nil { // Debian and Ubuntu: uv makes the environments (R-5)
+				uv, err := exec.LookPath("uv")
+				if err != nil {
+					t.Skip("this Python cannot make environments, and there is no uv")
+				}
+				for _, e := range c.eq {
+					e.program("uv", `exec "`+uv+`" "$@"`)
+				}
+			}
 		}
 		for _, e := range c.eq {
 			e.program(n, `exec "`+f+`" "$@"`)
@@ -79,12 +88,19 @@ func (e *pc) inside(dir string, args ...string) output {
 	return runCmd(c)
 }
 
+// makes is the line that makes an environment here, with the same Python the machines have.
+func makes(environ string) string {
+	return "{ python3 -m venv " + environ + " >/dev/null || uv venv -q --seed --clear --python " + thePython + " " + environ + "; }"
+}
+
+const thePython = `"$(python3 -c 'import sys; print(sys.executable)')"`
+
 const pyTest = "import os, sys\ndef test_a():\n    print('runs on', os.environ['MACHINE'], sys.prefix)\n"
 
 func TestRealPip(t *testing.T) {
 	a, prepares := real(t, "python3")
 	d := a.project("api", map[string]string{".gitignore": ".venv\n__pycache__\n.pytest_cache\nout.xml\n", "requirements.txt": "-r base.txt\npytest-xdist\n", "base.txt": "pytest==8.3.4\n", "tests/test_a.py": pyTest})
-	prepares(d, "python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt")
+	prepares(d, makes(".venv")+" && .venv/bin/pip install -q -r requirements.txt")
 	a.goesThere("api", ".venv/bin/pytest", "-s", "-q")
 	a.launches("api", "bash", "-c", "source .venv/bin/activate && python -m pytest -s -q --junitxml out.xml").es(t, "activating it", 0, "runs on b")
 	a.launches("api", ".venv/bin/python", "-m", "pytest", "-n", "auto", "-q").es(t, "with workers", 0, "test · b over", "-n 2")
@@ -99,7 +115,7 @@ func TestRealDjango(t *testing.T) {
 			"from django.core.management import execute_from_command_line\nexecute_from_command_line(sys.argv)\n",
 		"backend/conf.py":      "import os\nSECRET_KEY = os.environ['SECRET_KEY']\nINSTALLED_APPS = ['web']\nDATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}}\n",
 		"backend/web/tests.py": "import os\nfrom django.test import TestCase\nclass A(TestCase):\n    def test_a(self):\n        print('runs on', os.environ['MACHINE'])\n"})
-	prepares(filepath.Join(d, "backend"), "python3 -m venv venv && venv/bin/pip install -q -r requirements.txt")
+	prepares(filepath.Join(d, "backend"), makes("venv")+" && venv/bin/pip install -q -r requirements.txt")
 	if r := a.inside("dj/backend", "recipe", "prepare"); r.code != 1 || !strings.Contains(r.out, "SECRET_KEY is in .env") || strings.Contains(r.out, "mine") {
 		t.Errorf("%+v", r)
 	}
@@ -111,7 +127,7 @@ func TestRealUv(t *testing.T) {
 	a, prepares := real(t, "python3", "uv")
 	d := a.project("uvp", map[string]string{".gitignore": ".venv\n__pycache__\n.pytest_cache\n", "test_a.py": pyTest,
 		"pyproject.toml": "[project]\nname = \"uvp\"\nversion = \"0\"\nrequires-python = \">=3.9\"\ndependencies = []\n[dependency-groups]\ndev = [\"pytest\"]\n"})
-	prepares(d, "uv sync -q")
+	prepares(d, "uv sync -q --python "+thePython) // uv may have others of its own
 	a.goesThere("uvp", "uv", "run", "pytest", "-s", "-q")
 	a.launches("uvp", ".venv/bin/pytest", "-s", "-q").es(t, "by its path", 0, "runs on b")
 }

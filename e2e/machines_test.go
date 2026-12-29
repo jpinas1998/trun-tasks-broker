@@ -31,6 +31,8 @@ type pc struct {
 	port int
 	ts   string // folder of its Tailscale
 	wifi *step
+
+	ownVersion bool // it does not run the same program as the rest
 }
 
 // step forwards a "Wi-Fi" address to a machine's port.
@@ -328,6 +330,14 @@ func (c *homeDir) linkTo(a string, others ...string) string {
 	code, s := x.end()
 	if code != 0 {
 		c.t.Fatalf("link ended with %d:\n%s", code, s)
+	}
+	for _, o := range append(others, a) { // it stores its program on starting, and until then it updates nobody
+		if e := c.eq[o]; e.ownVersion {
+			e.until(o+" has its program for the others", 10*time.Second, func() bool {
+				_, err := os.Stat(filepath.Join(e.home, "bin", "versions.json"))
+				return err == nil
+			})
+		}
 	}
 	return s
 }

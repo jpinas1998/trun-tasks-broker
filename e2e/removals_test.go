@@ -34,13 +34,17 @@ func (e *pc) version(f string) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(d, "trun-"+f))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	e.bin = filepath.Join(e.t.TempDir(), "trun")
-	if err := os.WriteFile(e.bin, b, 0o755); err != nil {
-		e.t.Fatal(err)
+	e.bin, e.ownVersion = filepath.Join(e.t.TempDir(), "trun"), true
+	putProgram(e.t, filepath.Join(d, "trun-"+f), e.bin)
+}
+
+// putProgram copies a program that is run next. Another process writes it: if this one did, whatever
+// another test launches meanwhile would have it open too, and Linux does not run what is being
+// written ("text file busy"). Nor does it write over what has just run, so it is put by its name.
+func putProgram(t *testing.T, from, to string) {
+	t.Helper()
+	if o, err := exec.Command("sh", "-c", `cp "$1" "$2.new" && chmod 755 "$2.new" && mv "$2.new" "$2"`, "sh", from, to).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, o)
 	}
 }
 

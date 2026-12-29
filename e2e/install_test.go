@@ -76,7 +76,9 @@ func TestInstallWithOneLine(t *testing.T) {
 	}
 	// Again, with a configuration of its own and a newer trun: nothing is touched.
 	os.WriteFile(filepath.Join(home, ".trun", "config.toml"), []byte("# mine\n"), 0o600)
-	os.WriteFile(filepath.Join(home, ".local/bin/trun"), []byte("#!/bin/sh\necho trun 9.0.0+1\n"), 0o755)
+	newer := filepath.Join(t.TempDir(), "newer")
+	os.WriteFile(newer, []byte("#!/bin/sh\necho trun 9.0.0+1\n"), 0o644)
+	putProgram(t, newer, filepath.Join(home, ".local/bin/trun"))
 	if r = install(url); r.code != 0 || !strings.Contains(r.out, "newer") {
 		t.Errorf("%+v", r)
 	}
