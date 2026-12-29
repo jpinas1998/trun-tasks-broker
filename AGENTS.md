@@ -22,7 +22,8 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
   build the binary on their own and Go would take the last run as good.
 - `scripts/coverage.sh`: the same with the coverage, also of what the e2e go through; it is what each pull request runs.
 - `go test ./internal/simulate`: a real history through the planner. If the wait changes by more than 5 %, the spec that
-  causes it says so and `-store` keeps the new figure (RNF-25).
+  causes it says so and `-store` keeps the new figure (RNF-25). `TRUN_SIMULATE=100` plays the measured day
+  100 times, for the figures of 0009 and 0011.
 - `go test -count=1 ./internal/...`: planner, profiles, hook, parsers and configuration (seconds).
 - `go test -count=1 ./e2e -run 'TestRemote'`: acceptance criteria with the real binary; each test uses its own
   `TRUN_HOME`, and `e2e/remote_test.go` plays several machines with different programs.
@@ -31,8 +32,8 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 - `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run 'TestOldVersion|TestStatsEarlier'`: an earlier version, with its program.
 - `TRUN_REAL=1 go test -count=1 ./e2e -run TestReal`: preparing environments with the real pip, uv, npm, pytest, Django
   and vitest, from the internet. Whoever touches `internal/remote` or `internal/recipe` runs it.
-- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), or with `--waiting N` that wait half of the time (0009,
-  CA-10); the formal criterion is 30 minutes.
+- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), with `--waiting N` that wait half of the time (0009,
+  CA-10) or with `--long N` that have all the cores a machine gives (0011, CA-13); the formal criterion is 30 minutes.
 - `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux, installing nothing.
 - Never test against `~/.trun` or `~/.claude/settings.json`: use `TRUN_HOME`, `CLAUDE_CONFIG_DIR` and
   `TRUN_NO_SERVICE=1`.

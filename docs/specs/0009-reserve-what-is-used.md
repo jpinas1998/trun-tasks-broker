@@ -26,8 +26,8 @@ R-13).
 
 **What is gained.** The 503 jobs of the 29th from 08:45 on, run again with the real planner: 11.8 h of wait with the
 rules of that day (12.5 h in reality). With 0008 and the lock by resource, 4.2 h; with this on top, 3.4 h, and the 95th
-percentile goes from 118 s to 47 s. With "One per worktree", from 5.1 to 4.3 h. The simulator does not count that more jobs at once make each one a bit slower: CA-10
-and CA-11 do.
+percentile goes from 118 s to 47 s. With "One per worktree", from 5.1 to 4.3 h. The simulator does not count that more
+jobs at once make each one a bit slower: CA-10 and CA-11 do.
 
 **The risk** is putting in more than fits. The CPU already has its brake (RF-15): above 85 % nobody else gets in, and the
 jobs weigh less than the person's programs. Memory has the one of 0006 (R-13), which stays as it is. In a simulation of
@@ -45,17 +45,19 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 
 - **R-1** What a job takes from the budget is what it was expected to use when it was queued, or queued again, and it
   keeps it until it ends. If it gets more cores than it asks for (0011), it is what is expected of it with those.
-  What it is granted does not change: the cores it asks for are still its workers and its limit.
+  What it is granted does not change with this: those cores are still its workers and its limit.
 - **R-2** What it is expected to use comes from its measured runs of the last 30 days that were launched from this
-  machine, ended by themselves and got at least the cores this one asks for, or the whole budget of the machine that launches it if it asks for more:
+  machine, ended by themselves and got at least the cores this one asks for, or the whole budget of the machine that
+  launches it if it asks for more. The ones that got more than they asked for (0011) only count for that number of
+  cores:
   - with 2 or more of that same command (its fingerprint), the largest average of cores among the last 20;
   - if not, with 5 or more of the same runners (0006, R-7) in that project, the average that only 1 in 10 of the last 20
     goes over;
   - if not, what it is granted, as today.
 
-  The average is the CPU time of the run that counted between what that run lasted, without the copy, the installation or
-  bringing its files back. It is rounded up to tenths, and it is never less than 0.5 or more than what it is granted. The runners of a job start to
-  be stored with this version: until there are 5, what is granted is what is taken.
+The average is the CPU time of the run that counted between what that run lasted, without the copy, the installation or
+  bringing its files back. It is rounded up to tenths, and it is never less than 0.5 or more than what it is granted.
+  The runners of a job start to be stored with this version: until there are 5, what is granted is what is taken.
 - **R-3** A job gets into a machine if what it is expected to use fits in what is left of its budget, and then it gets all
   the cores it asks for, or the whole budget if it asks for more. If it does not fit but there is a whole core left or
   more, it gets in with the whole cores that are left, as today, and takes those. With less than one core, it waits, and
@@ -73,15 +75,16 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 - **R-7** Whoever launches works out what is expected, also with the cores of its step on that machine (0011), and sends
   it with the job; the machine that takes it uses that number.
 - **R-8** `trun status`, `trun top` and the panel show the cores taken from the budget with a decimal, and in each job
-  what it was granted and, if it is less, what it is expected to use: "4 cores, about 1.2". The panel also says it of each
-  machine: "5.7 of 12 cores". The bars and the free cores
-  are of what is taken: a bar may be shared by several jobs, with a line where each one ends. `trun --dry-run` says the number and where it comes from: "its
-  last runs", "pytest in this project" or "not known yet", and then `cores_expected` is null. In `--json` and between machines, `cores_in_use` is still a
-  whole number, rounded up, and the decimal goes in a new key, `cores_taken`.
-- **R-9** In `trun stats`, what is reserved is what the run that counted took from the budget, and each row also has what was granted, in
-  `--json`, as `cores_granted_h`. The jobs from before count what they were granted. What is reserved is not compared
-  between days from before and after this version, and the summary says of each machine since when, as long as the days it
-  shows or compares are of both kinds; the wait and the rest still are.
+  what it was granted and, if it is less, what it is expected to use: "4 cores, about 1.2". The panel also says it of
+  each machine: "5.7 of 12 cores". The bars and the free cores are of what is taken: a bar may be shared by several
+  jobs, with a line where each one ends. `trun --dry-run` says the number and where it comes from: "its last runs",
+  "pytest in this project" or "not known yet", and then `cores_expected` is null; with the cores of a step (0011), "the
+  last runs with 4 cores". In `--json` and between machines, `cores_in_use` is still a whole number, rounded up, and the
+  decimal goes in a new key, `cores_taken`.
+- **R-9** In `trun stats`, what is reserved is what the run that counted took from the budget, and each row also has
+  what was granted, in `--json`, as `cores_granted_h`. The jobs from before count what they were granted. What is
+  reserved is not compared between days from before and after this version, and the summary says of each machine since
+  when, as long as the days it shows or compares are of both kinds; the wait and the rest still are.
 
 ## Criterios de aceptación
 
@@ -111,7 +114,8 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 - **CA-10** Given `e2e/ca02.py` with as many suites as reach the ceiling of R-4, 12 on the Ubuntu and 6 on the Mac, that
   wait half of the time, then RNF-01 is still met. If it is not, the "twice" of R-4 is lowered before installing.
 - **CA-11** Given a week of use with days of `"used"` and days of `"asked"`, then what each second of CPU lasts, by
-  project, runner and cores granted, is not more than 10 % higher with `"used"`. If it is, the person is told, with the figures.
+  project, runner and cores granted, is not more than 10 % higher with `"used"`. If it is, the person is told, with the
+  figures.
 - **CA-12** Given `trund` restarted with jobs running, then each one keeps taking what it took.
 - **CA-13** Given jobs that take 0.5, 1.2 and 4 cores of 12, then the console and the panel say "5.7 of 12", with 6.3
   free, and `trun stats` reserves 5.7 cores for each hour they run. In the first week with this version, the summary
@@ -142,7 +146,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 | CA-5 | `internal/plan/cores_test.go` |
 | CA-6 | `e2e/taken_test.go` |
 | CA-7 | `internal/plan/cores_test.go` and `e2e/taken_test.go` |
-| CA-8 | `internal/simulate/rule_test.go` |
+| CA-8 | `internal/simulate/rule_test.go` and `internal/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
 | CA-9 | `e2e/taken_test.go` |
 | CA-10 | manual: `e2e/ca02.py --waiting`, 5 minutes with 12 suites on the Ubuntu and with 6 on the Mac |
 | CA-11 | manual: `scripts/reserve-week.py` after a week, changing the setting each day, saved in `docs/results/` |
@@ -222,12 +226,14 @@ None.
   never leaves crumbs; `Expect`, which is R-2 over the averages it is given; and `gives`, the only function that says what
   a machine would give a job (R-3 to R-5). The rest of the planner asks it.
 - `internal/history` looks for the averages with two queries, by command and by the runners of all the parts of the job,
-  and keeps what each job took (`cores_taken`) and its runners (`kind`). The usage of a day says whether it was counted by
+  and keeps what each job took (`cores_taken`), its runners (`kind`), how long its command ran (`ran_ms`) and whether its
+  machine was with `"used"` (`by_use`), which is what CA-11 compares. The usage of a day says whether it was counted by
   what was taken: that is how the summary knows since when it does not compare (R-9).
-- What a job is expected to use is worked out when it is queued and when it is queued again, and goes with its order to the
-  other machine (`cores_expected`). A daemon that restarts is told what each job took by the
-  `trun` that is still running it (CA-12).
-- In the panel, a shared bar is a gradient with a colour for each job, from below; what is left of it is grey.
+- What a job is expected to use is worked out when it is queued and when it is queued again, and goes with its order to
+  the other machine (`cores_expected`). A daemon that restarts is told what each job took by the `trun` that is still
+  running it (CA-12).
+- In the panel, a shared bar is a gradient with a colour for each job, from below, with a line where each one ends; what
+  is left of it is grey only if a job can take it.
 - The simulator expects from each job what was known by then: it goes back over the ones that had ended.
 
 ## Resultado
@@ -240,8 +246,9 @@ day have a measure of what they used, so the gain in all of it is small.
 | By what each one uses, the whole history | 77 h 03 m → 76 h 25 m | 407 → 398 s |
 | One per worktree, the whole history | 89 h 40 m → 89 h 04 m | 506 → 504 s |
 
-A single day says little: one job that ends sooner may leave its cores to another one that takes them all for half an hour.
-So the day that was measured, 11 hours and 610 jobs of the Ubuntu alone, was played again 100 times, in each one with every folder up to half an hour sooner or later:
+A single day says little: one job that ends sooner may leave its cores to another one that takes them all for half an
+hour. So the day that was measured, 11 hours and 610 jobs of the Ubuntu alone, was played again 100 times
+(`TRUN_SIMULATE=100`), in each one with every folder up to half an hour sooner or later:
 
 | Setting | Wait, on average | How often it is not worse |
 |---|---|---|

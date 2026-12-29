@@ -107,7 +107,7 @@ flowchart TD
   C["Heavy command (test, build, script)"] --> P["Classify profile"] --> AD["Admit and choose machine<br/>free cores, CPU, heartbeat, capabilities"]
   AD -- "no other one can, or short job" --> L["Local: nice / taskpolicy -b, workers adjusted"]
   AD -- "the first of your order with room" --> R["Remote: git snapshot + dependencies"] --> S["Run there (limits, local paths)"]
-  S -. "if it is cut off: another machine, and then locally" .-> AD
+  S -. "if it is cut off: another machine, and then locally (RF-53)" .-> AD
   L --> RES["Result to the agent: same output, exit code and summary"]
   S --> RES
 ```
@@ -271,7 +271,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-90 | A machine with trun must give a line to install it on another, only over Tailscale and to machines of the same account. | v1 |
 | RF-91 | `trun` without arguments must open a menu if a person runs it in a terminal; with an agent or without a terminal, the help and exit 2. | v1 |
 | RF-92 | With different versions of trun, jobs must not be sent; a person must be able to update the older one from the newer one. | v1 |
-| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003 and 0007. | v1 |
+| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better with the same cores, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003, 0007 and 0011. | v1 |
 | RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, files written with `>`, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device and what uses a variable of `stay_here`. | v1 |
 | RF-95 | What git ignores and the environment variables must not travel, except what is declared in `[copy]` (of `.trun.toml`; the variables, also in `config.toml`, for every project) and a fixed list without secrets (language, time zone, colours). | v1 |
 | RF-96 | The order, the mode, "Use", the pause and the settings must hold for the whole group, wherever they are changed. | v1 |
@@ -478,7 +478,7 @@ local_fallback = "forbid"
 
 What finished on the other machines is kept apart, without its output, in the table `digests`. What is measured about them, in `measures`; the daily use of each machine, in `usage`; and what passed with fewer cores, in `fits` (0011).
 
-**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
+**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, `test_cores_max`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
 
 **Lease**: machine that launches, job number, machine and cores. It lives as long as its connection.
 
@@ -683,7 +683,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 ### 10.1 Assumptions
 
 - All the machines have Tailscale with the same account.
-- The tools of each stack (uv, Node and pnpm, Flutter) are installed on each machine. If they are missing, trun goes on to the next one: in v1 it installs none.
+- The tools of each stack (uv, Node, pnpm, Flutter) are installed on each machine. If they are missing, trun goes on to the next one: in v1 it installs none.
 - Tests, builds and checks can be repeated without side effects (RF-53, RF-93). Scripts are not repeated.
 - Agents respect the hook's block and use the suggested command.
 
@@ -726,7 +726,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 
 ### 10.5 Open questions
 
-- Final values of budget and thresholds for your particular Mac.
+- Final budget and thresholds for your Mac.
 
 ### 10.6 Change control
 
@@ -734,8 +734,8 @@ Every change of scope, requirement or screen goes here first, with why and the I
 
 | Date | Document version | Change | IDs affected |
 |---|---|---|---|
-| 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, 6.2, 6.3, 6.5 |
-| 29/12/2026 | 1.5.3 | Only half of the cores reserved were used: a job takes from the budget what it is expected to use. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
+| 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, RF-93, 6.2, 6.3, 6.5 |
+| 29/12/2026 | 1.5.3 | Only half of the cores reserved were used: a job takes what it is expected to use. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
 | 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts, one at a time, and what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower. | RF-24 |
 | 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
@@ -747,7 +747,7 @@ Every change of scope, requirement or screen goes here first, with why and the I
 | 25/12/2026 | 1.4.3 | For the panel: API routes, live output and download with a single-use code. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | What comes back from another machine neither deletes nor overwrites the person's files, and its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection, and the minimum disk can be changed. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. Approved by Joaquín on 25/12/2026. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
+| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. Approved by Joaquín. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
 | 25/12/2026 | 1.3 | Link with the Tailscale account, local network before Tailscale, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
 | 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |

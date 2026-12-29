@@ -106,10 +106,10 @@ If two clash:
   others of its project.
 - **R-9** If it goes better alone, or no longer has the sign, they clashed. With a sign, that pair stops overlapping
   on that machine for a day, or for 30 if it clashes again within 30, or until "Try again"; if there were several, all
-  of them, because it is not known which one it was. Without a sign it may be a flaky test: they are not kept apart,
+  of them, as it is not known which it was. Without a sign it may be a flaky test: they are not kept apart,
   but the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs
-  with the same `.trun.toml` and the same section of the project in `config.toml`, and what is declared in `uses`
-  overrides it. If the code changed between the two runs, the second one counts and nothing is learned.
+  with the same `.trun.toml` and section of the project in `config.toml`, and what is declared in `uses`
+  overrides it. If the code or the cores (0011, R-8) changed between the two, the second one counts and nothing is learned.
 - **R-10** What fails for the first time on another machine is repeated where it was launched, as until now (0003,
   R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. So is a repeat
   alone that fails on a machine where that command has never passed. If the same tests fail here and with no sign of a

@@ -45,35 +45,38 @@ cores on one (D-3).
 
 - **R-1** A pytest with `-n`, a Vitest or a Jest whose workers trun sets has a step on each machine: 2, 4 or 8 cores. It
   starts at 2, as today. The highest one is the largest that machine can give (R-4).
-- **R-2** What says the step are the last runs of that command on that machine that count for 0009 (R-2), got the cores
-  of their step and are long: more than 60 s, or more than 90 s of CPU. It goes up one if the last one used 80 % of them
-  or more. It goes down one if two of the last three at that step used less than 70 %, and then it does not go up again
-  for 30 days.
+- **R-2** What says the step are the runs of the last 60 days (D-13) of that command on that machine that otherwise count
+  for 0009 (R-2), got the cores of their step and are long: more than 60 s, or more than 90 s of CPU. It goes up one if
+  the last one used 80 % of them or more. It goes down one if two of the last three at that step, 30 days apart at most,
+  used less than 70 %, and then it does not go up again for 30 days.
 - **R-3** A command without runs that count, long or short, has the step of its runner in that project on that machine,
   which is 2 or 4: it goes up with the last long run at its step, and goes down, as in R-2. A command whose runs are all
   short stays at 2.
 - **R-4** The job still asks for 2 cores: with them its machine is chosen (RF-47) and its turn comes. When it gets in,
   it gets its step if what is expected of it at that step fits, and if not, the whole cores left, all of which it takes;
-  but what goes over 2 is never more than two thirds of the budget, and never the room that those behind it in that
-  queue would get. Those who have waited for nothing but the pause since they arrived, or who wait for something in use,
-  do not count. It only gets more than the 2 of today with the CPU not above `cpu_low` and at least twice `free_ram_pct`
-  of memory available.
+  but if they are more than 2, they are never more than two thirds of the budget in all, nor the room that those behind
+  it in that queue would get. Those who have waited for nothing but the pause since they arrived, or who wait for
+  something in use, do not count. It only gets more than the 2 of today with the CPU not above `cpu_low` and at least
+  twice `free_ram_pct` of memory available.
 - **R-5** It takes from the budget what it is known to use at that step, as in 0009 (R-2); if it is not known yet, all it
   is granted. Whoever launches sends the step and what is expected at each one.
 - **R-6** The workers written by the person are its highest step: with `-n 6`, they are 2, 4 and 6; with `-n 2` or a
   percentage it does not go up. With `--cores`, or a profile or a task that says the cores, there are no steps. What the
   project has in the file of its runner is not looked at, as today.
-- **R-7** If it fails with more than 2 cores and that command has never passed with that many or more, the summary says so
-  and with which command to check it: `trun --cores 2 …`. If the same code then passes with fewer, its step, and
-  that of its runner for the new commands, goes back to the highest one that is not above that number, for 30 days. Only
-  git says whether the code is the same: without it, nothing is learnt.
-- **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If it gets
-  others, only a result that comes out the same marks a machine or a pair. The step does go down as in R-7, on the machine
-  where it failed, unless the first one had a sign of a clash that goes away when alone (0006, R-9).
+- **R-7** If it gets to run and fails with more than 2 cores, and that command has never passed with that many or more,
+  the summary says how to check whether that is why: `trun --cores 2 …`; not if the same code has just failed with fewer
+  too (D-15). If the same code then passes with fewer, its step, and that of its runner for the new commands, goes back
+  to the highest one that is not above that number, for 30 days, on each machine where it failed, and the summary says
+  so and how to give it more. Only git says whether the code is the same: without it, nothing is learnt.
+- **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If the first one
+  had more than it asks for and than the repeat, with which it has never passed, and the repeat goes better, neither the
+  machine nor the pair is marked: where it went worse its step goes down as in R-7, and that of its runner only if one
+  failed and the other passed (D-16). So the next time both have the same cores, and it is known. It is not so if the
+  first one had a sign of a clash that goes away when alone (0006, R-9). In any other case nothing changes.
 - **R-9** `[admission] test_cores_max` is 8 by default on Linux, and 2 on macOS until CA-13 is met there. It can be 2, 4
-  or 8. The one that counts is that of the
-  machine where it runs. With 2, everything is as before this spec.
-- **R-10** `trun --dry-run` says the step and why: "up to 4 cores: it used up 2 the last time".
+  or 8. The one that counts is that of the machine where it runs. With 2, everything is as before this spec.
+- **R-10** `trun --dry-run` says the step and why: "up to 4 cores: it used up 2 the last time"; also why it does not go
+  up, and until when, and why it would get fewer now: "Now 2: its CPU is at 75 %".
 
 ## Criterios de aceptación
 
@@ -103,10 +106,14 @@ cores on one (D-3).
   third one takes, at most, 60 % and 75 % of what the first one did, with the same tests passed, failed and skipped.
 - **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
   gives the command; if the same code passes with it, the next one gets 2, and so does a new command
-  of that runner in that project. If the code had changed, its step stays.
+  of that runner in that project. If the code had changed, if it had passed with 8 before or if it did not get to run, its
+  step stays. If the same code fails with 2 as well, the notice does not come again until it changes.
 - **CA-12** Given one that fails on another machine with 8 cores and passes here with 2, then that machine is not marked,
   and the next one gets 2 there and, if it passes, is not repeated.
-  Given one that fails the same with 8 there and with 2 here, then the next failure there is not repeated.
+  Given one that fails the same with 8 there and with 2 here, then the next failure there is not repeated. Given one that
+  goes worse there with 8 than here with 2 without passing here, or without failing there, then the next one gets 2 there,
+  it is repeated and that machine is marked. Given a repeat with other cores in one that never got more than it asks for,
+  then it teaches the same as before this spec.
 - **CA-13** Given `e2e/ca02.py` on each machine, with `test_cores_max = 8` and long suites that already are at their
   highest step, then its output shows that at least one got it, and RNF-01 is still met. If it is not on Linux, the
   default there goes down to 4.
@@ -146,9 +153,9 @@ cores on one (D-3).
 
 ## Impacto
 
-- `docs/SPEC.md`: RF-14, 6.2, 6.3, 6.5 and the change table. RF-26 and RF-47 stay as they are: the workers follow what is
-  granted, and the machine is chosen with what is asked for. 0009: R-1 and R-7 (what is expected goes by step), and CA-11
-  (only runs with the same cores granted are compared).
+- `docs/SPEC.md`: RF-14, RF-93, 6.2, 6.3, 6.5 and the change table. RF-26 and RF-47 stay as they are: the workers follow
+  what is granted, and the machine is chosen with what is asked for. 0009: R-1, R-2 and R-7 (what is expected goes by
+  step), and CA-11 (only runs with the same cores granted are compared). 0003 R-20 and 0006 R-9 point to R-8.
 - A suite with more workers takes more memory, and a test that depends on the order or on time may fail with 8 and not
   with 2: R-7.
 - On the Mac there is nothing measured yet: it stays at 2 until CA-13 is met there.
@@ -208,6 +215,12 @@ cores on one (D-3).
 - **D-14** (al programar) Where is it kept that the same code passed with fewer cores? → In a table of its own, `fits` (R-7).
   - Por qué: of a job that failed on another machine and was repeated here, the history only keeps the last run.
   - Otras opciones: B) one more field in each job.
+- **D-15** (al programar) And if it fails with 2 as well? → The notice does not come again until the code changes (R-7).
+  - Por qué: it had already been checked, and an agent would launch the suite twice for each failure.
+  - Otras opciones: B) say it each time.
+- **D-16** (al programar) What does a repeat with fewer cores teach if it goes better but does not pass? → That there it gets, at most, the ones of the repeat, and nothing of its runner (R-8).
+  - Por qué: with nothing learnt, the next one would be the same, and it would be repeated for ever. With the same cores on both, the next repeat says whether it was the machine.
+  - Otras opciones: B) mark the machine, as before.
 
 ## Solución
 
@@ -218,7 +231,8 @@ cores on one (D-3).
 - `profile.Class.Most` says how many workers a command can use up, from the flag it already carries.
 - The job takes its steps with it (`plan.Job.Steps`), and the machine that is asked for room only receives its own one
   (`step_cores`). An earlier version does not say `test_cores_max`, and nobody gets more than 2 there.
-- `internal/client/steps.go`: the notice of R-7, and learning from a run that passes with fewer cores.
+- `internal/client/steps.go`: the notice of R-7, what is learnt from a run that passes with fewer cores, and `tooMany`,
+  which says when a repeat is put down to the cores and not to the machine or to the others (R-8).
 
 ## Resultado
 

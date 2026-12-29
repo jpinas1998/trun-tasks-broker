@@ -143,8 +143,8 @@ For the result to be trusted:
   for that command; if unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others
   fail, that machine stops getting that command or, with a build, that runner of that project, with the reason in sight,
   until `.trun.toml` or the lockfile change, 24 hours go by or "Try again" is pressed; then it counts as the first time
-  again. If the code changed between the two runs, the result here counts and nothing is marked. A mark does not count
-  for the machine that launches. If it overlapped, 0006 R-10. If some tests did not load there, 0007 R-17.
+  again. If the code changed between the two, nothing is marked. A mark does not count for the machine that launches.
+  If it overlapped, 0006 R-10. With other cores, 0011 R-8. If some tests did not load there, 0007 R-17.
 - **R-31** While it is not known which one counts, an agent gets the output at the end, only the one that counts, and a
   notice that it is the first time (0006 R-12). In a terminal, or if the machine was already tried, it is shown live
   and, if it is repeated, it says before the second run that this one counts. If cut off halfway through the repeat, it
