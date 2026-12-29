@@ -459,6 +459,10 @@ func TestRemoteCut(t *testing.T) {
 	go func() { r := a.launches("test", "--cores", "1", "pytest"); test <- doneCh{r, time.Now()} }()
 	go func() { r := a.launches("script", "--cores", "1", "sh", "x.sh"); script <- doneCh{r, time.Now()} }()
 	ps := append(notedOnes(a.bench, filepath.Join(q, "one", "b")), notedOnes(a.bench, filepath.Join(q, "script", "b"))...)
+	a.until("what they have written so far has arrived", 10*time.Second, func() bool {
+		logs, _ := filepath.Glob(filepath.Join(a.home, "logs", "*"))
+		return len(slices.DeleteFunc(logs, func(f string) bool { return !strings.Contains(reads(f), "started") })) == 2
+	})
 	t0 := time.Now()
 	c.eq["b"].wifi.freeze(true)
 	g := <-script
