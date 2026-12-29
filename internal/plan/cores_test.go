@@ -171,7 +171,7 @@ func TestRoomByUse(t *testing.T) {
 		t.Errorf("a trial: %+v", g)
 	}
 
-	p, m = machineTaking(6, 5) // and the time waiting with room
+	p, _ = machineTaking(6, 5) // and the time waiting with room
 	x = using(1, 4, 0.8)
 	x.Project, x.Folder, x.Mode = "there", "elsewhere", "repo"
 	p.Enqueue(x)
