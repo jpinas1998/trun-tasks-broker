@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -116,16 +117,53 @@ type Project struct {
 	} `toml:"project"`
 	Dependencies struct {
 		Lockfiles []string `toml:"lockfiles"`
-		Install   string   `toml:"install"`
+		Install   string   `toml:"install"` // it replaces everything trun detects
+		Steps     []Step   `toml:"steps"`
+		// By runner, the command that says whether it works on a machine (0007, R-13).
+		Check map[string]string `toml:"check"`
 	} `toml:"dependencies"`
 	Copy struct {
-		Include   []string `toml:"include"`   // ignored by git but copied
-		Variables []string `toml:"variables"` // of your terminal, and they do travel
+		Include   []string          `toml:"include"`   // ignored by git but copied
+		Variables []string          `toml:"variables"` // of your terminal, and they do travel
+		Values    map[string]string `toml:"values"`    // only for the tests on other machines (0007, R-7)
 	} `toml:"copy"`
 	Uses     map[string][]string `toml:"uses"` // by runner, what it shares with others of the project
 	Profiles map[string]Profile  `toml:"profile"`
 	Tasks    map[string]Task     `toml:"task"`
 }
+
+// Step is an installation the project declares for a language, in a folder (0007, R-2).
+type Step struct {
+	For       string   `toml:"for"`
+	In        string   `toml:"in"`
+	Install   string   `toml:"install"`
+	DependsOn []string `toml:"depends_on"` // relative to In
+}
+
+func (p *Project) validateSteps() error {
+	d := p.Dependencies
+	if d.Install != "" && len(d.Steps) > 0 {
+		return errors.New("dependencies: `install` replaces everything, so it cannot go with `steps`")
+	}
+	for i, s := range d.Steps {
+		switch {
+		case !slices.Contains([]string{"python", "node", "dart"}, s.For):
+			return fmt.Errorf("dependencies.steps: step %d has to say its language: for = \"python\", \"node\" or \"dart\"", i+1)
+		case strings.TrimSpace(s.Install) == "":
+			return fmt.Errorf("dependencies.steps: step %d does not say what to run in `install`", i+1)
+		case s.In != "" && !filepath.IsLocal(s.In):
+			return fmt.Errorf("dependencies.steps: %q is not inside the project", s.In)
+		}
+	}
+	for n := range p.Copy.Values {
+		if !reVariable.MatchString(n) {
+			return fmt.Errorf("copy.values: %q is not the name of a variable", n)
+		}
+	}
+	return nil
+}
+
+var reVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // Dir is trun's state folder; TRUN_HOME isolates it.
 func Dir() string {
@@ -402,6 +440,9 @@ func projectFrom(raw map[string]any) (*Project, error) {
 	if err := validateProfiles(p.Profiles); err != nil {
 		return nil, err
 	}
+	if err := p.validateSteps(); err != nil {
+		return nil, err
+	}
 	for _, i := range p.Copy.Include { // nothing from outside the project travels
 		if !filepath.IsLocal(i) {
 			return nil, fmt.Errorf("copy.include: %q is not inside the project", i)
@@ -442,6 +483,15 @@ func (g Global) section(name string, p *Project) (*Project, error) {
 		return nil, err
 	}
 	if p != nil {
+		below, _ := low["dependencies"].(map[string]any)
+		above, _ := p.raw["dependencies"].(map[string]any)
+		for a, b := range map[string]string{"install": "steps", "steps": "install"} { // the project's own way rules
+			if above[a] != nil && below[b] != nil {
+				below = maps.Clone(below)
+				delete(below, b)
+				low["dependencies"] = below
+			}
+		}
 		low = over(low, p.raw)
 	}
 	n, err := projectFrom(low)

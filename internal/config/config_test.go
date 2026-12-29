@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -297,5 +298,39 @@ uses = ["web"]
 		if _, err := Interpret(bad); err == nil || !strings.Contains(err.Error(), "shop") {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+}
+
+// 0007, CA-25: the steps, the check and the test values of a project.
+func TestSteps(t *testing.T) {
+	load := func(text string) (*Project, error) {
+		d := t.TempDir()
+		if err := os.WriteFile(filepath.Join(d, ".trun.toml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return LoadProject(d)
+	}
+	p, err := load("[dependencies]\nsteps = [{ for = \"python\", in = \"services\", install = \"pip install x\", depends_on = [\"a.txt\"] }]\ncheck = { pytest = \"pytest --collect-only -q\" }\n" +
+		"[copy]\nvalues = { SECRET_KEY = \"only-for-tests\" }\n")
+	if err != nil || !reflect.DeepEqual(p.Dependencies.Steps, []Step{{"python", "services", "pip install x", []string{"a.txt"}}}) ||
+		p.Dependencies.Check["pytest"] != "pytest --collect-only -q" || p.Copy.Values["SECRET_KEY"] != "only-for-tests" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	for text, says := range map[string]string{
+		"[dependencies]\ninstall = \"make\"\nsteps = [{ for = \"python\", install = \"x\" }]": "`install` replaces everything",
+		"[dependencies]\nsteps = [{ install = \"x\" }]":                                       "step 1 has to say its language",
+		"[dependencies]\nsteps = [{ for = \"ruby\", install = \"x\" }]":                       "step 1 has to say its language",
+		"[dependencies]\nsteps = [{ for = \"node\" }]":                                        "does not say what to run",
+		"[dependencies]\nsteps = [{ for = \"node\", install = \"x\", in = \"../y\" }]":        "is not inside the project",
+		"[copy]\nvalues = { \"A B\" = \"very-secret\" }":                                      "is not the name of a variable",
+	} {
+		if _, err := load(text); err == nil || !strings.Contains(err.Error(), says) || strings.Contains(err.Error(), "very-secret") {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	// What the project says in its own way rules over its section of config.toml.
+	g := Global{Projects: map[string]map[string]any{"web": {"dependencies": map[string]any{"install": "make", "check": map[string]any{"pytest": "x"}}}}}
+	if p, err = g.Of(p, p.Root, "web"); err != nil || p.Dependencies.Install != "" || len(p.Dependencies.Steps) != 1 {
+		t.Errorf("%+v %v", p, err)
 	}
 }
