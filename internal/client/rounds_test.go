@@ -13,6 +13,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/outcome"
+	"trun/internal/plan"
 	"trun/internal/profile"
 	"trun/internal/remote"
 )
@@ -86,6 +87,16 @@ func TestWorseThere(t *testing.T) {
 	}
 	if notLoaded("flutter", nil) {
 		t.Error("a runner whose output is not understood says nothing")
+	}
+	e := &execution{class: profile.Class{Rule: profile.Rule{Name: profile.Test}, Runner: "pytest"}}
+	e.ped.Needs = []plan.Need{{Recipe: "a", Runner: "pytest"}, {Recipe: "b", Runner: "vitest"}}
+	for n, c := range map[string]struct {
+		there *round
+		says  int
+	}{"all of them ran": {once("ok", res(5, 0, 0)), 2}, "the second one may not have": {once("failed", some), 1}, "it loads nothing in either": {once("failed", bad), 0}} {
+		if ns := e.provedBy(c.there); ns == nil || len(ns) != c.says {
+			t.Errorf("%s: %+v", n, ns)
+		}
 	}
 	if ns := onlyFailThere(res(1, 2, 0, "a", "b"), res(2, 1, 0, "b")); len(ns) != 1 || !strings.Contains(ns[0], "a") {
 		t.Errorf("%q", ns)

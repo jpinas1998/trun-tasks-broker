@@ -91,6 +91,8 @@ func TestTravelsOrNot(t *testing.T) {
 		". .venv/bin/activate && cd tests && pytest":  {false, true},
 		"export X=1; pytest tests; echo done":         {false, true},
 		"pytest tests --junitxml out/r.xml":           {false, true},
+		"set -e; pytest tests --html out/old.xml":     {false, true},
+		"pytest -c mine.py":                           {true, true},
 		"pytest tests && python setup.py bdist_wheel": {false, false},
 		"npm run ok":                                  {false, true},
 		"npm run mine":                                {true, true},

@@ -81,7 +81,7 @@ func (e *execution) staysBehind() bool {
 	argv := e.resolved(e.argv)
 	writes := slices.Concat(e.outputs, profile.Reports(argv, e.cwd, e.root))
 	for _, p := range profile.Works(profile.Parts(argv, e.cwd)) {
-		for _, a := range p.Word[1:] {
+		for _, a := range recipe.Reads(p) {
 			a, _, _ = strings.Cut(a, "::")
 			if strings.HasPrefix(a, "-") || a == "" {
 				continue
@@ -174,11 +174,10 @@ func (e *execution) tries(m daemon.Msg) {
 			c.Close()
 		}
 	}
-	if e.origin.Note(ctx, m.Key, o.Copy) != nil {
-		return
-	}
-	var here remote.ErrHere
-	if _, _, err := l.Run(ctx); errors.As(err, &here) { // no copy can be made: the job itself will say so
+	// Without the note, it would only not be deleted there when it is surplus.
+	_ = e.origin.Note(ctx, m.Key, o.Copy)
+	// If no copy can be made, the job itself will say so.
+	if _, _, err := l.Run(ctx); err != nil && !errors.Is(err, remote.ErrLost) {
 		_, _ = Ask(daemon.Msg{T: "untried", ID: m.ID})
 	}
 }
@@ -210,7 +209,16 @@ func (e *execution) didNotInstall(c *Connection, m daemon.Msg) int {
 // shown are the needs that the result of a job says something of: if it fails, only the ones of the
 // runner whose summary is read, because the ones after it may not have run (R-14).
 func (e *execution) shown(all bool) []plan.Need {
-	return slices.DeleteFunc(slices.Clone(e.ped.Needs), func(n plan.Need) bool { return !all && n.Runner != e.class.Runner && len(e.checks) > 1 })
+	return slices.DeleteFunc(slices.Clone(e.ped.Needs), func(n plan.Need) bool { return !all && n.Runner != e.class.Runner && len(e.ped.Needs) > 1 })
+}
+
+// provedBy are the ones that a job that went there as here says are ready: none if it loaded
+// nothing in either.
+func (e *execution) provedBy(there *round) []plan.Need {
+	if there.state != "ok" && notLoaded(e.class.Runner, there.res) {
+		return []plan.Need{}
+	}
+	return e.shown(there.state == "ok")
 }
 
 // loadedHere tells trund that a job loaded all its tests here with the same code that another

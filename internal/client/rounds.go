@@ -590,7 +590,7 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.remark("What came from %s was never checked here.", where)
 		return
 	}
-	good := daemon.Learned{Peer: there.admission.Key, Good: true, Uses: e.programs()}
+	good := daemon.Learned{Peer: there.admission.Key, Good: true, Uses: e.programs(), Needs: e.provedBy(there)}
 	if there.res != nil {
 		good.Skipped = there.res.Skipped
 	}
@@ -617,6 +617,8 @@ func (e *execution) compare(there, here *round, equal bool) {
 			why = history.NotLoaded
 			if a.LoadsNothing = nothingLoads(there.res); a.LoadsNothing == "" {
 				a.Mark.Reason = "there it does not load " + files(there.res.NotLoaded())
+			} else if len(e.values()) > 0 && len(e.valuesAway()) == 0 {
+				a.LoadsNothing = "" // it did not have the values of the tests: it says nothing of the others (R-7)
 			}
 		} else if ns := onlyFailThere(there.res, here.res); only && len(ns) > 0 {
 			a.Mark.Reason, a.Forget = digest+": "+list(ns), true
@@ -740,8 +742,10 @@ func (e *execution) programs() []string {
 // note tells trund what was learnt. If it cannot, next time it is learnt again.
 func (e *execution) note(a daemon.Learned) {
 	a.Project, a.Fingerprint, a.Runner = e.ped.Project, e.ped.Fingerprint, e.class.Runner
-	if !e.ped.NoTrial {
-		a.Needs, a.Setting, a.Around = e.shown(a.LoadsNothing == ""), e.ped.Setting, e.ped.Around
+	if e.ped.NoTrial {
+		a.Needs = nil
+	} else if a.Setting, a.Around = e.ped.Setting, e.ped.Around; a.Needs == nil {
+		a.Needs = e.shown(a.LoadsNothing == "")
 	}
 	_, _ = Ask(daemon.Msg{T: "mark", Learned: &a})
 }
