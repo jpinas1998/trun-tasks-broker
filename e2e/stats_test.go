@@ -171,8 +171,10 @@ func TestStatsQueueRestart(t *testing.T) {
 		x.Wait()
 	}
 	d := time.Since(t0).Seconds()
-	if s := reads(filepath.Join(b.dir, "ids")); s != "2 2\n3 3\n4 4\n" {
-		t.Errorf("their numbers:\n%s", s)
+	ids := strings.Split(strings.TrimSpace(reads(filepath.Join(b.dir, "ids"))), "\n")
+	slices.Sort(ids) // two of them run at once, and either may write first
+	if !slices.Equal(ids, []string{"2 2", "3 3", "4 4"}) {
+		t.Errorf("their numbers: %q", ids)
 	}
 	b.until("all closed", 5*time.Second, func() bool { return b.summary().Now.Queued == 0 })
 	p := b.summary().Now
