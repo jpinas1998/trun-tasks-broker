@@ -197,19 +197,15 @@ func TestRemoteCheck(t *testing.T) {
 		e.program("vitest", `exec sh ./vitest.sh "$@"`)
 		e.program("playwright", `exec sh ./playwright.sh "$@"`)
 	}
-	marked := func() bool { return strings.Contains(a.trun("status").out, "takes no pytest from") }
-
 	// The unit ones pass on b; the integration ones, only here.
 	a.project("base", map[string]string{"pytest.sh": `echo "runs on $MACHINE"
 [ "$1" = unit ] || [ $MACHINE = a ] || { echo "FAILED t.py::t_db - no database"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
 	a.agent("base", "pytest", "unit").es(t, "unit ones", 0, "runs on b", "!runs on a")
 	r := a.agent("base", "pytest", "int")
-	r.es(t, "integration", 0, "runs on a", "!runs on b", "there it fails 1 test and here it passes", "stops taking pytest")
-	if !marked() {
-		t.Error("b should be marked")
-	}
-	a.agent("base", "pytest", "unit").es(t, "marked", 0, "runs on a", "!runs on b")
+	r.es(t, "integration", 0, "runs on a", "!runs on b", "there it fails 1 test and here it passes", "stops taking this command")
+	a.agent("base", "pytest", "int").es(t, "that one no longer goes", 0, "runs on a", "t.py > t_db", "!it is repeated")
+	a.agent("base", "pytest", "unit").es(t, "the unit ones still do", 0, "runs on b", "!runs on a") // 0007, R-18
 
 	// RF-93: if no test gets to load there, it only stops taking that command.
 	a.project("carga", map[string]string{"vitest.sh": `echo "runs on $MACHINE"
@@ -242,7 +238,7 @@ echo "  9 passed (3s)"` + "\n"})
 
 	// With 200 failures there and one here, the one here.
 	a.project("two hundred", map[string]string{"pytest.sh": `n=200; [ $MACHINE = a ] && n=1; echo "$n failed in 0.01s"; exit 1` + "\n"})
-	a.agent("two hundred", "pytest").es(t, "200 and 1", 1, "here it fails 1 test", "!200 failed", "stops taking pytest")
+	a.agent("two hundred", "pytest").es(t, "200 and 1", 1, "here it fails 1 test", "!200 failed", "stops taking this command")
 
 	// A green in which nothing ran.
 	a.project("nothing", map[string]string{"pytest.sh": `if [ $MACHINE = b ]; then echo "3 skipped in 0.01s"; else echo "3 passed in 0.01s"; fi` + "\n"})

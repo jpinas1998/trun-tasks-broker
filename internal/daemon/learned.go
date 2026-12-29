@@ -122,7 +122,7 @@ func (s *knowledge) note(a Learned, now time.Time) {
 		}), *m)
 		if m.Runner != "" { // the next one counts again as the first
 			for k, p := range s.PastOnes {
-				if p.Project == m.Project && p.Runner == m.Runner && (!m.Only || k == ofCommand(m.Project, m.Fingerprint)) {
+				if p.Project == m.Project && p.Runner == m.Runner && (!m.Only || a.Forget || k == ofCommand(m.Project, m.Fingerprint)) {
 					delete(s.PastOnes, k)
 				}
 			}

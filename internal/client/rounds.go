@@ -298,6 +298,7 @@ func (e *execution) afterAway(p *round) bool {
 		if doubt != "" {
 			e.remark("First time on %s, unchecked: %s.", m.Machine, doubt)
 		} else if p.state == "ok" {
+			e.remembers()
 			e.note(daemon.Learned{Peer: m.Key, Good: true, Skipped: trial(p).Skipped, Uses: e.programs()})
 		}
 		p.output.show()
@@ -346,6 +347,10 @@ func (e *execution) doubt(p *round) string {
 	switch {
 	case p.state == "failed" && !firstRun.Past:
 		return "it failed on " + where + ", where it had never passed"
+	case p.state == "failed" && len(r.NotLoaded()) > 0: // a file that is missing there says nothing of the code (0007, R-17)
+		return "on " + where + " it did not load " + files(r.NotLoaded())
+	case p.state == "failed" && e.class.Name == profile.Test && notLoaded(e.class.Runner, r):
+		return "on " + where + " no test loaded"
 	case p.state != "ok":
 		return ""
 	case e.class.Name == profile.Test && r == nil:
@@ -603,11 +608,17 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
 		e.remark("Repeated here: %s. There it clashed with %s (%s): from now on they do not run at once on %s.", digest, there.met.names(), there.met.sign(), where)
 	case better:
-		if why = history.WorseThere; there.state != "ok" && notLoaded(e.class.Runner, there.res) {
+		only := there.state != "ok" && e.class.Name == profile.Test // it says nothing of the rest of its runner (0007, R-17, R-18)
+		a := daemon.Learned{Peer: there.admission.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}}
+		if why = history.WorseThere; only && (notLoaded(e.class.Runner, there.res) || len(there.res.NotLoaded()) > 0) {
 			why = history.NotLoaded
+			if a.LoadsNothing = nothingLoads(there.res); a.LoadsNothing == "" {
+				a.Mark.Reason = "there it does not load " + files(there.res.NotLoaded())
+			}
+		} else if ns := onlyFailThere(there.res, here.res); only && len(ns) > 0 {
+			a.Mark.Reason, a.Forget = digest+": "+list(ns), true
 		}
-		only := there.state != "ok" && onlyThatOne(e.class.Runner, there.res)
-		e.note(daemon.Learned{Peer: there.admission.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}})
+		e.note(a)
 		what := e.class.Runner + " of this project"
 		if only {
 			what = "this command"
@@ -625,11 +636,50 @@ func (e *execution) compare(there, here *round, equal bool) {
 	}
 }
 
-// onlyThatOne: what failed there is about that command and says nothing of the others of the
-// same runner. Each Playwright page fails for its own reasons, such as fonts or the keyboard;
-// and when no test was loaded, the most likely thing is a path or a file of that command.
-func onlyThatOne(runner string, r *outcome.Digest) bool {
-	return runner == "playwright" || notLoaded(runner, r)
+// files are the ones of some failures, without repeating them.
+func files(fs []outcome.Failure) string {
+	var ns []string
+	for _, f := range fs {
+		if !slices.Contains(ns, f.File) {
+			ns = append(ns, f.File)
+		}
+	}
+	return list(ns)
+}
+
+// nothingLoads says why no test at all loaded on the other machine; empty if some did.
+func nothingLoads(r *outcome.Digest) string {
+	switch {
+	case r == nil:
+		return "no test loads"
+	case !r.LoadsNothing():
+		return ""
+	}
+	for _, f := range r.NotLoaded() {
+		if f.Msg != "" {
+			return f.Msg
+		}
+	}
+	return "no test loads"
+}
+
+// onlyFailThere names the tests that failed on the other machine and did not here (0007, R-18).
+func onlyFailThere(there, here *outcome.Digest) (ns []string) {
+	if there == nil || here == nil {
+		return nil
+	}
+	key := func(f outcome.Failure) string {
+		if f.Test == "" {
+			return f.File
+		}
+		return f.File + " > " + f.Test
+	}
+	for _, f := range there.Failures {
+		if k := key(f); !slices.ContainsFunc(here.Failures, func(g outcome.Failure) bool { return key(g) == k }) && !slices.Contains(ns, k) {
+			ns = append(ns, k)
+		}
+	}
+	return ns
 }
 
 // notLoaded: the test runner failed without getting to load any. If it does not even start, for
@@ -638,7 +688,7 @@ func notLoaded(runner string, r *outcome.Digest) bool {
 	if r == nil {
 		return outcome.Knows(runner)
 	}
-	return r.Zero() && r.Skipped == 0
+	return r.Zero() && r.Skipped == 0 || r.LoadsNothing()
 }
 
 // betterHere says whether it went better here than there, if it can be known at all; or, in a

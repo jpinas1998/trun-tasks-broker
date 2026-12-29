@@ -203,3 +203,47 @@ PATH="$PWD/node_modules/.bin:$PATH"; exec vitest run`)
 	a.launches("web", "npm", "test").es(t, "nothing installed here", 0, "runs on b", "!marked")
 	a.launches("web", "npm", "test").es(t, "with it ready", 0, "runs on b")
 }
+
+// CA-11: what does not load there and does here counts here, and only that command stops going; two
+// different ones in a row leave the runner broken.
+func TestReadyDoesNotLoad(t *testing.T) {
+	t.Parallel()
+	_, a := sharing(t, "a", "b")
+	q := t.TempDir()
+	a.write(filepath.Join(q, "go"), "")
+	d := a.project("p", needy(q, lists, `case "$1" in lost*) [ $MACHINE = a ] || { echo "ERROR: file or directory not found: $1"; echo; echo "no tests ran in 0.01s"; exit 4; };; esac
+[ $# != 0 ] || [ $MACHINE = a ] || [ ! -f half ] || { echo "ERROR tests/b.py - ImportError: x"; echo "499 passed, 1 error in 0.01s"; exit 1; }
+`+passes))
+	a.tries("b", "p", "ready", a.en("p", "pytest"))
+	a.launches("p", "pytest").es(t, "the whole of it", 0, "runs on b")
+	a.write(filepath.Join(d, "half"), "")
+	a.agent("p", "pytest").es(t, "one file out of 500, although it had passed", 0, "runs on a", "on b it did not load tests/b.py", "stops taking this command")
+	a.agent("p", "pytest").es(t, "that one no longer goes", 0, "runs on a", "there it does not load tests/b.py", "!it is repeated")
+	a.launches("p", "pytest", "tests/a.py").es(t, "the others do", 0, "runs on b")
+	a.agent("p", "pytest", "lost-1").es(t, "the first one that loads nothing", 0, "runs on a", "stops taking this command")
+	if r := a.recipe("b", "p"); r.State != "ready" {
+		t.Errorf("one is about that command: %+v", r)
+	}
+	a.agent("p", "pytest", "lost-2").es(t, "the second one", 0, "runs on a")
+	a.recipeIs("b", "p", "broken")
+	a.agent("p", "pytest", "tests/a.py").es(t, "the third one", 0, "runs on a", "!it is repeated")
+}
+
+// CA-12: a test that fails there and passes here is about that command, but the others may have it
+// too: what had passed is checked again.
+func TestReadyFailsThere(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	for _, e := range c.eq {
+		e.program("vitest", `exec sh ./vitest.sh "$@"`)
+	}
+	d := a.project("w", map[string]string{"vitest.sh": `echo "runs on $MACHINE"
+if [ $MACHINE = b ] && [ -f fails ] && [ "$2" != src/other ]; then printf ' FAIL  src/pages/clients/c.test.ts > sums > bad\nAssertionError: 1\n\n Test Files  1 failed (1)\n      Tests  1 failed | 4 passed (5)\n'; exit 1; fi
+printf ' Test Files  1 passed (1)\n      Tests  5 passed (5)\n'` + "\n"})
+	a.agent("w", "vitest", "run").es(t, "the whole of it passes", 0, "runs on b")
+	a.write(filepath.Join(d, "fails"), "")
+	a.agent("w", "vitest", "run", "src/pages/clients").es(t, "the page", 0, "runs on a", "stops taking this command")
+	a.agent("w", "vitest", "run", "src/pages/clients").es(t, "that one no longer goes", 0, "runs on a", "src/pages/clients/c.test.ts > sums > bad", "!it is repeated")
+	a.agent("w", "vitest", "run", "src/other").es(t, "the others do", 0, "runs on b")
+	a.agent("w", "vitest", "run").es(t, "it had passed, and is repeated", 0, "runs on a", "Repeated here")
+}

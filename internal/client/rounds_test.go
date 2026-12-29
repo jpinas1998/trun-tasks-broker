@@ -69,20 +69,26 @@ func TestBetterHere(t *testing.T) {
 	}
 }
 
-// R-20: which failures of another machine only hold for that command and which for the whole
-// runner.
-func TestOnlyThatOne(t *testing.T) {
+// 0007, R-17 and R-18: what is said of a command that goes worse there.
+func TestWorseThere(t *testing.T) {
+	bad := res(0, 1, 0)
+	bad.Failures = []outcome.Failure{{File: "a.py", Msg: "ModuleNotFoundError: x"}}
+	some := res(5, 1, 0)
+	some.Failures = bad.Failures
 	for _, c := range []struct {
-		runner string
-		r      *outcome.Digest
-		only   bool
-	}{
-		{"playwright", nil, true}, {"vitest", nil, true}, {"django", nil, true}, {"vitest", res(0, 0, 0), true},
-		{"vitest", res(5, 1, 0, "a"), false}, {"django", res(5, 1, 0, "a"), false}, {"flutter", nil, false}, {"next", nil, false},
-	} {
-		if s := onlyThatOne(c.runner, c.r); s != c.only {
-			t.Errorf("%s %+v: %v", c.runner, c.r, s)
+		r    *outcome.Digest
+		none bool
+		says string
+	}{{nil, true, "no test loads"}, {res(0, 0, 0), true, "no test loads"}, {bad, true, "ModuleNotFoundError: x"}, {some, false, ""}, {res(5, 1, 0, "a"), false, ""}, {res(0, 1, 0, "a"), false, ""}} {
+		if n, s := notLoaded("pytest", c.r), nothingLoads(c.r); n != c.none || s != c.says {
+			t.Errorf("%+v: %v %q", c.r, n, s)
 		}
+	}
+	if notLoaded("flutter", nil) {
+		t.Error("a runner whose output is not understood says nothing")
+	}
+	if ns := onlyFailThere(res(1, 2, 0, "a", "b"), res(2, 1, 0, "b")); len(ns) != 1 || !strings.Contains(ns[0], "a") {
+		t.Errorf("%q", ns)
 	}
 }
 

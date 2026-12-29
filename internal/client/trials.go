@@ -173,6 +173,13 @@ func (e *execution) tries(m daemon.Msg) {
 	}
 }
 
+// remembers keeps the recipes that have just worked, for a folder with nothing installed (R-6).
+func (e *execution) remembers() {
+	if !e.ped.Bare && len(e.recipes) > 0 {
+		_ = recipe.Remember(e.ped.Project, e.folder(), e.recipes) // without it, they are worked out again
+	}
+}
+
 // didNotInstall: the only machines that can do the job could not install what it needs. It ends as
 // that installation did (R-16).
 func (e *execution) didNotInstall(c *Connection, m daemon.Msg) int {
@@ -196,7 +203,7 @@ func (e *execution) loadedHere(p *round) {
 	e.trials.mu.Lock()
 	sent := slices.Clone(e.trials.sent)
 	e.trials.mu.Unlock()
-	if len(sent) == 0 || e.ped.NoTrial || p.state == "cancelled" || p.state == "timeout" || notLoaded(e.class.Runner, p.res) || recipe.NamesFiles(e.argv, e.cwd) {
+	if len(sent) == 0 || e.ped.NoTrial || p.state == "cancelled" || p.state == "timeout" || notLoaded(e.class.Runner, p.res) || len(p.res.NotLoaded()) > 0 || recipe.NamesFiles(e.argv, e.cwd) {
 		return
 	}
 	for _, x := range sent {

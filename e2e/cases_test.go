@@ -45,14 +45,17 @@ func TestRemoteTakenAsGood(t *testing.T) {
 	a.agent("odd", "pytest").es(t, "once more", 3, "syntax error", "it is repeated here")
 	a.project("same", map[string]string{"pytest.sh": "echo \"syntax error 0x$$\"; exit 3\n"})
 	a.agent("same", "pytest").es(t, "for the same reason", 3, "as good")
-	a.agent("same", "pytest").es(t, "it is no longer repeated", 3, "!it is repeated", "over local Wi-Fi")
+	a.agent("same", "pytest").es(t, "nothing loads there: it is repeated every time", 3, "it is repeated here", "as good") // 0007, R-17
+	a.project("red", map[string]string{"pytest.sh": "echo \"FAILED t.py::t_x - 0x$$\"; echo '1 failed in 0.01s'; exit 1\n"})
+	a.agent("red", "pytest").es(t, "a red one", 1, "as good")
+	a.agent("red", "pytest").es(t, "it is no longer repeated", 1, "!it is repeated", "over local Wi-Fi")
 
 	// The suite passing says nothing about the tests it leaves out.
 	a.project("outside", map[string]string{"pytest.sh": `echo "runs on $MACHINE"
 [ $# = 0 ] || [ $MACHINE = a ] || { echo "FAILED t.py::t_db - no database"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
 	a.agent("outside", "pytest").es(t, "the suite", 0, "runs on b")
-	a.agent("outside", "pytest", "-m", "integration").es(t, "the integration ones", 0, "runs on a", "!runs on b", "stops taking pytest")
+	a.agent("outside", "pytest", "-m", "integration").es(t, "the integration ones", 0, "runs on a", "!runs on b", "stops taking this command")
 }
 
 // R-18 and CA-37: nothing of the person's is deleted or overwritten, and if it is repeated here
@@ -87,7 +90,7 @@ mkdir -p reports; echo $MACHINE > reports/r.html; echo $MACHINE > output.csv; sl
 	a.project("rep", map[string]string{"pytest.sh": `for x; do case $x in --junitxml=*) echo "$MACHINE" > "${x#*=}";; esac; done
 [ $MACHINE = a ] || { echo "FAILED t.py::t_db - no database"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
-	a.agent("rep", "pytest", "--junitxml=r.xml").es(t, "report", 0, "!The code changed", "stops taking pytest")
+	a.agent("rep", "pytest", "--junitxml=r.xml").es(t, "report", 0, "!The code changed", "stops taking this command")
 
 	// A report inside a declared output comes back once.
 	d = a.project("cob", map[string]string{".gitignore": "coverage\n", ".trun.toml": "[profile.test]\noutputs = [\"coverage\"]\n",

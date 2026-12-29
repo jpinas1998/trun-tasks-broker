@@ -342,7 +342,7 @@ func TestRemoteClash(t *testing.T) {
 	r := a.starts(a.en("port-2", "--cores", "1", "pytest"))
 	a.repeats("it waits to be repeated")
 	a.write(q+"/go", "")
-	r.ends(t).es(t, "clash here", 0, "it clashed with #", "stops taking pytest", "1 passed", "!1 failed")
+	r.ends(t).es(t, "clash here", 0, "it clashed with #", "stops taking this command", "1 passed", "!1 failed")
 	h.ends(t)
 	if s := runs("port"); s != "baa" {
 		t.Errorf("clash here: it ran on %s", s)
@@ -361,7 +361,7 @@ func TestRemoteClash(t *testing.T) {
 	// It overlapped there and passes here. Without a sign, it is the machine.
 	project("quiet", "[ $MACHINE = a ] || { "+failed+passes)
 	h = holding("quiet", "--host", "b")
-	a.launches("quiet-2", "--cores", "1", "pytest").es(t, "there, without a sign", 0, "stops taking pytest", "!clashed")
+	a.launches("quiet-2", "--cores", "1", "pytest").es(t, "there, without a sign", 0, "stops taking this command", "!clashed")
 	a.write(q+"/go", "")
 	h.ends(t)
 
