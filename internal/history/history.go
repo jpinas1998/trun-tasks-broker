@@ -412,8 +412,7 @@ func (d *DB) Expected(project, fingerprint, kind string, cores int, now time.Tim
 		}
 		return r
 	}
-	same := averages("fingerprint", fingerprint)
-	if uses, ofCommand = plan.Expect(same, nil); uses > 0 {
+	if uses, ok := plan.Expect(averages("fingerprint", fingerprint), nil); ok {
 		return uses, true
 	}
 	return plan.Expect(nil, averages("kind", kind))
