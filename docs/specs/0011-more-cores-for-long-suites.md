@@ -69,7 +69,9 @@ cores on one (D-3).
   machine it replaces how to check it here (0003, R-29). If the same code then passes with fewer, its step, and that of
   its runner for the new commands, goes back to the highest one that is not above that number, for 30 days, on each
   machine where it failed with more, and the summary says so and how to give it more. Only git says whether the code is
-  the same, a deleted file included, also if it was deleted while it ran: without it, nothing is learnt.
+  the same, a deleted file included, also if it was deleted while it ran: without it, nothing is learnt. With no summary
+  no test loaded, unless it lasted more than a minute or was killed, as when the memory runs out; and what prepares the
+  tests and does not end in time counts as a failure, not as a test that does not load.
 - **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If the first one
   had more than it asks for and than the repeat, with which it has never passed, and the repeat goes better, neither the
   machine nor the pair is marked: where it went worse its step goes down as in R-7, and that of its runner only if one
@@ -109,9 +111,9 @@ cores on one (D-3).
   `TRUN_HOME` with no history, then the third one takes, at most, 60 % and 75 % of what the first one did, with the same
   tests passed, failed and skipped.
 - **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
-  gives the command; if the same code passes with it, the next one gets 2, and so does a new command
-  of that runner in that project. If the code had changed, if it had passed with 8 before, if it did not get to run or if a
-  test did not load, its step stays. If the same code fails with 2 as well, the notice does not come again until it changes.
+  gives the command; if the same code passes with it, the next one gets 2, and so does a new command of that runner in
+  that project. If the code had changed, if it had passed with 8 before, if it did not get to run or if a test did not
+  load, its step stays. If the same code fails with 2 as well, the notice does not come again until it changes.
 - **CA-12** Given one that fails on another machine with 8 cores and passes here with 2, then that machine is not marked,
   and the next one gets 2 there and, if it passes, is not repeated.
   Given one that fails the same with 8 there and with 2 here, then the next failure there is not repeated. Given one that
@@ -228,7 +230,7 @@ cores on one (D-3).
   - Por qué: with two long suites at once, on a Mac of 8 cores, whose budget of 6 gives 4 at most, the CPU was at 79 % on average, with 80 as the limit, and 2 s in a row above 90 %, with 5 as the limit.
   - Otras opciones: B) leave it at 2 there, and let each person raise it.
 - **D-18** (al programar) And if what fails is that a test does not load? → It is not put down to the cores (R-7, R-8).
-  - Por qué: a module that is missing or a syntax error is the same with 2: it was the machine, or the code, and trun already knew how to tell it (0007, R-17).
+  - Por qué: a module that is missing or a syntax error is the same with 2: it was the machine, or the code, and trun already knew how to tell it (0007, R-17). A hook of Vitest that times out has no test either, but that does come from having too many workers.
   - Otras opciones: B) treat it as any other failure.
 
 ## Solución
@@ -279,3 +281,5 @@ at 73 % on average on the Ubuntu and at 79 % on the Mac.
 | 2026-12-29 | revisión, vuelta 1 | `reviewer`, `spec-checker`, `docs-sync`, `ux-reviewer` and `ui-reviewer`: 1 serious, a repeat with other cores taught nothing and was repeated for ever. Fixed with 8 important and 10 minor: what such a repeat teaches and where (R-7, R-8, D-14 to D-16), deleted files (R-7), why it does not go up (R-10), and 57 lines that are broken on purpose, 56 of them caught by a test; the other one changes nothing that can be seen |
 | 2026-12-29 | pruebas | By hand, CA-10 on the Ubuntu and CA-13 on both. On a Mac too it is up to 8 (R-9, D-17) |
 | 2026-12-29 | revisión, vuelta 2 | `reviewer`, `spec-checker` and `docs-sync`: no serious ones, 8 important and 12 minor. Fixed: a clash that could not be checked, a test that did not load, a file deleted in two more ways and a machine where it had passed were put down to the cores (R-7, D-18); a failure with 4 kept the notice from coming with 8; a new command that got the cores left lost the step of its runner; two false reasons in `--dry-run`; and 0003, 0006 and `docs/SPEC.md` said what was done before. With the new tests one more came out: what failed there with 2 too was put down to the machine and to the cores. Left as it is: after 60 days, one that used few of 8 may get them once more, and two runs put it right |
+| 2026-12-29 | revisión, vuelta 3 | `reviewer`: no serious ones, 3 important and 2 minor, all fixed: when the fixtures of pytest do not load there is no summary, and that and was put down to the cores; a hook that times out was not (R-7, D-18); what did not load there counted as having failed there with those cores; what had just been learnt of a machine hid what had failed on the other; and with 60,000 files the end of a failure took 5 s |
+| 2026-12-29 | puerta | On the Ubuntu, 16 of 16, after 14 more lines broken on purpose, all caught |
