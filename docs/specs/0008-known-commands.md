@@ -251,7 +251,18 @@ devices, the `.fvmrc` and the options of `node` in `through_test.go`.
 
 ## Resultado
 
-_Pendiente: written on closing._
+- **CA-9.** The 569 jobs of 29/12/2026 from 08:45, classified by their command with these rules and run again with the real
+  planner on the Ubuntu alone:
+
+  | Setting | Wait without this | With this | 95th percentile |
+  |---|---|---|---|
+  | "One per worktree" | 10.72 h | 5.73 h (−47 %) | 476 → 170 s |
+  | "All that do not clash" | 9.89 h | 4.90 h (−50 %) | 476 → 118 s |
+
+  With one job per project, as that day, they were 14.35 h.
+- The rest of the criteria have their test, and all of them pass on the Ubuntu, also with the real pip, uv, npm, pytest,
+  Django and vitest (`TRUN_REAL=1`).
+- Left for when the Mac is open: whether it has `fvm` with 3.47.9, and the gate there.
 
 ## Registro del ciclo
 
