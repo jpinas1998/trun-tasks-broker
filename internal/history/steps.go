@@ -85,10 +85,10 @@ func (d *DB) FailedWithin(of Of, cores int) (*Job, error) {
 }
 
 // FailedWithMore is the last run of a command that was given more cores than these, on top of what it
-// asked for, if it failed and that has not been noted yet; nil if there is none.
+// asked for, if it failed and that has not been noted yet for its machine; nil if there is none.
 func (d *DB) FailedWithMore(of Of, cores int) (*Job, error) {
 	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted>?3 AND cores_granted>cores_requested
-		AND t_end>COALESCE((SELECT MAX(t) FROM fits WHERE fingerprint=?1 AND project=?2 AND cores<=?3), 0) ORDER BY id DESC LIMIT 1`, of, cores)
+		AND t_end>COALESCE((SELECT MAX(t) FROM fits WHERE fingerprint=?1 AND project=?2 AND cores<=?3 AND machine_key=COALESCE(jobs.machine_key,'')), 0) ORDER BY id DESC LIMIT 1`, of, cores)
 }
 
 func (d *DB) lastFailed(query string, of Of, cores int) (*Job, error) {

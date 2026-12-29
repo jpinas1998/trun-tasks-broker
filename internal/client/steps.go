@@ -12,6 +12,7 @@ import (
 
 	"trun/internal/daemon"
 	"trun/internal/history"
+	"trun/internal/outcome"
 	"trun/internal/plan"
 	"trun/internal/text"
 )
@@ -26,16 +27,22 @@ func (p *round) with() string { return "with " + text.Plural(p.admission.Cores, 
 // has never passed with that many: then the cores may be to blame of what went worse in it.
 func (e *execution) tooMany(more, fewer *round) bool {
 	n := more.admission.Cores
-	if n <= fewer.admission.Cores || n <= e.ped.Cores || more.lacksTests() {
+	if n <= fewer.admission.Cores || n <= e.ped.Cores || more.lacksTests(e.class.Runner) {
 		return false
 	}
 	r, err := e.withCores(n)
 	return err == nil && r.Passed < n
 }
 
-// lacksTests says whether some test did not even load: the cores have nothing to do with that.
-func (p *round) lacksTests() bool {
-	return p.res != nil && (p.res.LoadsNothing() || len(p.res.NotLoaded()) > 0)
+// lacksTests says whether some test did not even load: the cores have nothing to do with that. If there
+// is no summary none did, unless it took long or it was killed, as when the memory runs out; and what
+// prepares them and does not end in time may be because of too many workers.
+func (p *round) lacksTests(runner string) bool {
+	if p.res == nil {
+		return outcome.Knows(runner) && p.code < 128 && p.lasts() < time.Minute
+	}
+	fs := p.res.NotLoaded()
+	return len(fs) == 0 && p.res.LoadsNothing() || slices.ContainsFunc(fs, func(f outcome.Failure) bool { return !strings.Contains(f.Msg, "timed out") })
 }
 
 // atMost notes that where a run went worse than another with fewer cores it does not get more than
@@ -71,27 +78,29 @@ func (e *execution) byCores(p *round) (checks bool) {
 	if e.class.Most(e.argv) == 0 || p.didNotRun() || p.code == 126 || p.code == 127 || p.state != "ok" && p.state != "failed" { // 127: something that it runs is not there
 		return false
 	}
-	if p.state == "failed" && (e.alone == history.Unchecked || p.lacksTests()) { // it may be because of the ones around it, or of a test that does not load
+	if p.state == "failed" && (e.alone == history.Unchecked || p.lacksTests(e.class.Runner)) { // it may be because of the ones around it, or of a test that does not load
 		return false
 	}
-	names := e.names()
-	files, n := digestOf(names), p.admission.Cores
+	files, n := "", p.admission.Cores
 	if p.state == "failed" {
+		names := e.names()
+		files = digestOf(names)
 		if e.files = files; n <= e.ped.Cores {
 			return false
 		}
-		if slices.ContainsFunc(p.names, func(f string) bool { return !slices.Contains(names, f) }) {
+		if slices.ContainsFunc(p.names, func(f string) bool { _, is := slices.BinarySearch(names, f); return !is }) {
 			e.files = "" // somebody has deleted one in the meantime: it is not known what failed
 		}
 	}
 	r, err := e.withCores(n)
-	if err != nil {
+	if err != nil || p.state == "ok" && r.Job == nil {
 		return false
 	}
-	for _, s := range e.journey {
-		if s.FailedWith > 0 { // it has just failed there too, and that has been said already (R-8)
-			delete(r.Failing, s.Key)
-		}
+	if p.state == "ok" {
+		files = digestOf(e.names())
+	}
+	if v := e.earlier; v != nil && v.state == "failed" { // that has been said already (R-8)
+		delete(r.Failing, v.admission.Key)
 	}
 	same := func(x *history.Job) bool {
 		return x != nil && x.Cwd == e.cwd && files != "" && x.Measures != nil && x.Measures.Files == files && e.unchanged(x.StartedAt, p)
@@ -152,8 +161,11 @@ func digestOf(names []string) string {
 }
 
 // failedThere notes in the journey the cores with which the same code failed on another machine, before
-// being repeated here.
+// being repeated here, if they may be to blame.
 func (e *execution) failedThere(there *round) {
+	if there.lacksTests(e.class.Runner) || there.met.sign() != "" {
+		return
+	}
 	for i := range e.journey {
 		if s := &e.journey[i]; s.Phase == "run" && s.Key == there.admission.Key {
 			s.FailedWith = there.admission.Cores
