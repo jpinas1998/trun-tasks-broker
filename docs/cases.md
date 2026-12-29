@@ -63,6 +63,9 @@ of the same project that use "what is common" go one after the other, and the re
 - Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, also with `--host`, which then says so and does not
   start; `> report.txt` keeps it too, unless it is in `outputs`. trun does not know what `> $DIR/x` is (0008, R-8).
 - A test of Flutter that measures times no longer runs alone in its project: `trun --alone fvm flutter test …`.
+- What a job takes from the cores of a machine is what its last runs used, not what it is granted: `trun --dry-run` says
+  how much and where that comes from. A command trun has not seen twice takes all it is granted. To go back to that for
+  all of them: `trun config set admission.reserve asked`, on each machine (`docs/specs/0009-reserve-what-is-used.md`).
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job

@@ -1,6 +1,6 @@
 # 0009 · Reserve the cores each job really uses
 
-**Estado:** aprobada
+**Estado:** en desarrollo
 **Asked by:** Joaquín, in the conversation · **Date:** 2026-12-29 · **Branch:** `feat/more-capacity`
 
 It goes after [0008](0008-known-commands.md), which tells Flutter jobs apart, and on top of what
@@ -124,7 +124,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
   I/O, as until now.
 - `internal/daemon`: `Request` and `RunningJob` carry the number.
 - `internal/simulate`: each job of the history gains what it used. It is taken again from today's `trun.db`, with `fvm`
-  counted as Flutter (0008).
+  counted as Flutter (0008) and the root of the worktree as the folder.
 - `scripts/`: the query of CA-11. `e2e/ca02.py`: it measures on Linux as well, and has suites that wait.
 - Panel and console: shared bars and the decimal. No new control: the setting is only in the configuration.
 
@@ -132,24 +132,24 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/plan/plan_test.go` and `e2e/stats_test.go` |
-| CA-2 | `internal/history/history_test.go` |
+| CA-1 | `internal/plan/cores_test.go` and `e2e/taken_test.go` |
+| CA-2 | `internal/plan/cores_test.go` and `internal/history/history_test.go` |
 | CA-3 | `internal/history/history_test.go` |
-| CA-4 | `internal/plan/plan_test.go` |
-| CA-5 | `internal/plan/plan_test.go` |
-| CA-6 | `e2e/e2e_test.go` |
-| CA-7 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
+| CA-4 | `internal/plan/cores_test.go` |
+| CA-5 | `internal/plan/cores_test.go` |
+| CA-6 | `e2e/taken_test.go` |
+| CA-7 | `internal/plan/cores_test.go` and `e2e/taken_test.go` |
 | CA-8 | `internal/simulate/rule_test.go` |
-| CA-9 | `e2e/stats_test.go` |
-| CA-10 | manual: `e2e/ca02.py`, 5 minutes with 12 suites on the Ubuntu and with 6 on the Mac |
-| CA-11 | manual: the query of `scripts/` after a week, changing the setting each day, saved in `docs/results/` |
-| CA-12 | `e2e/e2e_test.go` |
-| CA-13 | `e2e/browser_split_test.go` and `e2e/stats_test.go` |
+| CA-9 | `e2e/taken_test.go` |
+| CA-10 | manual: `e2e/ca02.py --waiting`, 5 minutes with 12 suites on the Ubuntu and with 6 on the Mac |
+| CA-11 | manual: `scripts/reserve-week.py` after a week, changing the setting each day, saved in `docs/results/` |
+| CA-12 | `e2e/taken_test.go` |
+| CA-13 | `internal/history/measures_test.go`, `e2e/browser_split_test.go` and `e2e/taken_test.go` |
 
 ## Impacto
 
-- `docs/SPEC.md`: 3.3, RF-09, RF-13, RF-14, RF-47, RF-74 and RF-100, RNF-25, the setting in 6.2, the screens P-01 and
-  P-08, the risks table (the budget is no longer a fixed ceiling) and the change table. The rules 0005 R-5, R-15 and R-16
+- `docs/SPEC.md`: 1.4, 3.3, RF-09, RF-14, RF-47, the setting in 6.2 and 6.4, the columns in 6.5, the screen P-01, the
+  risks table (the budget is no longer a fixed ceiling) and the change table. The rules 0005 R-5, R-15 and R-16
   point here.
 - The database gains columns: nothing in it is lost, and an earlier version still reads it.
 - More jobs at once: more memory and more disk in use. The disk of the Ubuntu is already loaded by `flutter test`, which
@@ -209,10 +209,22 @@ None.
 - **D-15** (al escribirla) Does "reserved" change its meaning in `trun stats`? → Yes: what was taken, and what was granted goes apart (R-9).
   - Por qué: it is what stops others from getting in. Part of the 49 % that was seen will go up only because it is counted in another way: the summary says so.
   - Otras opciones: B) leave "reserved" as it is and add what is taken as something new.
+- **D-16** (al programar) With which history is it checked that the wait goes down? → With all of it, from 25/12 on (CA-8).
+  - Por qué: it is the one in the repository (0005, R-14). Only 557 of its 4,461 jobs, those of the 29th, have a measure, so the gain in it is small. The figure of the 29th alone is in "Resultado".
+  - Otras opciones: B) only the jobs of the 29th: a bigger gain, over ten hours of a single machine.
 
 ## Solución
 
-_Pendiente: written while developing._
+- `internal/plan/cores.go` holds what is new: `Tenths`, tenths of a core counted as a whole number, so that adding them up
+  never leaves crumbs; `Expect`, which is R-2 over the averages it is given; and `gives`, the only function that says what
+  a machine would give a job (R-3 to R-5). The rest of the planner asks it.
+- `internal/history` looks for the averages with two queries, by command and by the runners of all the parts of the job,
+  and keeps what each job took (`cores_taken`) and its runners (`kind`). The usage of a day says whether it was counted by
+  what was taken: that is how the summary knows since when it does not compare (R-9).
+- What a job is expected to use is worked out when it is queued and when it is queued again, and goes with its order to the
+  other machine (`cores_expected`). The daemon that restarts takes it from the history (CA-12).
+- In the panel, a shared bar is a gradient with a colour for each job, from below; what is left of it is grey.
+- The simulator expects from each job what was known by then: it goes back over the ones that had ended.
 
 ## Resultado
 

@@ -91,7 +91,7 @@ Why a job waits:
   cause.
 - **R-5** The time **waiting with room** is stored apart: the seconds in which some connected machine, also the one
   that launches, with "Use" switched on and not held back by CPU or by memory, had free the cores it would have given
-  it: the ones the job asks for or its whole budget, whichever is less. It counts even if that machine could not do
+  it (0009, R-5): the ones the job asks for or its whole budget, whichever is less. It counts even if that machine could not do
   it, and it is split by reason ("uses the same as another job", "can only run where it was launched: uses localhost:3000", "the
   environment is missing"…); if there were several, that of the first of the list. The times of `pause`, `reply` and
   `stopped` do not count. It is the figure that says whether machines are being wasted.
@@ -150,11 +150,11 @@ Not getting worse:
 - **R-15** That history goes in the repository with nothing that identifies anyone: no commands, no paths, no names of
   projects, branches or machines. Only the cores of each machine and, for each job: when it arrived, counted from the
   first one; a number for the project, for the folder, for the command and for the machine that launched it; the kind
-  of runner; whether it shares anything or writes in its folder (0006); the cores; whether it could go out; how long
+  of runner; whether it shares anything or writes in its folder (0006); the cores, and how many it used (0009); whether it could go out; how long
   it took on each machine, marked as estimated where it did not run; and if it never got to start, how long it waited
   until it left.
 - **R-16** Another test launches 50 jobs at once with the default settings, without touching the pause. It fails if
-  any does not finish, if they take more than 120 s in total, if the budget of cores is exceeded, or if the causes do
+  any does not finish, if they take more than 120 s in total, if more run at once than fit (0009), or if the causes do
   not add up to the wait measured from outside, from launching it until the command starts, with a margin of 1 s per
   job. What the system takes to start it once admitted, 5 s at most, is left out; without leaving it out, half of them
   still have to add up.
