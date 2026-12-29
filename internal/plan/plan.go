@@ -28,6 +28,7 @@ type Job struct {
 	Requested int
 	Expected  Tenths          // what it is expected to use; 0, it is not known: what it is granted (0009, R-2)
 	Steps     map[string]Step // by machine, of a test that may be given more than it asks for (0011)
+	Fewer     string          // why it got fewer than its step (0011, R-10)
 	Runner    string
 	QueuedAt  time.Time
 
@@ -859,11 +860,11 @@ func (p *Plan) roomFor(m *Machine, t *Job) room {
 	case m.HeldBack && present:
 		return room{why: fmt.Sprintf("CPU held back on %s (%.0f %%)", m.Name, m.CPU), cause: Wait{Cause: CauseCPU}}
 	case m.HeldBack:
-		return room{share: share{1, m.Reserves(t, 1), Cores(1)}, alone: true} // RF-17
+		return room{share: share{cores: 1, takes: m.Reserves(t, 1), left: Cores(1)}, alone: true} // RF-17
 	case s.cores >= 1:
 		return room{share: s}
 	case m.full():
-		return room{why: fmt.Sprintf("%s has already granted twice its budget (%d cores): the next one gets in when one ends", m.Name, m.granted()), cause: waitFor(CauseCores, m.busiest((*Job).granted))}
+		return room{why: fmt.Sprintf("the jobs on %s already have %d cores, twice its budget: the next one gets in when one ends", m.Name, m.granted()), cause: waitFor(CauseCores, m.busiest((*Job).granted))}
 	}
 	return room{why: fmt.Sprintf("not enough cores free on %s (%s of %d taken)", m.Name, m.Taken(), m.Budget), cause: waitFor(CauseCores, m.busiest((*Job).Taken))}
 }

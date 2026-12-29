@@ -60,9 +60,11 @@ func TestStepOf(t *testing.T) {
 		"the same code only passes with 2":         {fits(ran(2, 2, 4, 3.9, 8, 7.9), 2), every, 8, 3, 2},
 		"with 3: the highest that is not above":    {fits(ran(2, 2, 4, 3.9, 8, 7.9), 3), every, 8, 3, 2},
 		"with 5":                                   {fits(ran(2, 2, 4, 3.9, 8, 7.9), 5), every, 8, 3, 4},
+		"a second one does not lift the first":     {append(fits(fits(ran(2, 2, 4, 3.9), 2), 4), ran(2, 2, 2, 2, 2, 2)...), every, 8, 5, 2},
+		"two that are far apart":                   {append(ran(8, 5.2), Ran{Cores: 8, Used: 5.2, Long: true, Ended: t0.AddDate(0, 0, 40)}), every, 8, 41, 8},
 		"and it does not go up, however much it uses up its 2": {append(fits(ran(2, 2, 4, 3.9), 2), ran(2, 2, 2, 2, 2, 2)...), every, 8, 5, 2},
 	} {
-		if s := StepOf(c.runs, ran(2, 2), "vitest", c.workers, c.most, t0.AddDate(0, 0, c.later)); c.runs != nil && s.Cores != c.step {
+		if s := StepOf(c.runs, ran(2, 2), "vitest", c.workers, &Machine{Name: "nuc", Budget: 12, TestCores: c.most}, t0.AddDate(0, 0, c.later)); c.runs != nil && s.Cores != c.step {
 			t.Errorf("%s: %d (%s), and it should be %d", what, s.Cores, s.Why, c.step)
 		}
 	}
@@ -76,16 +78,48 @@ func TestStepOfItsRunner(t *testing.T) {
 		why         string
 	}{
 		"the last one used them up":    {nil, ran(2, 1.9), 4, "the last long pytest of this project used up 2"},
+		"all of them at 8":             {nil, ran(8, 7.9), 4, "the last long pytest of this project used 7.9 of 8"},
 		"never 8":                      {nil, ran(2, 2, 4, 3.9), 4, "the last long pytest of this project used 3.9 of 4"},
-		"none has":                     {nil, nil, 2, "no long run has used up 2 yet"},
-		"it only has short runs":       {[]Ran{{Cores: 2, Used: 2, Ended: t0}}, ran(2, 2), 2, "no long run has used up 2 yet"},
+		"none has":                     {nil, nil, 2, "it has had no run of more than a minute yet"},
+		"it only has short runs":       {[]Ran{{Cores: 2, Used: 2, Ended: t0}}, ran(2, 2), 2, "it has had no run of more than a minute yet"},
 		"its own":                      {ran(2, 2, 4, 3.8), ran(2, 1), 8, "it used up 4 the last time"},
-		"few, twice":                   {ran(4, 2, 4, 2), nil, 2, "it used too few of 4 the last time"},
-		"it failed there with more":    {append(ran(4, 4), Ran{Cores: 2, Fits: true, Ended: t0}), nil, 2, "the same code failed with more, and passed with 2"},
-		"another one failed with more": {nil, append(ran(2, 2), Ran{Cores: 2, Fits: true, Ended: t0}), 2, "the same code failed with more, and passed with 2"},
+		"few, twice":                   {ran(4, 2, 4, 2), nil, 2, "it used only 2 of 4; it stays there until " + t0.AddDate(0, 0, 31).Format("2 Jan")},
+		"it failed there with more":    {append(ran(4, 4), Ran{Cores: 2, Fits: true, Ended: t0}), nil, 2, "it went worse with more than 2; it stays there until " + t0.AddDate(0, 0, 30).Format("2 Jan")},
+		"another one failed with more": {nil, append(ran(2, 2), Ran{Cores: 2, Fits: true, Ended: t0}), 2, "another pytest of this project went worse with more than 2; it stays there until " + t0.AddDate(0, 0, 30).Format("2 Jan")},
 	} {
-		if s := StepOf(c.mine, c.alike, "pytest", every, 8, t0.AddDate(0, 0, 3)); s.Cores != c.step || s.Why != c.why {
+		if s := StepOf(c.mine, c.alike, "pytest", every, &Machine{Name: "nuc", Budget: 12, TestCores: 8}, t0.AddDate(0, 0, 3)); s.Cores != c.step || s.Why != c.why {
 			t.Errorf("%s: %+v", what, s)
+		}
+	}
+}
+
+// 0011, R-10: why one that uses up its cores gets no more on a machine.
+func TestWhyNoMore(t *testing.T) {
+	for what, c := range map[string]struct {
+		runs    []Ran
+		workers int
+		m       Machine
+		why     string
+	}{
+		"its setting":             {ran(2, 2), every, Machine{Budget: 12, TestCores: 2}, "it is the most nuc gives a test (admission.test_cores_max)"},
+		"also of a new one":       {nil, every, Machine{Budget: 12, TestCores: 2}, "it is the most nuc gives a test (admission.test_cores_max)"},
+		"its budget":              {ran(2, 2, 4, 3.9), every, Machine{Budget: 6, TestCores: 8}, "it is the most that fits in two thirds of the 6 cores nuc has for trun"},
+		"its command":             {ran(2, 2, 4, 3.9), 4, Machine{Budget: 12, TestCores: 8}, "its command says 4 workers"},
+		"it does not use them up": {ran(2, 2, 4, 3.1), every, Machine{Budget: 6, TestCores: 8}, "it used 3.1 of 4 the last time"},
+		"nor would it use more":   {ran(2, 2, 4, 3.9, 8, 7.9), every, Machine{Budget: 12, TestCores: 8}, "it used 7.9 of 8 the last time"},
+		"30 days have passed":     {append(ran(4, 2, 4, 2), Ran{Cores: 2, Used: 1.5, Long: true, Ended: t0.AddDate(0, 0, 40)}), every, Machine{Budget: 12, TestCores: 8}, "it used 1.5 of 2 the last time"},
+	} {
+		if c.m.Name = "nuc"; StepOf(c.runs, nil, "pytest", c.workers, &c.m, t0.AddDate(0, 0, 41)).Why != c.why {
+			t.Errorf("%s: %+v", what, StepOf(c.runs, nil, "pytest", c.workers, &c.m, t0.AddDate(0, 0, 41)))
+		}
+	}
+}
+
+// 0011, R-7: what it is said that it gets is a step, and not the cores it passed with.
+func TestDown(t *testing.T) {
+	for _, c := range [][3]int{{every, 2, 2}, {every, 3, 2}, {every, 1, 2}, {every, 5, 4}, {6, 7, 6}, {3, 2, 2}} {
+		if n := Down(c[0], c[1]); n != c[2] {
+			t.Errorf("%v: %d", c, n)
 		}
 	}
 }
@@ -158,6 +192,37 @@ func TestClimbs(t *testing.T) {
 		if x.Granted != c.granted || x.Takes != TenthsOf(c.takes) {
 			t.Errorf("%s: %d cores, takes %s", what, x.Granted, x.Takes)
 		}
+		why := map[string]string{"little memory": "less than 30 % of its memory is available", "the CPU at 75 %": "its CPU is at 75 %", "3 left": noRoom, "3 left, and it uses 5.2": noRoom,
+			"3.5 left: whole cores": noRoom, "2 left": noRoom, "1 left": noRoom, "its jobs hold almost twice": noRoom}[what]
+		if x.Fewer != why {
+			t.Errorf("%s: %q", what, x.Fewer)
+		}
+	}
+}
+
+// 0011, R-4: twice the budget counts the ones that are about to get in too, and a job behind that uses
+// the same as the one that gets in does not get in with it.
+func TestClimbsWithinTheLimit(t *testing.T) {
+	p, m := roomy(12, 0)
+	m.Guests = []*Job{{ID: 7, Origin: "x", Granted: 14, Takes: 10}}
+	first := using(8, 4, 0.5)
+	first.Origin = "x"
+	p.Turns = []*Turn{{Job: first, Since: t0, last: t0.Add(time.Second)}}
+	x := climbing(1, 8, 1)
+	x.QueuedAt = t0.Add(time.Millisecond)
+	p.Enqueue(x)
+	if p.Evaluate(t0.Add(time.Second)); x.Granted != 6 {
+		t.Errorf("%d cores: 24 at once are the most, 14 are granted and 4 are kept", x.Granted)
+	}
+
+	p, m = roomy(12, 3)
+	x, y := climbing(1, 8, 0), using(2, 2, 0)
+	y.Project, y.Folder, y.Waited = x.Project, "copy", []Wait{{Cause: CauseCores, MS: 900}}
+	x.UsesHere, y.UsesHere = []string{"db"}, []string{"db"}
+	p.Enqueue(x)
+	p.Enqueue(y)
+	if p.Evaluate(t0); x.Granted != 8 {
+		t.Errorf("%d cores: the one behind would wait for it all the same", x.Granted)
 	}
 }
 
@@ -185,8 +250,8 @@ func TestClimbsAndThoseBehind(t *testing.T) {
 		p.Enqueue(y)
 		p.U.Spacing = time.Second // the other one cannot get in at the same time
 		p.Evaluate(t0)
-		if x.Granted != c.granted {
-			t.Errorf("%s: %d", what, x.Granted)
+		if x.Granted != c.granted || (x.Fewer == "others are waiting for the rest") != (c.granted < 8) {
+			t.Errorf("%s: %d, %s", what, x.Granted, x.Fewer)
 		}
 	}
 }

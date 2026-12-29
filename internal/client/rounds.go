@@ -609,12 +609,8 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.remark("Repeated here: %s.", digest)
 	case !knowledge:
 		e.remark("Repeated here: %s, and it is not known whether it is for the same reason. Next time it is checked again.", digest)
-	case better && there.admission.Cores != here.admission.Cores: // it may be because of the cores, and not of the machine (0011, R-8)
-		if there.met.sign() == "" && e.passesWith(there, here) {
-			e.remark("Repeated here: %s on %s %s, and here, %s, %s. From now on it gets %d there.", there.with(), where, there.went(), here.with(), here.went(), here.admission.Cores)
-			break
-		}
-		e.remark("Repeated here: %s on %s %s, and here, %s, %s. It says nothing about that machine.", there.with(), where, there.went(), here.with(), here.went())
+	case better && there.met.sign() == "" && e.tooMany(there, here): // it may be because of the cores, and not of the machine (0011, R-8)
+		e.remark("Repeated here: %s on %s %s, and here, %s, %s. %s", there.with(), where, there.went(), here.with(), here.went(), e.atMost(there, here, " there"))
 	case better && there.met != nil && len(there.met.with) > 0 && there.met.sign() != "": // the overlap is to blame, and not the machine (0006, R-10)
 		why, e.alone = history.NotKnown, history.Clash
 		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
@@ -764,10 +760,9 @@ func (e *execution) remark(f string, a ...any) { e.remarks = append(e.remarks, f
 
 // finish closes the job with the result that counts.
 func (e *execution) finish(c *Connection, p *round) int {
-	if p.away {
-		e.remarksFromAway(p)
+	if checks := e.byCores(p); p.away {
+		e.remarksFromAway(p, checks)
 	}
-	e.byCores(p)
 	end := daemon.Msg{T: "done", State: p.state, Exit: p.code, Tests: p.res, Job: e.doneCh(p)}
 	if c == nil || !c.Terminate(end) {
 		defer p.note(end)
@@ -821,7 +816,7 @@ func (e *execution) doneCh(p *round) *history.Job {
 }
 
 // remarksFromAway tells what has to be known about a result that comes from another machine.
-func (e *execution) remarksFromAway(p *round) {
+func (e *execution) remarksFromAway(p *round, checks bool) {
 	where := p.admission.Machine
 	if p.ended.Stage != "" || p.state == "cut_off" {
 		return
@@ -843,6 +838,9 @@ func (e *execution) remarksFromAway(p *round) {
 	}
 	if env := e.origin.Secrets(context.Background()); len(env) > 0 {
 		e.remark("There is a %s here that is not copied: if it is needed, declare %s.", env[0], e.include(env))
+	}
+	if checks { // one thing to check at a time
+		return
 	}
 	e.remark("To check it here: trun --local %s", e.censor.Redact(e.original))
 }

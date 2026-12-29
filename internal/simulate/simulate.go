@@ -332,7 +332,7 @@ func (r runs) steps(x Job, p *plan.Plan, now time.Time) map[string]plan.Step {
 			}
 			return rs
 		}
-		s := plan.StepOf(of(x.Command), of(anyCommand), x.Runner, x.Most, m.Most(), now)
+		s := plan.StepOf(of(x.Command), of(anyCommand), x.Runner, x.Most, m, now)
 		if s.Cores > x.Cores {
 			s.Expected = r.expect(x, s.Cores)
 		}

@@ -69,7 +69,7 @@ func TestNeverMoreThanTwice(t *testing.T) {
 		t.Fatalf("%d get in and take %s", len(out), m.Taken())
 	}
 	x := p.Queue[0]
-	if x.Cause.Cause != CauseCores || x.Reason != "mac has already granted twice its budget (24 cores): the next one gets in when one ends" {
+	if x.Cause.Cause != CauseCores || x.Reason != "the jobs on mac already have 24 cores, twice its budget: the next one gets in when one ends" {
 		t.Errorf("%q %+v", x.Reason, x.Cause)
 	}
 	p.Remove(Key{ID: 1})

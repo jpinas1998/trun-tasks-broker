@@ -72,19 +72,28 @@ func (d *DB) Fits(of Of, key string, cores int, now time.Time) error {
 	return err
 }
 
-// PassedWith says whether a command has ever passed with that many cores or more.
-func (d *DB) PassedWith(of Of, cores int) (yes bool, err error) {
-	err = d.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM jobs WHERE fingerprint=? AND project=? AND state='ok' AND cores_granted>=?)`, of.Fingerprint, of.Project, cores).Scan(&yes)
-	return yes, err
+// Passed is the largest number of cores a command has ever passed with; 0, it never has.
+func (d *DB) Passed(of Of) (cores int, err error) {
+	err = d.db.QueryRow(`SELECT COALESCE(MAX(cores_granted), 0) FROM jobs WHERE fingerprint=? AND project=? AND state='ok'`, of.Fingerprint, of.Project).Scan(&cores)
+	return cores, err
+}
+
+// FailedWithFewer is the last run of a command, of the ones that got to run, that got fewer cores than these, if it failed; nil if not.
+func (d *DB) FailedWithFewer(of Of, cores int) (*Job, error) {
+	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted<?3 ORDER BY id DESC LIMIT 1`, of, cores)
 }
 
 // FailedWithMore is the last run of a command that was given more cores than these, on top of what it
 // asked for, if it failed and that has not been noted yet; nil if there is none.
 func (d *DB) FailedWithMore(of Of, cores int) (*Job, error) {
+	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted>?3 AND cores_granted>cores_requested
+		AND t_end>COALESCE((SELECT MAX(t) FROM fits WHERE fingerprint=?1 AND project=?2 AND cores<=?3), 0) ORDER BY id DESC LIMIT 1`, of, cores)
+}
+
+func (d *DB) lastFailed(query string, of Of, cores int) (*Job, error) {
 	var id int
 	var state string
-	err := d.db.QueryRow(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cores_granted>?3 AND cores_granted>cores_requested
-		AND t_end>COALESCE((SELECT MAX(t) FROM fits WHERE fingerprint=?1 AND project=?2 AND cores<=?3), 0) ORDER BY id DESC LIMIT 1`, of.Fingerprint, of.Project, cores).Scan(&id, &state)
+	err := d.db.QueryRow(query, of.Fingerprint, of.Project, cores).Scan(&id, &state)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && state != "failed" {
 		return nil, nil
 	}

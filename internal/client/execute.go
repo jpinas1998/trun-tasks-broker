@@ -449,13 +449,13 @@ func (e *execution) dryRun() int {
 	switch { // with reserve = "asked", what is expected does not matter there
 	case r.From == "":
 	case strings.HasPrefix(r.From, daemon.NotKnown):
-		expected = ", all of them taken: what it uses is " + r.From
+		expected = ", all reserved for it: what it uses is " + r.From
 	default:
 		expected, known = fmt.Sprintf(", expected to use %s: %s", r.Takes, r.From), r.Takes
 	}
 	step := ""
 	if r.Climbs != nil {
-		step = fmt.Sprintf("\n       step      up to %d cores: %s", r.Climbs.Cores, r.Climbs.Why)
+		step = fmt.Sprintf("\n       if free   up to %d cores: %s", r.Climbs.Cores, r.Climbs.Why)
 	}
 	extra := ""
 	if e.others > 0 && e.ped.Here != "" {

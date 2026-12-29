@@ -1,11 +1,14 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"trun/internal/daemon"
+	"trun/internal/history"
+	"trun/internal/plan"
 	"trun/internal/text"
 )
 
@@ -15,50 +18,79 @@ import (
 // with is how many cores a run had.
 func (p *round) with() string { return "with " + text.Plural(p.admission.Cores, "core", "cores") }
 
-// passesWith notes that what failed in a run passed in another with fewer cores and the same code: from
-// now on it does not get more than those on the machine of the first one. It is false if it is not so.
-func (e *execution) passesWith(failed, passed *round) bool {
-	return failed.state == "failed" && passed.state == "ok" && e.fits(failed.admission.Key, failed.admission.Cores, passed.admission.Cores)
-}
-
-func (e *execution) fits(key string, failed, passed int) bool {
-	if passed >= failed || failed <= e.ped.Cores {
+// tooMany says whether a run had more cores than another on top of the ones it asks for, and the command
+// has never passed with that many: then the cores may be to blame of what went worse in it.
+func (e *execution) tooMany(more, fewer *round) bool {
+	n := more.admission.Cores
+	if n <= fewer.admission.Cores || n <= e.ped.Cores {
 		return false
 	}
-	e.note(daemon.Learned{Peer: key, Fits: passed})
-	return true
+	r, err := e.withCores(n)
+	return err == nil && r.Passed < n
 }
 
-// byCores looks at whether the result may come from the cores it had: with more than it asks for and
-// having never passed with that many, it is said; and if it passes with fewer than the last time, when it
-// failed, and nothing has changed since, it is learnt.
-func (e *execution) byCores(p *round) {
-	if e.class.Most(e.argv) == 0 {
-		return
-	}
-	n := p.admission.Cores
-	switch {
-	case p.state == "failed" && n > e.ped.Cores:
-		if r, err := e.asksCores(n); err == nil && !r.Past {
-			e.remark("It has never passed %s. To check whether that is why it fails: trun --cores %d %s", p.with(), e.ped.Cores, e.censor.Redact(e.original))
-		}
-	case p.state == "ok":
-		r, err := e.asksCores(n)
-		if err != nil || r.Job == nil || r.Job.Cwd != e.cwd || !e.unchanged(r.Job.StartedAt, p) {
-			return
-		}
-		if e.fits(r.Job.Key, r.Job.CoresGranted, n) {
-			e.remark("The same code failed with %s: from now on it gets %d.", text.Plural(r.Job.CoresGranted, "core", "cores"), n)
-		}
-	}
+// atMost notes that where a run went worse than another with fewer cores it does not get more than
+// those, and says it. If it is not that one failed and the other passed, it says nothing of its runner.
+func (e *execution) atMost(worse, better *round, there string) string {
+	sure := worse.state == "failed" && better.state == "ok"
+	e.note(daemon.Learned{Peer: worse.admission.Key, Fits: better.admission.Cores, Unsure: !sure})
+	return e.gets(better.admission.Cores, there, sure)
 }
 
-func (e *execution) asksCores(n int) (daemon.Msg, error) {
+func (e *execution) gets(cores int, there string, runner bool) string {
+	s := fmt.Sprintf("For %d days it gets %d at most%s", plan.StaysDown, plan.Down(e.class.Most(e.argv), cores), there)
+	if runner {
+		s += fmt.Sprintf(", and so do the new %s commands of this project", e.class.Runner)
+	}
+	return s + "."
+}
+
+// withCores is what is known of the command with others than some cores.
+func (e *execution) withCores(n int) (daemon.Msg, error) {
 	r, err := Ask(daemon.Msg{T: "cores", Request: &e.ped, Cores: n})
 	if err == nil && r.T == "error" {
-		err = fmt.Errorf("%s", r.Error)
+		err = errors.New(r.Error)
 	}
 	return r, err
+}
+
+// byCores looks at whether the result may come from the cores it had. With more than it asks for and
+// having never passed with that many, it says how to check it, unless it has just failed with fewer too;
+// and if it passes with fewer than the last time, when it failed, and nothing has changed since, it is
+// learnt. It says whether it has given a command to check it with.
+func (e *execution) byCores(p *round) (checks bool) {
+	if e.class.Most(e.argv) == 0 || p.didNotRun() || p.state != "ok" && (p.state != "failed" || p.admission.Cores <= e.ped.Cores) {
+		return false
+	}
+	n := p.admission.Cores
+	r, err := e.withCores(n)
+	if err != nil {
+		return false
+	}
+	same := func(x *history.Job) bool { return x != nil && x.Cwd == e.cwd && e.unchanged(x.StartedAt, p) }
+	check := fmt.Sprintf("trun --cores %d %s", e.ped.Cores, e.censor.Redact(e.original))
+	switch {
+	case p.state == "failed" && (r.Passed >= n || same(r.Fewer)):
+	case p.state == "failed" && r.Passed > 0:
+		e.remark("It has passed with fewer cores, but never %s. To check whether that is why it fails: %s", p.with(), check)
+		return true
+	case p.state == "failed":
+		e.remark("It ran %s, and it has never passed. If the code looks right, check it with %d: %s", p.with(), e.ped.Cores, check)
+		return true
+	case p.state == "ok" && same(r.Job) && r.Passed < r.Job.CoresGranted:
+		var names []string
+		for key, name := range r.Failing {
+			e.note(daemon.Learned{Peer: key, Fits: n})
+			names = append(names, name)
+		}
+		where, there := "", ""
+		if slices.Sort(names); e.others > 0 {
+			where, there = " on "+list(names), " there"
+		}
+		more := text.Plural(r.Job.CoresGranted, "core", "cores")
+		e.remark("The same code failed with %s%s. %s To give it more: trun --cores %d %s", more, where, e.gets(n, there, true), r.Job.CoresGranted, e.censor.Redact(e.original))
+	}
+	return false
 }
 
 // unchanged says whether nobody has touched the project since a moment: what this run has written again

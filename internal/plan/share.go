@@ -121,9 +121,9 @@ func (p *Plan) EachJob(f func(*Job)) {
 
 // capped is the job that fills the limit of its project on a machine (R-15): between two with
 // different settings, both limits are met.
-func (m *Machine) capped(t *Job) (o *Job, limit int) {
+func (m *Machine) capped(t *Job, also ...*Job) (o *Job, limit int) {
 	n := 0
-	for _, x := range m.every() {
+	for _, x := range slices.Concat(m.every(), also) {
 		if x.Project != t.Project || x.Trial {
 			continue
 		}

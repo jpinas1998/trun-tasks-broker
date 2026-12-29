@@ -647,11 +647,15 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 		}
 		r, of := Msg{T: "ok"}, history.Of{Project: m.Request.Project, Fingerprint: m.Request.Fingerprint}
 		var err error
-		if r.Past, err = d.hist.PassedWith(of, m.Cores); err == nil {
-			r.Job, err = d.hist.FailedWithMore(of, m.Cores)
+		if r.Passed, err = d.hist.Passed(of); err == nil {
+			if r.Fewer, err = d.hist.FailedWithFewer(of, m.Cores); err == nil {
+				r.Job, err = d.hist.FailedWithMore(of, m.Cores)
+			}
 		}
 		if err != nil {
 			r = Msg{T: "error", Error: err.Error()}
+		} else if r.Job != nil {
+			r.Failing = d.whereItFailed(r.Job)
 		}
 		c.send(r)
 	case "untried": // no copy of its project can be made here: the job itself will say why
@@ -741,12 +745,26 @@ func (d *Daemon) steps(p *Request) map[string]plan.Step {
 	for _, m := range d.plan.Machines {
 		s := plan.Step{Cores: p.Same, Why: "the ones it had the first time"}
 		if p.Same == 0 {
-			s = plan.StepOf(ofMachine(mine, m), ofMachine(alike, m), p.Runner, p.Most, m.Most(), now)
+			s = plan.StepOf(ofMachine(mine, m), ofMachine(alike, m), p.Runner, p.Most, m, now)
 		}
 		if s.Cores > asks {
 			s.Expected = d.hist.ExpectedAt(p.Project, p.Fingerprint, p.Kind(), s.Cores, now)
 		}
 		r[m.Key] = s
+	}
+	return r
+}
+
+// whereItFailed are the machines where a job failed: one that failed on another one and was repeated
+// here failed on both, and the history only keeps the last run.
+func (d *Daemon) whereItFailed(x *history.Job) map[string]string {
+	r := map[string]string{x.Key: x.Machine}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, m := range d.plan.Machines {
+		if m.Name == x.RepeatedFrom {
+			r[m.Key] = m.Name
+		}
 	}
 	return r
 }
@@ -790,6 +808,11 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		t.plan = d.planFor(t.reg.ID, m.Request)
 		t.plan.Granted, t.plan.Takes = t.reg.CoresGranted, t.reg.Reserved()
 		t.pid, t.startMark = m.PID, proc.StartedAt(m.PID)
+		if d.hist != nil { // whoever launched it does not know how its machine counted
+			if x, err := d.hist.One(t.reg.ID); err == nil && x != nil {
+				t.reg.ByUse = x.ByUse
+			}
+		}
 		d.jobs[t.reg.ID] = t
 		d.plan.Adopt(t.plan, d.local)
 		if t.reg.Key == "" || t.reg.Key == d.local.Key {
@@ -930,10 +953,13 @@ func (d *Daemon) reply(m Msg) Msg {
 			r.Takes = mach.Reserves(p, r.Cores)
 		}
 		if s := p.StepOn(mach); s.Cores > 0 {
+			if r.Machine != "" && r.Cores < s.Cores && p.Fewer != "" {
+				s.Why += fmt.Sprintf(". Now %d: %s", r.Cores, p.Fewer)
+			}
 			r.Climbs = &s
 			if mach.ByUse && r.Cores > p.Requested {
-				if r.Takes, r.From = p.Takes, NotKnown+" with that many"; s.Expected > 0 && r.Cores == s.Cores {
-					r.From = "the last runs with that many"
+				if r.Takes, r.From = p.Takes, fmt.Sprintf("%s with %d", NotKnown, r.Cores); s.Expected > 0 && r.Cores == s.Cores {
+					r.From = fmt.Sprintf("the last runs with %d cores", r.Cores)
 				}
 			}
 		}

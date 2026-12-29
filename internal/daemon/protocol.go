@@ -46,27 +46,30 @@ type Msg struct {
 	Tests *outcome.Digest `json:"tests,omitempty"`
 
 	// queued, admit and none
-	ID       int           `json:"id,omitempty"`
-	Position int           `json:"position,omitempty"`
-	Reason   string        `json:"reason,omitempty"`
-	Running  []string      `json:"running,omitempty"`
-	CPU      float64       `json:"cpu,omitempty"`
-	Machine  string        `json:"machine,omitempty"`
-	Key      string        `json:"key,omitempty"`  // of the machine; in cancel, of whoever launched it
-	Away     bool          `json:"away,omitempty"` // it runs on another machine: the tunnel has to be opened
-	Network  string        `json:"network,omitempty"`
-	Cores    int           `json:"cores,omitempty"`
-	Takes    plan.Tenths   `json:"cores_taken,omitempty"` // of them, from the budget (0009); in dry, what it is expected to use
-	From     string        `json:"from,omitempty"`        // dry: where that comes from
-	Climbs   *plan.Step    `json:"climbs,omitempty"`      // dry: how many it could get there, and why (0011, R-10)
-	Past     bool          `json:"past,omitempty"`        // cores: it has passed with that many (0011, R-7)
-	Limit    *system.Limit `json:"limit,omitempty"`
-	Notice   string        `json:"notice,omitempty"`
-	Last     bool          `json:"last,omitempty"`   // here, because no other one could (R-26)
-	Before   string        `json:"before,omitempty"` // why it did not go to the first one of the order
-	FirstRun *FirstRun     `json:"first_run,omitempty"`
-	Broken   []string      `json:"broken,omitempty"`   // the machines where its recipe does not work, once a day
-	NotHere  string        `json:"not_here,omitempty"` // what is missing where it was launched: it will not be possible to check it; also in hello
+	ID       int         `json:"id,omitempty"`
+	Position int         `json:"position,omitempty"`
+	Reason   string      `json:"reason,omitempty"`
+	Running  []string    `json:"running,omitempty"`
+	CPU      float64     `json:"cpu,omitempty"`
+	Machine  string      `json:"machine,omitempty"`
+	Key      string      `json:"key,omitempty"`  // of the machine; in cancel, of whoever launched it
+	Away     bool        `json:"away,omitempty"` // it runs on another machine: the tunnel has to be opened
+	Network  string      `json:"network,omitempty"`
+	Cores    int         `json:"cores,omitempty"`
+	Takes    plan.Tenths `json:"cores_taken,omitempty"` // of them, from the budget (0009); in dry, what it is expected to use
+	From     string      `json:"from,omitempty"`        // dry: where that comes from
+	Climbs   *plan.Step  `json:"climbs,omitempty"`      // dry: how many it could get there, and why (0011, R-10)
+	// cores: what is known of a test with others than these (0011, R-7)
+	Passed   int               `json:"passed_cores,omitempty"` // the most it has ever passed with
+	Fewer    *history.Job      `json:"fewer,omitempty"`        // the last one with fewer, if it failed
+	Failing  map[string]string `json:"failing,omitempty"`      // where Job failed: the name of each machine, by key
+	Limit    *system.Limit     `json:"limit,omitempty"`
+	Notice   string            `json:"notice,omitempty"`
+	Last     bool              `json:"last,omitempty"`   // here, because no other one could (R-26)
+	Before   string            `json:"before,omitempty"` // why it did not go to the first one of the order
+	FirstRun *FirstRun         `json:"first_run,omitempty"`
+	Broken   []string          `json:"broken,omitempty"`   // the machines where its recipe does not work, once a day
+	NotHere  string            `json:"not_here,omitempty"` // what is missing where it was launched: it will not be possible to check it; also in hello
 
 	// hello
 	Others int    `json:"others,omitempty"` // how many other machines there are
@@ -195,6 +198,7 @@ type Learned struct {
 	DidInstall  bool       `json:"did_install,omitempty"` // the dependencies have been installed there: the mark for that no longer holds
 	Peer        string     `json:"peer,omitempty"`        // key of the one that ran it
 	Fits        int        `json:"fits,omitempty"`        // cores: there it failed with more, and the same code passed with these (0011, R-7)
+	Unsure      bool       `json:"unsure,omitempty"`      // or only went better with them: nothing is said of its runner (R-8)
 	Project     string     `json:"project"`
 	Runner      string     `json:"runner,omitempty"`
 	Fingerprint string     `json:"fingerprint,omitempty"`

@@ -54,11 +54,20 @@ func TestRan(t *testing.T) {
 	}
 
 	b := Of{Project: "acme/web", Fingerprint: "b", Runner: "vitest"}
-	if yes, err := d.PassedWith(a, 4); !yes || err != nil {
-		t.Errorf("it passed with 4: %v %v", yes, err)
+	if n, err := d.Passed(a); n < 4 || err != nil {
+		t.Errorf("it passed with 4: %v %v", n, err)
 	}
-	if yes, err := d.PassedWith(b, 3); yes || err != nil {
-		t.Errorf("it never passed: %v %v", yes, err)
+	if n, err := d.Passed(b); n != 0 || err != nil {
+		t.Errorf("it never passed: %v %v", n, err)
+	}
+	if x, err := d.FailedWithFewer(b, 8); err != nil || x == nil || x.CoresGranted != 4 {
+		t.Errorf("with 4 it failed: %+v %v", x, err)
+	}
+	if x, err := d.FailedWithFewer(b, 4); err != nil || x != nil {
+		t.Errorf("with fewer than 4 it has not run: %+v %v", x, err)
+	}
+	if x, err := d.FailedWithFewer(a, 8); err != nil || x != nil {
+		t.Errorf("the last one passed: %+v %v", x, err)
 	}
 	if x, err := d.FailedWithMore(b, 2); err != nil || x == nil || x.CoresGranted != 4 {
 		t.Errorf("the one that failed: %+v %v", x, err)

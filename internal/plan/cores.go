@@ -102,11 +102,13 @@ func (m *Machine) Reserves(t *Job, cores int) Tenths {
 type share struct {
 	cores       int
 	takes, left Tenths
+	room        int // the cores it can still grant, however little they take (R-4)
 }
 
-func (s share) plus(o share) share { return share{s.cores + o.cores, s.takes + o.takes, 0} }
+func (s share) plus(o share) share { return share{cores: s.cores + o.cores, takes: s.takes + o.takes} }
 
-// gives is the only place where what a machine would give a job is worked out (R-5). kept is what
+// gives is the only place where what a machine would give a job, of the cores it asks for, is worked
+// out (R-5); climbs adds the ones of its step (0011). kept is what
 // others are about to take.
 func (m *Machine) gives(t *Job, kept share) share {
 	s := share{cores: min(t.Requested, m.Budget), left: Cores(m.Budget) - m.Taken() - kept.takes}
@@ -114,7 +116,8 @@ func (m *Machine) gives(t *Job, kept share) share {
 		s.cores = max(0, int(s.left/core))
 	}
 	if m.ByUse {
-		s.cores = max(0, min(s.cores, mostGranted*m.Budget-m.granted()-kept.cores))
+		s.room = mostGranted*m.Budget - m.granted() - kept.cores
+		s.cores = max(0, min(s.cores, s.room))
 	}
 	s.takes = m.Reserves(t, s.cores)
 	return s
