@@ -455,7 +455,7 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, g *guest) (end *remote.
 	v := e.Live()
 	defer v.Close()
 	var taken atomic.Bool
-	cut, ended := make(chan struct{}), make(chan struct{})
+	cut, ended, waits := make(chan struct{}), make(chan struct{}), make(chan bool, 16)
 	go func() {
 		_, _ = io.Copy(enters, v)
 		close(cut)
@@ -476,18 +476,25 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, g *guest) (end *remote.
 				_ = remote.NewPipe(nil, enters).Send(remote.TBye, nil)
 				return
 			}
+			var f remote.Phase
+			if kind == remote.TPhase && json.Unmarshal(b, &f) == nil {
+				select {
+				case waits <- f.Waits:
+				default:
+				}
+			}
 			if taken.Load() {
 				continue // whoever asked for it already has what it wanted
 			}
-			var f remote.Phase
-			if kind == remote.TPhase && json.Unmarshal(b, &f) == nil && f.Phase == remote.PhaseTaken {
+			if f.Phase == remote.PhaseTaken {
 				taken.Store(true)
 			}
 			_ = to.Send(kind, b)
 		}
 	}()
-	late := time.NewTimer(trialTime)
-	defer late.Stop()
+	limit := &clock{left: trialTime}
+	limit.goes(time.Now())
+	defer limit.stops(time.Now())
 	for going := true; going; {
 		select {
 		case <-ended:
@@ -499,7 +506,11 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, g *guest) (end *remote.
 			going, err = false, remote.ErrLost
 		case <-g.stop:
 			going, how = false, trialCancelled
-		case <-late.C:
+		case w := <-waits: // what it waits for another installation does not count (0008, R-11)
+			if limit.stops(time.Now()); !w {
+				limit.goes(time.Now())
+			}
+		case <-limit.over():
 			going, how = false, trialLate
 		}
 	}
@@ -519,6 +530,34 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, g *guest) (end *remote.
 		err = joinEnd(err, w)
 	}
 	return end, "", err
+}
+
+// clock is a limit of time that can be stopped for a while.
+type clock struct {
+	left  time.Duration
+	since time.Time
+	t     *time.Timer
+}
+
+func (c *clock) goes(now time.Time) {
+	if c.t == nil {
+		c.since, c.t = now, time.NewTimer(c.left)
+	}
+}
+
+func (c *clock) stops(now time.Time) {
+	if c.t != nil {
+		c.t.Stop()
+		c.left, c.t = c.left-now.Sub(c.since), nil
+	}
+}
+
+// over is nil, which never comes, while it is stopped.
+func (c *clock) over() <-chan time.Time {
+	if c.t == nil {
+		return nil
+	}
+	return c.t.C
 }
 
 // cancelTrial stops the trials that a machine asked for a job, wherever they are. It is false if

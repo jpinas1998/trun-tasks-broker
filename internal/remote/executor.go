@@ -43,6 +43,7 @@ type executor struct {
 	d      mirror.Target
 	folder string // the copy, without links
 	env    []string
+	own    []string // the part of it that trun sets
 	input  struct { // the one given to the command if the one here is a silent pipe
 		sync.Mutex
 		w         *os.File
@@ -317,6 +318,7 @@ func (e *executor) environ() {
 		}
 		mineOnes = append(mineOnes, "VECLIB_MAXIMUM_THREADS=1")
 	}
+	e.own = mineOnes
 	e.env = slices.Concat(e.a.Environ, e.o.Environ, mineOnes)
 	var ahead []string
 	add := func(d string) {
@@ -483,6 +485,12 @@ func (e *executor) runCmd(ctx context.Context) error {
 	stdout.Drain()
 	bad.Drain()
 	if whole && code == 0 {
+		for k, x := range notes { // the command has installed it again: it is no longer a clone (R-15)
+			if _, there := e.notes()[k]; !there {
+				x.Store, x.Key, x.Cloned, x.Bytes, x.Packages = "", "", time.Time{}, 0, nil
+				notes[k] = x
+			}
+		}
 		_ = e.noteDown(notes)
 	}
 	e.end.Code, e.end.MS, e.end.Used = code, time.Since(t0).Milliseconds(), e.used

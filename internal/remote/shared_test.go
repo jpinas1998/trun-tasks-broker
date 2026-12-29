@@ -1,0 +1,412 @@
+package remote
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"trun/internal/config"
+	"trun/internal/mirror"
+	"trun/internal/recipe"
+	"trun/internal/store"
+	"trun/internal/system"
+)
+
+// installer is a false npm: it notes down each time it runs and leaves a tool that says which
+// lockfile it was installed with.
+const installer = `#!/bin/sh
+echo "npm $NODE_ENV $TOKEN" >> "$LOG"
+[ -e fails ] && exit 1
+[ -n "$SLOW" ] && sleep "$SLOW"
+mkdir -p node_modules/.bin node_modules/a
+echo "$(cat package-lock.json)" > node_modules/a/version
+printf '#!/bin/sh\necho "with $(cat node_modules/a/version)"\n' > node_modules/.bin/vitest
+chmod +x node_modules/.bin/vitest
+if grep -q 'prisma generate' package.json; then node_modules/.bin/prisma generate || prisma generate || grep -q '|| true' package.json; fi
+if grep -q tsc package.json; then mkdir -p packages/ui/dist; cat packages/ui/src.ts > packages/ui/dist/out.js; echo done > packages/ui/tsconfig.tsbuildinfo; fi
+exit 0
+`
+
+// generator is a false Prisma: its code goes out of node_modules, where git ignores it.
+const generator = `#!/bin/sh
+echo prisma >> "$LOG"
+grep -q broken schema.prisma && exit 1
+mkdir -p src/generated && cat schema.prisma > src/generated/client.ts
+`
+
+type sharedBench struct {
+	*bench
+	log string
+}
+
+// sharing is a bench with a project of Node that is shared; each `Copy` is another worktree.
+func sharing(t *testing.T, fs map[string]string) *sharedBench {
+	if runtime.GOOS != "darwin" {
+		t.Setenv(system.TestClone, "copy")
+	}
+	files := map[string]string{"package.json": "{}", "package-lock.json": "1", ".gitignore": "node_modules\nsrc/generated\ndist\n*.tsbuildinfo\n.venv\n", "src/a.ts": "a"}
+	for n, c := range fs {
+		files[n] = c
+	}
+	b := &sharedBench{newOne(t, files), filepath.Join(t.TempDir(), "log")}
+	bin := t.TempDir()
+	writes(t, bin, map[string]string{"npm": installer, "prisma": generator})
+	b.ent = append(b.ent, "LOG="+b.log, "PATH="+bin+":/usr/bin:/bin")
+	r := npm(".")
+	r.Steps[0].Files = []string{"package.json"}
+	b.o.Recipes, b.o.Project = []recipe.Recipe{r}, "web"
+	return b
+}
+
+// in runs a command in the copy of a worktree with these files, and says how many times the
+// installer and the generator have run for it.
+func (b *sharedBench) in(tree string, fs map[string]string, argv ...string) (out string, ran []string) {
+	b.Helper()
+	writes(b.T, b.o.Root, fs)
+	_ = os.Remove(b.log)
+	b.o.Copy = tree
+	end, _, err := b.runs(argv...)
+	if err != nil || end.Stage != "" {
+		b.Fatalf("%s: %+v %v: %s %s", tree, end, err, end.Output, b.bad.String())
+	}
+	l, _ := os.ReadFile(b.log)
+	for _, x := range strings.Split(strings.TrimSpace(string(l)), "\n") {
+		if x = strings.TrimSpace(x); x != "" {
+			ran = append(ran, x)
+		}
+	}
+	return strings.TrimSpace(b.stdout.String()), ran
+}
+
+func (b *sharedBench) expect(tree string, fs map[string]string, out string, ran ...string) {
+	b.Helper()
+	if o, r := b.in(tree, fs, "/bin/sh", "-c", "vitest; cat src/generated/client.ts 2>/dev/null; true"); o != out || !slices.Equal(r, ran) {
+		b.Errorf("%s: %q with %q, and %q with %q were expected", tree, o, r, out, ran)
+	}
+}
+
+func (b *sharedBench) said(what string) bool {
+	return slices.ContainsFunc(b.phases, func(f Phase) bool { return f.TextLine == what })
+}
+
+func note(b *sharedBench, tree string) doneTask {
+	b.Helper()
+	_, _ = b.in(tree, nil, "/bin/echo")
+	n := readNotes(target(tree))
+	return n["node ."]
+}
+
+// CA-1 and CA-2: the second copy does not install, and another lockfile is another environment.
+func TestSharedEnvironment(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	b.expect("two", nil, "with 1")
+	if !b.said(saysReuses) {
+		t.Errorf("%+v", b.phases)
+	}
+	b.expect("two", nil, "with 1") // and it is no longer even cloned
+	if len(b.phases) != 1 {
+		t.Errorf("%+v", b.phases)
+	}
+	b.expect("three", map[string]string{"package-lock.json": "2"}, "with 2", "npm")
+	if es := store.List(); len(es) != 2 || es[0].Project != "web" {
+		t.Errorf("%+v", es)
+	}
+	b.expect("one", nil, "with 2") // that branch changes its lockfile, too
+	b.expect("two", map[string]string{"package-lock.json": "1"}, "with 1")
+
+	// CA-9: another project with the same lockfile, or whoever sends it is of an earlier version.
+	b.o.Project = "other"
+	b.expect("of another", nil, "with 1", "npm")
+	b.o.Project = ""
+	b.expect("of an earlier one", nil, "with 1", "npm")
+	if n := len(store.List()); n != 3 {
+		t.Errorf("%d environments", n)
+	}
+}
+
+// CA-3: each copy generates its own code from its Prisma files, over the same dependencies.
+func TestSharedWithPrisma(t *testing.T) {
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate || true"}}`, "schema.prisma": "s1"})
+	b.expect("one", nil, "with 1\ns1", "npm", "prisma")
+	b.expect("two", map[string]string{"schema.prisma": "s2"}, "with 1\ns2", "prisma")
+	b.expect("two", nil, "with 1\ns2")
+	b.expect("one", map[string]string{"schema.prisma": "s1"}, "with 1\ns1")
+	b.expect("three", nil, "with 1\ns1")
+	b.expect("one", map[string]string{"schema.prisma": "s3"}, "with 1\ns3", "prisma") // only its schema changes
+	b.expect("one", map[string]string{"package-lock.json": "2"}, "with 2\ns3", "npm", "prisma")
+	b.expect("two", map[string]string{"schema.prisma": "s2"}, "with 2\ns2", "prisma")
+	b.o.FromScratch = true
+	b.expect("two", nil, "with 2\ns2", "npm", "prisma")
+	b.o.FromScratch = false
+	b.expect("four", nil, "with 2\ns2")
+	if n := len(store.List()); n != 2 {
+		t.Errorf("%d environments", n)
+	}
+	// If it cannot be generated, the copy installs its own, although the script hides it.
+	b.expect("five", map[string]string{"schema.prisma": "broken"}, "with 2", "prisma", "npm", "prisma")
+	if x := note(b, "five"); x.Store != "" {
+		t.Errorf("%+v", x)
+	}
+
+	// In a copy where git tracks what is generated, it installs its own too.
+	writes(t, b.o.Root, map[string]string{".gitignore": "node_modules\n", "schema.prisma": "s2"})
+	b.expect("six", map[string]string{"src/generated/client.ts": "s0"}, "with 2\ns2", "npm", "prisma")
+}
+
+// CA-6 and CA-7: what a copy compiled with its code does not reach another.
+func TestNotShared(t *testing.T) {
+	yes, no := true, false
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"prepare":"tsc -b"}}`, "packages/ui/src.ts": "one"})
+	compiled := func(tree, code string) (string, []string) {
+		return b.in(tree, map[string]string{"packages/ui/src.ts": code}, "/bin/cat", "packages/ui/dist/out.js")
+	}
+	if out, ran := compiled("one", "one"); out != "one" || len(ran) != 1 {
+		t.Errorf("%q %q", out, ran)
+	}
+	if out, ran := compiled("two", "two"); out != "two" || len(ran) != 1 || len(store.List()) != 0 {
+		t.Errorf("%q %q", out, ran)
+	}
+	if x := note(b, "two"); !strings.Contains(x.Why, "tsc -b") || x.Line != "share = true" {
+		t.Errorf("%+v", x)
+	}
+	b.o.Share = &yes
+	compiled("three", "three")
+	if out, ran := compiled("four", "four"); out != "three" || len(ran) != 0 { // the project said it does not matter
+		t.Errorf("%q %q", out, ran)
+	}
+	b.o.Share = &no
+	if out, ran := compiled("five", "five"); out != "five" || len(ran) != 1 {
+		t.Errorf("%q %q", out, ran)
+	}
+}
+
+// A file of git that the installation changes would not reach the others: it is not kept.
+func TestInstallationThatChangesTheCode(t *testing.T) {
+	b := sharing(t, map[string]string{"node_modules.txt": "a"})
+	bin := t.TempDir()
+	writes(t, bin, map[string]string{"npm": "#!/bin/sh\necho npm >> \"$LOG\"; mkdir -p node_modules; echo b > node_modules.txt\n"})
+	b.ent = append(b.ent, "PATH="+bin+":/usr/bin:/bin")
+	b.in("one", nil, "/bin/echo")
+	if _, ran := b.in("two", nil, "/bin/echo"); len(ran) != 1 || len(store.List()) != 0 {
+		t.Errorf("%q", ran)
+	}
+	if x := note(b, "two"); !strings.Contains(x.Why, "node_modules.txt") {
+		t.Errorf("%+v", x)
+	}
+}
+
+// CA-8: what reaches the installation, and what makes it another one.
+func TestWhatReachesTheInstallation(t *testing.T) {
+	b := sharing(t, nil)
+	b.o.Vars, b.o.Environ = []string{"NODE_ENV=production"}, []string{"TERM=dumb", "TOKEN=of the session"}
+	b.expect("one", nil, "with 1", "npm")
+	b.o.Vars, b.o.Environ = nil, []string{"TERM=xterm"}
+	b.expect("two", nil, "with 1")
+	b.o.Install = []string{"TOKEN=t1"}
+	b.expect("three", nil, "with 1", "npm  t1")
+	b.expect("two", nil, "with 1") // it is another one, and it is already there
+	b.o.Install = []string{"TOKEN=t2"}
+	b.expect("two", nil, "with 1", "npm  t2")
+	b.o.Install = nil
+	b.expect("two", map[string]string{"patches/a.patch": "1"}, "with 1", "npm")
+	b.expect("two", map[string]string{".yarnrc.yml": "1"}, "with 1", "npm")
+	b.expect("two", map[string]string{"uv.toml": "1"}, "with 1") // of Python
+	node := t.TempDir()
+	writes(t, node, map[string]string{"node": "#!/bin/sh\necho v99\n"})
+	b.o.Vars = []string{"PATH=" + node + ":" + os.Getenv("PATH")}
+	if _, ran := b.in("two", nil, "/bin/echo"); len(ran) > 1 || len(b.phases) < 2 {
+		t.Errorf("another Node: %q %+v", ran, b.phases)
+	}
+
+	// An order of an earlier version still gets what it used to.
+	b.o.Project, b.o.Vars = "", []string{"NODE_ENV=production"}
+	b.expect("four", nil, "with 1", "npm production")
+}
+
+// CA-4 and CA-12: what a job does to its own is seen by nobody else.
+func TestEachOneItsOwn(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	b.expect("two", nil, "with 1")
+	b.in("one", nil, "/bin/sh", "-c", "echo changed > node_modules/a/version; rm node_modules/.bin/vitest; echo x > node_modules/new")
+	b.expect("two", nil, "with 1")
+	b.expect("three", nil, "with 1")
+	if _, err := os.Stat(filepath.Join(target("three").Folder, "node_modules/new")); err == nil {
+		t.Error("it got something from another copy")
+	}
+	before := note(b, "two")
+	b.o.FromScratch = true
+	b.expect("four", nil, "with 1", "npm")
+	b.o.FromScratch = false
+	b.expect("two", nil, "with 1")
+	if es := store.List(); len(es) != 1 || es[0].ID == before.Store || note(b, "two").Store != before.Store {
+		t.Errorf("%+v, and the note says %+v", es, before)
+	}
+}
+
+// CA-11 and CA-13: with the store broken, or without being able to clone, the job installs.
+func TestWithoutTheStore(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	e := store.List()[0]
+	lost := filepath.Join(store.Dir(), e.Key, "files", "node_modules", "a", "version")
+	if err := os.Remove(lost); err != nil {
+		t.Fatal(err)
+	}
+	b.expect("two", nil, "with 1", "npm")
+	if _, err := os.Stat(lost); err != nil {
+		t.Error("the broken one is still there")
+	}
+	b.expect("three", nil, "with 1")
+
+	t.Setenv(system.TestClone, "no")
+	b.expect("four", nil, "with 1", "npm")
+	b.expect("four", nil, "with 1")
+	if x := note(b, "four"); x.Store != "" {
+		t.Errorf("%+v", x)
+	}
+}
+
+// CA-5: the environment of Python runs with its own Python, and names no other copy.
+func TestSharedPython(t *testing.T) {
+	b := sharing(t, map[string]string{"r.txt": "1"})
+	b.python("3.12")
+	dir, _, _ := strings.Cut(b.ent[len(b.ent)-1], ":")
+	made := strings.TrimPrefix(dir, "PATH=") + "/python3.12"
+	was, _ := os.ReadFile(made)
+	writes(t, filepath.Dir(made), map[string]string{"python3.12": string(was) + "echo \"home = $PWD/$3\" >> \"$3/pyvenv.cfg\"; printf \"#!/bin/sh\\necho $PWD/$3\\n\" > \"$3/bin/where\"; chmod +x \"$3/bin/where\"\n"})
+	b.o.Recipes = []recipe.Recipe{pip(".", ".venv", "3.12", "r.txt")}
+	for _, tree := range []string{"one", "two"} {
+		out, _ := b.in(tree, nil, "/bin/sh", "-c", "where; cat .venv/pyvenv.cfg; wc -l < .venv/log")
+		if want := b.o.Root + "/.venv\nversion = 3.12.1\nhome = " + b.o.Root + "/.venv\n"; !strings.HasPrefix(out, want) || strings.TrimSpace(strings.TrimPrefix(out, want)) != "1" {
+			t.Errorf("%s: %q", tree, out) // the paths of its copy are shown as those from here
+		}
+	}
+	if !b.said(saysReuses) {
+		t.Errorf("%+v", b.phases)
+	}
+}
+
+// R-4: what an installation left before is not taken for new, and what another recipe left stays.
+func TestNothingFromBefore(t *testing.T) {
+	yes := true
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"prepare":"tsc -b"}}`, "packages/ui/src.ts": "one", "r.txt": "1"})
+	b.python("3.12")
+	b.ent[len(b.ent)-1] = strings.Replace(b.ent[len(b.ent)-1], ":", ":"+strings.TrimPrefix(b.ent[len(b.ent)-2], "PATH=")+":", 1)
+	b.o.Share = &yes
+	b.o.Recipes = append(b.o.Recipes, pip(".", ".venv", "3.12", "r.txt"))
+	b.in("one", nil, "/bin/echo")
+	b.in("one", nil, "/bin/sh", "-c", "echo old > packages/ui/dist/old.js")
+	if out, _ := b.in("one", map[string]string{"r.txt": "2"}, "/bin/ls", "packages/ui/dist"); out != "old.js\nout.js" {
+		t.Errorf("installing for Python has touched what is Node's: %q", out)
+	}
+	if out, _ := b.in("one", map[string]string{"package-lock.json": "2"}, "/bin/ls", "packages/ui/dist", ".venv"); strings.Contains(out, "old.js") || !strings.Contains(out, "pyvenv.cfg") {
+		t.Errorf("%q", out)
+	}
+}
+
+// CA-18: what an earlier version installed is still good, and does not enter the store.
+func TestNotesOfAnEarlierVersion(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	x := note(b, "one")
+	if err := os.WriteFile(Notes(target("one")), fmt.Appendf(nil, `{"node .":{"fingerprint":%q,"leaves":["node_modules/"]}}`, x.Fingerprint), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(store.Dir()); err != nil {
+		t.Fatal(err)
+	}
+	b.expect("one", nil, "with 1")
+	if len(store.List()) != 0 {
+		t.Error("it has entered the store")
+	}
+	b.expect("two", nil, "with 1", "npm")
+	b.expect("one", map[string]string{"package-lock.json": "2"}, "with 2", "npm")
+}
+
+// R-15: a command that installs on its own leaves something that is no longer a clone.
+func TestInstallsOnItsOwn(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	b.expect("two", nil, "with 1")
+	if x := note(b, "two"); x.Store == "" || x.Cloned.IsZero() {
+		t.Fatalf("%+v", x)
+	}
+	b.in("two", nil, "npm", "ci")
+	if x := note(b, "two"); x.Store != "" || x.Fingerprint == "" {
+		t.Errorf("%+v", x)
+	}
+}
+
+// CA-10: one installs and the others wait; if it fails or takes too long, they install.
+func TestTurns(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	key := store.List()[0].Key
+	if err := os.RemoveAll(store.Dir()); err != nil {
+		t.Fatal(err)
+	}
+	l := store.Take(key)
+	l.Installing()
+	time.AfterFunc(500*time.Millisecond, l.Release) // it was cut off: the next one takes over
+	b.expect("two", nil, "with 1", "npm")
+	if !b.said(saysWaits) || !slices.ContainsFunc(b.phases, func(f Phase) bool { return f.Waits }) || len(store.List()) != 1 {
+		t.Errorf("%+v", b.phases)
+	}
+
+	_ = os.RemoveAll(store.Dir())
+	l = store.Take(key)
+	l.Installing()
+	time.AfterFunc(500*time.Millisecond, l.Failed) // the lock is still taken: it does not wait for it
+	b.expect("three", nil, "with 1", "npm")
+	l.Release()
+
+	_ = os.RemoveAll(store.Dir())
+	old := tooLong
+	tooLong = 500 * time.Millisecond
+	defer func() { tooLong = old }()
+	l = store.Take(key)
+	l.Installing()
+	b.expect("four", nil, "with 1", "npm")
+	l.Release()
+	b.expect("five", nil, "with 1", "npm") // that one could not be kept
+
+	// One that waits can be cancelled.
+	tooLong = old
+	_ = os.RemoveAll(store.Dir())
+	l = store.Take(key)
+	l.Installing()
+	defer l.Release()
+	time.AfterFunc(time.Second, func() { _ = b.pipe.Send(TTerminate, []byte{1}) })
+	b.o.Copy = "six"
+	start := time.Now()
+	if end, _, err := b.runs("vitest"); err != nil || end.Code != 143 || end.Stage != StageDeps || time.Since(start) > 5*time.Second {
+		t.Errorf("%+v %v in %v", end, err, time.Since(start))
+	}
+}
+
+// An installation that is only good for its copy is made by all of them at once.
+func TestOnlyForItsCopy(t *testing.T) {
+	b := sharing(t, map[string]string{"packages/ui/a": "a"})
+	bin := t.TempDir()
+	writes(t, bin, map[string]string{"npm": "#!/bin/sh\necho npm >> \"$LOG\"; mkdir -p node_modules; ln -s \"$PWD/packages/ui\" node_modules/ui\n"})
+	b.ent = append(b.ent, "PATH="+bin+":/usr/bin:/bin")
+	for _, tree := range []string{"one", "two"} {
+		if out, ran := b.in(tree, map[string]string{"packages/ui/a": tree}, "/bin/cat", "node_modules/ui/a"); out != tree || len(ran) != 1 {
+			t.Errorf("%q %q", out, ran)
+		}
+	}
+	if x := note(b, "two"); !strings.Contains(x.Why, "whole path") || len(store.List()) != 0 {
+		t.Errorf("%+v", x)
+	}
+}
+
+func target(tree string) mirror.Target {
+	return mirror.Target{Store: config.Path("mirrors", "mac-1a", tree+".git"), Folder: config.Path("work", "mac-1a", tree)}
+}

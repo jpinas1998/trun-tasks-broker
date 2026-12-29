@@ -136,6 +136,11 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			_ = c.Send(daemon.Msg{T: "phase", Phase: f.Phase})
 			switch f.Phase {
 			case remote.PhaseInstalling:
+				if f.Reuses {
+					e.s.phase("dependencies", fields{"id": m.ID, "machine": m.Machine, "reuses": !f.Waits, "waits": f.Waits, "sync_ms": f.SyncMS},
+						"⚙ #%d %s, on %s", m.ID, f.TextLine, m.Machine)
+					return
+				}
 				e.s.phase("dependencies", fields{"id": m.ID, "machine": m.Machine, "command_line": f.TextLine, "sync_ms": f.SyncMS},
 					"⚙ #%d installing the dependencies on %s · %s", m.ID, m.Machine, f.TextLine)
 			case remote.PhaseRunning:

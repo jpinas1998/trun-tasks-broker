@@ -172,6 +172,9 @@ func (d *Daemon) executor(a remote.HostInfo, g *guest) (c *exec.Cmd, enters io.W
 	if v := os.Getenv("GOCOVERDIR"); v != "" { // scripts/coverage.sh: what it goes through counts too
 		c.Env = append(c.Env, "GOCOVERDIR="+v)
 	}
+	if v := os.Getenv(system.TestClone); v != "" {
+		c.Env = append(c.Env, system.TestClone+"="+v)
+	}
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	enters, err = c.StdinPipe()
 	if err != nil {
@@ -367,7 +370,7 @@ func (d *Daemon) deleteCopies() {
 		}
 	}
 	var err error
-	for _, x := range []string{"work", "mirrors", "aside"} { // that one cannot be deleted does not save the others
+	for _, x := range []string{"work", "mirrors", "store", "aside"} { // that one cannot be deleted does not save the others
 		err = errors.Join(err, mirror.Remove(config.Path(x)))
 	}
 	if err != nil {

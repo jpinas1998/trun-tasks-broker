@@ -145,8 +145,33 @@ func (e *execution) valuesAway() []string {
 // order is what the other machine is asked for.
 func (e *execution) order(id, cores int, argv []string) remote.Order {
 	rel, _ := filepath.Rel(e.root, e.cwd)
-	return remote.Order{ID: id, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.whatTravels(), Values: e.valuesAway(), Umask: e.umask,
-		Cores: cores, Deps: recipe.Steps(e.recipes), Recipes: e.recipes}
+	o := remote.Order{ID: id, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.whatTravels(), Values: e.valuesAway(), Umask: e.umask,
+		Cores: cores, Deps: recipe.Steps(e.recipes), Recipes: e.recipes, Project: e.ped.Project, Install: e.forInstalling()}
+	if e.projConfig != nil {
+		o.Share = e.projConfig.Dependencies.Share
+	}
+	return o
+}
+
+// forInstalling are the variables the project names for its installation, from the command or from
+// the terminal (0008, R-2).
+func (e *execution) forInstalling() (r []string) {
+	if e.projConfig == nil {
+		return nil
+	}
+	for _, n := range e.projConfig.Dependencies.Variables {
+		if v, ok := os.LookupEnv(n); ok {
+			r = append(r, n+"="+v)
+		}
+		for _, x := range e.resolved(e.vars) {
+			if strings.HasPrefix(x, n+"=") {
+				r = append(slices.DeleteFunc(r, func(y string) bool { return strings.HasPrefix(y, n+"=") }), x)
+			}
+		}
+	}
+	slices.Sort(r)
+	e.censor.AddSecrets(text.Secrets(r))
+	return r
 }
 
 // tries sends the copy to a machine that is going to try the recipes. Once it has it, the rest is

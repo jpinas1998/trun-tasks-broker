@@ -172,7 +172,7 @@ const mirrorConfig = `[core]
 // Installed records what the installation has just left, so as not to delete it next time. It
 // returns the dependency folders there are: if one is missing, it will have to be repeated.
 func (d Target) Installed(ctx context.Context) (deps []string, err error) {
-	present, err := d.git().list(ctx, "ls-files", "-o", "--directory")
+	present, err := d.New(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +182,22 @@ func (d Target) Installed(ctx context.Context) (deps []string, err error) {
 // Dependencies are the folders of the copy with what a package manager installs, those of its
 // workspaces included.
 func (d Target) Dependencies(ctx context.Context) ([]string, error) {
-	present, err := d.git().list(ctx, "ls-files", "-o", "--directory")
+	present, err := d.New(ctx)
 	return onlyDependencies(present), err
+}
+
+// Files are the ones that arrived with the copy.
+func (d Target) Files(ctx context.Context) ([]string, error) { return d.git().list(ctx, "ls-files") }
+
+// New are the paths that did not arrive with the copy, whatever they are: a whole folder ends in /.
+func (d Target) New(ctx context.Context) ([]string, error) {
+	return d.git().list(ctx, "ls-files", "-o", "--directory")
+}
+
+// Altered are the files that arrived with the copy and are no longer the same.
+func (d Target) Altered(ctx context.Context) ([]string, error) {
+	_, _ = d.git().do(ctx, "update-index", "-q", "--refresh")
+	return d.git().list(ctx, "diff-files", "--name-only")
 }
 
 func onlyDependencies(ns []string) (r []string) {

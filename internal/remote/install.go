@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,6 +22,7 @@ import (
 	"trun/internal/process"
 	"trun/internal/profile"
 	"trun/internal/recipe"
+	"trun/internal/store"
 	"trun/internal/system"
 )
 
@@ -34,6 +34,18 @@ import (
 type doneTask struct {
 	Fingerprint string   `json:"fingerprint"`
 	Leaves      []string `json:"leaves,omitempty"` // dependency folders there were at the end
+
+	// Since 0008. An earlier version ignores them, and leaves them out if it installs.
+	Inputs   string          `json:"inputs,omitempty"`
+	Prisma   string          `json:"prisma,omitempty"`
+	Left     []string        `json:"left"`               // every path the installation left
+	Store    string          `json:"store,omitempty"`    // the installation it is a clone of
+	Key      string          `json:"key,omitempty"`      // its name in the store
+	Cloned   time.Time       `json:"cloned,omitzero"`    // what has been written later is only of this copy
+	Bytes    int64           `json:"bytes,omitempty"`    // what that installation takes up
+	Packages []store.Package `json:"packages,omitempty"` // what it may have in common with others (R-22)
+	Why      string          `json:"why,omitempty"`      // it is not shared
+	Line     string          `json:"line,omitempty"`     // and what changes it
 }
 
 // Aside is where the dependencies that are no longer any good wait to be deleted.
@@ -104,11 +116,16 @@ func valid(r recipe.Recipe) bool {
 // install puts in place the dependencies that are missing or have changed.
 func (e *executor) install(ctx context.Context) error {
 	t0, something := time.Now(), false
-	for i, r := range e.o.recipesOf() {
-		if !valid(r) {
-			continue
-		}
-		did, err := e.installOne(ctx, i, r)
+	rs := slices.DeleteFunc(slices.Clone(e.o.recipesOf()), func(r recipe.Recipe) bool { return !valid(r) })
+	if len(rs) == 0 {
+		return nil
+	}
+	files, err := e.d.Files(ctx)
+	if err != nil {
+		return e.noCopy(err)
+	}
+	for i, r := range rs {
+		did, err := e.installOne(ctx, i, r, files, !something)
 		if something = something || did; something {
 			e.end.DepsMS = time.Since(t0).Milliseconds()
 		}
@@ -120,8 +137,15 @@ func (e *executor) install(ctx context.Context) error {
 	return nil
 }
 
-func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did bool, err error) {
-	name, notes := which(r), e.notes()
+// missing says whether something installed is no longer there: a job may have deleted it.
+func (e *executor) lacks(n string) bool {
+	_, err := os.Stat(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
+	return err != nil
+}
+
+// installOne puts in place what a recipe needs: it is already there, the store has it, or it is
+// installed. first is that no other recipe of the job has been installed yet.
+func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files []string, first bool) (did bool, err error) {
 	python := ""
 	if r.Python != nil {
 		if python = system.Python(r.Python.Version, e.pathOfHere()); python == "" {
@@ -130,19 +154,114 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 			return false, nil
 		}
 	}
-	fingerprint := e.fingerprint(r, python)
-	missing := func(n string) bool { // a job may have deleted it
-		_, err := os.Stat(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
-		return err != nil
-	}
-	if x := notes[name]; x.Fingerprint == fingerprint && !e.o.FromScratch && !e.a.FromScratch && !slices.ContainsFunc(x.Leaves, missing) {
+	w, notes, scratch := e.wants(r, python, files), e.notes(), e.o.FromScratch || e.a.FromScratch
+	x := notes[w.name]
+	whole := !scratch && !slices.ContainsFunc(x.Leaves, e.lacks)
+	if whole && w.installed(x) {
+		if x.Key != "" {
+			store.Touch(x.Key)
+		}
 		return false, nil
 	}
-	e.supersede(notes, r, name)
-	if err := e.setAside(ctx, r, name, notes); err != nil {
+	if whole && w.onlyGenerates(x) {
+		if done, err := e.regenerates(ctx, i, w, notes); done || err != nil || e.end.Stage != "" {
+			if err != nil {
+				err = e.noCopy(err)
+			}
+			return true, err
+		}
+	}
+	if first { // of what an earlier version installed it is not known what it left: it is installed again (R-4)
+		maps.DeleteFunc(notes, func(_ string, x doneTask) bool { return x.Left == nil })
+	}
+	e.supersede(notes, r, w.name)
+	if err := e.setAside(ctx, r, w.name, notes); err != nil {
 		return true, e.noCopy(err)
 	}
-	env := slices.Concat(e.env, []string{"CI=1", "HUSKY=0"})
+	can := !w.sharing.apart && store.Works(e.d.Folder)
+	var turn *store.Lock
+	replace := scratch
+	if can && w.sharing.Why == "" {
+		var done bool
+		turn, done, replace = e.turn(ctx, w.key(e.o.Project), scratch, func(env store.Env) error { return e.clones(ctx, i, w, notes, env) })
+		if done {
+			return true, nil
+		}
+		defer turn.Release()
+		if e.halted() || ctx.Err() != nil {
+			e.halts(saysWaits)
+			return true, ctx.Err()
+		}
+		w.sharing.Why = store.IsApart(w.key(e.o.Project))
+	}
+	before, err := e.d.New(ctx)
+	if err != nil {
+		return true, e.noCopy(err)
+	}
+	altered, err := e.d.Altered(ctx)
+	if err != nil {
+		return true, e.noCopy(err)
+	}
+	if done, err := e.runsSteps(ctx, i, w); !done {
+		if turn != nil && !e.halted() && ctx.Err() == nil {
+			turn.Failed()
+		}
+		return true, err
+	}
+	leaves, err := e.leavesOf(ctx, r, w.name, notes)
+	if err != nil {
+		return true, e.noCopy(err)
+	}
+	x = doneTask{Fingerprint: w.fingerprint, Leaves: leaves, Inputs: w.inputs, Prisma: w.prisma}
+	if can {
+		x.Packages = e.compares(leaves)
+	}
+	if err := e.notesWhat(ctx, w.name, notes, x, before); err != nil {
+		return true, e.noCopy(err)
+	}
+	if x = notes[w.name]; can && w.sharing.Why == "" {
+		if turn == nil { // it did not have the turn: it keeps it if nobody else has done it
+			if turn = store.Take(w.key(e.o.Project)); turn != nil {
+				defer turn.Release()
+			}
+		}
+		w.sharing.Why = e.onlyHere(ctx, r, x.Left, altered)
+		if w.sharing.Why != "" && turn != nil {
+			turn.Apart(w.sharing.Why)
+		}
+		if _, there := store.Get(w.key(e.o.Project)); w.sharing.Why == "" && turn != nil && (replace || !there) {
+			if err := e.keeps(w, notes, turn, x.Packages); err != nil {
+				return true, e.noCopy(err)
+			}
+		}
+	}
+	if x = notes[w.name]; w.sharing.Why != "" {
+		x.Why, x.Line = w.sharing.Why, w.sharing.Line
+		notes[w.name] = x
+		if err := e.noteDown(notes); err != nil {
+			return true, e.noCopy(err)
+		}
+	}
+	return true, nil
+}
+
+// onlyHere says why what has just been installed is no good for the other copies.
+func (e *executor) onlyHere(ctx context.Context, r recipe.Recipe, left, before []string) string {
+	now, err := e.d.Altered(ctx)
+	if err != nil {
+		return err.Error()
+	}
+	for _, n := range now {
+		if !slices.Contains(before, n) {
+			return "installing it changes " + n + ", which is in git"
+		}
+	}
+	return tied(e.folder, r, left)
+}
+
+// runsSteps runs the installer. done is false if there is nothing left to do.
+func (e *executor) runsSteps(ctx context.Context, i int, w wanted) (done bool, err error) {
+	r, python, env := w.recipe, w.python, e.forInstalling()
 	if r.Python != nil {
 		environ := filepath.Join(e.folder, filepath.FromSlash(r.Python.Path))
 		env = append(env, "VIRTUAL_ENV="+environ, "PATH="+filepath.Join(environ, "bin")+":"+process.ValueOf(env, "PATH"),
@@ -155,36 +274,34 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 			// Debian and Ubuntu leave what makes them in a package of its own. uv makes the same one.
 			if !done && err == nil && needsPackage.Match(e.end.Output) && process.Find("uv", e.folder, env) != "" {
 				if err := os.RemoveAll(environ); err != nil {
-					return true, err
+					return false, err
 				}
 				e.end.Stage, e.end.Code, e.end.Detail, e.end.Output = "", 0, "", nil
 				done, err = e.step(ctx, fmt.Sprintf("-uv%d", i), r.Dir, []string{"uv", "venv", "--seed", "--python", python, in}, "uv venv --seed "+in, env)
 			}
 			if !done {
-				return true, err
+				return false, err
 			}
 		}
 	}
 	for j, s := range r.Steps {
 		if done, err := e.step(ctx, fmt.Sprintf("-deps%d-%d", i, j), s.Dir, s.Install, strings.Join(s.Install, " "), env); !done {
-			return true, err
+			return false, err
 		}
 		if _, err := e.d.Installed(ctx); err != nil { // after each one: the next one may fail
-			return true, e.noCopy(err)
+			return false, e.noCopy(err)
 		}
 	}
+	return true, nil
+}
+
+// leavesOf are the dependency folders a recipe has in the copy.
+func (e *executor) leavesOf(ctx context.Context, r recipe.Recipe, name string, notes map[string]doneTask) ([]string, error) {
 	leaves, err := e.d.Dependencies(ctx)
-	if err != nil {
-		return true, e.noCopy(err)
-	}
-	if r.Python != nil && !missing(r.Python.Path) && !slices.Contains(leaves, path.Clean(r.Python.Path)+"/") {
+	if r.Python != nil && !e.lacks(r.Python.Path) && !slices.Contains(leaves, path.Clean(r.Python.Path)+"/") {
 		leaves = append(leaves, path.Clean(r.Python.Path)+"/") // it may have any name
 	}
-	notes[name] = doneTask{fingerprint, slices.DeleteFunc(leaves, func(n string) bool { return !ofRecipe(r, n) || claimed(notes, name, n) })}
-	if err := e.noteDown(notes); err != nil {
-		return true, e.noCopy(err)
-	}
-	return true, nil
+	return slices.DeleteFunc(leaves, func(n string) bool { return !ofRecipe(r, n) || claimed(notes, name, n) }), err
 }
 
 // needsPackage is what Python says in Debian and Ubuntu when it cannot make an environment.
@@ -321,10 +438,12 @@ func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, n
 	if r.Python != nil && !slices.Contains(ds, path.Clean(r.Python.Path)+"/") {
 		ds = append(ds, path.Clean(r.Python.Path)+"/")
 	}
-	for _, d := range ds {
-		if !ofRecipe(r, d) || claimed(notes, name, d) {
-			continue
-		}
+	ds = slices.DeleteFunc(ds, func(d string) bool { return !ofRecipe(r, d) || claimed(notes, name, d) })
+	more, err := e.surplus(ctx, name, notes)
+	if err != nil {
+		return err
+	}
+	for _, d := range append(ds, more...) {
 		if err := SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(d))); err != nil {
 			return err
 		}
@@ -360,17 +479,7 @@ func TakeOut(folder string) (to string, err error) {
 	}) {
 		return "", fmt.Errorf("%s is outside the copy, through a link", filepath.Base(folder))
 	}
-	if err := os.MkdirAll(Aside(), 0o700); err != nil {
-		return "", err
-	}
-	to = filepath.Join(Aside(), rand.Text())
-	if err := os.Rename(folder, to); err != nil {
-		if os.IsNotExist(err) {
-			err = nil
-		}
-		return "", err
-	}
-	return to, nil
+	return store.Aside(folder)
 }
 
 // Dependencies are the folders with what is installed in a copy, also those that only its notes

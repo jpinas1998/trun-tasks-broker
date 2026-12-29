@@ -123,6 +123,10 @@ type Project struct {
 		Steps     []Step   `toml:"steps"`
 		// By runner, the command that says whether it works on a machine (0007, R-13).
 		Check map[string]string `toml:"check"`
+		// What is installed is shared with the other copies of the project or not, whatever trun sees
+		// (0008, R-8); and the variables that reach the installation (0008, R-2).
+		Share     *bool    `toml:"share"`
+		Variables []string `toml:"variables"`
 	} `toml:"dependencies"`
 	Copy struct {
 		Include   []string          `toml:"include"`   // ignored by git but copied
@@ -160,6 +164,11 @@ func (p *Project) validateSteps() error {
 	for n := range p.Copy.Values {
 		if !reVariable.MatchString(n) {
 			return fmt.Errorf("copy.values: %q is not the name of a variable", n)
+		}
+	}
+	for _, n := range d.Variables {
+		if !reVariable.MatchString(n) {
+			return fmt.Errorf("dependencies.variables: %q is not the name of a variable", n)
 		}
 	}
 	return nil
