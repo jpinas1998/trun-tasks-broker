@@ -142,7 +142,7 @@ func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string
 	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
 		lim.TextLine, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
 	t.cx.send(Msg{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Away: !m.Self, Network: network, Cores: p.Granted, Reason: p.Assigned,
-		CPU: m.CPU, Limit: &lim, Notice: p.Notice, Last: p.Last, Before: p.Before, FirstRun: firstRun, Notices: d.notices(), NotHere: p.Missing(d.local)})
+		CPU: m.CPU, Limit: &lim, Notice: p.Notice, Last: p.Last, Before: p.Before, FirstRun: firstRun, Notices: d.notices(), NotHere: p.Missing(d.local), Broken: d.saysBroken(p, now)})
 	d.tellOthers()
 }
 

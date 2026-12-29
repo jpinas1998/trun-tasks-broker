@@ -67,7 +67,7 @@ func (m *Machine) clash(t, o *Job) (c Cause, why string) {
 			return CauseResource, "one of the two runs alone"
 		}
 		if r := shared(t.usesOn(m), o.usesOn(m)); r == Common {
-			return CauseResource, "both use what is common in " + short(t.Project)
+			return CauseResource, "both use what is common in " + Short(t.Project)
 		} else if r != "" {
 			return CauseResource, "both use " + r
 		}
@@ -160,8 +160,8 @@ func (m *Machine) occupies(t *Job) (o *Job, c Cause, why string) {
 	return nil, "", ""
 }
 
-// short is the name of a project without its owner.
-func short(project string) string { return project[strings.LastIndexByte(project, '/')+1:] }
+// Short is the name of a project without its owner.
+func Short(project string) string { return project[strings.LastIndexByte(project, '/')+1:] }
 
 // Everything is what runs on a machine, also what others launched there.
 func (m *Machine) Everything() []*Job { return m.every() }

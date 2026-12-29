@@ -105,7 +105,8 @@ func TestReadyValues(t *testing.T) {
 	if r := a.recipeIs("b", "dj", "broken"); r.Cause != "KeyError: 'SECRET_KEY'" || r.Runner != "pytest" {
 		t.Errorf("%+v", r)
 	}
-	a.launches("dj", "pytest").es(t, "broken there", 0, "runs on a", "KeyError: 'SECRET_KEY'", "!repeated here")
+	a.launches("dj", "pytest").es(t, "broken there", 0, "runs on a", "KeyError: 'SECRET_KEY'", "!repeated here", "`trun recipe` says how to fix it")
+	a.launches("dj", "pytest").es(t, "it is said once a day", 0, "runs on a", "!`trun recipe`")
 	a.write(filepath.Join(d, ".trun.toml"), files[".trun.toml"]+"[copy]\nvalues = { SECRET_KEY = \"only-for-tests\" }\n")
 	a.tries("b", "dj", "ready", a.en("dj", "pytest")).es(t, "while it is tried again", 0, "runs on a")
 	a.launches("dj", "pytest").es(t, "with the test value", 0, "runs on b", "with only-for-tests")

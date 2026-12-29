@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"trun/internal/config"
+	"trun/internal/mirror"
 	"trun/internal/process"
 	"trun/internal/recipe"
 	"trun/internal/system"
@@ -267,8 +268,19 @@ func SetAside(folder string) error {
 		}
 		return err
 	}
-	go func() { _ = os.RemoveAll(to) }()
+	go func() { _ = mirror.Remove(to) }()
 	return nil
+}
+
+// DropAside deletes what an earlier trund set aside and did not get to delete. What is set aside from
+// now on is not touched.
+func DropAside() {
+	es, _ := os.ReadDir(Aside())
+	go func() {
+		for _, x := range es {
+			_ = mirror.Remove(filepath.Join(Aside(), x.Name()))
+		}
+	}()
 }
 
 // ofRecipe says whether a dependency folder is one of those a recipe installs.

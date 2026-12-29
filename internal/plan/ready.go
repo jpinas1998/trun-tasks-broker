@@ -168,7 +168,7 @@ func (p *Plan) trial(t *Job, ms []*Machine, now time.Time) decision {
 	for _, m := range ms {
 		if _, r := t.stage(m, now); r != nil && r.State == Trying {
 			t.noTrialSince = time.Time{}
-			d.reason = fmt.Sprintf("%s is preparing %s's environment%s", m.Name, short(t.Project), lasting(now.Sub(r.When)))
+			d.reason = fmt.Sprintf("%s is preparing %s's environment%s", m.Name, Short(t.Project), lasting(now.Sub(r.When)))
 			return d
 		}
 	}
@@ -176,7 +176,7 @@ func (p *Plan) trial(t *Job, ms []*Machine, now time.Time) decision {
 		t.noTrialSince = now
 	}
 	m := ms[0]
-	d.reason = fmt.Sprintf("%s has to prepare %s's environment first", m.Name, short(t.Project))
+	d.reason = fmt.Sprintf("%s has to prepare %s's environment first", m.Name, Short(t.Project))
 	if why := t.trialRefused[m.Key]; why != "" {
 		d.reason += ": " + why
 	}
@@ -249,7 +249,7 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 	present := here.every()
 	for _, o := range present {
 		if o.Trial {
-			return no(CauseTrial, "it is preparing "+short(o.Project)+"'s environment")
+			return no(CauseTrial, "it is preparing "+Short(o.Project)+"'s environment")
 		}
 		if o.Folder == t.Folder {
 			return Grant{Reason: "another job uses its copy", Cause: waitFor(CauseFolder, o)}

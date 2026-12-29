@@ -27,6 +27,7 @@ import (
 	"trun/internal/plan"
 	"trun/internal/proc"
 	"trun/internal/programs"
+	"trun/internal/remote"
 	"trun/internal/repo"
 	"trun/internal/system"
 	"trun/internal/text"
@@ -121,10 +122,11 @@ type Daemon struct {
 	guests         map[plan.Key]*guest
 	serial         int
 	knowledge      *knowledge
-	loaded         []loadedOne         // what has loaded here, for the machines where the same code does not
-	overlaps       map[string]*Overlap // who ran with whom here, by machine/number
-	names          repo.Names          // the projects of each short name
-	environ        []string            // what the person's terminal sees; nil until it is read
+	said           map[string]time.Time // when it was last said that a recipe is broken on a machine
+	loaded         []loadedOne          // what has loaded here, for the machines where the same code does not
+	overlaps       map[string]*Overlap  // who ran with whom here, by machine/number
+	names          repo.Names           // the projects of each short name
+	environ        []string             // what the person's terminal sees; nil until it is read
 	disk           int64
 	changedCh      chan struct{}
 	reread         chan struct{} // the terminal's environment, without waiting for the hour
@@ -215,6 +217,7 @@ func ServeAll() error {
 		d.mu.Unlock()
 	}
 	go d.readingEnviron(ctx)
+	remote.DropAside()
 	go func() { // on starting there are more urgent things
 		for waits := time.Minute; ; waits = 24 * time.Hour {
 			select {

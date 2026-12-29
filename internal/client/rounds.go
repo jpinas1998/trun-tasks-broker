@@ -85,6 +85,9 @@ func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 		}
 		e.notHere = m.NotHere != ""
 		e.stage("given", m, 0, strings.TrimSuffix(m.Reason+"; "+m.Before, "; "))
+		for _, b := range m.Broken {
+			e.remark("%s. `trun recipe` says how to fix it.", b)
+		}
 		if m.Notice != "" {
 			e.s.phase("notice", fields{"id": m.ID, "detail": m.Notice}, "⚠ %s", m.Notice)
 		}

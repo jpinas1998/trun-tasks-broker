@@ -61,6 +61,7 @@ type Msg struct {
 	Last     bool          `json:"last,omitempty"`   // here, because no other one could (R-26)
 	Before   string        `json:"before,omitempty"` // why it did not go to the first one of the order
 	FirstRun *FirstRun     `json:"first_run,omitempty"`
+	Broken   []string      `json:"broken,omitempty"`   // the machines where its recipe does not work, once a day
 	NotHere  string        `json:"not_here,omitempty"` // what is missing where it was launched: it will not be possible to check it; also in hello
 
 	// hello

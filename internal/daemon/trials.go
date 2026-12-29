@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync/atomic"
@@ -464,6 +465,30 @@ func (d *Daemon) cancelTrial(origin string, id int) bool {
 		}
 	}
 	return false
+}
+
+// saysBroken are the machines that do not take a job because of its recipe, told once a day to
+// whoever launches (R-15). With d.mu held.
+func (d *Daemon) saysBroken(t *plan.Job, now time.Time) (r []string) {
+	if t.Host != "" || t.Here != "" {
+		return nil
+	}
+	for _, m := range d.plan.Machines {
+		state, l := t.Stage(m, now)
+		if state != plan.Broken || l == nil {
+			continue
+		}
+		k := m.Key + "\n" + l.Project + "\n" + l.Recipe + "\n" + l.Runner
+		if now.Sub(d.said[k]) < checkAgain {
+			continue
+		}
+		if d.said == nil {
+			d.said = map[string]time.Time{}
+		}
+		d.said[k] = now
+		r = append(r, fmt.Sprintf("%s takes no %s from %s: %s", m.Name, cmp.Or(l.Runner, "jobs"), plan.Short(l.Project), l.Cause))
+	}
+	return r
 }
 
 // loadedHere remembers what loaded on this machine, and tells the ones where, with that same code,
