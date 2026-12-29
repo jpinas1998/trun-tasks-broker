@@ -127,8 +127,10 @@ func (d *Daemon) cleanCopies(ctx context.Context) []Rubbish {
 	since = since.Add(-time.Hour) // what was in use in the last one was not compacted
 
 	gone, waiting := d.delete(d.rubbish(ctx, nil))
-	remote.DropAside() // before, or it would wait for what is going to be deleted now
-	go discard(waiting)
+	go func() { // it may be a lot, and there is no need to wait for it
+		discard(waiting)
+		remote.DropAside()
+	}()
 
 	for _, c := range copiesHere() {
 		if store := storeOf(c); usedSince(store, since) {

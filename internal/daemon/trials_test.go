@@ -51,7 +51,7 @@ func TestTried(t *testing.T) {
 		"it takes too long":              {nil, trialLate, "", plan.Broken, installAgain},
 		"somebody cancelled it":          {nil, trialCancelled, "", plan.Cancelled, installAgain},
 		"cut off: nothing is known":      {nil, "", "", "", 0},
-		"the copy failed: the job goes":  {&remote.End{Stage: remote.StageCopy}, "", "", plan.Unchecked, installAgain},
+		"the copy failed: the job goes":  {&remote.End{Stage: remote.StageCopy}, "", "pytest", plan.Unchecked, installAgain},
 		"it does not find what there is": {&remote.End{Stage: remote.StageDeps, Recipe: "r", Code: 127, Missing: "python", Output: []byte("sh: python: not found\n")}, "", "", plan.Broken, installAgain},
 		"nor does the check":             {check(remote.LoadsNone, "python"), "", "pytest", plan.Broken, checkAgain},
 	} {
@@ -65,6 +65,27 @@ func TestTried(t *testing.T) {
 		if c.expires == 0 && !k.Expires.IsZero() || c.expires > 0 && !k.Expires.Equal(now.Add(c.expires)) {
 			t.Errorf("%s: it expires %s", name, k.Expires)
 		}
+	}
+}
+
+// 0007, R-10 and R-14: that no copy can be made does not erase what is known of the other runners,
+// nor that what is installed is no good.
+func TestTriedWithoutCopy(t *testing.T) {
+	now := time.Now()
+	s := &knowledge{}
+	broken := &remote.End{Commit: "c1", Tried: []remote.Tried{{Need: plan.Need{Recipe: "r", Runner: "django"}, Loads: remote.LoadsNone, Missing: "make-it"}}}
+	s.tried(asksFor("django"), broken, "", now)
+	s.tried(asksFor("pytest", "django"), &remote.End{Stage: remote.StageCopy}, "", now)
+	if a, b := s.says("django"), s.says("pytest"); a.State != plan.Broken || b.State != plan.Unchecked || len(s.Recipes) != 2 {
+		t.Errorf("%+v", s.Recipes)
+	}
+	later := now.Add(checkAgain + time.Minute)
+	s.tried(asksFor("django"), &remote.End{Stage: remote.StageCopy}, "", later)
+	if k := s.says("django"); k.State != plan.Unchecked || !s.fromScratch(asksFor("django")) {
+		t.Errorf("what expired is looked at again, and installed from scratch: %+v", k)
+	}
+	if s.tried(asksFor("django"), &remote.End{Commit: "c2"}, "", later); s.says("django").State != plan.Prepared || s.fromScratch(asksFor("django")) {
+		t.Errorf("%+v", s.Recipes)
 	}
 }
 

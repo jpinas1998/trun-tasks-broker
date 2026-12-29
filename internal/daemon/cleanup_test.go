@@ -46,8 +46,10 @@ func TestCleanCopies(t *testing.T) {
 	if isFolder(oldOne) || isFolder(config.Path("mirrors", peer, filepath.Base(oldOne)+".git")) {
 		t.Error("the old one is still there")
 	}
-	if isFolder(config.Path("aside", "left")) {
-		t.Error("what was set aside stays for ever")
+	for limit := time.Now().Add(5 * time.Second); isFolder(config.Path("aside", "left")); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal("what was set aside stays for ever")
+		}
 	}
 	if !isFolder(newer) || !isFolder(busyOne) {
 		t.Error("it deleted one it should not have")

@@ -37,6 +37,7 @@ type kept struct {
 	Code   int    `json:"code,omitempty"`
 	Output []byte `json:"output,omitempty"` // without secrets
 	Missed string `json:"missed,omitempty"` // the last command that loaded nothing here and did where it was launched
+	Afresh bool   `json:"afresh,omitempty"` // what is installed is still no good, although nobody could look
 }
 
 // Loaded says that a job loaded its tests where it was launched: with the same code, a recipe that
@@ -59,11 +60,26 @@ func (d *Daemon) recipes(now time.Time) (r []plan.Ready) {
 	return r
 }
 
+// knows says whether something that still holds is known of a recipe and a runner.
+func (s *knowledge) knows(k kept, t *plan.Job) bool {
+	one := *t
+	one.Needs = []plan.Need{{Recipe: k.Recipe, Runner: k.Runner}}
+	return slices.ContainsFunc(s.Recipes, func(o kept) bool { return !one.Untried([]plan.Ready{o.Ready}, nil, k.When) })
+}
+
 // put replaces what was known of a recipe and a runner.
 func (s *knowledge) put(k kept) {
 	s.Recipes = append(slices.DeleteFunc(s.Recipes, func(o kept) bool {
 		return o.Project == k.Project && o.Recipe == k.Recipe && (o.Runner == k.Runner || k.Runner == "" || o.Runner == "")
 	}), k)
+	if k.State != plan.Prepared {
+		return
+	}
+	for i := range s.Recipes { // it has been installed again, and it is good for all of them
+		if o := &s.Recipes[i]; o.Project == k.Project && o.Recipe == k.Recipe {
+			o.Afresh = false
+		}
+	}
 }
 
 // forgetRecipes leaves out the ones that no longer say anything.
@@ -81,7 +97,7 @@ func (s *knowledge) forgetRecipes(now time.Time) {
 // fromScratch says whether something of what a job needs is broken: what is installed is no good.
 func (s *knowledge) fromScratch(t *plan.Job) bool {
 	return slices.ContainsFunc(s.Recipes, func(k kept) bool {
-		return k.State == plan.Broken && k.Project == t.Project && slices.ContainsFunc(t.Needs, func(n plan.Need) bool { return n.Recipe == k.Recipe })
+		return (k.State == plan.Broken || k.Afresh) && k.Project == t.Project && slices.ContainsFunc(t.Needs, func(n plan.Need) bool { return n.Recipe == k.Recipe })
 	})
 }
 
@@ -109,9 +125,13 @@ func (s *knowledge) tried(t *plan.Job, end *remote.End, how string, now time.Tim
 	case end == nil:
 		return
 	case end.Stage == remote.StageCopy: // the job that goes there will say it, and what comes next is not up to a trial
+		afresh := s.fromScratch(t)
 		for _, n := range t.Needs {
-			k := line(plan.Need{Recipe: n.Recipe})
-			k.State, k.Cause, k.Expires = plan.Unchecked, "the copy could not be put in place", now.Add(installAgain)
+			k := line(n)
+			if s.knows(k, t) {
+				continue // of another runner, or that it does not install
+			}
+			k.State, k.Cause, k.Expires, k.Afresh = plan.Unchecked, "the copy could not be put in place", now.Add(installAgain), afresh
 			s.put(k)
 		}
 		return
