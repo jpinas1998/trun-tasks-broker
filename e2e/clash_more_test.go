@@ -91,7 +91,7 @@ func TestClashPipe(t *testing.T) {
 			time.Sleep(200 * time.Millisecond)
 			e.write(q+"/end", "")
 			if c.repeats {
-				e.until(c.what+": it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+				e.repeats(c.what + ": it waits to be repeated")
 				e.write(q+"/go", "")
 			}
 			l.ends(t).es(t, c.what, 1, map[bool]string{true: "Repeated alone", false: "To check it: trun --alone pytest"}[c.repeats])
@@ -118,7 +118,7 @@ func TestClashFollow(t *testing.T) {
 		f := e.starts(e.cmd("logs", id, "-f"))
 		time.Sleep(500 * time.Millisecond)
 		e.write(q+"/on", "")
-		e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+		e.repeats("it waits to be repeated")
 		e.write(q+"/go", "")
 		l.ends(t).es(t, "repeated", 0, "it clashed with")
 		if s := f.ends(t); !strings.Contains(s.out, "this is the first one") || !strings.HasSuffix(s.out, "this is the second one\n1 passed in 0.01s\n") || !strings.Contains(s.err, "starts again") {
@@ -212,7 +212,7 @@ func TestClashCannotWait(t *testing.T) {
 	os.Remove(q + "/hold")
 	e.runs("the other one", q+"/hold")
 	l := e.starts(e.en("two", "--cores", "1", "pytest"))
-	e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+	e.repeats("it waits to be repeated")
 	e.shutDown()
 	// Somebody else has its place, and does not answer.
 	f, _ := os.OpenFile(filepath.Join(e.home, "trund.lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -250,7 +250,7 @@ func TestClashWhatChanged(t *testing.T) {
 	repeated := func(what string, code int, meanwhile func(), says string, args ...string) {
 		e.around(q, "one", func() {
 			l := e.starts(e.en("two", append([]string{"--cores", "1"}, args...)...))
-			e.until(what+": it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+			e.repeats(what + ": it waits to be repeated")
 			meanwhile()
 			e.write(q+"/go", "")
 			l.ends(t).es(t, what, code, says)
@@ -286,7 +286,7 @@ func TestClashSocket(t *testing.T) {
 		l := e.starts(x)
 		e.runs("the first run", q+"/runs")
 		w.Write([]byte("yes\n"))
-		e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+		e.repeats("it waits to be repeated")
 		e.write(q+"/go", "")
 		l.ends(t).es(t, "repeated", 1, "it comes out the same")
 	})
@@ -310,7 +310,7 @@ func (e *pc) remoteAround(q, name string, holder, args []string, meanwhile func(
 	e.runs("the other one", q+"/hold")
 	x := e.en(name+"-2", args...)
 	r := e.starts(x)
-	e.until("it waits to be repeated", 30*time.Second, func() bool { return len(e.state().Queue) == 1 })
+	e.repeats("it waits to be repeated")
 	e.write(q+"/go", "")
 	if meanwhile != nil {
 		meanwhile(x)

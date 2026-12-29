@@ -77,6 +77,15 @@ func (e *pc) runs(what, f string) {
 	e.until(what, 20*time.Second, func() bool { return exists(f) })
 }
 
+// repeats waits for a job to be queued to run again alone, and not because it has just arrived.
+func (e *pc) repeats(what string) {
+	e.t.Helper()
+	e.until(what, 30*time.Second, func() bool {
+		q := e.state().Queue
+		return len(q) == 1 && strings.Contains(q[0].Reason, "one of the two runs alone")
+	})
+}
+
 // CA-8 (0006): the one that fails is repeated alone, and those two no longer overlap.
 func TestClash(t *testing.T) {
 	t.Parallel()
@@ -87,7 +96,7 @@ func TestClash(t *testing.T) {
 	e.runs("the first one", q+"/a")
 	e.write(q+"/go-b", "")
 	two := e.starts(e.en("two", "--cores", "1", "pytest", "b"))
-	e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+	e.repeats("it waits to be repeated")
 	three := e.starts(e.en("three", "--cores", "1", "vitest", "run"))
 	e.until("the third one waits for its turn", 20*time.Second, func() bool { return len(e.state().Queue) == 2 })
 	if exists(q + "/third") {
@@ -140,7 +149,7 @@ func TestClashSign(t *testing.T) {
 	times := func() int { b, _ := os.ReadFile(q + "/noisy"); return strings.Count(string(b), "x") }
 	around(func() {
 		r := e.starts(e.en("two", "--cores", "1", "pytest"))
-		e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+		e.repeats("it waits to be repeated")
 		e.write(q+"/go", "")
 		r.ends(t).es(t, "it passes with a sign", 0, "repeated alone", "it comes out the same")
 	})
@@ -181,7 +190,7 @@ func TestClashWithoutSign(t *testing.T) {
 		e.runs("the other one", q+"/hold")
 		r := e.starts(e.en(b, "--cores", "1", "pytest"))
 		if repeats {
-			e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+			e.repeats("it waits to be repeated")
 			e.write(q+"/go", "")
 		}
 		s := r.ends(t)
@@ -238,7 +247,7 @@ func TestClashOutput(t *testing.T) {
 		t.Errorf("the log shows what is held: %+v", l)
 	}
 	e.write(q+"/on", "")
-	e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+	e.repeats("it waits to be repeated")
 	e.write(q+"/go", "")
 	s := r.ends(t)
 	s.es(t, "repeated", 0, fmt.Sprintf("trun logs %d -f", id))
@@ -290,7 +299,7 @@ func TestClashAfterRestart(t *testing.T) {
 	e.trun("status")
 	e.until("both are taken back", 20*time.Second, func() bool { return len(e.state().Running) == 2 })
 	e.write(q+"/on", "")
-	e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 })
+	e.repeats("it waits to be repeated")
 	e.write(q+"/go", "")
 	r.ends(t).es(t, "after a restart", 0, "it clashed with #2 (vitest) (a locked database)")
 	h.ends(t).es(t, "the other one", 0)
@@ -331,7 +340,7 @@ func TestRemoteClash(t *testing.T) {
 	project("port", "[ $MACHINE = a ] || { "+failed+"[ -e "+q+"/go ] || { echo EADDRINUSE; "+failed+passes)
 	h := holding("port", here...)
 	r := a.starts(a.en("port-2", "--cores", "1", "pytest"))
-	a.until("it waits to be repeated", 30*time.Second, func() bool { return len(a.state().Queue) == 1 })
+	a.repeats("it waits to be repeated")
 	a.write(q+"/go", "")
 	r.ends(t).es(t, "clash here", 0, "it clashed with #", "stops taking pytest", "1 passed", "!1 failed")
 	h.ends(t)
