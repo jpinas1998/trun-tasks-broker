@@ -53,6 +53,8 @@ type job struct {
 	warnedAt time.Time
 	reason   string // last reason recorded
 
+	trials map[string]*asked // what it has asked other machines to try, by key (0007, R-8)
+
 	ranUntil time.Time // when what it ran ended, if it waits to be repeated
 
 	savedAt    time.Time // when its wait was last stored, and what it was waiting for
@@ -119,6 +121,7 @@ type Daemon struct {
 	guests         map[plan.Key]*guest
 	serial         int
 	knowledge      *knowledge
+	loaded         []loadedOne         // what has loaded here, for the machines where the same code does not
 	overlaps       map[string]*Overlap // who ran with whom here, by machine/number
 	names          repo.Names          // the projects of each short name
 	environ        []string            // what the person's terminal sees; nil until it is read
@@ -416,7 +419,12 @@ func (d *Daemon) evaluate() {
 		switch {
 		case p.End != "":
 			d.reg.Printf("#%d does not run: %s, %s", p.ID, p.End, p.Reason)
-			t.cx.send(Msg{T: "none", ID: p.ID, Code: p.End, Reason: p.Reason})
+			m := Msg{T: "none", ID: p.ID, Code: p.End, Reason: p.Reason}
+			if p.End == plan.NotInstalled {
+				go d.notInstalled(t, p.At, m)
+				break
+			}
+			t.cx.send(m)
 		case p.Reserving:
 			go d.reserve(t, p.Machine)
 		default:
@@ -426,6 +434,7 @@ func (d *Daemon) evaluate() {
 	}
 	for i, p := range d.plan.Queue {
 		t := d.jobs[p.ID]
+		d.trials(t, now)
 		pos := i + 1
 		if p.Reserving && !p.Knocks() {
 			// Asking for room takes milliseconds: it is only said that the request was received.
@@ -489,7 +498,7 @@ func (d *Daemon) serve(c *connection) {
 			continue
 		}
 		if m.T == "tunnel" && myOne == nil {
-			d.tunnel(c, m.ID)
+			d.tunnel(c, m.ID, m.Key)
 			return
 		}
 		if d.withoutLock(ctx, c, m) {
@@ -707,6 +716,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 	}
 	d.plan.Enqueue(t.plan)
 	d.evaluate()
+	d.trials(t, time.Now())
 	d.tellOthers()
 	if ch := d.cards[m.Card]; ch != nil {
 		delete(d.cards, m.Card)
@@ -772,6 +782,11 @@ func (d *Daemon) shut(t *job, state string) error {
 		t.reg.Journey = []history.Stage{{Phase: "wait", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
 	}
 	t.release()
+	for _, x := range t.trials {
+		if x.alive != nil { // once its copy has arrived, it goes on there
+			go x.alive.Close()
+		}
+	}
 	d.plan.Remove(plan.Key{ID: t.reg.ID})
 	delete(d.jobs, t.reg.ID)
 	err := d.save(t)

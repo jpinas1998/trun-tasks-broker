@@ -17,6 +17,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/history"
 	"trun/internal/link"
+	"trun/internal/plan"
 )
 
 // A job belongs to the machine that launched it, which keeps its output (0004, R-3). What the
@@ -33,6 +34,9 @@ type Query struct {
 	Yes      bool   `json:"yes,omitempty"`
 	Days     [2]int `json:"days,omitzero"`
 	Who      string `json:"who,omitempty"` // the machine it is asked from
+
+	Project string      `json:"project,omitempty"`
+	Needs   []plan.Need `json:"needs,omitempty"`
 }
 
 type answers struct {
@@ -58,6 +62,14 @@ const queryDeadline = 10 * time.Second
 // query asks the machine with that key, which may be this one. If the answer is bytes, they come
 // in the second value and have to be closed.
 func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
+	if c.What == "cancel" && c.ID < 0 { // a trial goes on although whoever asked for it is gone
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if !d.cancelTrial(key, c.ID) {
+			return nil, nil, errNoTrial
+		}
+		return nil, nil, nil
+	}
 	if key == d.local.Key || d.network == nil {
 		d.mu.Lock()
 		c.Who = d.local.Name
@@ -184,6 +196,10 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		return nil, nil, d.cancelJob(c.ID, c.Who)
+	case "recipe":
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.knowledge.outputOf(c.Project, c.Needs), nil, nil
 	case "bump":
 		d.mu.Lock()
 		defer d.mu.Unlock()

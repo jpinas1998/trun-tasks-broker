@@ -32,6 +32,11 @@ import (
 type guest struct {
 	runs RunningJob
 	e    *channel.Conn
+
+	// Only if it is a trial (trials.go)
+	trying  []plan.Ready
+	stop    chan struct{} // closed to cancel it
+	stopped bool
 }
 
 // receiveJob decides whether there is room for a job from another machine and, if there is, runs
@@ -91,7 +96,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 			r.Uses, x.RunningJob.Uses = p.Uses, p.Uses
 			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
 			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
-			d.guests[k] = &guest{x.RunningJob, e}
+			d.guests[k] = &guest{runs: x.RunningJob, e: e}
 			d.getsIn(p, false)
 			a = remote.HostInfo{Peer: folderOf(x.RunningJob.Since, e.Key), Key: e.Key, Limit: lim, Threads: d.cfg.OS.OneBlasThread, Environ: d.environ}
 			d.reg.Printf("#%d from %s: %d of %d cores, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
@@ -129,7 +134,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 // does. Call it with d.mu held.
 func (d *Daemon) finishing(k plan.Key, p *plan.Job, x asksRoom) *plan.Wait {
 	for o, a := range d.guests {
-		if o.Origin != k.Origin || o == k || slices.Contains(x.Alive, o.ID) {
+		if o.Origin != k.Origin || o == k || a.runs.Trial || slices.Contains(x.Alive, o.ID) {
 			continue
 		}
 		w := &plan.Wait{Cause: plan.CauseResource, From: o.Origin, ID: o.ID, Project: a.runs.Project}
@@ -151,36 +156,45 @@ func ifErr(err error) string {
 	return ": " + err.Error()
 }
 
-// execute runs `trun executor` with the connection as input and output (0003, Design). If it is
-// cut off, the executor terminates what it launched; if it does not do so in 8 s, it is
-// terminated itself.
-func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
+// executor starts `trun executor` and passes it what only this machine knows.
+func (d *Daemon) executor(a remote.HostInfo) (c *exec.Cmd, enters io.WriteCloser, leaves io.ReadCloser, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	v := e.Live()
-	defer v.Close()
-	c := exec.Command(exe, "executor")
+	c = exec.Command(exe, "executor")
 	c.Dir, c.Env, c.Stderr = "/", append(a.Environ[:len(a.Environ):len(a.Environ)], "TRUN_HOME="+config.Dir()), d.reg
 	if v := os.Getenv("GOCOVERDIR"); v != "" { // scripts/coverage.sh: what it goes through counts too
 		c.Env = append(c.Env, "GOCOVERDIR="+v)
 	}
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	enters, err := c.StdinPipe()
+	enters, err = c.StdinPipe()
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	leavesTo, err := c.StdoutPipe()
+	leaves, err = c.StdoutPipe()
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	if err := c.Start(); err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	if err := remote.NewPipe(nil, enters).SendJSON(remote.THost, a); err != nil {
 		enters.Close()
 	}
+	return c, enters, leaves, nil
+}
+
+// execute runs `trun executor` with the connection as input and output (0003, Design). If it is
+// cut off, the executor terminates what it launched; if it does not do so in 8 s, it is
+// terminated itself.
+func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
+	c, enters, leavesTo, err := d.executor(a)
+	if err != nil {
+		return err
+	}
+	v := e.Live()
+	defer v.Close()
 	cutting := make(chan error, 1)
 	go func() {
 		_, err := io.Copy(enters, v)
@@ -329,6 +343,10 @@ func (d *Daemon) cancelGuest(peer string, id int) error {
 	if err != nil {
 		return err
 	}
+	if id < 0 {
+		_, _, err := d.query(context.Background(), k, Query{What: "cancel", ID: id})
+		return err
+	}
 	if d.network == nil || k == d.network.Self() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -375,13 +393,16 @@ func (d *Daemon) note(a Learned) {
 	if a.Together != nil && a.Peer == d.local.Key {
 		d.together(*a.Together)
 	}
+	if a.Loaded != nil && a.Peer == "" {
+		d.loadedHere(a.Project, a.Loaded)
+	}
 	if l := d.remotePeers[a.Peer]; l != nil && a.Mark != nil { // without waiting for its next heartbeat
 		m := *a.Mark
 		m.When = time.Now()
 		l.state.Marks = append(l.state.Marks, m)
 	}
 	d.mu.Unlock()
-	if d.network == nil || a.Peer == "" || a.Peer == d.network.Self() || a.Mark == nil && !a.Good && !a.DidInstall && a.Together == nil {
+	if d.network == nil || a.Peer == "" || a.Peer == d.network.Self() || a.Mark == nil && !a.Good && !a.DidInstall && a.Together == nil && a.NotInstalled == nil && a.LoadsNothing == "" {
 		return
 	}
 	if err := d.network.Send(a.Peer, "learned", a); err != nil {
@@ -393,7 +414,9 @@ func (d *Daemon) note(a Learned) {
 func (d *Daemon) learn(a Learned) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.knowledge.note(a, time.Now())
+	now := time.Now()
+	d.knowledge.note(a, now)
+	d.knowledge.learnRecipes(a, now)
 	if a.Together != nil {
 		d.together(*a.Together)
 	}
@@ -408,6 +431,7 @@ func (d *Daemon) tryAgain(project string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.knowledge.tryIt(project)
+	d.knowledge.tryRecipes(project, time.Now())
 	d.saveKnown()
 	d.rereadEnviron()
 	d.tellOthers()
@@ -448,7 +472,7 @@ func (d *Daemon) releaseStuck(key string, aliveIDs []int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for k, a := range d.guests {
-		if k.Origin == key && !slices.Contains(aliveIDs, k.ID) {
+		if k.Origin == key && !a.runs.Trial && !slices.Contains(aliveIDs, k.ID) {
 			d.reg.Printf("#%d from %s: stuck reservation, released", k.ID, a.runs.Since)
 			go a.e.Close()
 		}

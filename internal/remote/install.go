@@ -126,7 +126,7 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 		_, err := os.Stat(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
 		return err != nil
 	}
-	if x := notes[name]; x.Fingerprint == fingerprint && !e.o.FromScratch && !slices.ContainsFunc(x.Leaves, missing) {
+	if x := notes[name]; x.Fingerprint == fingerprint && !e.o.FromScratch && !e.a.FromScratch && !slices.ContainsFunc(x.Leaves, missing) {
 		return false, nil
 	}
 	if err := e.setAside(ctx, r, name, notes); err != nil {

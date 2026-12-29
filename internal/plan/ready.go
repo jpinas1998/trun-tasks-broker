@@ -38,6 +38,7 @@ type Ready struct {
 	Install bool      `json:"install,omitempty"` // it failed on installing, and not on checking
 	Setting string    `json:"setting,omitempty"` // fingerprint of the test values and the check it was tried with
 	Around  string    `json:"around,omitempty"`  // and of the rest of what the project says
+	Commit  string    `json:"commit,omitempty"`  // the code it was checked with
 	When    time.Time `json:"when"`
 	Expires time.Time `json:"expires,omitzero"`
 }
@@ -70,12 +71,23 @@ func (t *Job) stage(m *Machine, now time.Time) (stage, *Ready) {
 	if m.Self || !m.ByRecipe {
 		return prepared, nil
 	}
+	return t.among(m.Recipes, m.Capabilities, now)
+}
+
+// Untried says whether something of what a job needs has to be tried on this machine, with what is
+// known here.
+func (t *Job) Untried(rs []Ready, caps map[string]string, now time.Time) bool {
+	s, r := t.among(rs, caps, now)
+	return s == pending && (r == nil || r.State != Trying) || r != nil && r.State == Unchecked
+}
+
+func (t *Job) among(rs []Ready, caps map[string]string, now time.Time) (stage, *Ready) {
 	s, why := prepared, (*Ready)(nil)
 	for _, n := range t.Needs {
 		mine, line := pending, (*Ready)(nil)
-		for i := range m.Recipes {
-			r := &m.Recipes[i]
-			if r.Project != t.Project || r.Recipe != n.Recipe || r.Runner != "" && r.Runner != n.Runner || !r.holds(t, m.Capabilities, now) {
+		for i := range rs {
+			r := &rs[i]
+			if r.Project != t.Project || r.Recipe != n.Recipe || r.Runner != "" && r.Runner != n.Runner || !r.holds(t, caps, now) {
 				continue
 			}
 			x := map[string]stage{Prepared: prepared, Unchecked: prepared, Broken: broken, Cancelled: cancelled}[r.State]
@@ -260,10 +272,14 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 	return Grant{Cores: n}
 }
 
+// IsPython says whether what is missing is a version of Python: machines tell each other which
+// ones they have.
+func IsPython(missing string) bool { return strings.HasPrefix(missing, "python3.") }
+
 // Lacks says in a few words what a machine does not have.
 func Lacks(missing string) string {
-	if v, ok := strings.CutPrefix(missing, "python3"); ok {
-		return "it lacks Python 3" + v
+	if IsPython(missing) {
+		return "it lacks Python " + strings.TrimPrefix(missing, "python")
 	}
 	return "it does not have " + cmp.Or(missing, "some program")
 }

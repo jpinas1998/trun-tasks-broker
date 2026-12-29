@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"trun/internal/channel"
 	"trun/internal/config"
 	"trun/internal/group"
 	"trun/internal/link"
@@ -55,6 +56,16 @@ func seenFrom(self, other string, w plan.Wait) plan.Wait {
 	return w
 }
 
+// asksMachine makes the request over a new connection, which is not nil if there is one to close.
+func (d *Daemon) asksMachine(key, kind string, body []byte) (e *channel.Conn, r givesRoom, err error) {
+	ctx, end := context.WithTimeout(context.Background(), roomDeadline)
+	defer end()
+	if e, err = d.network.Open(ctx, key, link.Header{Kind: kind, Body: body}); err == nil {
+		err = e.Receive(&r, roomDeadline+roomWait)
+	}
+	return e, r, err
+}
+
 // reserve asks the machine the planner has chosen for room. Without d.mu.
 func (d *Daemon) reserve(t *job, key string) {
 	d.mu.Lock()
@@ -73,13 +84,7 @@ func (d *Daemon) reserve(t *job, key string) {
 	b, _ := json.Marshal(x)
 	d.mu.Unlock()
 
-	ctx, end := context.WithTimeout(context.Background(), roomDeadline)
-	defer end()
-	e, err := d.network.Open(ctx, key, link.Header{Kind: "job", Body: b})
-	var r givesRoom
-	if err == nil {
-		err = e.Receive(&r, roomDeadline+roomWait)
-	}
+	e, r, err := d.asksMachine(key, "job", b)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -143,9 +148,24 @@ func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string
 
 // tunnel carries the bytes between the client and the machine that runs it. It does not look at
 // them.
-func (d *Daemon) tunnel(c *connection, id int) {
+func (d *Daemon) tunnel(c *connection, id int, trial string) {
 	d.mu.Lock()
 	t := d.jobs[id]
+	if t != nil && trial != "" {
+		v, over := t.trialTunnel(trial)
+		if d.mu.Unlock(); v == nil {
+			c.send(Msg{T: "error", Error: "the trial is no longer there"})
+			return
+		}
+		c.send(Msg{T: "ok"})
+		_ = c.SetWriteDeadline(time.Time{})
+		carry(c, v)
+		v.Close()
+		d.mu.Lock()
+		over()
+		d.mu.Unlock()
+		return
+	}
 	if t == nil || t.alive == nil {
 		d.mu.Unlock()
 		c.send(Msg{T: "error", Code: "LEASE_EXPIRED", Error: "the reservation is no longer there"})
@@ -155,11 +175,7 @@ func (d *Daemon) tunnel(c *connection, id int) {
 	d.mu.Unlock()
 	c.send(Msg{T: "ok"})
 	_ = c.SetWriteDeadline(time.Time{}) // a stopped client only holds itself up
-	go func() {
-		_, _ = io.Copy(v, c.Conn)
-		_ = v.EndWrite()
-	}()
-	_, err := io.Copy(c.Conn, v)
+	err := carry(c, v)
 	d.mu.Lock()
 	cutOff := err != nil && t.alive == v // if not, this machine closed it at the end
 	d.mu.Unlock()
@@ -167,6 +183,15 @@ func (d *Daemon) tunnel(c *connection, id int) {
 		d.reg.Printf("#%d: cut off with %s: %v", id, t.reg.Machine, err)
 	}
 	v.Close()
+}
+
+func carry(c *connection, v *channel.Live) error {
+	go func() {
+		_, _ = io.Copy(v, c.Conn)
+		_ = v.EndWrite()
+	}()
+	_, err := io.Copy(c.Conn, v)
+	return err
 }
 
 // release closes the reservation it has on another machine. With d.mu held.
@@ -225,6 +250,7 @@ func (d *Daemon) setMachines() {
 			continue
 		}
 		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities, m.Apart = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capabilities(e.Capabilities), apartOnes(e.Apart)
+		m.ByRecipe, m.Recipes = e.ByRecipe, e.Recipes
 		m.Offline = false
 		switch e.State {
 		case Down:

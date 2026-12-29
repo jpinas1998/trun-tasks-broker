@@ -62,7 +62,7 @@ func shared(a, b []string) string {
 // clash says why two jobs cannot be on a machine at once; an empty cause if they can. What they use
 // goes before their folder: in another one they would wait all the same. The caps of R-15 are apart.
 func (m *Machine) clash(t, o *Job) (c Cause, why string) {
-	if t.Project == o.Project {
+	if t.Project == o.Project && !t.Trial && !o.Trial { // a trial only uses its copy
 		if t.Alone || o.Alone {
 			return CauseResource, "one of the two runs alone"
 		}
@@ -124,7 +124,7 @@ func (p *Plan) EachJob(f func(*Job)) {
 func (m *Machine) capped(t *Job) (o *Job, limit int) {
 	n := 0
 	for _, x := range m.every() {
-		if x.Project != t.Project {
+		if x.Project != t.Project || x.Trial {
 			continue
 		}
 		n++

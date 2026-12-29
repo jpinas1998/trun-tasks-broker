@@ -110,6 +110,8 @@ type HostInfo struct {
 	Limit   system.Limit `json:"limit"`
 	Threads bool         `json:"threads"` // a single thread in the numeric libraries (RF-27)
 	Environ []string     `json:"environ"`
+
+	FromScratch bool `json:"from_scratch,omitempty"` // what is installed there of its recipes is no good
 }
 
 // Order is what whoever launches asks for.

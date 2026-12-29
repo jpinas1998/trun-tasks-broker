@@ -18,8 +18,8 @@ const Words = 2
 
 // Msg is one JSON line of the local socket (7.3). T says what it is: from the client, run,
 // phase, again, done, tunnel, mark, hello, dry, status, stats, job, cancel, bump, pause, resume,
-// reload, stop, link and action; from the daemon, queued, admit, none, cancel, step, ok and
-// error.
+// reload, stop, link and action; from the daemon, queued, admit, none, try, cancel,
+// step, ok and error.
 type Msg struct {
 	T string `json:"t"`
 	V int    `json:"v,omitempty"` // from the client: Words
@@ -117,6 +117,12 @@ type Request struct {
 	Again   bool  `json:"again,omitempty"`    // because it overlapped with others, and not because --alone asks for it
 	Use     *Use  `json:"use,omitempty"`      // nil: it comes from an earlier version
 	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; trund fills it in for the others
+
+	Needs   []plan.Need `json:"needs,omitempty"`    // its recipes, and the runner that uses each one (0007)
+	Setting string      `json:"setting,omitempty"`  // fingerprint of its test values and its checks
+	Around  string      `json:"around,omitempty"`   // and of the rest of what its project says
+	Bare    bool        `json:"bare,omitempty"`     // NotHere is only that nothing is installed here
+	NoTrial bool        `json:"no_trial,omitempty"` // it names something that does not travel
 }
 
 // Use is what a job shares with others of its project, as whoever launches it sees it (0006,
@@ -143,6 +149,7 @@ func (p *Request) putInto(t *plan.Job) {
 	t.Host, t.Here, t.LocalReason, t.Forbid, t.Requires, t.Tools = p.Host, p.Here, p.LocalReason, p.Forbid, p.Requires, p.Tools
 	t.Lock, t.Toml, t.Avoid, t.Recheck, t.WasMissing = p.Lock, p.Toml, p.Avoid, p.Recheck, p.WasMissing
 	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
+	t.Needs, t.Setting, t.Around, t.Bare, t.NoTrial = p.Needs, p.Setting, p.Around, p.Bare, p.NoTrial
 	t.OwnMode, t.Alone, t.Says, t.Usual = p.OwnMode, p.Alone, false, time.Duration(p.UsualMS)*time.Millisecond
 	if u := p.Use; u != nil {
 		t.UsesHere, t.Uses, t.Says, t.Writes, t.Kind, t.Types = u.Here, u.Away, u.Says, u.Writes, u.Kind, u.Types
@@ -172,6 +179,20 @@ type Learned struct {
 	Mark        *plan.Mark `json:"mark,omitempty"`
 	Stays       string     `json:"stays,omitempty"`
 	Together    *Together  `json:"together,omitempty"` // how it ended, if it overlapped with others of its project
+
+	// Of the recipes (0007)
+	Needs        []plan.Need   `json:"needs,omitempty"`
+	Setting      string        `json:"setting,omitempty"`
+	Loaded       *Loaded       `json:"loaded,omitempty"`        // where it was launched
+	LoadsNothing string        `json:"loads_nothing,omitempty"` // there, and it does where it was launched: the cause
+	NotInstalled *NotInstalled `json:"not_installed,omitempty"`
+}
+
+// NotInstalled is a recipe that failed on installing in a job.
+type NotInstalled struct {
+	plan.Ready
+	Code   int    `json:"code"`
+	Output []byte `json:"output,omitempty"`
 }
 
 // RunningJob is a job running on a machine, as it tells the others.
@@ -194,12 +215,14 @@ type RunningJob struct {
 	Toml   string   `json:"toml,omitempty"`
 
 	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; 0, it is not known
+
+	Trial bool `json:"trial,omitempty"` // it is not a job: it prepares the environment of one (0007, R-10)
 }
 
 // job is how the planner sees it.
 func (c RunningJob) job() *plan.Job {
 	t := &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores, Runner: c.Runner, Uses: c.Uses, UsesHere: c.Uses, Writes: c.Writes, Kind: c.Kind,
-		Toml: c.Toml, Usual: time.Duration(c.UsualMS) * time.Millisecond, Started: c.StartedAt}
+		Trial: c.Trial, Toml: c.Toml, Usual: time.Duration(c.UsualMS) * time.Millisecond, Started: c.StartedAt}
 	if c.Kind == "" {
 		t.Uses, t.UsesHere, t.Writes, t.Kind = []string{plan.Common}, []string{plan.Common}, true, c.Runner
 	}
@@ -274,6 +297,7 @@ type MachineState struct {
 
 	RunningJobs []RunningJob `json:"running_jobs,omitempty"`
 	Marks       []plan.Mark  `json:"marks,omitempty"`
+	Recipes     []plan.Ready `json:"recipes,omitempty"`    // how the ones it has tried are there (0007, R-14)
 	Apart       []ApartPair  `json:"apart,omitempty"`      // runners that do not overlap there, because they clashed (0006, R-9)
 	NotTaking   string       `json:"not_taking,omitempty"` // why it takes no jobs from others
 	DiskGB      float64      `json:"disk_gb,omitempty"`    // free
@@ -289,6 +313,7 @@ type MachineState struct {
 	Claude       Claude     `json:"claude"`
 	Clock        int64      `json:"clock,omitempty"`       // its time, to compare its times with the one here
 	ByResource   bool       `json:"by_resource,omitempty"` // it understands concurrency = "resource" (0006, R-16)
+	ByRecipe     bool       `json:"by_recipe,omitempty"`   // it tries recipes before taking jobs (0007, R-8)
 
 	Updating bool `json:"updating,omitempty"` // it was asked for from here and has not been applied yet
 }

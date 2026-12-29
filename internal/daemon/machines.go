@@ -152,8 +152,9 @@ func (d *Daemon) heartbeat() MachineState {
 // myState with d.mu held.
 func (d *Daemon) myState() MachineState {
 	e := MachineState{Name: d.local.Name, System: network.System(), CPU: d.local.CPU, InUse: d.local.InUse(), Budget: d.local.Budget,
-		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full(), ByResource: true}
+		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full(), ByResource: true, ByRecipe: true}
 	e.Key, e.Marks, e.Apart = d.local.Key, d.knowledge.marks(time.Now()), d.knowledge.keptApart(time.Now())
+	e.Recipes = d.recipes(time.Now())
 	if d.local.HeldBack {
 		e.State, e.HeldBack = HeldBack, true
 	}
@@ -199,6 +200,12 @@ func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
 				t.StartedAt = t.StartedAt.Add(l.skew)
 			}
 		}
+		for i := range l.state.Recipes {
+			r := &l.state.Recipes[i]
+			if r.When = r.When.Add(l.skew); !r.Expires.IsZero() {
+				r.Expires = r.Expires.Add(l.skew)
+			}
+		}
 		for i := range l.state.LaunchedJobs {
 			t := &l.state.LaunchedJobs[i]
 			t.QueuedAt = t.QueuedAt.Add(l.skew)
@@ -215,6 +222,7 @@ func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
 		d.comesBack(key)
 	}
 	d.remotePeers[key] = l
+	d.loadedHere("", nil)
 	d.moveAtOnce()
 	var queued []int
 	for _, x := range e.LaunchedJobs {
@@ -266,6 +274,13 @@ func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 			}
 			d.learn(a)
 		}
+	case "cancel_trial":
+		var k plan.Key
+		if json.Unmarshal(body, &k) == nil {
+			d.mu.Lock()
+			d.cancelTrial(k.Origin, k.ID)
+			d.mu.Unlock()
+		}
 	case "retry":
 		var project string
 		_ = json.Unmarshal(body, &project)
@@ -313,6 +328,8 @@ func (d *Daemon) servePeer(e *channel.Conn, c link.Header) {
 		d.giveProgram(e, c)
 	case "job":
 		d.receiveJob(e, c)
+	case "trial":
+		d.receiveTrial(e, c)
 	case "query":
 		d.receiveQuery(e, c)
 	default:
