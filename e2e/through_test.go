@@ -104,7 +104,7 @@ func TestRemoteThroughFvm(t *testing.T) {
 	}
 	b.flutter("3.47.9")
 	a.has(b, "flutter3.47.9")
-	a.launches("mobile/app", "recipe").es(t, "before the first one", 0, "fvm flutter pub get", "flutter (fvm flutter test)", "b: not tried yet")
+	a.launches("mobile/app", "recipe").es(t, "before the first one", 0, "Flutter 3.47.9 with fvm", "fvm flutter pub get", "flutter (fvm flutter test)", "b: not tried yet")
 	a.tries("b", "mobile", "ready", a.en("mobile/app", test...)).es(t, "meanwhile", 0, "runs on a")
 	contains(t, b.fvmCalls(), "3.47.9 flutter pub get\n")
 	contains(t, b.fvmCalls(), "3.47.9 flutter --version\n")

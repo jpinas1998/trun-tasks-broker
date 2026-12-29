@@ -126,7 +126,7 @@ func (d *Daemon) panelNotices(ms []MachineState) []PanelNotice {
 		if c, ok := d.downPeers[m.Key]; ok && m.State == Down {
 			text, what, which := " disconnected halfway through a job", "", ""
 			if c.more > 1 {
-				text, what = fmt.Sprintf(" disconnected halfway through %d jobs", c.more), "trun launches tests and builds again. A script, no."
+				text, what = fmt.Sprintf(" disconnected halfway through %d jobs", c.more), "trun launches tests, builds and checks again. A script, no."
 			} else {
 				what, which = d.whatWas(c, ms), fmt.Sprintf("%s/%d", c.from, c.id)
 			}

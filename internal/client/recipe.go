@@ -48,6 +48,7 @@ type LanguageNeed struct {
 	Folder   string           `json:"folder"`
 	From     string           `json:"from"`
 	Python   *recipe.Python   `json:"python,omitempty"`
+	Flutter  string           `json:"flutter,omitempty"` // the version its .fvmrc pins
 	Steps    []recipe.Step    `json:"steps"`
 	ByHand   []recipe.Package `json:"by_hand,omitempty"`        // installed here and in no file
 	Others   []recipe.Package `json:"other_versions,omitempty"` // here there is another one
@@ -212,7 +213,7 @@ func (r *FolderRecipe) add(e *execution, runner string) {
 		if slices.ContainsFunc(r.Languages, func(l LanguageNeed) bool { return l.ID == x.ID }) {
 			continue
 		}
-		l := LanguageNeed{ID: x.ID, Language: x.Language, Folder: x.Dir, From: x.From, Python: x.Python, Steps: x.Steps, ByHand: x.ByHand, Others: x.Others}
+		l := LanguageNeed{ID: x.ID, Language: x.Language, Folder: x.Dir, From: x.From, Python: x.Python, Flutter: x.Flutter, Steps: x.Steps, ByHand: x.ByHand, Others: x.Others}
 		for _, p := range x.Steps {
 			if i := slices.Index(p.Install, "-r"); i >= 0 && i+1 < len(p.Install) && l.AddTo == "" {
 				l.AddTo = path.Join(p.Dir, p.Install[i+1])

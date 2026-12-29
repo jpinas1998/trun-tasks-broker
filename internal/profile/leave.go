@@ -444,7 +444,7 @@ var withoutEmit = regexp.MustCompile(`"noEmit"\s*:\s*true`)
 
 // Leaves says which folders a build or a script leaves in the project, as far as trun knows,
 // relative to the root. known is false if there is something it does not recognise (R-9).
-// typesOnly says that it only checks types: it neither reads .env nor leaves anything.
+// kinds says that it only checks types, or the code: it neither reads .env nor leaves anything.
 func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds bool) {
 	ps := parts(argv, cwd, 0)
 	if len(ps) == 0 {

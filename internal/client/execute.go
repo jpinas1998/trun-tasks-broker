@@ -92,7 +92,7 @@ type execution struct {
 	usage    profile.Usage // where it is launched
 	away     profile.Usage // on another machine
 	use      *daemon.Use
-	repeats  bool // it can be launched twice: a test, a build, or a script that says so (R-25)
+	repeats  bool // it can be launched twice: a test, a build, a check, or a script that says so (R-25)
 	others   int  // how many other machines there are
 	ped      daemon.Request
 	staying  staying

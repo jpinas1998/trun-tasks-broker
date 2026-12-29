@@ -36,7 +36,7 @@ type Job struct {
 	Writes   bool     // in its folder (0006, R-4)
 	Alone    bool     // with no other of its project on that machine (0006, R-8)
 	Kind     string   // the runners of all its parts, for the pairs (0006, R-7)
-	Types    bool     // it only checks types: it clashes with nobody
+	Types    bool     // it only checks types, or the code: it clashes with nobody
 
 	Usual   time.Duration // how long it usually takes; 0, it is not known
 	Started time.Time     // when it got in

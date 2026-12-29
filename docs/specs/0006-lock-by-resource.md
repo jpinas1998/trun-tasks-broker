@@ -118,14 +118,14 @@ If two clash:
   sign in the one there and having overlapped there it counts as a clash, and if not, as something of the machine:
   only one of the two is noted.
 - **R-11** What is repeated because of an overlap is decided by looking inside the command, as in R-2: only if all its
-  parts are tests or builds that trun knows. With a script or something unknown inside, it is not repeated, whatever it
-  is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was cancelled (also
-  with Ctrl-C in its terminal), ran out of time, or received data on its standard input or somebody's answers in the
-  terminal, which would no longer be there. With `--host` it is, because it is on the same machine.
+  parts are tests, builds or checks that trun knows. With a script or something unknown inside, it is not repeated,
+  whatever it is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was
+  cancelled (also with Ctrl-C in its terminal), ran out of time, or received data on its standard input or somebody's
+  answers in the terminal, which would no longer be there. With `--host` it is, because it is on the same machine.
 - **R-12** The output that is read is a single one. Without a terminal, a test or a build holds its output from the
   start and at the end releases only the one that counts, as in 0003 R-31; if it is cut off, it releases what it has.
   On starting it says how to see it meanwhile: `trun logs <id> -f`. It is not held by those that are not repeated
-  because of an overlap (R-11 and `tsc --noEmit`), nor with "One per repo" or `--alone`, which overlap with nobody. If
+  because of an overlap (R-7 and R-11), nor with "One per repo" or `--alone`, which overlap with nobody. If
   it goes over 32 MB, it is released and no longer repeated: the summary says what it overlapped with and the command
   to check it. In a terminal it is shown live, and before the second one a line says that it is the one that counts.
   None of this changes what is held and repeated because it is the first time on another machine (0003, R-20 and R-31).
@@ -173,7 +173,7 @@ Settings and what is seen:
   Two jobs from the same folder do not share the copy on another machine.
 - **CA-6** Given `[uses] django = []`, then two Django of two folders overlap, and two Playwright do not. With
   `script = ["db"]` and `playwright = ["web"]`, a script and a Playwright overlap; and with only the first, they do
-  not. Two `flutter test integration_test` go one after the other, and two `flutter test` of two, at once.
+  not. Two `flutter test integration_test` go one after the other, and two `flutter test` of two folders, at once.
 - **CA-7** Given jobs that keep arriving with `uses = ["db"]`, also from another machine, then a script that waits gets
   in as soon as the ones that were there when it arrived finish; and those of other projects do not stop. Given a
   machine with jobs of its own that never stop, whether they use `common` or are Vitest waiting for cores, a script

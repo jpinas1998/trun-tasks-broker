@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.5.1 · 29/12/2026 · Joaquín
+Version 1.5.2 · 29/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -155,7 +155,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-15 | Admission must use hysteresis on the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue does not stop altogether. | v1 |
-| RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter and `tsc` use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It must be possible to change it per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in `docs/specs/0006-lock-by-resource.md`. | v1 |
+| RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter, `tsc` and ESLint use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It must be possible to change it per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006. | v1 |
 | RF-19 | The queue of each machine must be FIFO. A job that waits must not keep back others that fit on machines that are no good for it, nor those of other projects. | v1 |
 | RF-20 | If a client disappears (process dead, connection closed), its lease must be released in less than 2 s locally. | v1 |
 | RF-99 | When `trund` restarts, the jobs under way go on and are counted again. Until all of them are back, or 5 s pass, no new one is admitted, not from another machine either. | v1 |
@@ -192,7 +192,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-36 | The snapshot must be sent over the channel to a mirror repo on the other machine, only with the differences and without the commit history. It must never be sent to GitHub or to any remote of the user's. | v1 |
 | RF-37 | The other machine must keep a persistent work directory per origin machine and folder, and leave the snapshot in it, with nothing left over from the previous job. If the project uses git, there it must be a disposable repository of its own, with the same files and no commit at all. | v1 |
 | RF-38 | The worker must keep the directories that only exist on it (`.venv`, `node_modules`, `.dart_tool`, caches). | v1 |
-| RF-39 | The environment of a project on another machine must come from the recipe of the one that launches: its lockfiles or requirements, compared with what works on it, and what is declared. If it changes, it is installed first. npm, in the exact version `package.json` pins; Python, in the same one as here. Detail in `docs/specs/0007-ready-environments.md`. | v1 |
+| RF-39 | The environment of a project on another machine must come from the recipe of the one that launches: its lockfiles or requirements, compared with what works on it, and what is declared. If it changes, it is installed first. npm, in the exact version `package.json` pins; Python, in the same one as here; Flutter, with `fvm`, in the pinned one. Detail in 0007. | v1 |
 | RF-40 | The directories of two different origins (machine, path or worktree) must never coincide or mix. | v1 |
 | RF-41 | The output of the remote job must arrive over the channel, with stdout and stderr separate and live, except for what RF-01 says, and the exit code must be the command's. | v1 |
 | RF-42 | In the output, the absolute paths of the remote directory must be rewritten to the equivalent local ones; in the command, those of the project, to the remote ones. | v1 |
@@ -211,7 +211,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-50 | Machines must send each other heartbeats every 5 s. A machine without a heartbeat for 15 s must be marked as down and left out of the choice. | v1 |
 | RF-51 | The room a machine gives to a job from another must last as long as the connection that asked for it, and be released 20 s at most after losing it. | v1 |
 | RF-52 | If no other machine can take the job and the policy allows it, it must run where it was launched, and say so. | v1 |
-| RF-53 | If the connection is cut off halfway through a remote job, trun must relaunch it once on the next machine with room and, if it is cut off again, where it was launched, saying so in the output and in the panel. A script is not repeated unless its profile allows it. | v1 |
+| RF-53 | If the connection is cut off halfway through a remote job, trun must relaunch it once on the next machine with room and, if it is cut off again, where it was launched, saying so in the output and in the panel. A script is not repeated unless it is a check or its profile allows it. | v1 |
 | RF-54 | The local fallback policy must be configurable per profile or project: `allow` (by default), `forbid` (never where it was launched; once the wait of RF-55 is over, 75) or `warn` (run and mark as "not equivalent" what came back because no other one could). | v1 |
 | RF-55 | While a job waits, it must be said which jobs or which machine hold it up. The only machine that can, if it takes no jobs right now (offline, "Use" off, another version or low on disk), is waited for `machine_wait_s` (600 s) at most. | v1 |
 | RF-56 | `trun unlock <machine>` must release the room given or requested between the two whose job no longer exists. | v1 |
@@ -266,20 +266,20 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-80 | `trun drain <machine>` and the "Use" switch must stop sending it new jobs without cancelling the ones it has. A machine like that can go on sending its own. | v1 |
 | RF-81 | `trun provision` must compare the required capabilities with those of each machine and offer to install what is missing, asking for confirmation. | v2 |
 | RF-82 | Self-update from the internet (`trun update`) and completion for zsh, bash and fish. | v2 |
-| RF-86 | `trun link` must list the machines of the same Tailscale account and link the ticked ones with a single confirmation. It is linked once and all those of the group know each other. Detail in `docs/specs/0002-link-machines.md`. | v1 |
+| RF-86 | `trun link` must list the machines of the same Tailscale account and link the ticked ones with a single confirmation. It is linked once and all those of the group know each other. Detail in 0002. | v1 |
 | RF-87 | `trun unlink <machine>` must remove it from all of them, and an unlinked machine must not be able to send jobs over any network to any that already knows; the removal wins over any other change. The newly linked one must be able to undo it with "It wasn't me". | v1 |
 | RF-88 | Only a person can link, accept, undo and unlink, in a terminal or in the panel, never an agent. The same goes for updating another machine, deleting copies, confirming the clean-up, closing notices and putting the hook on others. | v1 |
 | RF-89 | Each remote job, `status`, `top` and the panel must say which network is used: `local Wi-Fi` or `Tailscale`. | v1 |
 | RF-90 | A machine with trun must give a line to install it on another, only over Tailscale and to machines of the same account. | v1 |
 | RF-91 | `trun` without arguments must open a menu if a person runs it in a terminal; with an agent or without a terminal, the help and exit 2. | v1 |
 | RF-92 | With different versions of trun, jobs must not be sent; a person must be able to update the older one from the newer one. | v1 |
-| RF-93 | The first time a test or a build fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time it was checked, is checked all the same. Detail in 0003 and 0007. | v1 |
-| RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, commands that rewrite files or look at the git history, projects with submodules, the home folder and what uses a variable of `stay_here`. | v1 |
+| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003. | v1 |
+| RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device and what uses a variable of `stay_here`. | v1 |
 | RF-95 | What git ignores and the environment variables must not travel, except what is declared in `[copy]` (of `.trun.toml`; the variables, also in `config.toml`, for every project) and a fixed list without secrets (language, time zone, colours). | v1 |
 | RF-96 | The order, the mode, "Use", the pause and the settings must hold for the whole group, wherever they are changed. | v1 |
-| RF-97 | The panel must show and manage what belongs to all the connected machines, whichever one it is opened on. Detail in `docs/specs/0004-panel.md`. | v1 |
+| RF-97 | The panel must show and manage what belongs to all the connected machines, whichever one it is opened on. Detail in 0004. | v1 |
 | RF-98 | The panel must be able to put the hook on the connected machines, in each Claude Code folder they use, and remove it, when a person asks for it. | v1 |
-| RF-100 | trun must store how long and why each job waits, even if it never starts, and the CPU and memory it uses, and say whether the targets are met. Detail in `docs/specs/0005-measure-the-split.md`. | v1 |
+| RF-100 | trun must store how long and why each job waits, even if it never starts, and the CPU and memory it uses, and say whether the targets are met. Detail in 0005. | v1 |
 | RF-101 | If what a test or a build gave may have come from coinciding with another of its project, trun must repeat it alone and, if they clash, keep them apart. With less than 15 % of memory available, a machine with something running admits no more (0006). | v1 |
 | RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). | v1 |
 
@@ -402,7 +402,7 @@ stay_here = ["USE_POSTGRES"]  # with one of these, the job does not leave here
 |---|---|---|---|---|---|
 | test | pytest, py.test, vitest, jest, playwright test, flutter test, dart test, manage.py test, `npm/pnpm/yarn test*` | 2; flutter test, 4 | yes | allow | — |
 | build | next build, vite build, tsc, vue-tsc, flutter build, `npm/pnpm/yarn run build` | 4 | if its outputs are known | allow | declared per project, or the known ones |
-| script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; eslint and flutter or dart analyze, 2 | if its outputs are known | allow | declared per project, or the known ones |
+| script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; checks (eslint, flutter or dart analyze), 2 | if its outputs are known | allow | declared per project, or the known ones |
 | interactive | next dev, vite, `--watch`, flutter run, simulators | — | never | — | — |
 | docker (v2) | docker build, docker compose build | 4 | over the channel | allow | image on the worker |
 
@@ -598,7 +598,7 @@ Local clients (`trun`) use the Unix socket with one JSON message per line: `run`
 
 ## 8. Screens
 
-The approved design is the ["For approval" page](https://claude.ai/artifact/RwNqUz4MYHJyUAUVxHtYQZ) (25/12/2026) and it rules over the form. What each screen does, with its criteria, is in `docs/specs/0004-panel.md`. All the content comes from the API (7.3) and is updated over SSE.
+The approved design is the ["For approval" page](https://claude.ai/artifact/RwNqUz4MYHJyUAUVxHtYQZ) (25/12/2026) and it rules over the form. What each screen does, with its criteria, is in 0004. All the content comes from the API (7.3) and is updated over SSE.
 
 ### 8.1 Common rules
 
@@ -684,7 +684,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 
 - All the machines have Tailscale with the same account.
 - The tools of each stack (uv, Node and pnpm, Flutter) are installed on each machine. trun detects them and, if they are missing, goes on to the next one; in v1 it does not install them.
-- Tests can be repeated without side effects, so the relaunch of RF-53 and the repetition of RF-93 are safe. Scripts are not repeated.
+- Tests, builds and checks can be repeated without side effects (RF-53, RF-93). Scripts are not repeated.
 - Agents respect the hook's block and try again with the suggested command.
 
 ### 10.2 Out of scope of v1
@@ -730,23 +730,23 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 
 ### 10.6 Change control
 
-Any change of scope, requirement or screen is added to this table before it is implemented, with its reason and the IDs affected.
+Any change of scope, requirement or screen is added here before it is implemented, with its reason and the IDs affected.
 
 | Date | Document version | Change | IDs affected |
 |---|---|---|---|
-| 29/12/2026 | 1.5.2 | One in five jobs goes through `fvm` and counted as an unknown script, one at a time. Also `node …/vitest`, ESLint and `flutter analyze`. | RF-26, RF-29, RF-46, RF-93, 6.3 |
-| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end, six times slower. | RF-24 |
-| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts, one at a time. | RF-18, RF-26, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
+| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower, in the median of 9 commands. | RF-24 |
+| 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
-| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, npm versions and vetoes for tests that did not start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
-| 25/12/2026 | 1.4.6 | Tests that ask git for its files failed there: the copy carried no git. | RF-37 |
+| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes for tests that did not start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
+| 25/12/2026 | 1.4.6 | Tests that ask git for the list of files failed there: the copy did not carry git. | RF-37 |
 | 25/12/2026 | 1.4.5 | A temporary test with a path of its machine vetoed the project's tests for a day. | RF-93 |
-| 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
+| 25/12/2026 | 1.4.4 | The hook, the help and a notice tell agents that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
 | 25/12/2026 | 1.4.3 | For the panel: API routes, live output and download with a single-use code. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | What comes back from another machine neither deletes nor overwrites the person's files, and its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
-| 25/12/2026 | 1.4.1 | Another machine's room lasts as long as its connection; the minimum disk can be changed. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
+| 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection, and the minimum disk can be changed. | RF-51, RF-56, 6.2 |
+| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. Approved by Joaquín on 25/12/2026. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
 | 25/12/2026 | 1.3 | Link with the Tailscale account, local network before Tailscale, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
 | 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
-| 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
+| 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |

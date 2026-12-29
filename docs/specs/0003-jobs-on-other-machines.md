@@ -47,7 +47,8 @@ Which machine it goes to:
 - **R-3** A machine can do a job if it has the system and the tools it needs and does not carry the mark of R-20 or R-21
   for that project. And it admits it right now if it is connected, with "Use" on, the same version of trun and disk
   (R-15), below its CPU limit (or completely idle: RF-17) and with no job in its way (0006 R-1). The tools come from
-  `requires`, the runner and the lockfile; `xcodebuild` and `flutter build ios`, `ipa` or `macos` need a Mac.
+  `requires`, the runner, the lockfile and `.fvmrc` (0008); `xcodebuild` and `flutter build ios`, `ipa` or `macos` need
+  a Mac.
 - **R-28** Two folders, on the same machine or on two, are the same project if they share their `[project] name`; with
   none, the owner and repository of their `origin`, however it is written; with no `origin`, the name of the
   repository's main folder, which its worktrees share; and without git, the folder's name. "One per project", the marks
@@ -78,13 +79,14 @@ What stays where it is launched:
   git history (`-o`, `--onlyChanged`, `--only-changed`, `--changed`, `--changedSince`, `--lastCommit`, `--affected`); a
   project with submodules or with another repository inside (its own worktrees do not count, and are not copied); the
   home folder; without git, a folder over 500 MB; and one that has, in the command or in the terminal, a variable of
-  `stay_here` (`[copy]` of `config.toml`). The same if the option is inside an npm, pnpm or yarn script.
+  `stay_here` (`[copy]` of `config.toml`). 0008 adds `fvm` with no exact version and, without `--host`, a test
+  on a device or a `node --env-file` that git ignores. The same if the option is inside an npm, pnpm or yarn script.
   `trun --dry-run` says the reason.
 - **R-9** A build or a script only goes to another machine if trun knows which files it leaves: those the project
-  declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit`:
-  none). It stays if trun does not know, if git tracks those outputs, or if there is a `.env*` here that git ignores,
-  even inside an ignored folder, and the project has not declared it (R-13): without it, the build would end well with
-  empty values. The summary says why it stayed and how to declare it.
+  declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit` and
+  the checks of 0008: none). It stays if trun does not know, if git tracks those outputs, or if there is a `.env*` here
+  that git ignores, even inside an ignored folder, and the project has not declared it (R-13): without it, the build
+  would end well with empty values. The summary says why it stayed and how to declare it.
 
 The copy of the code:
 
@@ -135,11 +137,11 @@ Running there:
 
 For the result to be trusted:
 
-- **R-20** The first time a test or a build fails on a machine where that command has never passed, trun repeats it
-  where it was launched, and the result here always counts. Only that same command passing counts as having passed. If
-  the same tests fail here (or, with no parser, code and output are the same), the machine is taken as good for that
-  command; if unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others fail,
-  that machine stops getting that command or, with a build, that runner of that project, with the reason in sight,
+- **R-20** The first time a test, a build or a check fails on a machine where that command has never passed, trun
+  repeats it where it was launched, and the result here always counts. Only that same command passing counts as having
+  passed. If the same tests fail here (or, with no parser, code and output are the same), the machine is taken as good
+  for that command; if unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others
+  fail, that machine stops getting that command or, with a build, that runner of that project, with the reason in sight,
   until `.trun.toml` or the lockfile change, 24 hours go by or "Try again" is pressed; then it counts as the first time
   again. If the code changed between the two runs, the result here counts and nothing is marked. A mark does not count
   for the machine that launches. If it overlapped, 0006 R-10. If some tests did not load there, 0007 R-17.
@@ -165,12 +167,12 @@ For the result to be trusted:
 If it is cut off halfway:
 
 - **R-23** A machine that loses the connection with whoever launched the job ends it in under 20 s and frees its cores.
-- **R-24** Tests and builds are relaunched once on the next machine with room, with a notice; if cut off again, they
-  run where they were launched. If they cannot (`--host`, `forbid`), 76, as in R-25.
-- **R-25** A script is never repeated on its own, neither by R-20 nor by R-24, because it could do the same thing
-  twice: it ends with `LINK_LOST` and code 76, and says that it may or may not have finished. With `repeat = true` in
-  its profile, it is treated as a test. If cut off before starting, it does go to another machine; and its own 127 is
-  not taken for a missing tool.
+- **R-24** Tests, builds and checks are relaunched once on the next machine with room, with a notice; if cut off again,
+  they run where they were launched. If they cannot (`--host`, `forbid`), 76, as in R-25.
+- **R-25** Any other script is never repeated on its own (R-20, R-24), because it could do the same thing twice: it ends
+  with `LINK_LOST` and code 76, and says that it may or may not have finished. With `repeat = true` in its profile, it
+  is treated as a test. If cut off before starting, it does go to another machine; and its own 127 is not taken for a
+  missing tool.
 - **R-26** `local_fallback` still rules by profile or project. `allow`: the normal case. `forbid`: it never runs where
   it was launched, not even by order; once the wait of R-7 is over, or if R-8 does not let it out, 75 and
   `FALLBACK_FORBIDDEN`. `warn`: it marks as "not equivalent" only what came back here because no other could.
@@ -398,7 +400,7 @@ None.
 - **D-19** (al escribirla) What counts as short, and what is low disk? → Under 20 s and under 5 GB (R-4, R-15).
   - Por qué: below 20 s, copying costs more than it saves.
   - Otras opciones: B) other figures, set in the configuration.
-- **D-20** (al programar) And an open pipe that brings nothing yet? → A test or a build still leaves, and another silent pipe waits there; if data arrives later, it is ended there and run here (R-8). A script stays.
+- **D-20** (al programar) And an open pipe that brings nothing yet? → A test or a build still leaves, and another silent pipe waits there; if data arrives later, it is ended there and run here (R-8). A script stays; a check, no.
   - Por qué: some tools leave the input open without using it; closing it there would change the result, and here they would never be shared out.
   - Otras opciones: B) stay here with any pipe.
 - **D-21** (al programar) How long does the room another machine gives last? → As long as the connection that asked for it, not renewed every 30 s or expiring at 90.

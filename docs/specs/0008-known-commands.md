@@ -67,20 +67,25 @@ tests of Flutter together, which belongs to each project.
   it is checked that the version of the copy is installed; if not, `fvm` is not called, because it would download it on its own.
 - **R-5** `node`, with its own options or without them, followed by a program inside a `node_modules` counts as that
   program if it is one of those of the table in "Diseño". Any other file stays as today. With `--watch`
-  among the options of `node`, it is still interactive, and with an `--env-file` that git ignores, it stays where it is
-  launched. An npm script with a single part
-  that trun knows as a test, a build or a check asks for the cores that part would; any other, as today.
+  among the options of `node`, it is still interactive, and with an `--env-file` or `--env-file-if-exists` that git
+  ignores, it stays where it is launched. With `--inspect…`, `--watch…`, `--prof`, `--cpu-prof`, `--heap-prof` or
+  `--heapsnapshot…` it stays as today: `node` waits for a debugger of this machine, or leaves a file. An npm script with
+  a single part that trun knows as a test, a build or a check asks for the cores that part would; any other, as today.
 - **R-6** `eslint`, `flutter analyze` and `dart analyze` count as `tsc --noEmit` does in what they use, in what they
   write, in whether they leave and in what is repeated: they use nothing in common, do not write in their folder, leave
   also with a silent pipe as input, are repeated if they fail the first time on another machine or the connection is cut
   off, and never because of an overlap (0006, R-7). If one fails there and passes here, only that command stops going, as
   with a test (0007, R-18). They stop counting so with an option that writes: `--fix` and the ones that start like that,
-  `--cache`, `--output-file`, `-o`, `--write`, `--suppress-all`, `--suppress-rule` or `--prune-suppressions`. With any
-  option, they ask for 2 cores. What a check leaves on another machine does not come back, and it is no reason to repeat
-  it or to stop sending it. They are still scripts for
-  the hook, which lets them through without trun, as today.
-- **R-7** What the project declares in `.trun.toml` or in `config.toml` still rules over all of this: its profiles, and
-  its `[uses]`.
+  `--cache`, `--output-file`, `-o`, `--write`, `--init`, `--inspect-config`, `--suppress-all`, `--suppress-rule` or
+  `--prune-suppressions`. With any option, they ask for 2 cores. What a check leaves on another machine does not come
+  back, and it is no reason to repeat it or to stop sending it. They are still scripts for the hook, which lets them
+  through without trun, as today.
+- **R-7** What the project declares in `.trun.toml` or in `config.toml` still rules over all of this: its `[uses]`, and
+  its profiles, whose cores are the ones asked for by any command they recognise by a pattern, or whose profile has its
+  own. A task that names a profile has the cores of that profile, unless it is the one of what it runs.
+- **R-8** Inside a `sh -c` or an npm script, a file that a redirection names counts as one the command names: out of the
+  project, the job stays (0003, R-8); inside, a build, a script or a check that writes it stays too, because trun does not
+  know how to bring it back (0003, R-9). The ones of `/dev` do not count.
 
 ## Criterios de aceptación
 
@@ -107,9 +112,10 @@ tests of Flutter together, which belongs to each project.
   `node scripts/task.mjs` stays a script. An `npm run lint` that does `eslint .` asks for 2 cores, and an `npm test` that
   does `node --test`, for 2 as today.
 - **CA-7** Given `eslint src` and a script of the same project, or `eslint src` and `vitest run` of the same folder, with
-  "All that do not clash", then they run at once. `eslint --fix src` waits, and stays where it is launched. Given
-  `fvm flutter analyze` launched with a silent pipe as input and this machine full, then it goes to another one that can,
-  with 2 cores; and if it fails there and passes here, the `fvm flutter test` of that project still go there.
+  "All that do not clash", then they run at once. `eslint --fix src` waits, and stays where it is launched;
+  `sh -c "eslint src > report.txt"` also stays, without waiting. Given `fvm flutter analyze` launched with a silent pipe
+  as input and this machine full, then it goes to another one that can, with 2 cores; and if it fails there and passes
+  here, the `fvm flutter test` of that project still go there.
 - **CA-8** Given `[uses] flutter = ["phone"]` in the project, then two `fvm flutter test` of it go one after the other.
 - **CA-9** Given the jobs of 29/12/2026, then with these rules the wait goes down at least 40 % with "One per worktree"
   and with "All that do not clash", compared with the same setting without them. Each job is classified by its command, not
@@ -144,19 +150,20 @@ tests of Flutter together, which belongs to each project.
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/profile/profile_test.go` and `e2e/share_test.go` |
+| CA-1 | `internal/profile/profile_test.go` and `e2e/through_test.go` |
 | CA-2 | `internal/hook/hook_test.go` |
 | CA-3 | `internal/profile/uses_test.go` |
-| CA-4 | `internal/recipe/recipe_test.go` and `e2e/ready_test.go` |
-| CA-5 | `internal/recipe/recipe_test.go` and `e2e/ready_test.go` |
+| CA-4 | `internal/recipe/recipe_test.go` and `e2e/through_test.go` |
+| CA-5 | `internal/recipe/recipe_test.go` and `e2e/through_test.go` |
 | CA-6 | `internal/profile/profile_test.go` |
-| CA-7 | `internal/profile/uses_test.go` and `e2e/share_test.go` |
+| CA-7 | `internal/profile/uses_test.go`, `e2e/through_test.go` and, for the cut, `e2e/remote_test.go` |
 | CA-8 | `internal/profile/uses_test.go` |
 | CA-9 | manual: those jobs through `internal/simulate`, with the figures written in "Resultado" |
 
 ## Impacto
 
-- `docs/SPEC.md`: RF-26, RF-29, 6.3 and the change table. 0006: the table of R-2, R-4, R-7 and CA-6. `docs/cases.md`: rows for `fvm`, ESLint
+- `docs/SPEC.md`: RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 and the change table. 0003: R-3, R-8, R-9, R-20, R-24, R-25 and
+  D-20. 0006: the table of R-2, R-4, R-7, R-11, R-12 and CA-6. 0007: R-1, R-12, R-13 and R-18. `docs/cases.md`: rows for `fvm`, ESLint
   and the checks, and the row of table 4 about ESLint goes away. `internal/simulate/make`, which copies that table. The history of the simulator stays: 0009 takes it again.
 - What whoever launches a `fvm flutter test` will notice: the output comes at the end, not live (0006, R-12;
   `trun logs <id> -f` meanwhile); each red on another machine is repeated here until that command has passed there once,
@@ -189,7 +196,8 @@ tests of Flutter together, which belongs to each project.
   - Por qué: they last seconds, and today nobody asks for it.
   - Otras opciones: B) stop them too, so that all of them have a limit of cores.
 - **D-5** (al escribirla) And `fvm spawn` and `fvm flavor`? → Out: they stay as scripts (R-1).
-  - Por qué: there is none in the history, and they run another version than the pinned one.
+  - Por qué: there is none in the history, and they run another version than the pinned one. With `--host` they are launched
+    there as they are written, and `fvm` may download it: whoever writes the version asks for it.
   - Otras opciones: B) recognise them too.
 - **D-6** (ronda 1) Do two `flutter test` of the same folder run at once? → No (R-2).
   - Por qué: Flutter deletes and makes again `build/unit_test_assets`, and one would leave the other without them. It is 0.7 of the 4.4 h.
@@ -216,6 +224,12 @@ tests of Flutter together, which belongs to each project.
 - **D-13** (al escribirla) And ESLint with `--cache`? → It counts as a script that writes, as today (R-6).
   - Por qué: it leaves a file in the folder. The `npm run lint` of voltia does it, so it gains nothing here.
   - Otras opciones: B) let it through if the cache is inside `node_modules`.
+- **D-14** (al programar) Does `[uses] script = […]` reach the checks? → No, as with `tsc`; `eslint = […]` does (R-6 and R-7).
+  - Por qué: it speaks of what trun cannot tell apart, and a check is told apart. No project looked at has it.
+  - Otras opciones: B) yes: a project that declares it would go on having its checks one at a time.
+- **D-15** (al programar) And a file written with `>` inside a `sh -c`? → It counts (R-8).
+  - Por qué: until now it was not seen. With the checks leaving, the report would stay on the other machine with exit 0; a `pytest > /tmp/x` already did.
+  - Otras opciones: B) only for the checks; C) bring the file back, which with `>>` would lose what was in it.
 
 ## Solución
 
@@ -228,6 +242,7 @@ tests of Flutter together, which belongs to each project.
 - The machine that receives a job looks at the version of the copy with its own eyes (`noFlutter`, in
   `internal/remote/install.go`) before each call to `fvm`: with `--host`, the one that launches sends it there even if
   something is missing.
+- `internal/shell` says which files the redirections of each command name, and a part carries them (R-8).
 - The real `fvm` 4.3.2 leaves nothing in the folder when it launches a version that is already there.
 
 ## Resultado

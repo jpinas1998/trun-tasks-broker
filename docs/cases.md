@@ -60,6 +60,8 @@ of the same project that use "what is common" go one after the other, and the re
 - `flutter test` asks for 4 cores and writes in its folder: two of the same one go one after the other. With `-d` or
   `integration_test` it stays where it is launched, unless `--host` says otherwise.
 - A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.
+- Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, and `> report.txt`, a build, a script or a check (0008).
+- A test of Flutter that measures times no longer runs alone in its project: `trun --alone fvm flutter test …`.
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job
@@ -69,7 +71,7 @@ of the same project that use "what is common" go one after the other, and the re
 | Uncommitted code and new files | yes, as they are on disk | nothing | R-10 |
 | Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `outputs` | R-8, R-11 |
 | What git ignores | no | `include` in `[copy]` | R-13 |
-| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves, and `trun recipe` says which of its names the tests ask for | `values` in `[copy]`, with a value only for tests; or `include`, which takes the whole file | R-9, R-13, 0007 R-7 |
+| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves (unless `node --env-file` names it: 0008, R-5), and `trun recipe` says which of its names the tests ask for | `values` in `[copy]`, with a value only for tests; or `include`, which takes the whole file | R-9, R-13, 0007 R-7 |
 | Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copy]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
 | Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there beforehand, with the lockfiles or the requirements files that match what is installed here, and the same version of Python (`docs/specs/0007-ready-environments.md`) | `trun recipe` says what is used; `steps` or `install` in `[dependencies]` changes it | 0007 R-1 to R-5 |
 | A package installed here by hand | no: no file of the project asks for it | the line that `trun recipe` gives, in the requirements file | 0007 R-4 |

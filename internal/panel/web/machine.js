@@ -5,6 +5,7 @@ import { cores, notTaking, via } from '/now.js';
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
 const SYSTEM = { macos: 'macOS', linux: 'Linux', windows: 'Windows' };
+const named = x => x.replace(/^python(?=\d)/, 'Python ').replace(/^flutter(\d.*)/, 'Flutter $1 in fvm');
 const pair = (a, b, stands, key) => h('li', { class: 'pair', key }, h('span', null, a), h('span', { class: stands ? 'stands' : '' }, b));
 
 function chart(m, high) {
@@ -91,7 +92,7 @@ export function machine(key) {
       return [oneLine(p, q), !p.missing && q && p.recipes && byRunner(p, q)];
     };
     const oneLine = (p, q) => {
-      const what = p.missing ? (SYSTEM[p.missing] ? `It needs ${SYSTEM[p.missing]}` : `It lacks ${p.missing}`) : q ? upper(q.missing ? `It lacks ${q.missing}` : q.reason) + (q.runner ? ` (${q.runner})` : '') : 'Ready';
+      const what = p.missing ? (SYSTEM[p.missing] ? `It needs ${SYSTEM[p.missing]}` : `It lacks ${named(p.missing)}`) : q ? upper(q.missing ? `It lacks ${named(q.missing)}` : q.reason) + (q.runner ? ` (${q.runner})` : '') : 'Ready';
       return pair([square(color(p), 'small'), p.name], [what, what !== 'Ready' && !SYSTEM[p.missing] && again(p)], what !== 'Ready', p.project);
     };
     const apart = s.ps.flatMap(p => (p.apart || []).map(q => pair([square(color(p), 'small'), `${p.name}: ${q.a === q.b ? `two ${q.a}` : `${q.a} and ${q.b}`}`], [`One at a time until ${since(q.until)} (${q.sign})`, again(p)], true, `${p.project} ${q.a} ${q.b} ${q.toml}`)));
