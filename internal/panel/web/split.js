@@ -55,7 +55,8 @@ function reading(s) {
   const p = n.jobs ? ` Half of them start ${n.wait_p50_s < 1 ? 'at once' : `in ${lasts(n.wait_p50_s * 1000)}`}, 95 % within ${lasts(n.wait_p95_s * 1000)}, and the one that waited the most took ${lasts(n.wait_max_s * 1000)}.` : '';
   const compared = late.length ? ` The data of ${list(late.map(m => `${m.name} for ${list(m.missing_days.map(day))}`))} has not arrived: neither its cores nor the totals are compared with the days before.`
     : s.before ? '' : ' It is not compared yet with the days before.';
-  return `${since}, ${jobs}.${p}${compared}`;
+  const reserved = s.reserved_since ? ` The cores in use are counted in another way since ${day(s.reserved_since)}: they are not compared with the days before.` : '';
+  return `${since}, ${jobs}.${p}${compared}${reserved}`;
 }
 
 // split is the block of History.

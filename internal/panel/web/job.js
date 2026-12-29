@@ -15,6 +15,7 @@ export function waits(reason, from) {
   if (m = /#(\d+)/.exec(reason)) return forOne(m[1]);
   if (m = /^another job .* on (.+)$/.exec(reason)) return `Waiting for another job on ${m[1]}`;
   if (m = /^no free cores on (.+) \(/.exec(reason)) return `No free cores on ${m[1]}`;
+  if (m = /^the jobs on (.+) already hold twice/.exec(reason)) return `The jobs on ${m[1]} hold all the cores they can`;
   if (m = /^CPU held back on (.+) \((.+)\)$/.exec(reason)) return `The CPU of ${m[1]} is at ${m[2]}`;
   if (m = /^asks for room on (.+)$/.exec(reason)) return `Going to ${m[1]}`;
   if (reason.startsWith('spacing')) return 'About to start';
@@ -100,7 +101,7 @@ function journey(t, v) {
   const rs = t.journey || [], several = new Set(rs.map(e => e.peer).filter(Boolean)).size > 1;
   const noStop = n => typeof n === 'string' && !/[.!?…] /.test(n) ? n.replace(/\.$/, '') : n; // a single sentence goes without it
   const one = (what, ms, note, key) => h('li', { key }, h('span', null, h('span', null, what), h('span', null, ms != null && ms >= 0 ? lasts(ms) : '')), note && h('span', null, noStop(note)));
-  const withCores = () => t.cores_granted && `With ${count(t.cores_granted, 'core', 'cores')}`;
+  const withCores = () => t.cores_granted && `With ${count(t.cores_granted, 'core', 'cores')}` + (t.cores_taken < t.cores_granted ? `, about ${t.cores_taken} in use` : '');
   if (!rs.length) { // running: it has not told it yet
     const from = v?.started_at || t.t_start, began = !empty(from);
     return [one('Queued', (began ? new Date(from) : Date.now()) - new Date(t.t_queued), !began && stop(waits(t.reason, t.from))),
