@@ -186,7 +186,7 @@ func TestTakenByRunner(t *testing.T) {
 	b.uses(0.9)
 	in("--dry-run", "--cores", "2", "pytest", "new").es(t, "a new one", 0, "cores     2, expected to use 0.9: pytest in this project")
 	in("--dry-run", "--cores", "8", "pytest", "big").es(t, "the big one", 0, "cores     4, expected to use 0.9: its last runs")
-	runCmd(b.en("other", "--dry-run", "--cores", "2", "pytest")).es(t, "in another project", 0, "cores     2, all of them taken: what it uses is not known yet")
+	runCmd(b.en("other", "--dry-run", "--cores", "2", "pytest")).es(t, "in another project", 0, "cores     2, all reserved for it: what it uses is not known yet")
 }
 
 // CA-6 and CA-12: with "asked" it takes what it asks for, as before; the ones in the queue notice
@@ -223,6 +223,21 @@ func TestTakenSetting(t *testing.T) {
 		if c.ProcessState.ExitCode() != 0 {
 			t.Errorf("exit %d", c.ProcessState.ExitCode())
 		}
+	}
+	var byUse []bool // the first of the three began with "asked", and what is noted outlives a restart
+	var s struct {
+		Recent []struct {
+			ByUse bool `json:"by_use"`
+		}
+	}
+	if err := json.Unmarshal([]byte(b.trun("status", "--json").out), &s); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range s.Recent {
+		byUse = append(byUse, x.ByUse)
+	}
+	if len(byUse) < 3 || !slices.Equal(byUse[:3], []bool{true, true, false}) {
+		t.Errorf("by use: %v", byUse)
 	}
 	if r := b.trun("config", "set", "admission.reserve", "half"); r.code == 0 {
 		t.Error("it accepts a value that does not exist")
