@@ -86,10 +86,10 @@ func (b *bench) each(f func(*history.DB, *history.Job)) {
 func (b *bench) uses(cores float64) {
 	b.t.Helper()
 	b.each(func(d *history.DB, x *history.Job) {
-		if x.Measures == nil || x.Measures.CPUMS == 0 {
+		if x.Measures == nil || x.Measures.CPUMS == 0 || x.Measures.RanMS == 0 {
 			b.t.Fatalf("not measured: %+v", x)
 		}
-		x.Measures.CPUMS, x.Measures.InvalidMS = int64(cores*float64(x.End.Sub(x.StartedAt).Milliseconds()-x.SyncMS-x.DepsMS)), 0
+		x.Measures.CPUMS, x.Measures.InvalidMS = int64(cores*float64(x.Measures.RanMS)), 0
 		if err := d.Save(x); err != nil {
 			b.t.Fatal(err)
 		}
@@ -139,19 +139,19 @@ func (b *bench) untilTaken(what string, n float64) {
 
 // CA-1: what it is expected to use fits, so it gets in with all the cores it asks for.
 func TestTakenFits(t *testing.T) {
-	b := newOne(t, "budget = 6\nconcurrency = 60\n")
+	b := newOne(t, "budget = 4\nconcurrency = 60\n")
 	b.known("known", "--cores", "2")
 	b.uses(0.8)
-	free := b.holds("other", "--cores", "5")
-	b.untilTaken("the other one", 5)
+	free := b.holds("other", "--cores", "3")
+	b.untilTaken("the other one", 3)
 	contains(t, runCmd(b.en("known", "--dry-run", "--cores", "2", "pytest")).err, "cores     2, expected to use 0.8: its last runs")
 	c, end := b.waits("known", "--cores", "2")
-	b.untilTaken("both", 5.8)
+	b.untilTaken("both", 3.8)
 	_, jobs, _ := b.nowTaken()
 	if got := jobs["pytest"]; got != [2]plan.Tenths{8, 20} {
 		t.Errorf("it takes %v of what it was granted, %v", got[0], got[1])
 	}
-	contains(t, b.trun("status").out, "cores 5.8 of 6", "2 cores, about 0.8")
+	contains(t, b.trun("status").out, "cores 3.8 of 4", "2 cores, about 0.8")
 	end()
 	free()
 	if c.ProcessState.ExitCode() != 0 {
