@@ -78,7 +78,7 @@ func table(rows []history.Row) string {
 		fmt.Fprintf(b, rowTitle, trim(f.Repo, 24), trim(f.Runner, 12), strconv.Itoa(f.Runs), seconds(f.MeanS), seconds(f.MaxS),
 			seconds(f.WaitP50S), seconds(f.WaitP95S), fmt.Sprintf("%.0f %%", f.FailuresPct), text.Decimal(f.ReservedHours)+" h", used, ram)
 	}
-	b.WriteString("\nMEAN and MAX are how long they ran, and WAIT is the median. RESERVED is cores by time, used or not.\nCPU USED adds up the runs that were measured; – is that none was.\n")
+	b.WriteString("\nMEAN and MAX are how long they ran, and WAIT is the median. RESERVED is the cores\nthey took from the budget by time, used or not.\nCPU USED adds up the runs that were measured; – is that none was.\n")
 	return b.String()
 }
 
@@ -235,6 +235,9 @@ func summary(s *history.Summary) string {
 		if len(m.MissingDays) > 0 {
 			line("", "  its data of %s has not arrived", strings.Join(m.MissingDays, ", "))
 		}
+	}
+	if s.ReservedSince != "" {
+		line("", "What is reserved is counted in another way since %s: it is not compared", s.ReservedSince)
 	}
 	switch {
 	case s.Before != nil:

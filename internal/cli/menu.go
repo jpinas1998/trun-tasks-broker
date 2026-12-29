@@ -14,6 +14,7 @@ import (
 	"trun/internal/daemon"
 	"trun/internal/group"
 	"trun/internal/link"
+	"trun/internal/plan"
 	"trun/internal/process"
 	"trun/internal/text"
 )
@@ -285,13 +286,13 @@ func keyPause() {
 	}
 }
 
-// peersDigest paints one square per core, like the panel.
+// peersDigest paints one square per core, like the panel: one that is only partly taken is full.
 func peersDigest(e *daemon.State) string {
 	var b strings.Builder
-	n, free, width := len(e.Running), 0, 0
+	n, free, width := len(e.Running), plan.Tenths(0), 0
 	for _, m := range e.Machines {
 		if m.State == daemon.OnlineState {
-			free += m.Budget - m.InUse
+			free += max(0, plan.Cores(m.Budget)-m.Taken)
 		}
 		width = max(width, len([]rune(m.Name)))
 	}
@@ -299,7 +300,11 @@ func peersDigest(e *daemon.State) string {
 	if n > 0 {
 		what = text.Plural(n, "job", "jobs") + " running. "
 	}
-	b.WriteString(color(bold, what) + color(dim, text.Plural(free, "free core", "free cores")+".") + "\n")
+	cores := " free cores."
+	if free == plan.Cores(1) {
+		cores = " free core."
+	}
+	b.WriteString(color(bold, what) + color(dim, free.String()+cores) + "\n")
 	if e.Paused {
 		b.WriteString(color(amber, "The queue is paused: nothing new starts.") + "\n")
 	}
@@ -313,7 +318,7 @@ func peersDigest(e *daemon.State) string {
 			b.WriteString(color(offC, fmt.Sprintf("%-3d%s%s", i+1, name, stateText(m))) + "\n")
 			continue
 		}
-		used := min(m.InUse, m.Budget)
+		used := min(m.Taken.Up(), m.Budget)
 		b.WriteString(color(dim, fmt.Sprintf("%-3d", i+1)) + name + strings.Repeat("■ ", used) +
 			color(offC, strings.Repeat("□ ", max(0, m.Budget-used))))
 		if t := stateText(m); t != "" {

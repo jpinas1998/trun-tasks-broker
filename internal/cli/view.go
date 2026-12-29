@@ -16,6 +16,7 @@ import (
 	"trun/internal/client"
 	"trun/internal/daemon"
 	"trun/internal/history"
+	"trun/internal/plan"
 	"trun/internal/text"
 )
 
@@ -98,7 +99,7 @@ func paint(e *daemon.State, w int) string {
 		if state == "" {
 			state = "online"
 		}
-		line("%s  %s CPU %3.0f %%  ·  cores %d of %d  ·  %s%s", m.Name, bar(m.CPU), m.CPU, m.InUse, m.Budget, state, viaNetwork(m))
+		line("%s  %s CPU %3.0f %%  ·  cores %s of %d  ·  %s%s", m.Name, bar(m.CPU), m.CPU, m.Taken, m.Budget, state, viaNetwork(m))
 		if m.Notice != "" {
 			line("  ⚠ %s", m.Notice)
 		}
@@ -131,12 +132,12 @@ func paint(e *daemon.State, w int) string {
 	}
 	for _, t := range e.Running {
 		line("  #%-5d %-8s %s%s · %s · %s · %s · %s", t.ID, text.Duration(time.Since(t.StartedAt)), who(t), where(t.Machine),
-			text.Plural(t.CoresGranted, "core", "cores"), t.OSLimit, t.Origin, t.CmdOriginal)
+			coresOf(t.CoresGranted, t.Taken), t.OSLimit, t.Origin, t.CmdOriginal)
 	}
 	guests := ofOthers(e)
 	for _, c := range guests {
 		line("  %s %-8s %s · %s@%s · %s · %s · %s", c.id, text.Duration(time.Since(c.StartedAt)), c.Runner, c.Repo, c.Worktree, c.en,
-			text.Plural(c.Cores, "core", "cores"), c.CommandLine)
+			coresOf(c.Cores, c.Takes), c.CommandLine)
 	}
 	if len(e.Running)+len(guests) == 0 {
 		line("  Nothing running")
@@ -197,6 +198,15 @@ func viaNetwork(m daemon.MachineState) string {
 		return ""
 	}
 	return fmt.Sprintf("  ·  %s, %d ms", m.Network, max(1, int(m.MS+0.5)))
+}
+
+// coresOf is what a job was granted and, if it is less, what it is expected to use (0009, R-8).
+func coresOf(granted int, takes plan.Tenths) string {
+	s := text.Plural(granted, "core", "cores")
+	if takes > 0 && takes < plan.Cores(granted) {
+		s += ", about " + takes.String()
+	}
+	return s
 }
 
 func who(t history.Job) string {
