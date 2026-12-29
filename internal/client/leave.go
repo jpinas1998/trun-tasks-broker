@@ -244,8 +244,8 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 			}
 		}
 	}
-	if f := profile.Written(e.argv, e.cwd, e.root); f != "" && !declaredOnes {
-		return staying{why: "what it writes to " + f + " would not come back", how: e.declare(e.toToml([]string{f}))}
+	if f := profile.Written(e.argv, e.cwd, e.root); f != "" && !covers(e.outputs, f) && (!declaredOnes || len(e.class.Outputs) > 0) { // with [], nothing that it leaves matters
+		return staying{why: "what it writes to " + f + " would not come back", how: e.declare(e.toToml(append(slices.Clone(e.outputs), f)))}
 	}
 	if e.class.Name == profile.Test {
 		return staying{}

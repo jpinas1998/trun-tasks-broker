@@ -365,6 +365,15 @@ func (e *execution) stage(phase string, en daemon.Msg, d time.Duration, remark s
 	e.journey = append(e.journey, history.Stage{Phase: phase, Peer: en.Machine, Key: en.Key, MS: d.Milliseconds(), TextLine: remark})
 }
 
+// covers says whether a file is among some outputs.
+func covers(outputs []string, n string) bool {
+	return slices.ContainsFunc(outputs, func(s string) bool {
+		s = strings.TrimSuffix(s, "/")
+		ok, _ := filepath.Match(s, n)
+		return ok || strings.HasPrefix(n, s+"/")
+	})
+}
+
 // leftBehind are the files the job left there and that have not come back (R-18 and R-30).
 func (p *round) leftBehind(e *execution, ignored bool) (r []string) {
 	present := slices.Concat(p.ended.Changed, p.ended.Added)
@@ -373,12 +382,7 @@ func (p *round) leftBehind(e *execution, ignored bool) (r []string) {
 	}
 	for _, n := range present {
 		n = strings.TrimSuffix(n, "/")
-		comesBack := slices.ContainsFunc(slices.Concat(e.outputs, e.reports), func(s string) bool {
-			s = strings.TrimSuffix(s, "/")
-			ok, _ := filepath.Match(s, n)
-			return ok || strings.HasPrefix(n, s+"/")
-		})
-		if !comesBack && !slices.Contains(r, n) {
+		if !covers(slices.Concat(e.outputs, e.reports), n) && !slices.Contains(r, n) {
 			r = append(r, n)
 		}
 	}

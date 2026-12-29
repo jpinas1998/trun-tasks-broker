@@ -196,7 +196,7 @@ func Written(argv []string, cwd, root string) string {
 	for _, o := range parts(argv, cwd, 0) {
 		for _, f := range o.files {
 			if f.Writes && inside(f.Name, root) {
-				if rel, err := filepath.Rel(root, f.Name); err == nil && filepath.IsLocal(rel) {
+				if rel, err := filepath.Rel(root, real(f.Name, root)); err == nil && filepath.IsLocal(rel) {
 					return filepath.ToSlash(rel)
 				}
 				return f.Name
@@ -292,19 +292,22 @@ func Alias(argv, vars []string, cwd, root string) map[string]string {
 }
 
 func inside(path, root string) bool {
+	r := real(path, root)
+	return r == root || strings.HasPrefix(r, root+"/")
+}
+
+// real is a path without the links that take to the project: on a Mac, /tmp is one to /private/tmp,
+// and both forms are the same folder.
+func real(path, root string) string {
 	if path == root || strings.HasPrefix(path, root+"/") {
-		return true
+		return path
 	}
-	// On a Mac /tmp is a link to /private/tmp: both forms are the same folder.
-	d := path
-	for d != "/" {
+	for d := path; d != "/"; d = filepath.Dir(d) {
 		if r, err := filepath.EvalSymlinks(d); err == nil {
-			r = filepath.Join(r, strings.TrimPrefix(path, d))
-			return r == root || strings.HasPrefix(r, root+"/")
+			return filepath.Join(r, strings.TrimPrefix(path, d))
 		}
-		d = filepath.Dir(d)
 	}
-	return false
+	return path
 }
 
 // Needs says which system the command requires, if it can only be one (R-3).

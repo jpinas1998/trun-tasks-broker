@@ -140,7 +140,7 @@ func TestWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	for cmd, q := range map[string]string{"npm run lint": "r.json", "npm test": "out/t.txt", "sh -c 'pytest > run.log 2>&1'": "run.log", "sh -c 'next build &> web/build.log'": "web/build.log",
-		"sh -c '> a.txt; pytest'": "a.txt", "sh -c '(eslint .; cd web) >> r.txt'": "r.txt", "sh -c 'pytest > " + link + "/x'": link + "/x",
+		"sh -c '> a.txt; pytest'": "a.txt", "sh -c '(eslint .; cd web) >> r.txt'": "r.txt", "sh -c 'pytest > " + link + "/x'": "x",
 		"sh -c 'pytest < in'": "", "sh -c 'pytest > /dev/null 2>&1'": "", "sh -c 'pytest > /tmp/x'": "", "sh -c 'pytest > ~/x'": "", "pytest": ""} {
 		if f := Written(shell.Segments(cmd)[0].Words, d, d); f != q {
 			t.Errorf("%s: %q", cmd, f)

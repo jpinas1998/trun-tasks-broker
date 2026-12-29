@@ -85,7 +85,7 @@ tests of Flutter together, which belongs to each project.
   own. A task that names a profile has the cores of that profile, unless it is the one of what it runs.
 - **R-8** Inside a `sh -c` or an npm script, a file that a redirection names counts as one the command names: out of the
   project, the job stays (0003, R-8); inside, whatever writes it stays too, a test as well, because trun does not bring it
-  back (0003, R-9), unless the project declares its `outputs`. The ones of `/dev` do not count, except `/dev/shm`. A name
+  back (0003, R-9), unless it is among the `outputs` that the project declares, or they are `[]`: nothing it leaves matters. The ones of `/dev` do not count, except `/dev/shm`. A name
   with a variable is not known, except `$HOME`.
 
 ## Criterios de aceptación
@@ -232,7 +232,7 @@ devices, the `.fvmrc` and the options of `node` in `through_test.go`.
   - Por qué: it speaks of what trun cannot tell apart, and a check is told apart. No project looked at has it.
   - Otras opciones: B) yes: a project that declares it would go on having its checks one at a time.
 - **D-15** (al programar) And a file written with `>` inside a `sh -c`? → It counts (R-8).
-  - Por qué: until now it was not seen. With the checks leaving, the report would stay on the other machine with exit 0; a `pytest > /tmp/x` already did. The tests that write inside the project were added in the second review: an old `run.log` that git ignores was taken for the new one. There are 8 in the history.
+  - Por qué: until now it was not seen. With the checks leaving, the report would stay on the other machine with exit 0; a `pytest > /tmp/x` already did. The tests that write inside the project were added in the second review: an old `run.log` that git ignores was taken for the new one. There are 8 in the history. The third one found that any `outputs` let them leave, even without that file.
   - Otras opciones: B) only for the checks; C) bring the file back, which with `>>` would lose what was in it.
 
 ## Solución

@@ -201,6 +201,18 @@ func TestRemoteChecks(t *testing.T) {
 		quiet("sh", "-c", "fvm flutter "+x+" > report.txt").es(t, x+" with its output in a file", 0, "what it writes to report.txt would not come back")
 		contains(t, reads(filepath.Join(d, "report.txt")), "runs on a")
 	}
+	toml := filepath.Join(d, ".trun.toml")
+	for _, x := range [][2]string{{`["coverage"]`, "runs on a"}, {"[]", "runs on a"}, {`["*.txt"]`, "runs on b"}} { // what is not declared stays; with [], it leaves and the file here is the one there was
+		a.write(toml, "[profile.test]\noutputs = "+x[0]+"\n")
+		o := quiet("sh", "-c", "fvm flutter test > report.txt")
+		if o.es(t, x[0], 0); x[0] == `["coverage"]` {
+			contains(t, o.err, `outputs = ["coverage", "report.txt"]`)
+		}
+		contains(t, reads(filepath.Join(d, "report.txt")), x[1])
+	}
+	if err := os.Remove(toml); err != nil {
+		t.Fatal(err)
+	}
 	out := filepath.Join(a.dir, "out.txt")
 	quiet("sh", "-c", "fvm flutter test > "+out).es(t, "with its output out of the project", 0)
 	contains(t, reads(out), "runs on a")
