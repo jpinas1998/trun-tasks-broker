@@ -62,7 +62,7 @@ of the same project that use "what is common" go one after the other, and the re
 - A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.
 - Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, also with `--host`, which then says so and does not
   start; `> report.txt` keeps it too, unless it is among the `outputs` the project declares, or they
-  are `[]`: then it leaves. trun does not know what `> $DIR/x` is (0008, R-8).
+  are `[]`: then it leaves. With `> $DIR/x`, which trun does not know, it stays too (0008, R-8).
 - A test of Flutter that measures times no longer runs alone in its project: `trun --alone fvm flutter test …`.
 - What a job takes from the cores of a machine is what its last runs used, not what it is granted: `trun --dry-run` says
   how much and where that comes from. With fewer than 2 measured runs of that command, and fewer than

@@ -86,7 +86,7 @@ tests of Flutter together, which belongs to each project.
 - **R-8** Inside a `sh -c` or an npm script, a file that a redirection names counts as one the command names: out of the
   project, the job stays (0003, R-8); inside, whatever writes it stays too, a test as well, because trun does not bring it
   back (0003, R-9), unless it is among the `outputs` that the project declares, or they are `[]`: nothing it leaves matters. The ones of `/dev` do not count, except `/dev/shm`. A name
-  with a variable is not known, except `$HOME`.
+  with a variable, except `$HOME`, is not known: it is taken as one of the project, and the job stays.
 
 ## Criterios de aceptación
 
@@ -278,3 +278,4 @@ devices, the `.fvmrc` and the options of `node` in `through_test.go`.
 | 2026-12-29 | puerta | On the Ubuntu, 16 of 16. Three end-to-end tests of earlier specs that depended on how busy the machine was were fixed on the way |
 | 2026-12-29 | revisión, vuelta 1 | `reviewer`, `spec-checker` and `docs-sync`: fixed what held. From it come the rule of the cores a profile has of its own and R-8 |
 | 2026-12-29 | revisión, vuelta 2 | `reviewer` and `spec-checker`: no serious ones, 2 important and 15 minor. Fixed: a test that writes its output inside the project left without it (R-8, D-15); a name with `=`, one before any command and one of `/dev/shm` were not seen; `-dlinux`, a tag called `integration_test`, an `--env-file-if-exists` that is not there, and the steps of a project through `fvm` (R-3). Left as they are: a pattern of the person without cores asks for the ones of its profile (R-7), and `(cd web; a) > ../x`, which nobody writes |
+| 2026-12-29 | revisión, vuelta 3 | With 0009, `reviewer` and `spec-checker`: 1 important, any `outputs` let a test that redirects leave even without its file (R-8), and 3 minor: the suggestion through a link, `--env-file` of `uv run` in the help and what a variable means in R-8. All fixed |

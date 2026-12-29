@@ -47,7 +47,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
   keeps it until it ends.
   What it is granted does not change: the cores it asks for are still its workers and its limit.
 - **R-2** What it is expected to use comes from its measured runs of the last 30 days that were launched from this
-  machine, ended by themselves and got at least the cores this one asks for, or the whole budget if it asks for more:
+  machine, ended by themselves and got at least the cores this one asks for, or the whole budget of the machine that launches it if it asks for more:
   - with 2 or more of that same command (its fingerprint), the largest average of cores among the last 20;
   - if not, with 5 or more of the same runners (0006, R-7) in that project, the average that only 1 in 10 of the last 20
     goes over;
@@ -225,26 +225,23 @@ None.
   and keeps what each job took (`cores_taken`) and its runners (`kind`). The usage of a day says whether it was counted by
   what was taken: that is how the summary knows since when it does not compare (R-9).
 - What a job is expected to use is worked out when it is queued and when it is queued again, and goes with its order to the
-  other machine (`cores_expected`). The daemon that restarts takes it from the history (CA-12).
+  other machine (`cores_expected`). A daemon that restarts is told what each job took by the
+  `trun` that is still running it (CA-12).
 - In the panel, a shared bar is a gradient with a colour for each job, from below; what is left of it is grey.
 - The simulator expects from each job what was known by then: it goes back over the ones that had ended.
 
 ## Resultado
 
 CA-8, in the simulator of the project. The history has 4,461 jobs, from the 25th to the 29th, but only the 557 of the last
-day have a measure of what they used, so the gain in all of it is small. "The last day" is that part alone: 11 hours of the
-Ubuntu, 608 jobs.
+day have a measure of what they used, so the gain in all of it is small.
 
 | Setting | Wait, reserving what is asked → what is used | 95th percentile |
 |---|---|---|
 | By what each one uses, the whole history | 77 h 03 m → 76 h 25 m | 407 → 398 s |
 | One per worktree, the whole history | 89 h 40 m → 89 h 04 m | 506 → 504 s |
-| By what each one uses, the last day | 5.11 → 4.62 h | 126 → 101 s |
-| One per worktree, the last day | 6.28 → 5.82 h | 162 → 126 s |
-| One per project, the last day | 15.84 → 15.77 h | the same |
 
 A single day says little: one job that ends sooner may leave its cores to another one that takes them all for half an hour.
-So the last day was played again 100 times, in each one with every folder up to half an hour sooner or later:
+So the day that was measured, 11 hours and 610 jobs of the Ubuntu alone, was played again 100 times, in each one with every folder up to half an hour sooner or later:
 
 | Setting | Wait, on average | How often it is not worse |
 |---|---|---|
@@ -270,4 +267,4 @@ R-4 is lowered before installing there.
 | 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
 | 2026-12-29 | desarrollo | The 9 rules. The figures, with the rules of 0008 already in, are lower than the ones expected |
 | 2026-12-29 | puerta | On the Ubuntu, 16 of 16. The simulations are played once and at the same time: with the race detector they took 85 s and now 32 |
-| 2026-12-29 | revisión, vuelta 1 | `reviewer`, `docs-sync`, `ux-reviewer` and `ui-reviewer`: no serious one in the code, 3 texts that misled, 13 important and 23 minor. Fixed: bringing the files back counted as running, and what it used came out low (`ran_ms`); `scripts/reserve-week.py` told the days apart by their jobs, and now each one keeps its setting (`by_use`); `--waiting` did not reach twice the budget; a machine that takes no jobs painted grey what was left of a bar; the jobs that share a bar were only told apart by the colour; the reasons said "no free cores" with 0.3 free; "in use" was said of what is only expected; and the summary did not say since when it is counted this way until there were two whole weeks. Left as they are: two quick failures teach little, and the next run corrects it; and `python` or `make` are one runner, whatever they run |
+| 2026-12-29 | revisión, vuelta 1 | `reviewer`, `spec-checker`, `docs-sync`, `ux-reviewer` and `ui-reviewer`: no serious one in the code, 3 texts that misled, 15 important and 30 minor. Fixed: 13 lines could be broken without any test failing, and each one has its test now; bringing the files back counted as running, and what it used came out low (`ran_ms`); `scripts/reserve-week.py` told the days apart by their jobs, and now each one keeps its setting (`by_use`); `--waiting` did not reach twice the budget; a machine that takes no jobs painted grey what was left of a bar; the jobs that share a bar were only told apart by the colour; the reasons said "no free cores" with 0.3 free; "in use" was said of what is only expected; and the summary did not say since when it is counted this way until there were two whole weeks. Left as they are: two quick failures teach little, and the next run corrects it; and `python` or `make` are one runner, whatever they run |
