@@ -46,6 +46,9 @@ func TestStages(t *testing.T) {
 		"only the check failed: it goes there":     {nil, []Ready{broken}, func(x *Job) { x.Requires = []string{"flutter"} }, "pc"},
 		"nothing installed here, being tried":      {nil, nil, func(x *Job) { x.NotHere, x.Bare = "its dependencies", true }, "wait"},
 		"nothing installed here, ready there":      {[]Ready{ready}, nil, func(x *Job) { x.NotHere, x.Bare = "its dependencies", true }, "nuc"},
+		"it tries nothing and only they can":       {nil, nil, func(x *Job) { x.Requires, x.NoTrial = []string{"flutter"}, true }, "pc"},
+		"it tries nothing: here":                   {nil, nil, func(x *Job) { x.NoTrial = true }, "mac"},
+		"the Python of here is not announced":      {nil, nil, func(x *Job) { x.Tools = []string{"python3.14"} }, "mac"},
 		"nothing installed here, broken there":     {[]Ready{broken}, []Ready{installs}, func(x *Job) { x.NotHere, x.Bare = "its dependencies", true }, "mac"},
 	} {
 		p, n, pc, _ := group(6, 6, 6)

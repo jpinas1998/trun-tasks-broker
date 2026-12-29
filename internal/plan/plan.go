@@ -530,10 +530,19 @@ func lacks(m *Machine, what []string) string {
 
 // Missing says what a machine lacks for a job; empty if nothing.
 func (t *Job) Missing(m *Machine) string {
-	if f := cmp.Or(lacks(m, t.Requires), lacks(m, t.Tools)); f != "" || !m.Self {
+	if f := cmp.Or(lacks(m, t.Requires), t.lacksTool(m)); f != "" || !m.Self {
 		return f
 	}
 	return t.NotHere
+}
+
+// lacksTool says which program of the job a machine lacks. The version of Python is that of the
+// environment there is where it is launched, which works even if nobody announces it (0007, R-5).
+func (t *Job) lacksTool(m *Machine) string {
+	if m.Self {
+		return lacks(m, slices.DeleteFunc(slices.Clone(t.Tools), IsPython))
+	}
+	return lacks(m, t.Tools)
 }
 
 // mark looks for why a machine is no good. Where it is launched does not count: whatever fails
@@ -600,12 +609,12 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 	if t.Host != "" || t.Here != "" {
 		return ms, reason, ""
 	}
-	able := filter(ms, func(m *Machine) bool { return lacks(m, t.Tools) == "" })
+	able := filter(ms, func(m *Machine) bool { return t.lacksTool(m) == "" })
 	if len(able) == 0 && len(t.Avoid) > 0 {
-		return nil, "no other machine has " + lacks(ms[0], t.Tools), NoOther
+		return nil, "no other machine has " + t.lacksTool(ms[0]), NoOther
 	}
 	if len(able) == 0 {
-		missing := lacks(ms[0], t.Tools)
+		missing := t.lacksTool(ms[0])
 		if t.Forbid {
 			return nil, "no machine has " + missing, NoCapable
 		}
@@ -640,7 +649,8 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 		return decision{reason: reason, end: end}
 	}
 	forced := t.Host != "" || t.Here != "" || t.Recheck
-	if s, _ := t.stage(ms[0], now); s == pending && !forced && t.mark(ms[0], now) == nil {
+	// What tries nothing is installed for when it runs, as with --host (0007, R-13).
+	if s, _ := t.stage(ms[0], now); s == pending && !forced && !t.NoTrial && t.mark(ms[0], now) == nil {
 		return p.trial(t, ms, now)
 	}
 	t.noTrialSince = time.Time{}
