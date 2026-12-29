@@ -199,8 +199,8 @@ func (p *Plan) climbs(m *Machine, t *Job, s share, now time.Time) share {
 const noRoom = "there are not enough free cores"
 
 // later is what the ones behind a job would get on a machine, once it has its own. Those that wait
-// for something in use, or that the job will use, would not get in; and those that have waited for nothing but the pause since
-// they arrived have lost nothing yet (R-4).
+// for something in use, or that the job will use, would not get in; and those that have waited for
+// nothing but the pause since they arrived have lost nothing yet (R-4).
 func (p *Plan) later(m *Machine, t *Job, s share, now time.Time) (sum share) {
 	behind := false
 	add := func(o *Job) {

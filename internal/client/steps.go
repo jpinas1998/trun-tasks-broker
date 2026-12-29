@@ -1,9 +1,11 @@
 package client
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"trun/internal/daemon"
@@ -59,15 +61,23 @@ func (e *execution) withCores(n int) (daemon.Msg, error) {
 // and if it passes with fewer than the last time, when it failed, and nothing has changed since, it is
 // learnt. It says whether it has given a command to check it with.
 func (e *execution) byCores(p *round) (checks bool) {
-	if e.class.Most(e.argv) == 0 || p.didNotRun() || p.state != "ok" && (p.state != "failed" || p.admission.Cores <= e.ped.Cores) {
+	if e.class.Most(e.argv) == 0 || p.didNotRun() || p.code == 126 || p.code == 127 || p.state != "ok" && p.state != "failed" { // 127: something that it runs is not there
 		return false
+	}
+	files := e.filesDigest()
+	if p.state == "failed" {
+		if e.files = files; p.admission.Cores <= e.ped.Cores {
+			return false
+		}
 	}
 	n := p.admission.Cores
 	r, err := e.withCores(n)
 	if err != nil {
 		return false
 	}
-	same := func(x *history.Job) bool { return x != nil && x.Cwd == e.cwd && e.unchanged(x.StartedAt, p) }
+	same := func(x *history.Job) bool {
+		return x != nil && x.Cwd == e.cwd && files != "" && x.Measures != nil && x.Measures.Files == files && e.unchanged(x.StartedAt, p)
+	}
 	check := fmt.Sprintf("trun --cores %d %s", e.ped.Cores, e.censor.Redact(e.original))
 	switch {
 	case p.state == "failed" && (r.Passed >= n || same(r.Fewer)):
@@ -93,12 +103,20 @@ func (e *execution) byCores(p *round) (checks bool) {
 	return false
 }
 
-// unchanged says whether nobody has touched the project since a moment: what this run has written again
-// does not count. Without git it is not known, and it is false.
-func (e *execution) unchanged(since time.Time, p *round) bool {
-	if e.origin.Common == "" {
-		return false
+// filesDigest is a digest of the names of the files of the project: one that is deleted leaves no trace in
+// the others. Without git it is not known, and it is empty.
+func (e *execution) filesDigest() string {
+	all, err := e.changedSince(&round{})
+	if err != nil || len(all) == 0 {
+		return ""
 	}
+	slices.Sort(all)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(all, "\x00"))))
+}
+
+// unchanged says whether nobody has written in the project since a moment: what this run has written
+// again does not count.
+func (e *execution) unchanged(since time.Time, p *round) bool {
 	first := *p
 	first.began = since
 	before, err := e.changedSince(&first)

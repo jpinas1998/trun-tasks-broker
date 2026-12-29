@@ -39,6 +39,7 @@ type Measures struct {
 	RAMMB       int64       `json:"ram_mb,omitempty"`       // the most its whole tree took
 	LocalReason *string     `json:"local_reason,omitempty"` // of --local; nil without it
 	RepeatedFor string      `json:"repeated_for,omitempty"`
+	Files       string      `json:"files,omitempty"` // a digest of the names of the files of the project when a test failed (0011, R-7)
 	Alone       string      `json:"alone,omitempty"` // how it ended up, if it overlapped with others of its project and it was in doubt (0006)
 }
 
@@ -76,7 +77,7 @@ func total(ws []plan.Wait) (d time.Duration) {
 }
 
 var measureColumns = []string{"wait_causes TEXT", "wait_with_room TEXT", "wait_exhausted INTEGER", "cpu_ms INTEGER", "cpu_invalid_ms INTEGER", "ram_mb INTEGER",
-	"local_reason TEXT", "repeated_for TEXT", "alone TEXT", "seen INTEGER", "ran_ms INTEGER"}
+	"local_reason TEXT", "repeated_for TEXT", "alone TEXT", "seen INTEGER", "ran_ms INTEGER", "files TEXT"}
 
 // The owner is the machine that launched the job, or the one the usage is of. This machine's own
 // usage has no owner.
@@ -85,7 +86,7 @@ CREATE INDEX IF NOT EXISTS measures_end ON measures(t_end);
 CREATE TABLE IF NOT EXISTS usage (owner TEXT, day TEXT, on_ms INTEGER, budget_ms INTEGER, reserved_ms INTEGER, by_taken INTEGER, PRIMARY KEY (owner, day));`
 
 const saveMeasures = `wait_causes=COALESCE(?, wait_causes, '[]'), wait_with_room=COALESCE(?, wait_with_room), wait_exhausted=?, cpu_ms=COALESCE(?, cpu_ms),
-	cpu_invalid_ms=COALESCE(?, cpu_invalid_ms), ram_mb=COALESCE(?, ram_mb), local_reason=COALESCE(?, local_reason), repeated_for=?, alone=?, ran_ms=COALESCE(?, ran_ms)`
+	cpu_invalid_ms=COALESCE(?, cpu_invalid_ms), ram_mb=COALESCE(?, ram_mb), local_reason=COALESCE(?, local_reason), repeated_for=?, alone=?, ran_ms=COALESCE(?, ran_ms), files=?`
 
 // values in the order of saveMeasures. What is not known does not delete what there was: whoever
 // closes a job may not be the one that counted its wait.
@@ -100,26 +101,26 @@ func (m *Measures) values() []any {
 	if m.LocalReason != nil {
 		why = *m.LocalReason
 	}
-	return []any{toJSON(m.Waited, len(m.Waited) > 0), toJSON(m.WithRoom, len(m.WithRoom) > 0), m.Exhausted, number(m.CPUMS), number(m.InvalidMS), number(m.RAMMB), why, m.RepeatedFor, m.Alone, number(m.RanMS)}
+	return []any{toJSON(m.Waited, len(m.Waited) > 0), toJSON(m.WithRoom, len(m.WithRoom) > 0), m.Exhausted, number(m.CPUMS), number(m.InvalidMS), number(m.RAMMB), why, m.RepeatedFor, m.Alone, number(m.RanMS), m.Files}
 }
 
 // readMeasures are the columns as they come out of the table.
 type readMeasures struct {
-	waited, withRoom, reason, repeated, alone sql.NullString
-	exhausted, cpu, invalid, ram, seen, ran   sql.NullInt64
+	waited, withRoom, reason, repeated, alone, files sql.NullString
+	exhausted, cpu, invalid, ram, seen, ran          sql.NullInt64
 }
 
-const selectMeasures = `wait_causes, wait_with_room, wait_exhausted, cpu_ms, cpu_invalid_ms, ram_mb, local_reason, repeated_for, alone, seen, ran_ms`
+const selectMeasures = `wait_causes, wait_with_room, wait_exhausted, cpu_ms, cpu_invalid_ms, ram_mb, local_reason, repeated_for, alone, seen, ran_ms, files`
 
 func (r *readMeasures) targets() []any {
-	return []any{&r.waited, &r.withRoom, &r.exhausted, &r.cpu, &r.invalid, &r.ram, &r.reason, &r.repeated, &r.alone, &r.seen, &r.ran}
+	return []any{&r.waited, &r.withRoom, &r.exhausted, &r.cpu, &r.invalid, &r.ram, &r.reason, &r.repeated, &r.alone, &r.seen, &r.ran, &r.files}
 }
 
 func (r *readMeasures) measures() *Measures {
 	if !r.waited.Valid {
 		return nil
 	}
-	m := &Measures{Exhausted: r.exhausted.Int64 != 0, CPUMS: r.cpu.Int64, InvalidMS: r.invalid.Int64, RanMS: r.ran.Int64, RAMMB: r.ram.Int64, RepeatedFor: r.repeated.String, Alone: r.alone.String}
+	m := &Measures{Exhausted: r.exhausted.Int64 != 0, CPUMS: r.cpu.Int64, InvalidMS: r.invalid.Int64, RanMS: r.ran.Int64, RAMMB: r.ram.Int64, RepeatedFor: r.repeated.String, Alone: r.alone.String, Files: r.files.String}
 	_ = json.Unmarshal([]byte(r.waited.String), &m.Waited)
 	_ = json.Unmarshal([]byte(r.withRoom.String), &m.WithRoom)
 	if r.reason.Valid {

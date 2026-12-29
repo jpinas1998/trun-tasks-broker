@@ -122,6 +122,7 @@ type execution struct {
 	interrupted    atomic.Bool // Ctrl-C was typed in the command's terminal: trun gets no signal
 	typed          atomic.Bool // somebody has answered it there, as with pytest --pdb
 	alone          string      // how it ended up, if it overlapped (0006)
+	files          string      // the ones of the project when a test failed (0011, R-7)
 	earlier        *round      // the one from another machine that is being checked here
 	pending        *round      // the last one that could not run, in case there is no other
 	relaunchedFrom string
