@@ -14,8 +14,8 @@ export function waits(reason, from) {
   let m;
   if (m = /#(\d+)/.exec(reason)) return forOne(m[1]);
   if (m = /^another job .* on (.+)$/.exec(reason)) return `Waiting for another job on ${m[1]}`;
-  if (m = /^(?:not enough cores free|no free cores) on (.+) \(/.exec(reason)) return `Not enough cores free on ${m[1]}`; // the second one, of 0.2
-  if (m = /^(.+) has already granted twice/.exec(reason)) return `${m[1]} has already granted twice its cores: the next one gets in when one ends`;
+  if (m = /^(?:not enough cores free|no free cores) on (.+) \(/.exec(reason)) return `Not enough free cores on ${m[1]}`; // the second one, of 0.2
+  if (m = /^the jobs on (.+) already have/.exec(reason)) return `The jobs on ${m[1]} already have twice its cores for trun`;
   if (m = /^CPU held back on (.+) \((.+)\)$/.exec(reason)) return `The CPU of ${m[1]} is at ${m[2]}`;
   if (m = /^asks for room on (.+)$/.exec(reason)) return `Going to ${m[1]}`;
   if (reason.startsWith('spacing')) return 'About to start';
@@ -56,7 +56,7 @@ function ended(t) {
   const where = t.machine || nameOf(t.machine_key, 'that machine'), r = t.tests, had = () => `It had been running for ${lasts(lasted(t))}.`;
   if (empty(t.t_start)) {
     const m = t.journey?.find(e => e.phase === 'wait')?.text;
-    const why = m && waits(m, t.from), q = why?.startsWith('Waiting') ? `It was ${why[0].toLowerCase()}${why.slice(1)}` : why && `It was waiting: ${/^(CPU|The CPU)/.test(why) ? why.replace('The', 'the') : why[0].toLowerCase() + why.slice(1)}`;
+    const why = m && waits(m, t.from), q = why?.startsWith('Waiting') ? `It was ${why[0].toLowerCase()}${why.slice(1)}` : why && `It was waiting: ${/^CPU/.test(why) || named(why, '') ? why : why[0].toLowerCase() + why.slice(1)}`;
     return ['It never started.', stop(q) || (t.exit_code === 127 ? 'That program cannot be found.' : 'It was taken off the queue.')];
   }
   switch (t.state) {
@@ -128,7 +128,8 @@ function journey(t, v) {
 }
 
 // fellBack begins with the machine that could not, if it says so: its name takes no capital.
-const fellBack = s => live.snapshot.peers.some(m => s.startsWith(m.name + ': ')) ? `On ${s}` : upper(s);
+const named = (s, end) => live.snapshot.peers.some(m => s.startsWith(m.name + end));
+const fellBack = s => named(s, ': ') ? `On ${s}` : upper(s);
 const WITHOUT = {
   deleted: () => 'The output was deleted by the clean-up.',
   offline: t => `The output is on ${nameOf(t.from)}, which is offline.`,

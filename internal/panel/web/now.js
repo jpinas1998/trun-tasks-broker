@@ -15,6 +15,12 @@ export function notTaking(m) {
 const tenths = n => Math.round(n * 10) / 10;
 const taken = c => c.cores_taken || c.cores;
 const inUse = m => (m.running_jobs || []).reduce((n, c) => n + taken(c), 0);
+// takenBy says what is taken of a machine, and by which projects (0009, R-8).
+export const takenBy = m => {
+  const by = new Map();
+  for (const c of m.running_jobs || []) by.set(c.repo, (by.get(c.repo) || 0) + taken(c));
+  return by.size ? `${tenths(inUse(m))} of ${m.budget} cores: ${list([...by].map(([repo, n]) => `${tenths(n)} with ${repo}`))}.` : '';
+};
 export const freeOn = m => notTaking(m) ? 0 : tenths(Math.max(0, m.budget - inUse(m)));
 
 export function via(m, withMS) {
@@ -47,7 +53,7 @@ export function cores(m, cls = '') {
     add(unused, 'dash');
     add(yours, 'yours');
   }
-  for (const [n, what] of [[freeOn(m), 'free'], [no ? m.budget - at : 0, 'not in use'], [total - Math.max(at, m.budget), 'for you']]) if (tenths(n) > 0) says.push(`${tenths(n)} ${what}`);
+  for (const [n, what] of [[freeOn(m), 'free'], [no ? m.budget - at : 0, 'that cannot be used now'], [total - Math.max(at, m.budget), 'for you']]) if (tenths(n) > 0) says.push(`${tenths(n)} ${what}`);
   return h('div', { role: 'img', 'aria-label': down ? 'Offline' : `${total} cores: ${list(says)}`, class: `cores ${cls}`, style: { '--n': total } }, is);
 }
 
@@ -79,7 +85,7 @@ export function where(t) {
   const n = nameOf(t.peer);
   if (t.state === 'copying') return `Copying the code to ${n}`;
   if (t.state === 'installing') return `Installing dependencies on ${n}`;
-  return t.cores ? `${n}. ${withCores(t.cores, t.cores_taken)}` : n;
+  return t.cores ? `${n}, with ${withCores(t.cores, t.cores_taken)}` : n;
 }
 
 const STEPS = [['Sign in with the same Tailscale account', 'On all of them. That way trun knows they are yours and finds them by itself.'], ['Install trun on the others', 'One line in their terminal.'], ['Choose which ones are linked', 'From any of them. The others find out.']];

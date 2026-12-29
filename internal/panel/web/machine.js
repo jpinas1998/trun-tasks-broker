@@ -1,7 +1,7 @@
 // A machine: its cores, its CPU, how it is reached, what it can do and how it is (R-13).
 import { h, live, api, post, button, headline, section, square, color, machine as find, since, elapsed, upper, stop, list, thousands, decimal, count, attempt, wentWrong, repaint, go, copy, announce, focusOn } from '/base.js';
 import { installed } from '/installed.js';
-import { cores, notTaking, via } from '/now.js';
+import { cores, notTaking, takenBy, via } from '/now.js';
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
 const SYSTEM = { macos: 'macOS', linux: 'Linux', windows: 'Windows' };
@@ -130,6 +130,7 @@ export function machine(key) {
         down && h('p', { class: 'note', key: 'down' }, 'This is the last that is known about it. It connects by itself as soon as it answers.'),
         no && !down && h('p', { class: 'note', key: 'no' }, `It takes no jobs now: ${{ 'Not used': '"Use" is switched off', 'Another version': 'it has another version of trun', 'Low on disk': 'it is low on disk' }[no] || `its ${no}`}.`),
         h('section', { 'aria-label': 'Cores', class: 'budget', key: 'cores' }, cores(s.n === null || down ? m : { ...m, budget: n }, 'thick'),
+          !down && takenBy(m) && h('p', { class: 'note' }, takenBy(m)),
           !down && h('div', { class: 'control' }, h('label', { for: 'cores' }, h('span', { class: 'strong' }, 'Cores for trun'), h('br'), h('span', { class: 'faint' }, 'The others are always left free for you.')),
             h('span', { class: 'slider' }, h('input', { id: 'cores', type: 'range', min: 1, max: total, value: n, 'aria-valuetext': `${n} of ${total}`, oninput: e => { s.n = Number(e.target.value); repaint(); },
               onchange: e => { const v = Number(e.target.value); attempt(async () => { try { await post(`/machines/${key}/cores`, { cores: v }); } catch (x) { s.n = null; throw x; } }, s); } }), h('output', { for: 'cores' }, `${n} of ${total}`)))),
