@@ -1,6 +1,7 @@
 package recipe
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,5 +54,29 @@ func TestChecks(t *testing.T) {
 		if NamesFiles(strings.Fields(cmd), d) != q {
 			t.Errorf("%s", cmd)
 		}
+	}
+}
+
+// R-9: when a folder has nothing installed, and its command does not put it in place.
+func TestBare(t *testing.T) {
+	bare := project(t, map[string]string{"requirements.txt": "", "package.json": "{}", "package-lock.json": "", "sub/x": ""})
+	full := project(t, map[string]string{"requirements.txt": "", ".venv/pyvenv.cfg": "", "package.json": "{}", "package-lock.json": "", "node_modules/x": "", "sub/x": ""})
+	nowhere := func(string, string) bool { return false }
+	for cmd, q := range map[string]bool{"pytest": true, "python manage.py test": true, "vitest run": true, "npx vitest run": false, "uv run pytest": false, "npm ci && vitest run": false,
+		"poetry run pytest": false, "node x.js": false, "cd sub && vitest run": true} {
+		argv := []string{"bash", "-c", cmd}
+		if got := Bare(of(bare, "", argv...), argv, bare, bare, nowhere); got != q {
+			t.Errorf("%s: %v", cmd, got)
+		}
+		if Bare(of(full, "", argv...), argv, full, full, nowhere) {
+			t.Errorf("%s: it is installed", cmd)
+		}
+		if Bare(of(bare, "", argv...), argv, bare, bare, func(string, string) bool { return true }) {
+			t.Errorf("%s: the runner is somewhere else", cmd)
+		}
+	}
+	f := filepath.Join(project(t, map[string]string{".env": "# x\nA=1\nexport B_2 = 'x=y'\n\nnot this\n  C=\n"}), ".env")
+	if ns := strings.Join(NamesIn(f), " "); ns != "A B_2 C" {
+		t.Errorf("%q", ns)
 	}
 }

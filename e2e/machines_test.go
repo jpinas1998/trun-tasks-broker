@@ -186,6 +186,13 @@ type machine struct {
 	Notice  string `json:"notice"`
 	Self    bool   `json:"self"`
 	Since   int64  `json:"since"`
+
+	Capabilities []string      `json:"capabilities"`
+	Recipes      []recipeThere `json:"recipes"`
+	RunningJobs  []struct {
+		ID    json.Number `json:"id"`
+		Trial bool        `json:"trial"`
+	} `json:"running_jobs"`
 }
 
 func (e *pc) machines() (ms []machine) {

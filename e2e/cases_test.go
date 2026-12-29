@@ -564,11 +564,11 @@ func TestRemoteInstallMarkIsRemoved(t *testing.T) {
 	q := filepath.Join(t.TempDir(), "red")
 	a.project("p", map[string]string{"x.lock": "1", ".trun.toml": "[dependencies]\ninstall = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
 		"i.sh": "[ $MACHINE = a ] || [ -f " + q + " ] || { echo no network; exit 1; }\n", "pytest.sh": "echo runs on $MACHINE\n" + passes})
-	a.launches("p", "pytest").es(t, "no network on b", 0, "DEPS_INSTALL_FAILED", "runs on a")
-	a.launches("p", "pytest").es(t, "marked", 0, "runs on a", "!DEPS_INSTALL_FAILED")
+	a.tries("b", "p", "broken", a.en("p", "pytest")).es(t, "not tried yet", 0, "runs on a")
+	a.launches("p", "pytest").es(t, "broken", 0, "runs on a", "b: no network")
 	a.write(q, "")
 	a.launches("p", "--host", "b", "pytest").es(t, "there is network now", 0, "runs on b")
-	a.until("without a mark", 5*time.Second, func() bool { return !strings.Contains(a.trun("status").out, "takes no jobs from p") })
+	a.recipeIs("b", "p", "ready")
 	a.launches("p", "pytest").es(t, "it takes jobs again", 0, "runs on b")
 }
 
@@ -577,8 +577,7 @@ func TestRemoteInstallMarkIsRemoved(t *testing.T) {
 func TestRemoteDjango(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
-	const python = `#!/bin/sh
-[ "$1" = -m ] || exec sh ./manage.sh "$@"
+	const python = "#!/bin/sh\n" + held + `[ "$1" = -m ] || exec sh ./manage.sh "$@"
 `
 	for _, e := range c.eq {
 		e.write(filepath.Join(e.ts, "python"), python)
@@ -593,6 +592,7 @@ printf 'Ran 3 tests in 0.1s\n\nOK\n' >&2` + "\n"})
 	if err := os.Symlink(filepath.Join(a.ts, "other/venv"), filepath.Join(d, "backend/venv")); err != nil {
 		t.Fatal(err)
 	}
+	a.tries("b", "dj", "ready", a.en("dj/backend", "venv/bin/python", "manage.py", "test")).es(t, "while it is tried", 0, "runs on a")
 	a.agent("dj/backend", "SECRET_KEY=x1", "venv/bin/python", "manage.py", "test", "app", "--parallel", "64").
 		es(t, "it passes there", 0, "runs on b", "!runs on a", "!--parallel 64", ", x1", "3 passed")
 	a.agent("dj/backend", "venv/bin/python", "manage.py", "test", "another", "--parallel").es(t, "once more", 0, "runs on b", "!runs on a", "!with :")

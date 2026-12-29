@@ -98,6 +98,9 @@ type execution struct {
 	staying  staying
 	quiet    bool // the input is a pipe that has not said anything yet
 	recipes  []recipe.Recipe
+	checks   []recipe.Check // how it is known there that they are any good
+	trials   trials
+	umask    int
 	outputs  []string // relative to the root
 	known    bool     // trun knows the outputs; the project does not declare them
 	reports  []string
@@ -201,6 +204,7 @@ func (e *execution) locate() {
 	if r, err := filepath.EvalSymlinks(e.cwd); err == nil {
 		e.cwd = r // the root already comes without links: the paths have to match
 	}
+	e.umask = mask() // before anything runs at once with something else: it is of the whole process
 	e.origin = mirror.Origin{Root: e.root, Store: config.Path("objects", mirror.Fingerprint(e.root)+".git")}
 	if e.repo.HasGit() {
 		e.origin.Common = e.repo.Common
@@ -518,11 +522,15 @@ type response struct {
 	err error
 }
 
-func listen(c *Connection) <-chan response {
+func (e *execution) listen(c *Connection) <-chan response {
 	ch := make(chan response, 4)
 	go func() {
 		for {
 			m, err := c.Receive()
+			if err == nil && m.T == "try" {
+				go e.tries(m)
+				continue
+			}
 			ch <- response{m, err}
 			if err != nil {
 				return
@@ -552,7 +560,7 @@ func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, wa
 	reg, shut := e.openLog(path)
 	cancelJob := make(chan struct{})
 	p.joined = e.reRegister(p, path, waits)
-	conn := &conn{c: c, ch: ch, request: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
+	conn := &conn{e: e, c: c, ch: ch, request: p.joined, cancelJob: cancelJob, end: make(chan struct{}), released: make(chan struct{})}
 	var stdout, stderr io.Writer = os.Stdout, os.Stderr
 	if e.holdsHere() { // also when repeated: if it is cancelled, the first one is shown
 		stdout, stderr = e.hold(p)
@@ -584,6 +592,7 @@ func (e *execution) reRegister(p *round, path string, waits time.Duration) *daem
 // conn keeps trund informed while the command runs. If trund restarts, the job goes on and
 // registers again.
 type conn struct {
+	e         *execution
 	c         *Connection
 	ch        *<-chan response
 	request   *daemon.Msg
@@ -621,7 +630,7 @@ func (l *conn) watch() {
 			}
 			l.request.Adopt = true
 			if c.Send(*l.request) == nil {
-				*l.c, *l.ch = *c, listen(c) // whoever launched it goes on with the same connection
+				*l.c, *l.ch = *c, l.e.listen(c) // whoever launched it goes on with the same connection
 				break
 			}
 			c.Close()

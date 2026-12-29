@@ -1,0 +1,205 @@
+package e2e
+
+import (
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Recipes that are tried on a machine before it takes their jobs (docs/specs/0007-ready-environments.md).
+
+type recipeThere struct {
+	Project string `json:"project"`
+	Runner  string `json:"runner"`
+	State   string `json:"state"`
+	Cause   string `json:"cause"`
+}
+
+// recipe is how the one of a project is on another machine, as this one sees it.
+func (e *pc) recipe(on, project string) (r recipeThere) {
+	e.t.Helper()
+	for _, x := range e.relaunched(on).Recipes {
+		if strings.Contains(x.Project, project) {
+			r = x
+		}
+	}
+	return r
+}
+
+func (e *pc) recipeIs(on, project, state string) recipeThere {
+	e.t.Helper()
+	e.until(project+" "+state+" on "+on, 20*time.Second, func() bool { return e.recipe(on, project).State == state })
+	return e.recipe(on, project)
+}
+
+// held makes a program wait where it is launched for as long as the test says (tries).
+const held = "[ -z \"$HOLD\" ] || while [ ! -f \"$HOLD\" ]; do sleep 0.05; done\n"
+
+// tries launches a job that does not end here until the other machine has tried its recipe: with one
+// that ends before its copy has arrived, the trial would be for the next one.
+func (e *pc) tries(on, project, state string, c *exec.Cmd) output {
+	e.t.Helper()
+	hold := filepath.Join(e.t.TempDir(), "hold")
+	c.Env = append(c.Env, "HOLD="+hold)
+	l := e.starts(c)
+	e.recipeIs(on, project, state)
+	e.write(hold, "")
+	return l.ends(e.t)
+}
+
+// needy is a project with something to install, which waits for q/go on b. Its tests answer
+// `--collect-only` with what check says.
+func needy(q, check, run string) map[string]string {
+	return map[string]string{"x.lock": "1", ".gitignore": ".env\nenviron\nscratch\n", ".trun.toml": "[dependencies]\ninstall = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
+		"i.sh":      "[ $MACHINE = a ] && exit\necho $$ >> " + q + "/installing; echo \"$(pwd)\" >> " + q + "/where\nwhile [ ! -f " + q + "/go ]; do sleep 0.05; done\necho ok > environ\n",
+		"pytest.sh": "case \"$*\" in *--collect-only*) " + check + ";; esac\necho \"runs on $MACHINE\"; ls\n" + run}
+}
+
+const lists = "echo 'a.py::test_a'; exit 0"
+
+// CA-5, CA-6 and CA-7: nobody waits for a trial, a queued job uses it as soon as it is over, and
+// another folder with the same recipe goes straight there and installs its own.
+func TestReadyTriesFirst(t *testing.T) {
+	t.Parallel()
+	_, a := sharing(t, "a", "b")
+	q := t.TempDir()
+	d := a.project("p", needy(q, lists, "[ \"$1\" != wait ] || while [ ! -f "+q+"/installing ]; do sleep 0.05; done\n[ \"$1\" != full ] || while [ ! -f "+q+"/free ]; do sleep 0.05; done\n"+passes))
+	a.launches("p", "pytest", "wait").es(t, "the first one", 0, "runs on a", "b: its environment is not ready yet")
+	a.recipeIs("b", "p", "trying") // it goes on although the job is over
+	full := a.starts(a.en("p", "--local", "--cores", "3", "pytest", "full"))
+	a.until("this machine full", 10*time.Second, func() bool { return a.state().Machines[1].InUse == 3 || a.state().Machines[0].InUse == 3 })
+	a.git(d, "worktree", "add", "-q", "../p-2")
+	queued := a.starts(a.en("p-2", "pytest", "two"))
+	a.until("the second one queued", 10*time.Second, func() bool { return len(a.state().Queue) == 1 })
+	a.write(filepath.Join(q, "go"), "")
+	queued.ends(t).es(t, "queued until b is ready", 0, "runs on b", "environ")
+	a.recipeIs("b", "p", "ready")
+	a.write(filepath.Join(q, "free"), "")
+	full.ends(t).es(t, "the one that filled it", 0, "runs on a")
+	a.git(d, "worktree", "add", "-q", "../p-3")
+	a.launches("p-3", "pytest", "three").es(t, "another folder", 0, "runs on b", "environ")
+	if w := strings.Fields(reads(filepath.Join(q, "where"))); len(w) != 3 || w[1] == w[0] || w[2] == w[1] || w[2] == w[0] {
+		t.Errorf("each folder installs its own: %q", w)
+	}
+}
+
+// CA-4 and CA-22: what does not load there and does here leaves the recipe broken, with the cause;
+// with a test value it is ready. Nothing of a .env gets anywhere.
+func TestReadyValues(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	q := t.TempDir()
+	a.write(filepath.Join(q, "go"), "")
+	loads := "[ -f .env ] && . ./.env\n[ -n \"$SECRET_KEY\" ] || { echo \"KeyError: 'SECRET_KEY'\"; exit 4; }\n"
+	files := needy(q, lists, "echo \"with $SECRET_KEY\"\n"+passes)
+	files["pytest.sh"] = loads + files["pytest.sh"]
+	d := a.project("dj", files)
+	a.write(filepath.Join(d, ".env"), "SECRET_KEY=the-real-one-1234\n")
+	a.tries("b", "dj", "unchecked", a.en("dj", "pytest")).es(t, "here", 0, "runs on a") // and with the same code it loads
+	if r := a.recipeIs("b", "dj", "broken"); r.Cause != "KeyError: 'SECRET_KEY'" || r.Runner != "pytest" {
+		t.Errorf("%+v", r)
+	}
+	a.launches("dj", "pytest").es(t, "broken there", 0, "runs on a", "KeyError: 'SECRET_KEY'", "!repeated here")
+	a.write(filepath.Join(d, ".trun.toml"), files[".trun.toml"]+"[copy]\nvalues = { SECRET_KEY = \"only-for-tests\" }\n")
+	a.tries("b", "dj", "ready", a.en("dj", "pytest")).es(t, "while it is tried again", 0, "runs on a")
+	a.launches("dj", "pytest").es(t, "with the test value", 0, "runs on b", "with only-for-tests")
+	a.launches("dj", "SECRET_KEY=mine-567", "pytest").es(t, "the one of the command", 0, "with mine-567")
+	for _, e := range c.eq {
+		_ = filepath.WalkDir(e.home, func(f string, x fs.DirEntry, err error) error {
+			if err == nil && x.Type().IsRegular() && !strings.Contains(f, "/logs/") && strings.Contains(reads(f), "the-real-one") {
+				t.Errorf("the value of the .env is in %s of %s", f, e.name)
+			}
+			return nil
+		})
+	}
+}
+
+// CA-10: a branch that loads nowhere, or something git ignores, does not break the recipe.
+func TestReadyNotBroken(t *testing.T) {
+	t.Parallel()
+	_, a := sharing(t, "a", "b")
+	q := t.TempDir()
+	a.write(filepath.Join(q, "go"), "")
+	files := needy(q, "[ ! -f bad ] || { echo 'SyntaxError: conftest'; exit 4; }; "+lists, "[ ! -f bad ] || { echo 'SyntaxError: conftest'; exit 4; }\n"+passes)
+	d := a.project("p", files)
+	a.write(filepath.Join(d, "scratch/a.py"), "")
+	a.launches("p", "pytest", "scratch/a.py").es(t, "one that does not travel", 0, "runs on a")
+	if r := a.recipe("b", "p"); r.State != "" {
+		t.Errorf("it is not tried with that: %+v", r)
+	}
+	a.write(filepath.Join(d, "bad"), "")
+	a.tries("b", "p", "unchecked", a.en("p", "pytest", "-q")).es(t, "it loads nowhere", 4, "SyntaxError")
+	time.Sleep(300 * time.Millisecond)
+	if r := a.recipe("b", "p"); r.State != "unchecked" {
+		t.Errorf("nor does it load here: %+v", r)
+	}
+	os.Remove(filepath.Join(d, "bad"))
+	a.launches("p", "pytest", "-q").es(t, "mended", 0, "runs on b") // it takes jobs all the same
+	a.recipeIs("b", "p", "ready")
+}
+
+// CA-16 and CA-17: with nowhere else to go, the job waits for the trial; if it is cancelled, it
+// ends with 75.
+func TestReadyOnlyThere(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	c.eq["b"].program("flutter", "true")
+	c.eq["b"].trun("config", "set", "cleanup.log_ttl_days", "15") // it also rereads the environment
+	a.until("a knows that b has flutter", 10*time.Second, func() bool { return strings.Contains(a.trun("status", "--json").out, `"flutter`) })
+	q := t.TempDir()
+	files := needy(q, lists, passes)
+	files[".trun.toml"] = "[project]\nrequires = [\"flutter\"]\n" + files[".trun.toml"]
+	d := a.project("p", files)
+	x := a.starts(a.en("p", "pytest"))
+	a.runs("it installs", filepath.Join(q, "installing"))
+	a.until("it says who it waits for", 10*time.Second, func() bool {
+		s := a.state().Queue
+		return len(s) == 1 && strings.Contains(s[0].Reason, "b is preparing p's environment")
+	})
+	var id string
+	for _, r := range a.relaunched("b").RunningJobs {
+		if r.Trial {
+			id = r.ID.String()
+		}
+	}
+	t0 := time.Now()
+	if r := a.trun("cancel", "a/"+id); r.code != 0 {
+		t.Fatalf("cancel %s: %+v", id, r)
+	}
+	x.ends(t).es(t, "cancelled", 75, "somebody cancelled the preparation of its environment on b")
+	if s := time.Since(t0); s > 12*time.Second {
+		t.Errorf("cancelling takes %s", s)
+	}
+	for _, p := range strings.Fields(reads(filepath.Join(q, "installing"))) {
+		if pid, _ := strconv.Atoi(p); alive(pid) {
+			t.Errorf("%d is still installing", pid)
+		}
+	}
+	a.trun("status")
+	a.write(filepath.Join(d, "x.lock"), "2") // another recipe
+	a.write(filepath.Join(q, "go"), "")
+	a.launches("p", "pytest").es(t, "another recipe", 0, "runs on b")
+}
+
+// CA-6: in a new worktree with nothing installed, the job waits for the one that is preparing it.
+func TestReadyBare(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	for _, e := range c.eq {
+		e.program("npm", `[ "$1" = ci ] && { mkdir -p node_modules/.bin; printf '#!/bin/sh\necho "runs on $MACHINE"; echo; echo " Test Files  1 passed (1)"; echo "      Tests  3 passed | 1 skipped (4)"\n' > node_modules/.bin/vitest; chmod +x node_modules/.bin/vitest; exit; }
+PATH="$PWD/node_modules/.bin:$PATH"; exec vitest run`)
+	}
+	c.eq["b"].trun("config", "set", "cleanup.log_ttl_days", "15")
+	a.trun("config", "set", "cleanup.log_ttl_days", "15")
+	a.until("b has npm", 10*time.Second, func() bool { return slices.Contains(a.relaunched("b").Capabilities, "npm") })
+	a.order("a", "b")
+	a.project("web", map[string]string{".gitignore": "node_modules\n", "package.json": `{"scripts":{"test":"vitest run"}}`, "package-lock.json": "{}"})
+	a.launches("web", "npm", "test").es(t, "nothing installed here", 0, "runs on b", "!marked")
+	a.launches("web", "npm", "test").es(t, "with it ready", 0, "runs on b")
+}

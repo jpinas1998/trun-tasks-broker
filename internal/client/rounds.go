@@ -62,7 +62,7 @@ const (
 
 // rounds takes the job to its result. finished is false if trund was lost.
 func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
-	ch := listen(c)
+	ch := e.listen(c)
 	first := m
 	for {
 		t0 := time.Now()
@@ -417,7 +417,7 @@ func (e *execution) noCopy(p *round, detail string, here bool) bool {
 func (e *execution) missing(p *round) {
 	m := p.admission
 	p.ended.Missing, p.ended.Detail = e.censor.Redact(p.ended.Missing), e.censor.Redact(p.ended.Detail) // they come from what it wrote, and are stored
-	code, reason := "REMOTE_PATH_MISSING", "it does not have "+p.ended.Missing
+	code, reason := "REMOTE_PATH_MISSING", plan.Lacks(p.ended.Missing)
 	if p.ended.Missing == "" {
 		reason = "it lacks some program"
 	}
@@ -430,7 +430,12 @@ func (e *execution) missing(p *round) {
 	}
 	e.s.Notice(code, m.Machine+": "+reason+says)
 	e.stage("missing", m, time.Since(p.began), reason)
-	e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.ended.Missing, Lock: e.ped.Lock}})
+	if p.ended.Recipe != "" { // of the recipe, and not of the command (0007, R-14)
+		e.note(daemon.Learned{Peer: m.Key, NotInstalled: &daemon.NotInstalled{Ready: plan.Ready{Recipe: p.ended.Recipe, Missing: p.ended.Missing}, Code: p.ended.Code,
+			Output: []byte(e.censor.Redact(string(p.ended.Output)))}})
+	} else {
+		e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.ended.Missing, Lock: e.ped.Lock}})
+	}
 	e.avoid(m.Key, reason)
 	e.ped.WasMissing = true
 	e.because(history.LackedThere)
@@ -463,6 +468,14 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 		p.code, p.state = max(1, p.ended.Code), "failed"
 		e.remark("It failed on %s, and there is no other machine left to try: %s.", p.admission.Machine, m.Reason)
 		return e.finish(c, p)
+	}
+	switch m.Code {
+	case plan.NotInstalled:
+		return e.didNotInstall(c, m)
+	case plan.NoProgram:
+		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound, Job: e.gone()})
+		e.s.Error("COMMAND_NOT_FOUND", fmt.Sprintf("#%d could not run: %s", e.id, m.Reason))
+		return ExitNotFound
 	}
 	code, why := ExitRetry, m.Code
 	if why == plan.NoOther {
@@ -518,6 +531,7 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 	p.sameCode = equal
 	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	e.look(p)
+	e.loadedHere(p)
 	stopped := e.crowded != nil && p.state == "cancelled"
 	if v := e.crowded; v != nil {
 		if stopped {
@@ -673,6 +687,9 @@ func (e *execution) programs() []string {
 // note tells trund what was learnt. If it cannot, next time it is learnt again.
 func (e *execution) note(a daemon.Learned) {
 	a.Project, a.Fingerprint, a.Runner = e.ped.Project, e.ped.Fingerprint, e.class.Runner
+	if !e.ped.NoTrial {
+		a.Needs, a.Setting = e.ped.Needs, e.ped.Setting
+	}
 	_, _ = Ask(daemon.Msg{T: "mark", Learned: &a})
 }
 
@@ -706,7 +723,7 @@ func (p *round) note(end daemon.Msg) {
 		if err != nil {
 			break
 		}
-		listen(c)
+		(&execution{}).listen(c)
 		fine := c.Send(*p.joined) == nil && c.Terminate(end) // it has come back
 		if c.Close(); fine {
 			return

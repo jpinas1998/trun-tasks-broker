@@ -1,7 +1,9 @@
 package recipe
 
 import (
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -134,4 +136,50 @@ func NamesFiles(argv []string, cwd string) bool {
 			return !strings.HasPrefix(a, "-") && (strings.ContainsAny(a, "/") || strings.Contains(a, "::") || strings.Contains(a, "."))
 		})
 	})
+}
+
+// Bare says that what a command needs is not installed here: neither the folder where it goes nor
+// the runner anywhere else, and that the command does not put it in place itself (R-9).
+func Bare(rs []Recipe, argv []string, cwd, root string, find func(name, dir string) bool) (bare bool) {
+	if profile.InstallsItself(argv, cwd) {
+		return false
+	}
+	eachNeed(rs, argv, cwd, func(_ plan.Need, p profile.Part) {
+		name := p.Runner
+		switch {
+		case p.Kind == profile.Script, len(p.Before) > 0 && slices.Contains([]string{"poetry", "pipenv"}, filepath.Base(p.Before[0])): // these keep theirs elsewhere
+			return
+		case p.Language == Python3:
+			if p.Environ != "" || closest(p.Dir, root) != "" {
+				return // the command uses that one, whatever it has inside
+			}
+			if name == "django" {
+				name = "django-admin"
+			}
+		case p.Language == Node:
+			for d := p.Dir; ; d = filepath.Dir(d) {
+				if _, err := os.Stat(filepath.Join(d, "node_modules")); err == nil {
+					return
+				}
+				if d == root || d == filepath.Dir(d) {
+					break
+				}
+			}
+		default:
+			return
+		}
+		bare = bare || !find(name, p.Dir)
+	})
+	return bare
+}
+
+var envName = regexp.MustCompile(`(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`)
+
+// NamesIn are the variables a .env sets: their names, never their values.
+func NamesIn(file string) (r []string) {
+	b, _ := os.ReadFile(file)
+	for _, m := range envName.FindAllStringSubmatch(string(b), -1) {
+		r = append(r, m[1])
+	}
+	return r
 }

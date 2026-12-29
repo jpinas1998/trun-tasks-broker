@@ -32,7 +32,7 @@ func sharing(t *testing.T, names ...string) (*homeDir, *pc) {
 	for n, e := range c.eq {
 		bin, homeDir := filepath.Join(e.ts, "bin"), filepath.Join(e.ts, "home")
 		for _, p := range []string{"pytest", "next", "tsc", "node"} {
-			e.program(p, "exec sh ./"+p+`.sh "$@"`)
+			e.program(p, held+"exec sh ./"+p+`.sh "$@"`)
 		}
 		if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
 			t.Fatal(err)
@@ -588,7 +588,7 @@ func TestRemoteMissing(t *testing.T) {
 	c.eq["b"].trun("config", "set", "cleanup.log_ttl_days", "15") // it also rereads the environment
 	a.until("a knows that b has flutter", 10*time.Second, func() bool { return strings.Contains(a.trun("status", "--json").out, `"flutter`) })
 	a.project("app", map[string]string{"pubspec.yaml": "name: app\n", "pubspec.lock": "x\n"})
-	for _, what := range []string{"the first one", "the second one"} {
+	for _, what := range []string{"the first one", "the second one"} { // it waits for b to try it, and ends as that did (0007, CA-16)
 		r := a.launches("app", "flutter", "test")
 		r.es(t, what, 69, "pub cannot find x", "DEPS_INSTALL_FAILED")
 		if r.d > 15*time.Second {

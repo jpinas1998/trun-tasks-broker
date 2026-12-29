@@ -106,6 +106,7 @@ func (e *execution) greet() (code int) {
 		}
 	}
 	e.ped.Lock = e.lockfiles()
+	e.needs()
 	e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
 	e.reports = profile.Reports(e.resolved(e.argv), e.cwd, e.root)
 	return 0

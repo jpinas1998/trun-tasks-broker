@@ -18,7 +18,6 @@ import (
 	"trun/internal/history"
 	"trun/internal/outcome"
 	"trun/internal/process"
-	"trun/internal/recipe"
 	"trun/internal/remote"
 	"trun/internal/shell"
 	"trun/internal/text"
@@ -113,12 +112,12 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	pipe := remote.NewPipe(t, t)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	rel, _ := filepath.Rel(e.root, e.cwd)
+	order := e.order(m.ID, m.Cores, argv)
+	order.Terminal, order.Quiet, order.ComesBack, order.Reports, order.WholeOnes, order.Repeats = e.terminal, e.quiet, e.outputs, e.reports, e.known, e.repeats
 	starts := make(chan struct{})
 	var said time.Duration
 	l := &remote.Launch{T: pipe, Peer: m.Key, Origin: e.origin, Output: io.MultiWriter(stdout, mute{reg}), Error: io.MultiWriter(bad, mute{reg}),
-		Order: remote.Order{ID: m.ID, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.whatTravels(), Umask: mask(),
-			Cores: m.Cores, Terminal: e.terminal, Quiet: e.quiet, Deps: recipe.Steps(e.recipes), Recipes: e.recipes, ComesBack: e.outputs, Reports: e.reports, WholeOnes: e.known, Repeats: e.repeats},
+		Order:   order,
 		Tracked: func(rs []string) ([]string, error) { return e.origin.Tracked(ctx, rs...) },
 		Secrets: e.censor.AddSecrets,
 		OnCopy: func(n int64, since time.Duration) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -195,4 +196,26 @@ func Remove(dir string) error {
 		return nil
 	})
 	return os.RemoveAll(dir)
+}
+
+// Included are the files that are copied because the project asks for them although git ignores
+// them.
+func (o Origin) Included() (r []string) {
+	if len(o.Include) == 0 {
+		return nil
+	}
+	only := o
+	only.Common = "" // not the ones git tracks
+	ns, _ := only.byForce(context.Background())
+	return slices.Sorted(maps.Keys(ns))
+}
+
+// Ignores says whether any of those paths is left out of the copy because git ignores it.
+func (o Origin) Ignores(ctx context.Context, paths []string) bool {
+	paths = slices.DeleteFunc(slices.Clone(paths), o.includes)
+	if o.Common == "" || len(paths) == 0 {
+		return false
+	}
+	b, _ := o.ownWith(ctx, toZeros(paths), "check-ignore", "-z", "--stdin")
+	return len(zeros(b)) > 0
 }

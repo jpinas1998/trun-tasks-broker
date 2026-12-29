@@ -278,6 +278,14 @@ func TestSecrets(t *testing.T) {
 	p.o.Include = []string{".env.test", "local/*.json", "does-not-exist"}
 	p.carries()
 	p.present(".gitignore", "a", "late.key", ".env.test", "local/a.json")
+	if ns := p.o.Included(); !slices.Equal(ns, []string{".env.test", "local/a.json"}) {
+		t.Errorf("%q", ns)
+	}
+	for n, q := range map[string]bool{"a": false, ".env": true, ".env.test": false, "local/a.json": false, "local/b.txt": true} {
+		if p.o.Ignores(ctx, []string{"a", n}) != q {
+			t.Errorf("%s: whether it stays behind", n)
+		}
+	}
 	p.o.Include = []string{"local"}
 	writes(t, p.o.Root, map[string]string{".gitignore": ".env*\nlocal/\n*.key\n"})
 	p.carries()
