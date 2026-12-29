@@ -73,22 +73,16 @@ func (e *execution) holdsHere() bool {
 // stdin is what is known of the standard input before running.
 type stdin struct {
 	data, quiet bool
-	written     time.Time // when the pipe was last written to
+	written     func() bool // whether something has been put into the pipe since; nil if it is not known
 }
 
 func lookStdin() stdin {
-	w := pipeWritten() // before looking, so that nothing gets in between
+	var w func() bool
+	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeNamedPipe != 0 {
+		w = watchPipe(os.Stdin) // before looking, so that nothing gets in between
+	}
 	d, q := inputWithin(0)
 	return stdin{d, q, w}
-}
-
-// pipeWritten is when something was last put into the pipe of the standard input, whether or not
-// anybody has read it since; zero if it is not a pipe.
-func pipeWritten() time.Time {
-	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeNamedPipe != 0 {
-		return st.ModTime()
-	}
-	return time.Time{}
 }
 
 // received says whether something has come through the standard input: the second run would no
@@ -97,8 +91,8 @@ func (s stdin) received() bool {
 	if s.data || !s.quiet {
 		return s.data
 	}
-	if !s.written.IsZero() {
-		return !pipeWritten().Equal(s.written)
+	if s.written != nil {
+		return s.written()
 	}
 	d, q := inputWithin(0)
 	return d || !q // a socket that was open and is not any more: it may have brought something
@@ -106,7 +100,7 @@ func (s stdin) received() bool {
 
 // unknown: an open socket, which is what Node gives as a pipe, does not say whether it has brought
 // anything. The command is repeated with nothing to read, instead of waiting for what it already read.
-func (s stdin) unknown() bool { return s.quiet && s.written.IsZero() }
+func (s stdin) unknown() bool { return s.quiet && s.written == nil }
 
 // Around is what the trund of this machine knows of what a job ran next to: one of its own, or that
 // of the machine with that key.
