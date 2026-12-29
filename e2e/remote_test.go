@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -96,7 +97,28 @@ func (e *pc) launches(dir string, args ...string) output { return runCmd(e.en(di
 func (e *pc) agent(dir string, args ...string) output {
 	c := e.en(dir, args...)
 	c.Env = append(c.Env, "CLAUDECODE=1")
-	return runCmd(c)
+	r := runCmd(c)
+	if strings.Contains(r.err, "stops taking") { // the other machine says so a moment later
+		for t0 := time.Now(); e.marks() == e.marked && time.Since(t0) < 3*time.Second; {
+			time.Sleep(20 * time.Millisecond)
+		}
+		e.marked = e.marks()
+	}
+	return r
+}
+
+// marks are the things that this machine knows the others no longer take.
+func (e *pc) marks() (n int) {
+	var s struct {
+		Machines []struct {
+			Marks []any `json:"marks"`
+		} `json:"machines"`
+	}
+	_ = json.Unmarshal([]byte(e.trun("status", "--json").out), &s)
+	for _, m := range s.Machines {
+		n += len(m.Marks)
+	}
+	return n
 }
 
 func (r output) es(t *testing.T, what string, code int, parts ...string) {

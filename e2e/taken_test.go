@@ -151,7 +151,11 @@ func TestTakenFits(t *testing.T) {
 	if got := jobs["pytest"]; got != [2]plan.Tenths{8, 20} {
 		t.Errorf("it takes %v of what it was granted, %v", got[0], got[1])
 	}
-	contains(t, b.trun("status").out, "cores 3.8 of 4", "2 cores, about 0.8")
+	s := b.trun("status").out
+	contains(t, s, "cores 3.8 of 4", "2 cores, about 0.8")
+	if strings.Contains(s, "CPUQuota=300%") { // the system limits it by what it was granted, not by what it takes
+		contains(t, s, "2 cores, about 0.8 · CPUQuota=200%")
+	}
 	end()
 	free()
 	if c.ProcessState.ExitCode() != 0 {
@@ -160,6 +164,24 @@ func TestTakenFits(t *testing.T) {
 	if s := reads(filepath.Join(b.dir, "known", "cores")); s != "2\n2\n2\n" {
 		t.Errorf("its workers: %q", s)
 	}
+}
+
+// R-2 and R-8: a command that nobody has seen takes what the ones of its runner used in that project; and
+// one that asks for more than the budget, what it used with all of it.
+func TestTakenByRunner(t *testing.T) {
+	b := newOne(t, "budget = 4\nconcurrency = 60\n")
+	b.tests("api", "sleep 0.05")
+	in := func(args ...string) output { return runCmd(b.en("api", args...)) }
+	for i := range 5 {
+		in("--cores", "2", "pytest", strconv.Itoa(i)).es(t, "one of the five", 0)
+	}
+	for range 2 {
+		in("--cores", "8", "pytest", "big").es(t, "one that asks for more than there is", 0)
+	}
+	b.uses(0.9)
+	in("--dry-run", "--cores", "2", "pytest", "new").es(t, "a new one", 0, "cores     2, expected to use 0.9: pytest in this project")
+	in("--dry-run", "--cores", "8", "pytest", "big").es(t, "the big one", 0, "cores     4, expected to use 0.9: its last runs")
+	runCmd(b.en("other", "--dry-run", "--cores", "2", "pytest")).es(t, "in another project", 0, "cores     2, all of them taken: what it uses is not known yet")
 }
 
 // CA-6 and CA-12: with "asked" it takes what it asks for, as before; the ones in the queue notice
@@ -302,4 +324,13 @@ func TestRemoteTaken(t *testing.T) {
 	if c.Wait(); c.ProcessState.ExitCode() != 0 {
 		t.Errorf("exit %d", c.ProcessState.ExitCode())
 	}
+	// R-5: each machine says how it counts.
+	says := func() bool {
+		return strings.Contains(a.launches("api", "--dry-run", "--host", "b", "--cores", "2", "pytest").err, "expected to use")
+	}
+	if !says() {
+		t.Error("b counts what is used")
+	}
+	b.trun("config", "set", "admission.reserve", "asked").es(t, "there, by what is asked for", 0, "Only on this machine")
+	a.until("it knows how b counts", 15*time.Second, func() bool { return !says() })
 }

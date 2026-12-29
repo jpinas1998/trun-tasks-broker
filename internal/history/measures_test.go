@@ -44,7 +44,7 @@ func TestMeasuresOfOthers(t *testing.T) {
 	why := "uses localhost:3000"
 	ran := newJob(t, a, "ok", now.Add(-time.Hour), 10*time.Second, Measures{Waited: waited(plan.CauseCores, 3*time.Second), CPUMS: 20_000, RAMMB: 500, LocalReason: &why})
 	gone := newJob(t, a, "cancelled", now.Add(-time.Minute), 0, Measures{Waited: []plan.Wait{{Cause: plan.CauseResource, ID: ran.ID, Project: "acme/api", MS: 5000}}})
-	if r := a; r.AddUsage([]Usage{{Day: now.Format(Day), OnMS: 1000, BudgetMS: 6000, ReservedMS: 3000}}) != nil {
+	if r := a; r.AddUsage([]Usage{{Day: now.Format(Day), OnMS: 1000, BudgetMS: 6000, ReservedMS: 3000, ByTaken: true}}) != nil {
 		t.Fatal("usage")
 	}
 	digests, _ := a.ClosedSince(0, now.AddDate(0, 0, -7), 10)
@@ -75,6 +75,9 @@ func TestMeasuresOfOthers(t *testing.T) {
 		if err := c.ReceiveMeasures("self", arrived, us); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if got, err := c.UsageOf("self", ""); err != nil || !slices.Equal(got, us) || !got[0].ByTaken { // 0009, R-9
+		t.Errorf("%+v, and it told %+v: %v", got, us, err)
 	}
 	if n := c.MeasuredTurnOf("self"); n != gone.Turn {
 		t.Errorf("turn %d", n)

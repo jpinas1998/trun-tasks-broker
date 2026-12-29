@@ -148,6 +148,39 @@ func TestWhichMachineByUse(t *testing.T) {
 	}
 }
 
+// 0009, R-5: the most idle one is looked for among those that can give it all: one that has already
+// granted almost twice its budget cannot, however little that takes.
+func TestMostIdleGivesAll(t *testing.T) {
+	p, n, o, m := group(6, 6, 0)
+	p.ToFreest, m.SwitchedOff = true, true
+	n.ByUse, o.ByUse = true, true
+	n.Guests = []*Job{{ID: 900, Origin: "x", Project: "there", Folder: "there", Granted: 11, Takes: TenthsOf(0.5)}}
+	o.Guests = []*Job{{ID: 901, Origin: "x", Project: "there", Folder: "there", Granted: 4, Takes: Cores(4)}}
+	if x := using(1, 4, 0.8); goes(t, p, x) != "pc" || x.Granted != 4 {
+		t.Errorf("%s with %d cores", x.Machine, x.Granted)
+	}
+}
+
+// 0009, R-5: the other rules that speak of free cores count what is taken too.
+func TestRoomByUse(t *testing.T) {
+	p, m := machineTaking(6, 0)
+	p.Adopt(&Job{ID: 900, Project: "there", Folder: "there", Granted: 6, Takes: Cores(1)}, m)
+	x := needs(9, "r")
+	x.Folder = "copy"
+	if g := p.CedeTrial(x, t0); g.Cores != trialCores {
+		t.Errorf("a trial: %+v", g)
+	}
+
+	p, m = machineTaking(6, 5) // and the time waiting with room
+	x = using(1, 4, 0.8)
+	x.Project, x.Folder, x.Mode = "there", "elsewhere", "repo"
+	p.Enqueue(x)
+	run(p, 0, 3)
+	if x.Machine != "" || total(x.WithRoom) != 3*time.Second {
+		t.Errorf("on %q, with room %v", x.Machine, x.WithRoom)
+	}
+}
+
 // 0009, R-5: a turn keeps what its job is expected to take, and no more.
 func TestTurnKeepsWhatIsUsed(t *testing.T) {
 	p, m := machineTaking(6, 4)
