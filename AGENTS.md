@@ -29,11 +29,13 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
   `TRUN_HOME`, and `e2e/remote_test.go` plays several machines with different programs.
 - `TRUN_SCREENSHOTS=folder go test -count=1 ./e2e -run TestBrowser`: the panel in a real Chrome (`TRUN_CHROME`, or it is
   skipped), with a picture of each screen.
-- `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run 'TestOldVersion|TestStatsEarlier'`: an earlier version, with its program.
+- `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run 'TestOldVersion|TestStatsEarlier'`: an earlier version, with its
+  program.
 - `TRUN_REAL=1 go test -count=1 ./e2e -run TestReal`: preparing environments with the real pip, uv, npm, pytest, Django
   and vitest, from the internet. Whoever touches `internal/remote` or `internal/recipe` runs it.
-- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), with `--waiting N` that wait more than half of the time (0009,
-  CA-10) or with `--long N` that have all the cores a machine gives (0011, CA-13); the formal criterion is 30 minutes.
+- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), with `--waiting N` that wait more than half of the time
+  (0009, CA-10) or with `--long N` that have all the cores a machine gives (0011, CA-13); the formal criterion is 30
+  minutes.
 - `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux, installing nothing.
 - Never test against `~/.trun` or `~/.claude/settings.json`: use `TRUN_HOME`, `CLAUDE_CONFIG_DIR` and
   `TRUN_NO_SERVICE=1`.
@@ -41,8 +43,10 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 ## Rules that are not broken
 
 - `docs/SPEC.md` is the source of truth: a change of scope is written there (10.6) before it is in the code.
-- The output and the exit code of the command are never altered; what trun says goes to stderr (`internal/client/output.go`).
-- A failure of trun cannot stop anyone from working: with no daemon it runs locally, and the hook lets through if it fails.
+- The output and the exit code of the command are never altered; what trun says goes to stderr
+  (`internal/client/output.go`).
+- A failure of trun cannot stop anyone from working: with no daemon it runs locally, and the hook lets through if it
+  fails.
 - Linking, unlinking and deleting belong to a person: no new path leaves them to an agent (0002, R-6).
 - `internal/plan` and `internal/group` have no I/O and no clock of their own: what they decide is tested there.
 - Nothing is stored on disk without going through `text.Censor` (RNF-14).

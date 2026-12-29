@@ -271,7 +271,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-90 | A machine with trun must give a line to install it on another, only over Tailscale and to machines of the same account. | v1 |
 | RF-91 | `trun` without arguments must open a menu if a person runs it in a terminal; with an agent or without a terminal, the help and exit 2. | v1 |
 | RF-92 | With different versions of trun, jobs must not be sent; a person must be able to update the older one from the newer one. | v1 |
-| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better with the same cores, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003, 0007 and 0011. | v1 |
+| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better and it had no extra cores there, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003, 0007 and 0011. | v1 |
 | RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, files written with `>`, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device and what uses a variable of `stay_here`. | v1 |
 | RF-95 | What git ignores and the environment variables must not travel, except what is declared in `[copy]` (of `.trun.toml`; the variables, also in `config.toml`, for every project) and a fixed list without secrets (language, time zone, colours). | v1 |
 | RF-96 | The order, the mode, "Use", the pause and the settings must hold for the whole group, wherever they are changed. | v1 |
@@ -452,7 +452,7 @@ local_fallback = "forbid"
 
 | Field | Type | Notes |
 |---|---|---|
-| id | integer | Consecutive on the machine that launches it, which keeps its output; the others keep a digest. Between machines it is named by the machine's key and the number. |
+| id | integer | Consecutive on the machine that launches it, which keeps its output; the others keep a digest. Between machines it goes with the machine's key. |
 | origin | text | `agent`, `terminal`, `panel` (relaunched from it), `watchdog`; with the agent's name if it is known. |
 | repo, worktree, cwd | text | Root of the repo, name of the worktree and where it was launched from. |
 | profile, runner, kind | text | For example `test`, `pytest`; `kind`, the runners of all its parts. |
@@ -463,7 +463,7 @@ local_fallback = "forbid"
 | state | enum | `queued`, `copying`, `installing`, `running`, `ok`, `failed`, `cancelled`, `timeout`, `cut_off`, `abandoned`. |
 | t_queued, t_start, t_end | timestamp | For the wait, the synchronisation and the duration. |
 | t_sync_ms, t_deps_ms, ran_ms, cpu_ms, cpu_invalid_ms, ram_mb | integer |  |
-| wait_causes, wait_with_room, wait_exhausted, seen, local_reason, repeated_for, alone | JSON, integer and text | Why it waited and was repeated (0005). |
+| wait_causes, wait_with_room, wait_exhausted, seen, local_reason, repeated_for, alone, files | JSON, integer and text | Why it waited and was repeated (0005, 0011). |
 | exit_code | integer |  |
 | tests_ok, tests_failed, tests_skipped | integer | Null if the runner is not parsed. |
 | failures | JSON | List of `{file, line, message}` with local paths. |
@@ -476,7 +476,7 @@ local_fallback = "forbid"
 | repeatable, relaunch | boolean, JSON | Whether it can be relaunched without asking, and with what (0004, R-9). |
 | project, fingerprint, machine_key, loose | text and boolean | Which project it belongs to, which machine it ran on and whether it belongs to none. |
 
-What finished on the other machines is kept apart, without its output, in the table `digests`. What is measured about them, in `measures`; the daily use of each machine, in `usage`; and what passed with fewer cores, in `fits` (0011).
+What finished on the other machines is kept apart, without its output, in the table `digests`. What is measured about them, in `measures`; the daily use of each machine, in `usage`; and what went better with fewer cores, in `fits` (0011).
 
 **Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, `test_cores_max`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
 

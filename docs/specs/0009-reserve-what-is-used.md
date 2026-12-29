@@ -55,7 +55,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
     goes over;
   - if not, what it is granted, as today.
 
-The average is the CPU time of the run that counted between what that run lasted, without the copy, the installation or
+  The average is the CPU time of the run that counted between what that run lasted, without the copy, the installation or
   bringing its files back. It is rounded up to tenths, and it is never less than 0.5 or more than what it is granted.
   The runners of a job start to be stored with this version: until there are 5, what is granted is what is taken.
 - **R-3** A job gets into a machine if what it is expected to use fits in what is left of its budget, and then it gets all
@@ -111,8 +111,9 @@ The average is the CPU time of the run that counted between what that run lasted
   job, 2 minutes more. The figure of that same history with the earlier rule is stored first.
 - **CA-9** Given 50 jobs at once of commands known to use 0.5 cores and that ask for 1, then all of them end, more run at
   once than the cores of the budget and never more than twice as many.
-- **CA-10** Given `e2e/ca02.py` with as many suites as reach the ceiling of R-4, 14 on the Ubuntu and 6 on the Mac, that
-  wait more than half of the time, then RNF-01 is still met. If it is not, the "twice" of R-4 is lowered before installing.
+- **CA-10** Given `e2e/ca02.py` with as many suites as reach the ceiling of R-4, 16 on the Ubuntu and 6 on the Mac, that
+  wait more than half of the time, then RNF-01 is still met. If it is not, the "twice" of R-4 is lowered before
+  installing.
 - **CA-11** Given a week of use with days of `"used"` and days of `"asked"`, then what each second of CPU lasts, by
   project, runner and cores granted, is not more than 10 % higher with `"used"`. If it is, the person is told, with the
   figures.
@@ -148,7 +149,7 @@ The average is the CPU time of the run that counted between what that run lasted
 | CA-7 | `internal/plan/cores_test.go` and `e2e/taken_test.go` |
 | CA-8 | `internal/simulate/rule_test.go` and `internal/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
 | CA-9 | `e2e/taken_test.go` |
-| CA-10 | manual: `e2e/ca02.py --waiting`, 5 minutes with 12 suites on the Ubuntu and with 6 on the Mac |
+| CA-10 | manual: `e2e/ca02.py --waiting`, 5 minutes with 16 suites on the Ubuntu and with 6 on the Mac; the figures, in `docs/results/0011-long-suites.md` |
 | CA-11 | manual: `scripts/reserve-week.py` after a week, changing the setting each day, saved in `docs/results/` |
 | CA-12 | `e2e/taken_test.go` |
 | CA-13 | `internal/history/measures_test.go`, `e2e/browser_split_test.go` and `e2e/taken_test.go` |
@@ -258,8 +259,8 @@ hour. So the day that was measured, 11 hours and 610 jobs of the Ubuntu alone, w
 
 Waiting for each other still weighs much more than the cores (0006 and 0008).
 
-Left to check by hand: CA-10, on an idle machine, and CA-11, after a week of use. If CA-10 fails somewhere, the "twice" of
-R-4 is lowered before installing there.
+CA-10, by hand on both machines, in `docs/results/0011-long-suites.md`: with twice the budget granted, the CPU stays at
+53 % on average on the Ubuntu and at 62 % on the Mac. Left to check by hand: CA-11, after a week of use.
 
 ## Registro del ciclo
 

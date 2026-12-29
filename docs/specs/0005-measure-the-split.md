@@ -151,10 +151,10 @@ Not getting worse:
   said in the spec that causes it. The test takes less than 10 s.
 - **R-15** That history goes in the repository with nothing that identifies anyone: no commands, no paths, no names of
   projects, branches or machines. Only the cores of each machine and, for each job: when it arrived, counted from the
-  first one; a number for the project, for the folder, for the command and for the machine that launched it; the kind
-  of runner; whether it shares anything or writes in its folder (0006); the cores, how many it used (0009) and how many it could use up (0011); whether it could go out; how long
-  it took on each machine, marked as estimated where it did not run; and if it never got to start, how long it waited
-  until it left.
+  first one; a number for the project, for the folder, for the command and for the machine that launched it; the kind of
+  runner; whether it shares anything or writes in its folder (0006); the cores, how many it used (0009) and how many it
+  could use up (0011); whether it could go out; how long it took on each machine, marked as estimated where it did not
+  run; and if it never got to start, how long it waited until it left.
 - **R-16** Another test launches 50 jobs at once with the default settings, without touching the pause. It fails if
   any does not finish, if they take more than 120 s in total, if more run at once than fit (0009), or if the causes do
   not add up to the wait measured from outside, from launching it until the command starts, with a margin of 1 s per

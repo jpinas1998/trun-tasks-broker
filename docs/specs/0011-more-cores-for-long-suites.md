@@ -65,9 +65,10 @@ cores on one (D-3).
   project has in the file of its runner is not looked at, as today.
 - **R-7** If it gets to run and fails with more than 2 cores, and that command has never passed with that many or more,
   the summary says how to check whether that is why: `trun --cores 2 …`; not if the same code has just failed with fewer
-  too (D-15). If the same code then passes with fewer, its step, and that of its runner for the new commands, goes back
-  to the highest one that is not above that number, for 30 days, on each machine where it failed, and the summary says
-  so and how to give it more. Only git says whether the code is the same, a deleted file included: without it, nothing is learnt.
+  too (D-15). On another machine it replaces how to check it here (0003, R-29). If the same code then passes with fewer,
+  its step, and that of its runner for the new commands, goes back to the highest one that is not above that number, for
+  30 days, on each machine where it failed, and the summary says so and how to give it more. Only git says whether the
+  code is the same, a deleted file included: without it, nothing is learnt.
 - **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If the first one
   had more than it asks for and than the repeat, with which it has never passed, and the repeat goes better, neither the
   machine nor the pair is marked: where it went worse its step goes down as in R-7, and that of its runner only if one
@@ -102,9 +103,9 @@ cores on one (D-3).
   0.57) and the step worked out only from the jobs before each one, played many times, in each one with every folder up to
   half an hour sooner or later, then, on average, the wait plus the running time of the suites of more than a minute goes
   down at least 20 %, and the wait of the rest does not go up by more than 5 % (D-12).
-- **CA-10** Given a real suite of Vitest and one of pytest launched three times in a row on an idle machine, in a `TRUN_HOME`
-  with no history, then the
-  third one takes, at most, 60 % and 75 % of what the first one did, with the same tests passed, failed and skipped.
+- **CA-10** Given a real suite of Vitest and one of pytest launched three times in a row on an idle machine, in a
+  `TRUN_HOME` with no history, then the third one takes, at most, 60 % and 75 % of what the first one did, with the same
+  tests passed, failed and skipped.
 - **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
   gives the command; if the same code passes with it, the next one gets 2, and so does a new command
   of that runner in that project. If the code had changed, if it had passed with 8 before or if it did not get to run, its
@@ -146,10 +147,10 @@ cores on one (D-3).
 | CA-7 | `internal/plan/steps_test.go`, `internal/config/config_test.go` and `e2e/steps_test.go` |
 | CA-8 | `internal/plan/steps_test.go` and `internal/history/steps_test.go` |
 | CA-9 | `internal/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
-| CA-10 | manual: the two suites of "Análisis", three times each, saved in `docs/results/` |
+| CA-10 | manual: the two suites of "Análisis", three times each, saved in `docs/results/0011-long-suites.md` |
 | CA-11 | `e2e/steps_test.go` |
 | CA-12 | `e2e/steps_test.go` |
-| CA-13 | manual: `e2e/ca02.py --long 3`, 5 minutes on each machine, before installing it there |
+| CA-13 | manual: `e2e/ca02.py --long 3` on the Ubuntu and `--long 2` on the Mac, 5 minutes, before installing it there |
 | CA-14 | `internal/plan/steps_test.go` and `e2e/steps_test.go` |
 
 ## Impacto
@@ -222,7 +223,7 @@ cores on one (D-3).
   - Por qué: with nothing learnt, the next one would be the same, and it would be repeated for ever. With the same cores on both, the next repeat says whether it was the machine.
   - Otras opciones: B) mark the machine, as before.
 - **D-17** (al programar) How many on a Mac? → Up to 8, as on Linux: CA-13 is met there (R-9).
-  - Por qué: with two long suites at once, on a Mac of 8 cores, the CPU was at 79 % on average, with 80 as the limit, and 2 s in a row above 90 %, with 5 as the limit.
+  - Por qué: with two long suites at once, on a Mac of 8 cores, whose budget of 6 gives 4 at most, the CPU was at 79 % on average, with 80 as the limit, and 2 s in a row above 90 %, with 5 as the limit.
   - Otras opciones: B) leave it at 2 there, and let each person raise it.
 
 ## Solución
@@ -230,7 +231,7 @@ cores on one (D-3).
 - `internal/plan/steps.go` holds the rules, with no I/O: `Climb` goes over the runs of a command, from the first to the
   last, and says in which step they leave it; `StepOf` chooses between its runs and the ones of its runner, and says why;
   and `climbs` is what a job gets when its turn comes, once its machine is chosen with the 2 cores it asks for.
-- `internal/history/steps.go` looks for those runs on each machine, and keeps in `fits` what passed with fewer cores.
+- `internal/history/steps.go` looks for those runs on each machine, and keeps in `fits` what went better with fewer cores.
 - `profile.Class.Most` says how many workers a command can use up, from the flag it already carries.
 - A test that fails keeps a digest of the names of the files of its project (`files`): a file that is deleted leaves no
   trace in the dates of the others.
@@ -253,7 +254,9 @@ RNF-25: in the whole history, played once, the total wait goes from 76.4 to 79.8
 431 s, 8 % more. The new figure is stored. It is not a loss that is expected in use: only the last day of that history is
 measured, and there it is played as it was, with the coincidence of D-12.
 
-Left to check by hand: CA-10, with the two real suites, and CA-13, both on an idle machine and before installing there.
+CA-10 and CA-13, by hand on both machines, in `docs/results/0011-long-suites.md`: a real Vitest goes from 233 to 79 s in
+its third run, and a real pytest from 150 to 104, with the same tests; and with several long suites at once the CPU stays
+at 73 % on average on the Ubuntu and at 79 % on the Mac.
 
 ## Registro del ciclo
 

@@ -109,7 +109,7 @@ If two clash:
   of them, as it is not known which it was. Without a sign it may be a flaky test: they are not kept apart,
   but the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs
   with the same `.trun.toml` and section of the project in `config.toml`, and what is declared in `uses`
-  overrides it. If the code or the cores (0011, R-8) changed between the two, the second one counts and nothing is learned.
+  overrides it. If the code changed between the two, the second one counts and nothing is learned. With extra cores, 0011 R-8.
 - **R-10** What fails for the first time on another machine is repeated where it was launched, as until now (0003,
   R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. So is a repeat
   alone that fails on a machine where that command has never passed. If the same tests fail here and with no sign of a

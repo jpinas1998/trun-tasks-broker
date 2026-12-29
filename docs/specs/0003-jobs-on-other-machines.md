@@ -144,7 +144,7 @@ For the result to be trusted:
   fail, that machine stops getting that command or, with a build, that runner of that project, with the reason in sight,
   until `.trun.toml` or the lockfile change, 24 hours go by or "Try again" is pressed; then it counts as the first time
   again. If the code changed between the two, nothing is marked. A mark does not count for the machine that launches.
-  If it overlapped, 0006 R-10. With other cores, 0011 R-8. If some tests did not load there, 0007 R-17.
+  If it overlapped, 0006 R-10. With extra cores, 0011 R-8. If some tests did not load there, 0007 R-17.
 - **R-31** While it is not known which one counts, an agent gets the output at the end, only the one that counts, and a
   notice that it is the first time (0006 R-12). In a terminal, or if the machine was already tried, it is shown live
   and, if it is repeated, it says before the second run that this one counts. If cut off halfway through the repeat, it
@@ -158,8 +158,8 @@ For the result to be trusted:
   this machine cannot do for lack of system or tools. Then the result there counts, the summary says "First time on Mac
   mini, unchecked" and the machine still counts as untried. If this machine is only busy, the job waits its turn, and
   if `--max-wait` runs out first, the result there counts, unchecked; with "Use" off, it is still checked, with a
-  notice. `--timeout` counts for each run. Every failure on another machine ends with how to check it here:
-  `trun --local …`.
+  notice. `--timeout` counts for each run. Every failure elsewhere ends with how to check it:
+  `trun --local …`, or fewer cores (0011).
 - **R-21** If a tool is missing there or the dependencies do not install, the job goes on to the next machine and that
   one gets no more of them, with the reason, until what 0007 says (R-13 to R-16) or "Try again" is pressed.
 - **R-22** If the copy fails, it is sent again whole and, if that fails, the job goes on to the next machine.

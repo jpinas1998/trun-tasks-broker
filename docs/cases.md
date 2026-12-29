@@ -69,10 +69,9 @@ of the same project that use "what is common" go one after the other, and the re
   5 of its runner in the project, it takes all it is granted. To go back to that for
   all of them: `trun config set admission.reserve asked`, on each machine (`docs/specs/0009-reserve-what-is-used.md`).
 - A pytest with `-n`, a Vitest or a Jest that takes more than a minute and uses up its 2 cores gets 4 the next time, and
-  then 8, if they are free: `trun --dry-run` says how many and why. Not if its profile or its task
-  says `cores`. `-n 4` or `--cores 2` are the most it gets, and
-  `trun config set admission.test_cores_max 2` turns it off on that machine. If it only fails with more, trun says how to
-  check it (`docs/specs/0011-more-cores-for-long-suites.md`).
+  then 8, if they are free: `trun --dry-run` says how many and why. Not if its profile or its task says `cores`. `-n 4`
+  or `--cores 2` are the most it gets, and `trun config set admission.test_cores_max 2` turns it off on that machine. If
+  it only fails with more, trun says how to check it (`docs/specs/0011-more-cores-for-long-suites.md`).
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job
@@ -103,7 +102,7 @@ of the same project that use "what is common" go one after the other, and the re
 | Some test file does not load there and does here | it is repeated here and only that command stops going; with two different commands in a row, the runner | 0007 R-17 |
 | A test, a build or a check fails there for the first time | it is repeated here and what comes out here counts | R-20 |
 | A test or a check fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
-| A long test goes worse there with more cores than it gets here | that machine is not marked: for 30 days that test gets there, at most, the ones it had here, and then it is compared again | 0011 R-8 |
+| A long test that got extra cores there goes worse than here, with fewer | if it has never passed with that many, that machine is not marked: for 30 days that test gets there, at most, the ones it had here, so the next time both have the same | 0011 R-8 |
 | A build fails there and passes here | that machine stops taking that runner of the project, for 24 hours at most | R-20 |
 | The connection is cut off | a test, a build or a check is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
 
