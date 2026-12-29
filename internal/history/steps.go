@@ -10,7 +10,7 @@ import (
 
 // What the history knows of how many cores a test is worth giving (docs/specs/0011).
 
-// fits: a code that failed with more cores passed with these (R-7). It does not go with the job: the one
+// fits: a code that went worse with more cores went better with these (R-7, R-8). It does not go with the job: the one
 // that failed on another machine is repeated here, and only the last one stays in the history.
 const stepsSchema = `CREATE TABLE IF NOT EXISTS fits (t INTEGER, project TEXT, fingerprint TEXT, runner TEXT, machine_key TEXT, cores INTEGER);
 CREATE INDEX IF NOT EXISTS fits_project ON fits(project, t);`
@@ -66,7 +66,7 @@ func (d *DB) Ran(of Of, asked int, now time.Time) map[string][]plan.Ran {
 	return r
 }
 
-// Fits notes that what failed on a machine with more cores passed with these.
+// Fits notes that what went worse on a machine with more cores went better with these.
 func (d *DB) Fits(of Of, key string, cores int, now time.Time) error {
 	_, err := d.db.Exec(`INSERT INTO fits (t, project, fingerprint, runner, machine_key, cores) VALUES (?, ?, ?, ?, ?, ?)`, now.UnixMilli(), of.Project, of.Fingerprint, of.Runner, key, cores)
 	return err

@@ -31,7 +31,7 @@ type Ran struct {
 	Used  float64 // on average
 	Long  bool
 	Ended time.Time
-	Fits  bool // it is not a run: the same code failed with more cores than these and passed with them (R-7)
+	Fits  bool // it is not a run: the same code went worse with more cores than these (R-7, R-8)
 }
 
 // IsLong says whether a run says anything of the step of its command (R-2).
