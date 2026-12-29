@@ -182,7 +182,7 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Dir()},
 
 func Default() Global {
 	return Global{
-		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", TestCoresMax: testCoresMax(runtime.GOOS), FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
+		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", TestCoresMax: 8, FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
 		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
 		Cleanup:   Cleanup{EveryDays: 1, WorkTTLDays: 30, DepsMaxGB: 10, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
@@ -190,14 +190,6 @@ func Default() Global {
 		Panel:   Panel{Port: 7878},
 		Network: Network{Port: 7879},
 	}
-}
-
-// testCoresMax: on a Mac nothing is measured yet (0011, CA-13).
-func testCoresMax(system string) int {
-	if system == "darwin" {
-		return 2
-	}
-	return 8
 }
 
 const (
@@ -547,7 +539,7 @@ cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"      # resource | repo | worktree | N
 reserve = "used"              # used | asked: a job takes what its last runs used, or all it is granted
-# test_cores_max = 8          # the most for a test of over a minute that uses up its cores: 4, 8, or 2 for never more. Without this line, 8 on Linux and 2 on macOS
+# test_cores_max = 8          # the most for a test of over a minute that uses up its cores: 4, 8, or 2 for never more
 free_ram_pct = 15             # with less memory available, no other job gets in
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now

@@ -338,8 +338,8 @@ func TestSteps(t *testing.T) {
 
 // 0011, R-9 and CA-7: how many cores a long test may be given.
 func TestTestCoresMax(t *testing.T) {
-	if testCoresMax("linux") != 8 || testCoresMax("darwin") != 2 {
-		t.Error("by default")
+	if n := Default().Admission.TestCoresMax; n != 8 {
+		t.Errorf("by default, %d", n)
 	}
 	for n, ok := range map[string]bool{"2": true, "4": true, "8": true, "0": false, "3": false, "16": false, "'8'": false} {
 		if g, err := Interpret("[admission]\ntest_cores_max = " + n + "\n"); (err == nil) != ok || ok && fmt.Sprint(g.Admission.TestCoresMax) != n {
