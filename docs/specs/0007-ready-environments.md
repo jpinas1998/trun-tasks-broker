@@ -1,7 +1,7 @@
 # 0007 · Ready environments on the other machines
 
-**Estado:** borrador
-**Asked by:** Joaquín, in the conversation · **Date:** 2026-12-28 · **Branch:** `feat/ready-environments`
+**Estado:** en desarrollo
+**Asked by:** Joaquín, in the conversation · **Date:** 2026-12-28 · **Branch:** `feat/stats-waiting`
 
 It is the third of three, after [0005](0005-measure-the-split.md) (measuring) and [0006](0006-lock-by-resource.md)
 (what can run at once).
@@ -427,3 +427,4 @@ _Pendiente: written on closing._
 | 2026-12-28 | ronda 2 | 6 serious and 4 important, all accepted: `trun env` hid the program `env` and gave a false green; the code Prisma generates could be left old; the check could run a real script; there were endless waits; and an internet cut left a fixed red for a day. The 14-day limit is taken out. 25 rules and 24 criteria remain |
 | 2026-12-28 | ronda 3 | The second brought serious ones. 4 serious and 3 important, all accepted: with the rule as written caefy would never have been installed; a worktree without dependencies gave false reds; a file that cannot be imported counted as a failed test; and it was not said what "the same recipe" is. The comparison of paths is taken out (D-9). 25 rules and 24 criteria remain. No other reviewer has read what was corrected in this round |
 | 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, all accepted: a job could wait for ever for a trial that nobody asked for again; `uv run` in a new worktree gave false reds; a command with a file that does not travel left the whole runner broken; and with little disk and few dependencies a machine was set aside for ever. 25 rules and 25 criteria remain |
+| 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting; nothing is pushed or installed, and the panel (R-25) waits for its mock-up |
