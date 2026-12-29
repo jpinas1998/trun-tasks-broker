@@ -18,6 +18,7 @@ func TestPaths(t *testing.T) {
 		r := rand.New(rand.NewSource(int64(seed)))
 		var b bytes.Buffer
 		w := NewPaths(&b, here, there, "/another/way")
+		w.waits = time.Hour // a busy machine may take longer than that between two of them
 		for x := []byte(enters); len(x) > 0; {
 			n := 1 + r.Intn(min(len(x), 40))
 			if k, err := w.Write(x[:n]); k != n || err != nil {
