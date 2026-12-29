@@ -144,7 +144,7 @@ type Use struct {
 }
 
 // kind are the runners of all its parts (0006, R-7).
-func (p *Request) kind() string {
+func (p *Request) Kind() string {
 	if p.Use != nil {
 		return p.Use.Kind
 	}

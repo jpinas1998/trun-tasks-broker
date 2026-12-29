@@ -245,6 +245,9 @@ var inside = regexp.MustCompile(`/(frontend|backend|services|app|web|server|scri
 // ended by itself and with all it asked for (0009, R-2).
 func used(t *history.Job) float64 {
 	m, lasts := t.Measures, t.End.Sub(t.StartedAt).Milliseconds()-t.SyncMS-t.DepsMS
+	if m != nil && m.RanMS > 0 {
+		lasts = m.RanMS
+	}
 	if m == nil || m.CPUMS <= m.InvalidMS || lasts <= 0 || t.CoresGranted < t.CoresRequested || t.State != "ok" && t.State != "failed" {
 		return 0
 	}

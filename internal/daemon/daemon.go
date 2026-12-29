@@ -613,7 +613,10 @@ func (m Msg) Record(r *history.Job) {
 		r.Key, r.Machine, r.Network, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.OSLimit, x.CmdFinal
 	}
 	if x.CoresGranted > 0 {
-		r.CoresGranted, r.Taken = x.CoresGranted, x.Taken
+		r.CoresGranted = x.CoresGranted
+		if x.Taken > 0 { // an earlier client does not know it
+			r.Taken = x.Taken
+		}
 	}
 }
 
@@ -704,14 +707,17 @@ func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 	return t
 }
 
+// NotKnown is where what a job is expected to use comes from if nothing says it.
+const NotKnown = "not known yet"
+
 // expects is how long a job usually takes and the cores it is expected to use, with where that
 // comes from; 0, it is not known.
 func (d *Daemon) expects(p *Request) (lasts time.Duration, uses plan.Tenths, from string) {
-	if from = "not known yet"; d.hist == nil {
+	if from = NotKnown; d.hist == nil {
 		return 0, 0, from
 	}
 	lasts, _ = d.hist.Usual(p.Project, p.Fingerprint)
-	kind := p.kind()
+	kind := p.Kind()
 	uses, ofCommand := d.hist.Expected(p.Project, p.Fingerprint, kind, min(max(1, p.Cores), d.local.Budget), time.Now())
 	switch {
 	case ofCommand:
@@ -724,7 +730,7 @@ func (d *Daemon) expects(p *Request) (lasts time.Duration, uses plan.Tenths, fro
 
 func (d *Daemon) enqueue(c *connection, m Msg) *job {
 	t := &job{reg: *m.Job, request: m.Request, cx: c, position: -1}
-	t.reg.Relaunch, t.reg.Kind = m.Relaunch, m.Request.kind()
+	t.reg.Relaunch, t.reg.Kind = m.Relaunch, m.Request.Kind()
 	if m.Adopt {
 		if t.reg.ID == 0 || d.jobs[t.reg.ID] != nil {
 			return nil

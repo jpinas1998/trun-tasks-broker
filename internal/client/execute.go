@@ -311,7 +311,7 @@ func (e *execution) petitionMsg(t string) daemon.Msg {
 	}
 	return daemon.Msg{T: t, Request: &e.ped, Card: card, Relaunch: &e.relaunched, LostMS: lost, Job: &history.Job{ID: max(0, e.id), Measures: m, Origin: origin(), Repo: name, Worktree: e.repo.Tree, Cwd: e.cwd,
 		Profile: e.class.Name, Runner: e.class.Runner, CmdOriginal: e.censor.Redact(e.original), CoresRequested: e.ped.Cores,
-		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
+		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Kind: e.ped.Kind(), Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
 }
 
 // What the panel sets when relaunching: it does not belong to the job, so it does not go into
@@ -437,9 +437,13 @@ func (e *execution) dryRun() int {
 		limit = r.Limit.TextLine
 	}
 	cmd := shell.Join(append(slices.Clone(e.vars), e.final(r.Cores)...))
-	expected := ""
-	if r.From != "" { // with reserve = "asked", what is expected does not matter there
-		expected = fmt.Sprintf(", about %s in use: %s", r.Takes, r.From)
+	expected, known := "", any(nil)
+	switch r.From { // with reserve = "asked", what is expected does not matter there
+	case "":
+	case daemon.NotKnown:
+		expected = ", all of them taken: what it uses is " + r.From
+	default:
+		expected, known = fmt.Sprintf(", expected to use %s: %s", r.Takes, r.From), r.Takes
 	}
 	extra := ""
 	if e.others > 0 && e.ped.Here != "" {
@@ -450,7 +454,7 @@ func (e *execution) dryRun() int {
 			extra += "\n       declare   " + e.staying.how
 		}
 	}
-	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": r.Takes, "expected_from": r.From,
+	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": known, "expected_from": r.From,
 		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
 		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
 		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)

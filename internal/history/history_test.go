@@ -277,6 +277,7 @@ func TestExpected(t *testing.T) {
 		"it failed: it counts":               {2, []run{own, own, but(func(x *Job) { x.State = "failed" })}, 1.9, true},
 		"repeated: only the one that counts": {2, []run{own, own, but(func(x *Job) { x.Measures.InvalidMS = 12000 })}, 0.8, true},
 		"without the copy":                   {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS, x.SyncMS, x.DepsMS = 6000, 3000, 2000 })}, 1.2, true},
+		"without bringing its files back":    {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS, x.Measures.RanMS = 6000, 5000 })}, 1.2, true},
 		"of its runner":                      {2, append(slices.Repeat([]run{{"x", 0.9, nil}}, 18), run{"y", 2, nil}, run{"y", 2, nil}), 0.9, false},
 	} {
 		if uses, ofCommand := expects(c.cores, c.runs...); uses != plan.TenthsOf(c.uses) || ofCommand != c.ofCommand {

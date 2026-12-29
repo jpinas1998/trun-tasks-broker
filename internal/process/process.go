@@ -98,6 +98,8 @@ type Process struct {
 	samePG bool     // it shares a group with trun: the terminal already sends it Ctrl-C
 	state  syscall.WaitStatus
 	meter  proc.Meter
+	began  time.Time
+	lasted time.Duration
 }
 
 // lookEvery is how often what the command and its descendants use is looked at.
@@ -107,9 +109,10 @@ const lookEvery = 5 * time.Second
 type Used struct {
 	CPUMS int64 `json:"cpu_ms,omitempty"`
 	RAMMB int64 `json:"ram_mb,omitempty"` // the most the whole tree took at once
+	RanMS int64 `json:"ran_ms,omitempty"` // the command alone, without what trun does before and after
 }
 
-// Add joins two executions of the same job.
+// Add joins two executions of the same job. How long each one ran is not added up.
 func (u *Used) Add(o Used) { u.CPUMS, u.RAMMB = u.CPUMS+o.CPUMS, max(u.RAMMB, o.RAMMB) }
 
 func (p *Process) measure() {
@@ -133,7 +136,7 @@ func (p *Process) Used() Used {
 	if s := p.Cmd.ProcessState; s != nil {
 		cpu = max(cpu, s.UserTime()+s.SystemTime())
 	}
-	return Used{CPUMS: int64((cpu + time.Millisecond - 1) / time.Millisecond), RAMMB: (ram + 1<<20 - 1) >> 20}
+	return Used{CPUMS: int64((cpu + time.Millisecond - 1) / time.Millisecond), RAMMB: (ram + 1<<20 - 1) >> 20, RanMS: p.lasted.Milliseconds()}
 }
 
 // Terminate ends the command and all its descendants, once what they have used is noted.
@@ -224,12 +227,14 @@ func Spawn(o Options) (*Process, error) {
 		p.Cmd.Stderr = w
 	}
 
+	p.began = time.Now()
 	if err := p.Cmd.Start(); err != nil {
 		return nil, err
 	}
 	go p.measure()
 	go func() {
 		_ = p.Cmd.Wait()
+		p.lasted = time.Since(p.began)
 		p.state, _ = p.Cmd.ProcessState.Sys().(syscall.WaitStatus)
 		p.drain()
 		close(p.End)

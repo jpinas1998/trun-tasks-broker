@@ -140,7 +140,7 @@ const NoGap = "NO_GAP"
 func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string, firstRun *FirstRun) {
 	p, now := t.plan, time.Now()
 	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.Taken, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, p.Taken(), lim.TextLine
-	t.reg.State, t.reg.StartedAt = "running", now
+	t.reg.State, t.reg.StartedAt, t.reg.ByUse = "running", now, m.ByUse
 	d.save(t) // before telling it: if trund stops now, the others still know how it ends (0005, R-2)
 	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s of its budget, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested, p.Taken(),
 		lim.TextLine, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)

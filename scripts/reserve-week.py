@@ -3,15 +3,16 @@
 
     python3 scripts/reserve-week.py [~/.trun/trun.db] [--days 7]
 
-It compares, by project and runner, how long each second of CPU lasts on the days with `reserve = "used"` and on those with
-"asked". More than 10 % higher is worth looking at. The setting is changed each day with
-`trun config set admission.reserve asked` or `used`. It only reads the database.
+It compares, by project, runner and machine, how long each second of CPU lasts with `reserve = "used"` and with "asked": each
+job keeps which one its machine had. More than 10 % higher is worth looking at. The setting is changed each day with
+`trun config set admission.reserve asked` or `used`, on each machine. It only reads the database.
 """
 
 import argparse
 import os
 import sqlite3
 import statistics
+import sys
 import time
 from collections import defaultdict
 
@@ -24,19 +25,21 @@ def main():
     p.add_argument('--days', type=float, default=7)
     a = p.parse_args()
     db = sqlite3.connect(f'file:{os.path.expanduser(a.db)}?mode=ro', uri=True)
-    # A day counts as one of "asked" if no job took less than what it was granted.
     rows = db.execute(
-        """SELECT date(t_start/1000, 'unixepoch', 'localtime'), repo, COALESCE(NULLIF(kind, ''), runner), machine, cores_granted, cores_taken,
-                  t_end - t_start - COALESCE(t_sync_ms, 0) - COALESCE(t_deps_ms, 0), cpu_ms - COALESCE(cpu_invalid_ms, 0)
+        """SELECT date(t_start/1000, 'unixepoch', 'localtime'), repo, COALESCE(NULLIF(kind, ''), runner), machine, COALESCE(by_use, 0),
+                  COALESCE(ran_ms, t_end - t_start - COALESCE(t_sync_ms, 0) - COALESCE(t_deps_ms, 0)), cpu_ms - COALESCE(cpu_invalid_ms, 0)
            FROM jobs WHERE state IN ('ok', 'failed') AND cores_taken > 0 AND cores_granted >= cores_requested AND t_end >= ?""",
         [(time.time() - a.days * 86400) * 1000],
     ).fetchall()
-    rows = [r for r in rows if r[6] > 0 and (r[7] or 0) >= 1000]  # with less than a second of CPU, the start weighs more
-    used = {r[0] for r in rows if r[5] < r[4]}
+    rows = [r for r in rows if r[5] > 0 and (r[6] or 0) >= 1000]  # with less than a second of CPU, the start weighs more
     by = defaultdict(lambda: ([], []))
-    for day, repo, runner, machine, _granted, _taken, lasts, cpu in rows:
-        by[repo, runner, machine][day in used].append(lasts / cpu)
-    print(f'{len(rows)} jobs measured. Days with "used": {", ".join(sorted(used)) or "none"}; with "asked": {", ".join(sorted({r[0] for r in rows} - used)) or "none"}\n')
+    days = ({r[0] for r in rows if not r[4]}, {r[0] for r in rows if r[4]})
+    for _day, repo, runner, machine, by_use, lasts, cpu in rows:
+        by[repo, runner, machine][by_use].append(lasts / cpu)
+    print(f'{len(rows)} jobs measured. Days with "used": {", ".join(sorted(days[1])) or "none"}; with "asked": {", ".join(sorted(days[0])) or "none"}\n')
+    if not any(min(len(asked), len(was)) >= LEAST for asked, was in by.values()):
+        print(f'There is nothing to compare yet: it takes {LEAST} jobs of the same project, runner and machine with each setting.')
+        return 1
     print(f'{"PROJECT":28}{"RUNNER":20}{"MACHINE":22}{"ASKED":>14}{"USED":>14}{"CHANGE":>9}')
     slower = 0
     for (repo, runner, machine), (asked, was) in sorted(by.items(), key=lambda x: -len(x[1][0]) - len(x[1][1])):
@@ -46,7 +49,8 @@ def main():
         slower += y > 1.1 * x
         print(f'{repo[:27]:28}{runner[:19]:20}{machine[:21]:22}{x:8.2f} ×{len(asked):<4}{y:8.2f} ×{len(was):<4}{100 * (y / x - 1):+7.0f} %')
     print(f'\n{slower} are more than 10 % slower. Seconds each second of CPU lasts, in the median, by how many jobs.')
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

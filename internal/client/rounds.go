@@ -197,7 +197,7 @@ func (e *execution) ran(p *round) {
 // measures is what the daemon does not know of the job. valid is what the execution that counts
 // used.
 func (e *execution) measures(valid process.Used) *history.Measures {
-	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor, Alone: e.alone}
+	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RanMS: valid.RanMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor, Alone: e.alone}
 	if e.o.Local {
 		m.LocalReason = &e.ped.LocalReason
 	}

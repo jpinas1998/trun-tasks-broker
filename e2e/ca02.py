@@ -5,11 +5,12 @@
 
 It launches two repos with `pytest -n auto` and two with `vitest run` in a loop, with trun's default configuration and a
 TRUN_HOME of its own, and measures the total CPU every second: with iostat on macOS, and from /proc/stat on Linux. The formal
-criterion is 30 minutes. With --waiting, they are that many `pytest` with 2 workers that wait half of the time: enough of them
-reach the most a machine grants, twice its budget (0009, CA-10). The other programs of the machine count too: close them.
+criterion is 30 minutes. With --waiting, they are that many `pytest` with 2 workers that wait a bit more than half of the
+time: enough of them reach the most a machine grants, twice its budget (0009, CA-10). If they do not, it is not met. The other programs of the machine count too: close them.
 """
 
 import argparse
+import json
 import os
 import shutil
 import statistics
@@ -72,7 +73,7 @@ def main():
     for i in range(a.waiting or 2):
         d = base / f'py{i}'
         d.mkdir()
-        (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '0.8' if a.waiting else '0'))
+        (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '1.0' if a.waiting else '0'))
         suites.append((d, [trun, '--quiet', os.path.abspath(a.pytest), '-q', '-n', 'auto', '-p', 'no:cacheprovider']))
         if a.waiting:
             continue
@@ -95,6 +96,22 @@ def main():
     threads = [threading.Thread(target=loop, args=s) for s in suites]
     for t in threads:
         t.start()
+    granted = budget = 0
+
+    def look():
+        nonlocal granted, budget
+        while time.time() < end:
+            try:
+                s = json.loads(subprocess.run([trun, 'status', '--json'], env=env, capture_output=True, text=True).stdout)
+            except ValueError:
+                s = {}
+            granted = max(granted, sum(x.get('cores_granted', 0) for x in s.get('running') or []))
+            budget = max([budget] + [m['budget'] for m in s.get('machines') or []])
+            time.sleep(2)
+
+    if a.waiting:
+        threads.append(threading.Thread(target=look))
+        threads[-1].start()
     cpu = measure(seconds)
     for t in threads:
         t.join()
@@ -106,6 +123,9 @@ def main():
     print(subprocess.run([trun, 'stats'], env=env, capture_output=True, text=True).stdout)
     print(f'{len(cpu)} s measured · average CPU {mean:.0f} % · maximum {max(cpu)} % · longest streak over 90 %: {worst} s')
     print(f'{len(codes)} jobs, {sum(1 for c in codes if c)} with an exit other than 0')
+    full = not a.waiting or granted >= 2 * budget > 0
+    if a.waiting:
+        print(f'{granted} cores granted at once, of a budget of {budget}{"" if full else ": the ceiling was not reached, launch more"}')
     subprocess.run([trun, 'pause'], env=env, capture_output=True)
     pids = subprocess.run(['pgrep', '-f', f'^{trun} daemon'], capture_output=True, text=True).stdout.split()
     for x in pids:
@@ -113,7 +133,7 @@ def main():
             os.kill(int(x), 15)
     shutil.rmtree(base, ignore_errors=True)
     shutil.rmtree(home, ignore_errors=True)
-    ok = worst <= 5 and mean < 80 and not any(codes)
+    ok = worst <= 5 and mean < 80 and not any(codes) and full
     print('RNF-01:', 'passes' if ok else 'does NOT pass')
     return 0 if ok else 1
 
