@@ -202,8 +202,9 @@ func TestRemoteChecks(t *testing.T) {
 		contains(t, reads(filepath.Join(d, "report.txt")), "runs on a")
 	}
 	toml := filepath.Join(d, ".trun.toml")
-	for _, x := range [][2]string{{`["coverage"]`, "runs on a"}, {"[]", "runs on a"}, {`["*.txt"]`, "runs on b"}} { // what is not declared stays; with [], it leaves and the file here is the one there was
+	for _, x := range [][2]string{{`["coverage"]`, "runs on a"}, {"[]", "what there was"}, {`["*.txt"]`, "runs on b"}} { // what is not declared stays; with [], it leaves and the file here is the one there was
 		a.write(toml, "[profile.test]\noutputs = "+x[0]+"\n")
+		a.write(filepath.Join(d, "report.txt"), "what there was")
 		o := quiet("sh", "-c", "fvm flutter test > report.txt")
 		if o.es(t, x[0], 0); x[0] == `["coverage"]` {
 			contains(t, o.err, `outputs = ["coverage", "report.txt"]`)

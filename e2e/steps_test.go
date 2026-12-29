@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"trun/internal/history"
+	"trun/internal/plan"
 )
 
 // More cores for the test suites that use them up (docs/specs/0011-more-cores-for-long-suites.md).
@@ -34,7 +36,7 @@ func (b *bench) wasLong(used float64) {
 			return
 		}
 		x.StartedAt, x.QueuedAt = x.End.Add(-5*time.Minute), x.End.Add(-5*time.Minute)
-		x.Measures = &history.Measures{CPUMS: int64(used * 300_000), RanMS: 300_000}
+		x.Measures = &history.Measures{CPUMS: int64(used * 300_000), RanMS: 300_000, Files: x.Measures.Files}
 		if err := d.Save(x); err != nil {
 			b.t.Fatal(err)
 		}
@@ -46,11 +48,9 @@ func (b *bench) repo(name string) string {
 	b.t.Helper()
 	d := filepath.Join(b.dir, name)
 	b.write(filepath.Join(d, "a.txt"), "the code")
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "one"}} {
-		if out, err := exec.Command("git", append([]string{"-C", d}, args...)...).CombinedOutput(); err != nil {
-			b.t.Fatalf("git: %v %s", err, out)
-		}
-	}
+	git(d, "init", "-q", "-b", "main")
+	git(d, "add", "-A")
+	git(d, "commit", "-qm", "one")
 	return d
 }
 
@@ -62,13 +62,25 @@ func TestStepsClimb(t *testing.T) {
 	b.trun("--quiet", "vitest", "run").es(t, "the first time", 0, "2 cores: run --maxWorkers=2")
 	b.trun("--dry-run", "vitest", "run").es(t, "it was short", 0, "cores     2", "if free   up to 2 cores: it has had no run of more than a minute yet")
 	b.wasLong(2)
+	if r := b.trun("--dry-run", "--json", "vitest", "run"); !strings.Contains(r.out+r.err, `"cores_expected":null`) {
+		t.Errorf("%s%s", r.out, r.err)
+	}
 	b.trun("--dry-run", "vitest", "run").es(t, "what it would do", 0, "cores     4, all reserved for it: what it uses is not known yet with 4", "if free   up to 4 cores: it used up 2 the last time", "--maxWorkers=4")
 	b.trun("--dry-run", "vitest", "run", "--maxWorkers=2").es(t, "the ones it says", 0, "cores     2", "!if free")
 	b.trun("--dry-run", "--cores", "2", "vitest", "run").es(t, "the ones it is told", 0, "cores     2", "!if free")
+	b.trun("--dry-run", "--no-rewrite", "vitest", "run").es(t, "nobody would tell it", 0, "cores     2", "!if free")
+	b.write(filepath.Join(b.dir, ".trun.toml"), "[task.web]\nrun = \"vitest run\"\ncores = 2\n")
+	b.trun("--dry-run", "web").es(t, "the ones its task says", 0, "cores     2", "!if free")
+	if err := os.Remove(filepath.Join(b.dir, ".trun.toml")); err != nil {
+		t.Fatal(err)
+	}
 	b.trun("--quiet", "vitest", "run").es(t, "the second time", 0, "4 cores: run --maxWorkers=4")
 	b.wasLong(3.3)
 	b.trun("--quiet", "vitest", "run").es(t, "the third", 0, "4 cores: run --maxWorkers=4")
 	b.wasLong(3.3)
+	if r := b.trun("--dry-run", "--json", "vitest", "run"); !strings.Contains(r.out+r.err, `"cores_expected":3.3`) {
+		t.Errorf("%s%s", r.out, r.err)
+	}
 	b.trun("--dry-run", "vitest", "run").es(t, "it is known what it uses", 0, "cores     4, expected to use 3.3: the last runs with 4 cores", "if free   up to 4 cores: it is the most that fits in two thirds of the 6 cores")
 	b.trun("config", "set", "admission.free_ram_pct", "49").es(t, "with little memory it would get fewer", 0)
 	if r := b.trun("--dry-run", "vitest", "run"); strings.Contains(r.err, "cores     2") { // if this machine has less than 98 % available, which is always
@@ -86,6 +98,9 @@ func TestStepsTooMany(t *testing.T) {
 	b := newOne(t, sixCores)
 	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ $TRUN_CORES -le 2 ] || { echo "it was too much" >&2; exit 1; }`)
 	d := b.repo("web")
+	b.write(filepath.Join(d, "b.txt"), "more code")
+	git(d, "add", "b.txt")
+	git(d, "commit", "-qm", "two")
 	in := func(args ...string) output { return runCmd(b.en("web", args...)) }
 	in("vitest", "run").es(t, "with 2 it passes", 0, "2 cores")
 	b.wasLong(2)
@@ -95,11 +110,34 @@ func TestStepsTooMany(t *testing.T) {
 	b.write(filepath.Join(d, "a.txt"), "somebody changes the code")
 	in("--cores", "2", "vitest", "run").es(t, "but it is not the same code", 0, "2 cores", "!The same code")
 	in("vitest", "run").es(t, "its step stays", 1, "4 cores", notice)
+	git(d, "rm", "-q", "b.txt")
+	in("--cores", "2", "vitest", "run").es(t, "what was wrong may have been in the file that is gone", 0, "2 cores", "!The same code")
+	git(d, "commit", "-qam", "three")
+	git(d, "worktree", "add", "-q", "--detach", "../copy")
 	time.Sleep(20 * time.Millisecond)
+	in("vitest", "run").es(t, "its step stays too", 1, "4 cores", notice)
+	time.Sleep(20 * time.Millisecond)
+	runCmd(b.en("copy", "--cores", "2", "vitest", "run")).es(t, "in another folder it may be other code", 0, "2 cores", "!The same code")
 	in("--cores", "2", "vitest", "run").es(t, "the same code", 0, "The same code failed with 4 cores. For 30 days it gets 2 at most, and so do the new vitest commands of this project. To give it more: trun --cores 4 vitest run")
 	in("vitest", "run").es(t, "the next one", 0, "2 cores", "!The same code")
 	in("vitest", "run", "other").es(t, "and a new one of its runner", 0, "2 cores")
 	in("--dry-run", "vitest", "run").es(t, "why", 0, "if free   up to 2 cores: it went worse with more than 2; it stays there until ")
+
+	// Without git nobody knows whether the code is the same.
+	b.write(filepath.Join(b.dir, "loose", "a.txt"), "x")
+	loose := func(args ...string) output { return runCmd(b.en("loose", args...)) }
+	loose("vitest", "run").es(t, "with 2", 0, "2 cores")
+	b.wasLong(2)
+	loose("vitest", "run").es(t, "with 4", 1, "4 cores", notice)
+	time.Sleep(20 * time.Millisecond)
+	loose("--cores", "2", "vitest", "run").es(t, "it may be other code", 0, "2 cores", "!The same code")
+}
+
+// git runs git in a folder.
+func git(d string, args ...string) {
+	if out, err := exec.Command("git", append([]string{"-C", d, "-c", "user.name=x", "-c", "user.email=x@x"}, args...)...).CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("git %v: %v %s", args, err, out))
+	}
 }
 
 // 0011, R-7: one that fails with any number of cores is told once how to check it, and not again until
@@ -152,6 +190,25 @@ esac
 	a.wasLong(2)
 	a.agent("web", "pytest", "-n", "auto", "red").es(t, "another one, that has the step of its runner", 1, "it is repeated here", "as good")
 	a.agent("web", "pytest", "-n", "auto", "red").es(t, "it is not repeated any more", 1, "runs on b", "!it is repeated")
+
+	// With a sign that it clashed there, it is not put down to the cores.
+	q := t.TempDir()
+	for _, e := range h.eq {
+		e.program("vitest", `exec sh ./vitest.sh "$@"`)
+	}
+	a.clones(map[string]string{"vitest.sh": ": > " + q + "/around; while [ ! -e " + q + "/go ]; do sleep 0.05; done\n" + passes, "pytest.sh": `echo "runs on $MACHINE with $TRUN_CORES"
+[ "$3" != port ] || [ $TRUN_CORES -le 2 ] || { echo EADDRINUSE; echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+` + passes}, "one", "two")
+	a.agent("two", "pytest", "-n", "auto").es(t, "a long one", 0, "runs on b with 2")
+	a.wasLong(2)
+	a.until("b says what it can give", 15*time.Second, func() bool {
+		return strings.Contains(a.agent("two", "--dry-run", "pytest", "-n", "auto", "port").err, "up to 4 cores")
+	})
+	v := a.starts(a.en("one", "--host", "b", "--cores", "1", "vitest", "run"))
+	a.runs("the one around", q+"/around")
+	a.agent("two", "pytest", "-n", "auto", "port").es(t, "it clashes there", 0, "runs on a with 2", "There it clashed with #", "!For 30 days", "!stops taking")
+	a.write(q+"/go", "")
+	v.ends(t)
 }
 
 // 0011, R-7: one that failed on two machines and then passes with fewer cores on one of them gets fewer
@@ -187,8 +244,8 @@ func TestRemoteStepsOnBoth(t *testing.T) {
 func TestStepsNotTheCores(t *testing.T) {
 	needsSix(t)
 	b := newOne(t, sixCores)
-	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ ! -f broken ] || { echo "it is broken" >&2; exit 1; }`)
-	d := b.repo("web")
+	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ ! -f ../broken ] || { echo "it is broken" >&2; exit 1; }`)
+	b.repo("web")
 	in := func(args ...string) output { return runCmd(b.en("web", args...)) }
 	in("vitest", "run").es(t, "with 2", 0, "2 cores")
 	b.wasLong(2)
@@ -197,6 +254,8 @@ func TestStepsNotTheCores(t *testing.T) {
 		t.Fatal(err)
 	}
 	in("vitest", "run", "missing").es(t, "it is not there", 127, "!trun --cores")
+	b.write(filepath.Join(bin, "vitest"), "#!/usr/bin/env no-such-shell\n")
+	in("vitest", "run", "missing").es(t, "nor what it runs with", 127, "!trun --cores")
 	if err := os.Rename(filepath.Join(bin, "away"), filepath.Join(bin, "vitest")); err != nil {
 		t.Fatal(err)
 	}
@@ -205,9 +264,9 @@ func TestStepsNotTheCores(t *testing.T) {
 
 	in("vitest", "run").es(t, "it passes with 4", 0, "4 cores")
 	b.wasLong(4)
-	b.write(filepath.Join(d, "broken"), "")
+	b.write(filepath.Join(b.dir, "broken"), "")
 	in("vitest", "run").es(t, "it fails once", 1, "4 cores", "!trun --cores")
-	if err := os.Remove(filepath.Join(d, "broken")); err != nil {
+	if err := os.Remove(filepath.Join(b.dir, "broken")); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -238,6 +297,19 @@ func TestRemoteStepsConverge(t *testing.T) {
 	a.agent("one", "pytest", "x").es(t, "with 1 there and 2 here, that nobody gave it on top", 0, "runs on a with 2", "stops taking this command")
 	a.agent("one", "pytest", "x").es(t, "it no longer goes", 0, "runs on a", "!it is repeated")
 
+	b.trun("config", "set", "admission.budget", "2").es(t, "there, the 2 it asks for", 0)
+	a.until("b says it has 2", 15*time.Second, func() bool {
+		return strings.Contains(a.agent("one", "--dry-run", "--host", "b", "pytest").err, "cores     2")
+	})
+	still := a.en("other", "--local", "--cores", "2", "sh", "-c", "until [ -f go ]; do sleep 0.05; done") // here only 1 is left
+	if err := still.Start(); err != nil {
+		t.Fatal(err)
+	}
+	a.until("it runs too", 5*time.Second, func() bool { return len(a.state().Running) == 1 })
+	a.agent("one", "pytest", "y").es(t, "with 2 there and 1 here", 0, "runs on a with 1", "stops taking this command", "!For 30 days")
+	a.write(filepath.Join(a.dir, "other", "go"), "")
+	_ = still.Wait()
+
 	a.trun("config", "set", "admission.test_cores_max", "2").es(t, "here no more than 2", 0)
 	for k, v := range map[string]string{"budget": "6", "test_cores_max": "8", "free_ram_pct": "0"} {
 		b.trun("config", "set", "admission."+k, v).es(t, "there, up to 4", 0)
@@ -255,6 +327,106 @@ echo "42 passed in 0.01s"
 		return strings.Contains(a.agent("web", "--dry-run", "pytest", "-n", "auto", "skips").err, "up to 4 cores")
 	})
 	a.agent("web", "pytest", "-n", "auto", "skips").es(t, "with 4 there and 2 here", 0, "runs on a with 2", "with 4 cores on b", "For 30 days it gets 2 at most there.", "!stops taking")
+	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "it says nothing of its runner", 0, "up to 4 cores")
 	a.agent("web", "pytest", "-n", "auto", "skips").es(t, "with 2 on both", 0, "runs on a with 2", "stops taking")
 	a.agent("web", "pytest", "-n", "auto", "skips").es(t, "it no longer goes", 0, "runs on a", "!it is repeated")
+}
+
+// 0011, R-5 and R-8: another machine gives a test the cores of its step and takes from its budget what it
+// uses with them; the repeat here has as many.
+func TestRemoteStepsRepeat(t *testing.T) {
+	needsSix(t)
+	h, a := sharing(t, "a", "b")
+	b := h.eq["b"]
+	for _, x := range []*pc{a, b} {
+		for k, v := range map[string]string{"budget": "6", "test_cores_max": "8", "free_ram_pct": "0"} {
+			x.trun("config", "set", "admission."+k, v).es(t, k, 0)
+		}
+	}
+	leave := filepath.Join(a.dir, "leave")
+	a.project("web", map[string]string{"pytest.sh": `echo "runs on $MACHINE with $TRUN_CORES"
+[ "$3" != fails ] || [ $MACHINE = a ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+` + passes})
+	climbs := func(says string) {
+		t.Helper()
+		a.until("b says what it can give", 15*time.Second, func() bool {
+			return strings.Contains(a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto").err, says)
+		})
+	}
+	a.agent("web", "--host", "b", "pytest", "-n", "auto").es(t, "a long one", 0, "runs on b with 2")
+	a.wasLong(2)
+	for range 2 {
+		climbs("up to 4 cores")
+		a.agent("web", "--host", "b", "pytest", "-n", "auto").es(t, "with 4", 0, "runs on b with 4")
+		a.wasLong(3.3)
+	}
+	climbs("cores     4, expected to use 3.3")
+	c := a.en("web", "--host", "b", "pytest", "-n", "auto")
+	c.Env = append(c.Env, "HOLD="+leave)
+	x := a.starts(c)
+	b.until("it takes what it uses with 4", 15*time.Second, func() bool { ms, _, _ := b.nowTaken(); return ms["b"] == plan.TenthsOf(3.3) })
+	a.write(leave, "")
+	x.ends(t).es(t, "with 4", 0, "runs on b with 4")
+
+	a.agent("web", "pytest", "-n", "auto", "fails").es(t, "a new one that fails there", 0, "runs on a with 4", "it is repeated here", "stops taking this command", "!For 30 days")
+}
+
+// 0011, R-8: one that is repeated alone has at most the cores of the first run; and if it goes better with
+// fewer, it is the cores, unless there was a sign that it had clashed.
+func TestStepsAlone(t *testing.T) {
+	needsSix(t)
+	for name, c := range map[string]struct {
+		others    string // the cores another project has during the first run
+		then      string // and during the second one
+		fails     string
+		cores     string // of its three runs
+		says, not string
+	}{
+		"the cores": {"0", "4", "", "2 4 2", "with 4 cores it fails 1 test, and with 2 cores it passes. For 30 days it gets 2 at most, and so do the new pytest commands of this project.", "!it may be a flaky test"},
+		"a clash":   {"0", "4", "echo EADDRINUSE;", "2 4 2", "it clashed with #", "!For 30 days"},
+		"as many":   {"3", "0", "", "2 2 2", "it may be a flaky test", "!For 30 days"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, q := overlapping(t), t.TempDir()
+			e.trun("config", "set", "admission.free_ram_pct", "0").es(t, "however busy this machine is", 0)
+			waits := func(f string) string { return "while [ ! -e " + q + "/" + f + " ]; do sleep 0.05; done\n" }
+			e.clones(map[string]string{
+				"pytest.sh": "echo $TRUN_CORES >> " + q + "/cores\n[ \"$3\" = \"\" ] || [ -e " + q + "/failed ] || { : > " + q + "/runs; " + waits("fail") + ": > " + q + "/failed; " + c.fails + ` echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }` + "\n" + passes,
+				"vitest.sh": ": > " + q + "/around\n" + waits("go") + passes,
+			}, "one", "two")
+			e.launches("two", "pytest", "-n", "auto").es(t, "a long one", 0)
+			e.wasLong(2)
+			e.trun("true").es(t, "trund is on", 0)
+			holds := func(n, until string) *launched {
+				if n == "0" {
+					return nil
+				}
+				l := e.starts(e.en(e.dir, "--cores", n, "sh", "-c", ": > "+q+"/holds; "+waits(until)))
+				e.runs("another project", q+"/holds")
+				return l
+			}
+			first := holds(c.others, "first")
+			v := e.starts(e.en("one", "--cores", "1", "vitest", "run"))
+			e.runs("the one around", q+"/around")
+			x := e.starts(e.en("two", "pytest", "-n", "auto", "new"))
+			e.runs("the first run", q+"/runs")
+			e.write(q+"/first", "")
+			if first != nil {
+				first.ends(t)
+			}
+			e.write(q+"/fail", "")
+			e.repeats("it waits to be repeated")
+			second := holds(c.then, "second")
+			e.write(q+"/go", "")
+			v.ends(t)
+			x.ends(t).es(t, "it is repeated", 0, c.says, c.not)
+			e.write(q+"/second", "")
+			if second != nil {
+				second.ends(t)
+			}
+			if b, _ := os.ReadFile(q + "/cores"); strings.Join(strings.Fields(string(b)), " ") != c.cores {
+				t.Errorf("it had %q cores", b)
+			}
+		})
+	}
 }

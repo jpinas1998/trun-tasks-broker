@@ -1,12 +1,11 @@
 """CA-02 and RNF-01: with 4 suites at once, the CPU does not go over 90 % for more than 5 s in a row and its average stays under 80 %.
 
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --vitest <project with vitest> --minutes 30
-    python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --waiting 12 --minutes 5
+    python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --waiting 14 --minutes 5
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --long 3 --minutes 5
 
-It launches two repos with `pytest -n auto` and two with `vitest run` in a loop, with trun's default configuration (with --long, `test_cores_max = 8`, which on
-macOS is not the default) and a TRUN_HOME of its own, and measures the total CPU every second: with iostat on macOS, and from /proc/stat on Linux. The formal
-criterion is 30 minutes. With --waiting, they are that many `pytest` with 2 workers that wait a bit more than half of the
+It launches two repos with `pytest -n auto` and two with `vitest run` in a loop, with trun's default configuration and a TRUN_HOME of its own, and measures the total CPU every second: with iostat on macOS, and from /proc/stat on Linux. The formal
+criterion is 30 minutes. With --waiting, they are that many `pytest` with 2 workers that wait more than half of the
 time: enough of them reach the most a machine grants, twice its budget (0009, CA-10). If they do not, it is not met. With --long, they are that many copies of a suite of 100 s of CPU, which before
 measuring runs alone until it gets as many cores as a machine gives, 8 at the most (0011, CA-13). The other programs of the machine count
 too: close them.
@@ -76,8 +75,6 @@ def main():
     trun, seconds = os.path.abspath(a.trun), int(a.minutes * 60)
     base = Path(tempfile.mkdtemp(prefix='ca02'))
     home = tempfile.mkdtemp(prefix='trun', dir='/tmp')
-    if a.long:
-        Path(home, 'config.toml').write_text('[admission]\ntest_cores_max = 8\n')
     env = {k: v for k, v in os.environ.items() if not k.startswith('TRUN_')} | {'TRUN_HOME': home}
     suites, had = [], 0
     if a.long:  # the same project in several worktrees: what is learnt in one holds for the others
@@ -101,7 +98,7 @@ def main():
     for i in range(0 if a.long else a.waiting or 2):
         d = base / f'py{i}'
         d.mkdir()
-        (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '1.0' if a.waiting else '0'))
+        (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '1.3' if a.waiting else '0'))
         suites.append((d, [trun, '--quiet', os.path.abspath(a.pytest), '-q', '-n', 'auto', '-p', 'no:cacheprovider']))
         if a.waiting:
             continue
