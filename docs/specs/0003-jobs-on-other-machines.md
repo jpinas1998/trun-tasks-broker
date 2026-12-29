@@ -79,9 +79,9 @@ What stays where it is launched:
   git history (`-o`, `--onlyChanged`, `--only-changed`, `--changed`, `--changedSince`, `--lastCommit`, `--affected`); a
   project with submodules or with another repository inside (its own worktrees do not count, and are not copied); the
   home folder; without git, a folder over 500 MB; and one that has, in the command or in the terminal, a variable of
-  `stay_here` (`[copy]` of `config.toml`). 0008 adds `fvm` with no exact version and, without `--host`, a test
-  on a device or a `node --env-file` that git ignores. The same if the option is inside an npm, pnpm or yarn script.
-  `trun --dry-run` says the reason.
+  `stay_here` (`[copy]` of `config.toml`). 0008 adds `fvm` with no exact version, what `>` writes and, without
+  `--host`, a test on a device or a `node --env-file` that git ignores. The same inside an npm, pnpm or yarn script.
+  `trun --dry-run` says why.
 - **R-9** A build or a script only goes to another machine if trun knows which files it leaves: those the project
   declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit` and
   the checks of 0008: none). It stays if trun does not know, if git tracks those outputs, or if there is a `.env*` here

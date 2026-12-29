@@ -8,7 +8,7 @@ Version 1.5.2 · 29/12/2026 · Joaquín
 
 trun is a local broker for heavy jobs: every test, build or script that uses a lot of CPU goes through a single point that decides when it runs and on which of your machines, so that the CPU of each one stays below 90 % and agents do not get in each other's way.
 
-This document is the only reference for version 1. Every requirement has an identifier (RF-xx, RNF-xx, P-xx) and an acceptance criterion; a change of scope only counts if it is recorded in 10.6.
+This document is the only reference for version 1. Every requirement has an identifier (RF-xx, RNF-xx, P-xx) and an acceptance criterion; a change of scope only counts if it is in 10.6. 0003 and the like are the specs of `docs/specs/`.
 
 ### 1.1 Problem
 
@@ -154,7 +154,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-14 | A job must only be admitted if there are free cores left in the budget. It gets what it asked for or what is left free, whichever is less. | v1 |
 | RF-15 | Admission must use hysteresis on the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
-| RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue does not stop altogether. | v1 |
+| RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
 | RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter, `tsc` and ESLint use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It must be possible to change it per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006. | v1 |
 | RF-19 | The queue of each machine must be FIFO. A job that waits must not keep back others that fit on machines that are no good for it, nor those of other projects. | v1 |
 | RF-20 | If a client disappears (process dead, connection closed), its lease must be released in less than 2 s locally. | v1 |
@@ -273,8 +273,8 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-90 | A machine with trun must give a line to install it on another, only over Tailscale and to machines of the same account. | v1 |
 | RF-91 | `trun` without arguments must open a menu if a person runs it in a terminal; with an agent or without a terminal, the help and exit 2. | v1 |
 | RF-92 | With different versions of trun, jobs must not be sent; a person must be able to update the older one from the newer one. | v1 |
-| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003. | v1 |
-| RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device and what uses a variable of `stay_here`. | v1 |
+| RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003 and 0007. | v1 |
+| RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, files written with `>`, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device and what uses a variable of `stay_here`. | v1 |
 | RF-95 | What git ignores and the environment variables must not travel, except what is declared in `[copy]` (of `.trun.toml`; the variables, also in `config.toml`, for every project) and a fixed list without secrets (language, time zone, colours). | v1 |
 | RF-96 | The order, the mode, "Use", the pause and the settings must hold for the whole group, wherever they are changed. | v1 |
 | RF-97 | The panel must show and manage what belongs to all the connected machines, whichever one it is opened on. Detail in 0004. | v1 |
@@ -676,7 +676,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 
 - Each pull request says which RF, RNF and CA it touches.
 - On closing each milestone, a table with the results of its CA is saved (passes or does not pass, with date and evidence).
-- A requirement without a CA that validates it is considered incomplete and is not implemented until it has one.
+- A requirement without a CA that validates it is not implemented until it has one.
 
 ## 10. Assumptions, risks, decisions and change control
 
@@ -714,14 +714,14 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | Decision | Alternative discarded | Reason |
 |---|---|---|
 | Implementation in Go: a single binary (`trun`, `trund` and `trun hook`) with the panel embedded | Python with the standard library | It is installed by copying one file, starts fast (RNF-02) and compiles for every system. |
-| Sharing out by core budget with CPU hysteresis | One run per machine (rr's model) | A machine with 16 cores must be able to carry several jobs at once. |
+| Sharing out by core budget with CPU hysteresis | One run per machine (rr's model) | 16 cores can carry several jobs at once. |
 | Synchronisation by git snapshot, in a store of its own | Commit and push; rsync | It does not touch the repository or GitHub, includes what is not committed and transfers only differences. |
 | One `trund` on each machine, symmetric | Workers without a daemon as the only option | Each one protects its CPU and can send jobs. |
 | A channel of trun's own between machines, with the Tailscale account as proof | SSH, which was the plan until 1.3 | The same on every system, with no passwords and no keys to paste. |
 | The person sets the order | Preference for one's own machine or for a system | All machines are equal; whoever uses them knows which one they prefer. |
 | Lock by resource (1.5) | One per project, from 1.1 | Most of them share nothing, and it was nearly all the waiting. |
-| A hook that blocks | Only instructions in `CLAUDE.md` | Instructions do not guarantee use; blocking does. |
-| Web panel served by trund | Native desktop app | It works the same on every system and without compiling. |
+| A hook that blocks | Only instructions in `CLAUDE.md` | Only blocking guarantees use. |
+| Web panel served by trund | Native desktop app | The same on every system, without compiling. |
 | Take inspiration from rr (Road Runner) without using it | Adopt rr | It does not share out by CPU, does not protect the local machine, does not make agents use it and has no panel. |
 
 ### 10.5 Open questions
@@ -734,7 +734,7 @@ Any change of scope, requirement or screen is added here before it is implemente
 
 | Date | Document version | Change | IDs affected |
 |---|---|---|---|
-| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts, one at a time. | RF-18, RF-26, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
+| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts, one at a time, and what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower, in the median of 9 commands. | RF-24 |
 | 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |

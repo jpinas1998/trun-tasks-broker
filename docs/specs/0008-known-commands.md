@@ -49,7 +49,7 @@ tests of Flutter together, which belongs to each project.
 
 - **R-1** `fvm flutter …`, `fvm dart …` and `fvm exec <command>`, also with a `sh -c` inside, count as the command they
   launch: its profile, its workers, what it uses, whether it leaves and the hook. The command that is run is still the one
-  that was written, with `fvm`. `fvm` followed by anything else stays as today. A test with `-d` or `integration_test`
+  that was written, with `fvm`. `fvm` followed by anything else stays as today. A test of Flutter with `-d` or `integration_test`
   stays where it is launched unless `--host` says otherwise, with `fvm` or without it: the device is of that machine.
 - **R-2** `flutter test` asks for 4 cores, with `fvm` or without it, unless the person or the project says otherwise.
   Its workers are the cores it gets, as today (RF-26): a smaller number written by hand is respected. It writes in its
@@ -60,15 +60,15 @@ tests of Flutter together, which belongs to each project.
   does not count. Each machine announces
   the versions `fvm` has installed whole, as it does with those of Python (0007, R-5). If there is no such file, or its
   version is not a plain number such as 3.47.9, the command stays where it is launched and says why; with `--host`, it
-  does not start and says why. trun never installs a version of Flutter: it says `fvm install 3.47.9`.
+  does not start and says why. The same if what goes through `fvm` is the `install` or a step that the project declares for it. trun never installs a version of Flutter: it says `fvm install 3.47.9`.
 - **R-4** On another machine, the dependencies of a project whose command goes through `fvm` are installed and checked
   through `fvm` too: `fvm flutter pub get` and `fvm flutter --version` (0007, R-3 and R-13). The version is part of the
   recipe, as that of Python is: if it changes, they are installed again. Before calling `fvm` there, also with `--host`,
   it is checked that the version of the copy is installed; if not, `fvm` is not called, because it would download it on its own.
 - **R-5** `node`, with its own options or without them, followed by a program inside a `node_modules` counts as that
   program if it is one of those of the table in "Diseño". Any other file stays as today. With `--watch`
-  among the options of `node`, it is still interactive, and with an `--env-file` or `--env-file-if-exists` that git
-  ignores, it stays where it is launched. With `--inspect…`, `--watch…`, `--prof`, `--cpu-prof`, `--heap-prof` or
+  among the options of `node`, it is still interactive, and with an `--env-file` that git
+  ignores, it stays where it is launched, as with that of `uv run`; with `--env-file-if-exists`, if the file is there. With `--inspect…`, `--watch…`, `--prof`, `--cpu-prof`, `--heap-prof` or
   `--heapsnapshot…` it stays as today: `node` waits for a debugger of this machine, or leaves a file. An npm script with
   a single part that trun knows as a test, a build or a check asks for the cores that part would; any other, as today.
 - **R-6** `eslint`, `flutter analyze` and `dart analyze` count as `tsc --noEmit` does in what they use, in what they
@@ -84,8 +84,9 @@ tests of Flutter together, which belongs to each project.
   its profiles, whose cores are the ones asked for by any command they recognise by a pattern, or whose profile has its
   own. A task that names a profile has the cores of that profile, unless it is the one of what it runs.
 - **R-8** Inside a `sh -c` or an npm script, a file that a redirection names counts as one the command names: out of the
-  project, the job stays (0003, R-8); inside, a build, a script or a check that writes it stays too, because trun does not
-  know how to bring it back (0003, R-9). The ones of `/dev` do not count.
+  project, the job stays (0003, R-8); inside, whatever writes it stays too, a test as well, because trun does not bring it
+  back (0003, R-9), unless the project declares its `outputs`. The ones of `/dev` do not count, except `/dev/shm`. A name
+  with a variable is not known, except `$HOME`.
 
 ## Criterios de aceptación
 
@@ -126,8 +127,8 @@ tests of Flutter together, which belongs to each project.
 - `internal/profile`: `unwrap` gains `fvm` and `node`, also as wrappers that say which program it is (`before`), and
   carries `fvm` into a `sh -c`; `what` gains the checks of R-6, next to `tsc --noEmit`; `Leaves` says that they leave
   nothing; `Tools` asks for `fvm` and its version. The cores of `flutter test` and of the checks go with the base rules,
-  by runner. Options of `node` with their value apart: `-r`, `--require`, `--import`, `--loader`, `--env-file`, `-C` and
-  `--conditions`. What each package calls its program:
+  by runner. Options of `node` with their value apart: `-r`, `--require`, `--import`, `--loader`, `--env-file`,
+  `--env-file-if-exists`, `-C` and `--conditions`. What each package calls its program:
 
   | Program | Package, and its file inside it |
   |---|---|
@@ -159,6 +160,9 @@ tests of Flutter together, which belongs to each project.
 | CA-7 | `internal/profile/uses_test.go`, `e2e/through_test.go` and, for the cut, `e2e/remote_test.go` |
 | CA-8 | `internal/profile/uses_test.go` |
 | CA-9 | manual: those jobs through `internal/simulate`, with the figures written in "Resultado" |
+
+The rules that no criterion names are in `internal/profile`: R-8 in `leave_test.go` and `internal/shell/shell_test.go`, the
+devices, the `.fvmrc` and the options of `node` in `through_test.go`.
 
 ## Impacto
 
@@ -228,7 +232,7 @@ tests of Flutter together, which belongs to each project.
   - Por qué: it speaks of what trun cannot tell apart, and a check is told apart. No project looked at has it.
   - Otras opciones: B) yes: a project that declares it would go on having its checks one at a time.
 - **D-15** (al programar) And a file written with `>` inside a `sh -c`? → It counts (R-8).
-  - Por qué: until now it was not seen. With the checks leaving, the report would stay on the other machine with exit 0; a `pytest > /tmp/x` already did.
+  - Por qué: until now it was not seen. With the checks leaving, the report would stay on the other machine with exit 0; a `pytest > /tmp/x` already did. The tests that write inside the project were added in the second review: an old `run.log` that git ignores was taken for the new one. There are 8 in the history.
   - Otras opciones: B) only for the checks; C) bring the file back, which with `>>` would lose what was in it.
 
 ## Solución
@@ -259,3 +263,7 @@ _Pendiente: written on closing._
 | 2026-12-29 | ronda 2 | No serious ones, 1 important and 6 minor, all accepted: a check that failed on another machine would have kept all the Flutter tests of the project out of it |
 | 2026-12-29 | ronda 3 | Neither serious nor important ones, 4 minor, all accepted. The figures were worked out again, with the root of the worktree as the folder: 5.1 h and not 3.8 |
 | 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
+| 2026-12-29 | desarrollo | 8 rules: `fvm`, the programs of `node_modules`, the checks and what a redirection writes. With the real installers, green |
+| 2026-12-29 | puerta | On the Ubuntu, 16 of 16. Three end-to-end tests of earlier specs that depended on how busy the machine was were fixed on the way |
+| 2026-12-29 | revisión, vuelta 1 | `reviewer`, `spec-checker` and `docs-sync`: fixed what held. From it come the rule of the cores a profile has of its own and R-8 |
+| 2026-12-29 | revisión, vuelta 2 | `reviewer` and `spec-checker`: no serious ones, 2 important and 15 minor. Fixed: a test that writes its output inside the project left without it (R-8, D-15); a name with `=`, one before any command and one of `/dev/shm` were not seen; `-dlinux`, a tag called `integration_test`, an `--env-file-if-exists` that is not there, and the steps of a project through `fvm` (R-3). Left as they are: a pattern of the person without cores asks for the ones of its profile (R-7), and `(cd web; a) > ../x`, which nobody writes |

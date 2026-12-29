@@ -60,7 +60,8 @@ of the same project that use "what is common" go one after the other, and the re
 - `flutter test` asks for 4 cores and writes in its folder: two of the same one go one after the other. With `-d` or
   `integration_test` it stays where it is launched, unless `--host` says otherwise.
 - A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.
-- Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, and `> report.txt`, a build, a script or a check (0008).
+- Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, also with `--host`, which then says so and does not
+  start; `> report.txt` keeps it too, unless it is in `outputs`. trun does not know what `> $DIR/x` is (0008, R-8).
 - A test of Flutter that measures times no longer runs alone in its project: `trun --alone fvm flutter test …`.
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
