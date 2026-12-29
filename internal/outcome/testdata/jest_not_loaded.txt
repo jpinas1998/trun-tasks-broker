@@ -1,0 +1,18 @@
+FAIL jt/bad.test.js
+  ● Test suite failed to run
+
+    Cannot find module './not-there' from 'bad.test.js'
+
+    > 1 | require('./not-there')
+        | ^
+      2 | test('a', () => {})
+      3 |
+
+      at Resolver._throwModNotFoundError (../node_modules/jest-resolve/build/index.js:1031:11)
+      at Object.require (bad.test.js:1:1)
+
+Test Suites: 1 failed, 1 passed, 2 total
+Tests:       1 passed, 1 total
+Snapshots:   0 total
+Time:        0.254 s
+Ran all test suites.

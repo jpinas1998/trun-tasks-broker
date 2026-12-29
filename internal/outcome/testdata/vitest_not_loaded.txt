@@ -1,0 +1,23 @@
+
+ RUN  v5.1.2 /project
+
+ ❯ bad.test.ts (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  bad.test.ts [ bad.test.ts ]
+Error: Cannot find module './not-there' imported from /project/bad.test.ts
+ ❯ bad.test.ts:1:1
+      1| import { x } from './not-there'
+       | ^
+      2| import { test, expect } from 'vitest'
+      3| test('a', () => expect(x).toBe(1))
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 passed (1)
+   Start at  01:54:25
+   Duration  90ms (import 37%, worker 37%, transform 14%, tests 10%, environment 1%)
+

@@ -32,6 +32,9 @@ func TestParse(t *testing.T) {
 		{"django_parallel", "django", 2, 5, 2, django},
 		{"django_ok", "django", 1, 0, 0, nil},
 		{"django_zero", "django", 0, 0, 0, nil},
+		{"pytest_not_loaded", "pytest", 0, 1, 0, []Failure{{"test_bad.py", 1, "", "ModuleNotFoundError: No module named 'not_there'"}}},
+		{"vitest_not_loaded", "vitest", 1, 0, 0, []Failure{{"bad.test.ts", 1, "", "Error: Cannot find module './not-there' imported from /project/bad.test.ts"}}},
+		{"jest_not_loaded", "jest", 1, 0, 0, []Failure{{"jt/bad.test.js", 0, "Test suite failed to run", "Cannot find module './not-there' from 'bad.test.js'"}}},
 		{"django_not_loaded", "django", 0, 1, 0, []Failure{{"store/tests/broken_test.py", 1, "", "ModuleNotFoundError: No module named 'not_there'"}}},
 	}
 	for _, c := range cases {
@@ -76,6 +79,26 @@ func TestParse(t *testing.T) {
 	for _, s := range []string{"", "hello\n", "pytest 9.2.0\n", "test_a.py::test_ok\n\n5 tests collected in 0.01s\n"} {
 		if r := Parse("pytest", s); r != nil {
 			t.Errorf("%q should give no summary: %+v", s, *r)
+		}
+	}
+}
+
+// 0007, R-17: which files did not load, and whether anything did.
+func TestNotLoaded(t *testing.T) {
+	for file, c := range map[string]struct {
+		n       int
+		nothing bool
+	}{
+		"pytest_not_loaded": {1, true}, "vitest_not_loaded": {1, false}, "jest_not_loaded": {1, false}, "django_not_loaded": {1, true},
+		"pytest_failures": {0, false}, "vitest_failures": {0, false}, "jest_failures": {0, false}, "django_failures": {0, false},
+		"pytest_zero": {0, true}, "vitest_filtered": {0, false},
+	} {
+		b, err := os.ReadFile("testdata/" + file + ".txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := Parse("", string(b)); len(r.NotLoaded()) != c.n || r.LoadsNothing() != c.nothing {
+			t.Errorf("%s: %+v, nothing: %v", file, r.NotLoaded(), r.LoadsNothing())
 		}
 	}
 }

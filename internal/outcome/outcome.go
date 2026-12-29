@@ -26,6 +26,28 @@ type Digest struct {
 // Zero says that the runner did not get to run any test.
 func (r *Digest) Zero() bool { return r.OK+r.Failed == 0 }
 
+// suiteFailed is what Jest calls a file it could not load.
+const suiteFailed = "Test suite failed to run"
+
+// NotLoaded are the failures of test files that did not get to load: they have no test, and the
+// runner may not even count them (0007, R-17).
+func (r *Digest) NotLoaded() (fs []Failure) {
+	if r == nil {
+		return nil
+	}
+	for _, f := range r.Failures {
+		if f.Test == "" || f.Test == suiteFailed {
+			fs = append(fs, f)
+		}
+	}
+	return fs
+}
+
+// LoadsNothing says that not a single test got to load.
+func (r *Digest) LoadsNothing() bool {
+	return r.OK+r.Skipped == 0 && r.Failed <= len(r.NotLoaded())
+}
+
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07]*\x07")
 
 var parsers = map[string]func([]string) *Digest{"pytest": pytest, "vitest": vitest, "jest": jest, "django": django}
@@ -98,6 +120,7 @@ func pytest(l []string) *Digest {
 	}
 	// Line of each failure: the last mention of its file inside its block.
 	places := map[string][][2]string{}
+	says := map[string]string{}
 	head := ""
 	for _, x := range l[:end] {
 		if m := pyHead.FindStringSubmatch(x); m != nil {
@@ -106,6 +129,8 @@ func pytest(l []string) *Digest {
 			head = ""
 		} else if m := pyPlace.FindStringSubmatch(x); m != nil && head != "" {
 			places[head] = append(places[head], [2]string{m[1], m[2]})
+		} else if m, ok := strings.CutPrefix(x, "E   "); ok && head != "" {
+			says[head] = strings.TrimSpace(m)
 		}
 	}
 	for _, x := range l[:end] {
@@ -116,7 +141,9 @@ func pytest(l []string) *Digest {
 		f := Failure{File: m[1], Test: m[2], Msg: m[3]}
 		name := strings.ReplaceAll(m[2], "::", ".")
 		if name == "" {
-			name = m[1]
+			if name = m[1]; f.Msg == "" { // one that does not load may not say why in the summary
+				f.Msg = says[name]
+			}
 		}
 		for _, d := range places[name] {
 			if d[0] == m[1] || strings.HasSuffix(m[1], d[0]) {

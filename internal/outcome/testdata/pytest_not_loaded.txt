@@ -1,0 +1,19 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.11.17, pytest-7.1.0, pluggy-1.2.0
+rootdir: /project
+collected 1 item / 1 error
+
+==================================== ERRORS ====================================
+_________________________ ERROR collecting test_bad.py _________________________
+ImportError while importing test module '/project/test_bad.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+test_bad.py:1: in <module>
+    import not_there
+E   ModuleNotFoundError: No module named 'not_there'
+=========================== short test summary info ============================
+ERROR test_bad.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+=============================== 1 error in 0.03s ===============================
