@@ -37,9 +37,9 @@ type Rubbish struct {
 	Asks  bool      `json:"asks,omitempty"` // only once a person confirms the maximum
 
 	// Of the dependencies (0008, R-19)
-	Shared bool `json:"shared,omitempty"` // an environment of a project, and not that of a single copy
-	Copies int  `json:"copies,omitempty"` // that use it
-	UpTo   bool `json:"up_to,omitempty"`  // it may free less: uv keeps part of it, too
+	Shared bool     `json:"shared,omitempty"` // an environment of a project, and not that of a single copy
+	In     []string `json:"in,omitempty"`     // the copies that have it
+	UpTo   bool     `json:"up_to,omitempty"`  // it may free less: uv keeps part of it, too
 
 	folder      string
 	environment *environment
@@ -99,8 +99,8 @@ func (d *Daemon) cleanUpDue(now time.Time) bool {
 // cleaningUp cleans every so many days for as long as trund runs. On starting, and on waking up,
 // there are more urgent things.
 func (d *Daemon) cleaningUp(ctx context.Context) {
-	discard(store.Tidy()) // what was left halfway when it was cut off
-	remote.DropAside()
+	discard(append(store.Tidy(), d.halfway()...)) // what was left halfway when it was cut off
+	d.dropAside()
 	d.looksWhetherItShares()
 	for first := true; ; first = false {
 		select {
@@ -226,10 +226,12 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 		all = slices.DeleteFunc(all, func(y withDeps) bool { return y.folder == x.folder })
 	}
 	es := environments(all, d.kept)
+	t := takesUp(es)
 	es = slices.DeleteFunc(es, func(e *environment) bool { // one that no copy uses expires as a copy does (0008, R-17)
 		old := len(e.clones) == 0 && now.Sub(e.used) > max
 		if old {
-			x := surplusOne{e, true, takesUp(es).frees(e)}
+			x := surplusOne{e, true, t.frees(e)}
+			t.without(e)
 			r, short = append(r, x.rubbish(false)), short-x.bytes
 		}
 		return old
@@ -267,7 +269,8 @@ func (d *Daemon) wholeCopy(folder string, used time.Time) Rubbish {
 	return Rubbish{Kind: WholeCopy, Name: nameOf(folder), Bytes: max(0, n-raw) + frees, Used: used, folder: folder}
 }
 
-// lookDeps measures what is installed in the copies that have been used since the last time.
+// lookDeps measures what is installed in the copies that have been used since the last time. If it is cut
+// off, what it has measured is not lost: the next time it goes on from there.
 func (d *Daemon) lookDeps(ctx context.Context) {
 	d.mu.Lock()
 	before := map[string]withDeps{}
@@ -275,8 +278,11 @@ func (d *Daemon) lookDeps(ctx context.Context) {
 		before[x.folder] = x
 	}
 	d.mu.Unlock()
-	all := []withDeps{}
-	for _, c := range copiesHere() {
+	copies := copiesHere()
+	found := make([]withDeps, len(copies))
+	turn := make(chan struct{}, 4) // it is nearly all disk
+	var all sync.WaitGroup
+	for i, c := range copies {
 		st, err := os.Stat(c)
 		if err != nil {
 			continue
@@ -286,25 +292,30 @@ func (d *Daemon) lookDeps(ctx context.Context) {
 		if n, err := os.Stat(remote.Notes(t)); err == nil {
 			x.noted = n.ModTime()
 		}
-		if y, ok := before[c]; ok && y.used.Equal(x.used) && y.noted.Equal(x.noted) {
-			all = append(all, y)
+		y, ok := before[c]
+		if ok && y.used.Equal(x.used) && y.noted.Equal(x.noted) {
+			found[i] = y
 			continue
 		}
-		if x.parts, err = remote.Installed(ctx, t); err != nil {
-			continue // halfway through arriving, or without its store: it expires as a whole
-		}
-		if len(x.parts) > 0 {
-			all = append(all, x)
-		}
+		all.Go(func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			if x.parts, err = remote.Installed(ctx, t); err == nil { // or it is halfway through arriving, or without its store: it expires as a whole
+				found[i] = x
+			} else if ctx.Err() != nil {
+				found[i] = y
+			}
+		})
 	}
+	all.Wait()
 	kept := store.List()
-	if ctx.Err() != nil {
-		return
-	}
 	d.mu.Lock()
-	d.withDeps, d.kept, d.lookedDeps = all, kept, true
-	d.settleDeps()
-	d.mu.Unlock()
+	defer d.mu.Unlock()
+	d.withDeps, d.kept = slices.DeleteFunc(found, func(x withDeps) bool { return len(x.parts) == 0 }), kept
+	if ctx.Err() == nil {
+		d.lookedDeps = true
+		d.settleDeps()
+	}
 }
 
 func (d *Daemon) depsBytes() int64 { return takesUp(environments(d.withDeps, d.kept)).total }
@@ -590,7 +601,7 @@ func Summary(rs []Rubbish) string {
 	if c := n[WholeCopy]; c > 0 {
 		what = append(what, text.Plural(c, "copy", "copies"))
 	}
-	if s := inWords(rs); s != "" {
+	if s := InWords(rs); s != "" {
 		what = append(what, s)
 	}
 	if c := n[Sent]; c > 0 {

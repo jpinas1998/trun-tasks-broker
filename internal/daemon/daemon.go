@@ -147,6 +147,7 @@ type Daemon struct {
 	withDeps    []withDeps  // the copies with something installed, as of the last look
 	kept        []store.Env // what there was then in the store
 	cannotShare bool        // this disk cannot clone (0008, R-14)
+	dropping    sync.Mutex  // one deletes what was set aside
 	lookedDeps  bool
 	makingRoom  bool
 	roomAt      time.Time

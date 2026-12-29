@@ -71,10 +71,13 @@ func sharing(line func(string, ...any), s client.Sharing) {
 		switch {
 		case m.Cannot:
 			line("  On %s each copy installs its own: trun cannot share dependencies on that machine.", m.Peer)
-		case m.Copies > 0 && why == "":
+		case s.Why != "":
+		case m.Copies > 0:
 			line("  On %s, shared by %s.", m.Peer, text.Plural(m.Copies, "copy", "copies"))
-		case m.Why != "" && why == "":
-			why, change = m.Why, m.Line
+		case m.Why != "" && m.Line == "":
+			why = m.Why
+		default: // from an earlier version, or from before .trun.toml said that it can be shared
+			line("  On %s this copy has its own for now: it will be shared the next time they are installed.", m.Peer)
 		}
 	}
 	if why == "" {

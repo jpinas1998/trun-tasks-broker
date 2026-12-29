@@ -426,6 +426,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 	if err == nil {
 		end, how, err = d.try(e, a, g)
 	}
+	go d.dropAside()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	g.leavesECores(d, time.Now())
@@ -443,6 +444,31 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 	d.reg.Printf("trial of %s for #%d from %s: finishes after %s%s", p.Project, x.RunningJob.ID, g.runs.Since, time.Since(now).Round(time.Millisecond), ifErr(err))
 	d.evaluate()
 	d.tellOthers()
+}
+
+// trialEnds waits until a trial ends or has to be ended, and says why. What it waits for another
+// installation does not count in its time (0008, R-11).
+func trialEnds(limit *clock, ended, cut, stop <-chan struct{}, waits <-chan bool, taken func() bool) (how string, err error) {
+	limit.goes(time.Now())
+	defer limit.stops(time.Now())
+	for {
+		select {
+		case <-ended:
+			return "", nil
+		case <-cut:
+			if cut = nil; !taken() {
+				return "", remote.ErrLost
+			}
+		case <-stop:
+			return trialCancelled, nil
+		case w := <-waits:
+			if limit.stops(time.Now()); !w {
+				limit.goes(time.Now())
+			}
+		case <-limit.over():
+			return trialLate, nil
+		}
+	}
 }
 
 // try runs `trun executor` for a trial. Once the copy has arrived it goes on even if whoever asked
@@ -492,28 +518,7 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, g *guest) (end *remote.
 			_ = to.Send(kind, b)
 		}
 	}()
-	limit := &clock{left: trialTime}
-	limit.goes(time.Now())
-	defer limit.stops(time.Now())
-	for going := true; going; {
-		select {
-		case <-ended:
-			going = false
-		case <-cut:
-			if cut = nil; taken.Load() {
-				continue
-			}
-			going, err = false, remote.ErrLost
-		case <-g.stop:
-			going, how = false, trialCancelled
-		case w := <-waits: // what it waits for another installation does not count (0008, R-11)
-			if limit.stops(time.Now()); !w {
-				limit.goes(time.Now())
-			}
-		case <-limit.over():
-			going, how = false, trialLate
-		}
-	}
+	how, err = trialEnds(&clock{left: trialTime}, ended, cut, g.stop, waits, taken.Load)
 	enters.Close() // it terminates whatever is left
 	select {
 	case <-ended:

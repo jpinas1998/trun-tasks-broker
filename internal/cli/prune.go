@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -28,7 +29,10 @@ func clean(a []string, js bool) int {
 		return onlyPerson("prune")
 	}
 	var gs []daemon.Garbage
-	if err := client.Action("rubbish", nil, &gs); err != nil {
+	slow := time.AfterFunc(2*time.Second, func() { fmt.Fprintln(os.Stderr, "Measuring what is installed on each machine…") })
+	err := client.Action("rubbish", nil, &gs)
+	slow.Stop()
+	if err != nil {
 		return failure(err)
 	}
 	if dry && js {
@@ -49,8 +53,8 @@ func clean(a []string, js bool) int {
 			continue
 		}
 		fmt.Printf("\n%s: what is installed for other machines takes up %s, and its maximum is %g GB.\n", g.Peer, text.Bytes(g.Bytes), g.MaxGB)
-		if n, bytes := asked(g); n > 0 {
-			fmt.Printf("The dependencies of %s would be deleted: %s. They are installed again when they are needed.\n", text.Plural(n, "copy", "copies"), text.Bytes(bytes))
+		if rs, bytes := asked(g); len(rs) > 0 {
+			fmt.Printf("It would delete %s: %s. They are installed again when they are needed.\n", daemon.InWords(rs), text.Bytes(bytes))
 		}
 		r, ok := query("Keep to that maximum from now on?", "y", "n")
 		if !ok {
@@ -78,13 +82,13 @@ func clean(a []string, js bool) int {
 }
 
 // asked is what waits for a person on a machine.
-func asked(g daemon.Garbage) (n int, bytes int64) {
+func asked(g daemon.Garbage) (rs []daemon.Rubbish, bytes int64) {
 	for _, x := range g.Items {
 		if x.Asks {
-			n, bytes = n+max(1, x.Copies), bytes+x.Bytes
+			rs, bytes = append(rs, x), bytes+x.Bytes
 		}
 	}
-	return n, bytes
+	return rs, bytes
 }
 
 func garbage(g daemon.Garbage) string {
@@ -104,8 +108,8 @@ func garbage(g daemon.Garbage) string {
 	}
 	for _, x := range g.Items {
 		says := ""
-		if x.Shared && x.Copies > 0 {
-			says = "  in " + text.Plural(x.Copies, "copy", "copies")
+		if n := len(x.In); n > 1 || x.Shared && n > 0 {
+			says = "  in " + text.Plural(n, "copy", "copies")
 		} else if x.Shared {
 			says = "  in no copy"
 		}
@@ -144,11 +148,11 @@ func afterDeps() int {
 			fmt.Println("Nothing extra will be deleted until a person confirms it with `trun prune`.")
 			return 0
 		}
-		n, bytes := asked(g)
-		if n == 0 {
+		rs, bytes := asked(g)
+		if len(rs) == 0 {
 			fmt.Println("Nothing is deleted now, but from today less will be kept.")
 		} else {
-			fmt.Printf("The dependencies of %s will be deleted: %s.\n", text.Plural(n, "copy", "copies"), text.Bytes(bytes))
+			fmt.Printf("It will delete %s: %s.\n", daemon.InWords(rs), text.Bytes(bytes))
 		}
 		r, ok := query("Continue?", "y", "n")
 		if !ok {

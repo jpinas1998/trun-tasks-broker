@@ -61,7 +61,7 @@ func askSteps(ctx context.Context, m daemon.Msg, body, res any, progress func(li
 	}
 	m.Person = Person()
 	if progress == nil {
-		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(10*time.Second + daemon.Patience(m.Action)))
 	}
 	if err := c.Send(m); err != nil {
 		return err

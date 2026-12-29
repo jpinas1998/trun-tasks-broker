@@ -64,6 +64,15 @@ const (
 
 const queryDeadline = 10 * time.Second
 
+// Patience is how long a question may take: what is installed has hundreds of thousands of files, and
+// the first time all of them have to be looked at.
+func Patience(what string) time.Duration {
+	if what == "rubbish" || what == "prune" {
+		return 3 * time.Minute
+	}
+	return queryDeadline
+}
+
 // query asks the machine with that key, which may be this one. If the answer is bytes, they come
 // in the second value and have to be closed.
 func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
@@ -94,14 +103,14 @@ func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessag
 		return nil, nil, &Failure{NoConnection, "there is no connection with " + name}
 	}
 	b, _ := json.Marshal(c)
-	ax, end := context.WithTimeout(ctx, queryDeadline)
+	ax, end := context.WithTimeout(ctx, Patience(c.What))
 	defer end()
 	e, err := d.network.Open(ax, key, link.Header{Kind: "query", Body: b})
 	if err != nil {
 		return nil, nil, &Failure{NoConnection, name + " does not answer"}
 	}
 	var r answers
-	if err := e.Receive(&r, queryDeadline); err != nil {
+	if err := e.Receive(&r, Patience(c.What)); err != nil {
 		e.Close()
 		return nil, nil, &Failure{NoConnection, name + " does not answer"}
 	}

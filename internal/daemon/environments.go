@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +38,7 @@ type environment struct {
 	used   time.Time
 	bytes  int64 // what it takes up, counting what it has in common with others
 	common []store.Package
+	based  bool // the installation itself is already counted, and not only what each clone has written
 }
 
 // environments puts together what there is in the copies and in the store.
@@ -49,8 +52,9 @@ func environments(all []withDeps, kept []store.Env) (r []*environment) {
 		return of[id]
 	}
 	for i := range kept {
-		e := add(kept[i].ID)
-		e.kept, e.used, e.bytes, e.common = &kept[i], kept[i].Used, kept[i].Bytes, kept[i].Packages
+		k := kept[i] // the list is another one as soon as the first of them is deleted
+		e := add(k.ID)
+		e.kept, e.used, e.bytes, e.common, e.based = &k, k.Used, k.Bytes, k.Packages, true
 	}
 	for _, x := range all {
 		for _, p := range x.parts {
@@ -68,8 +72,8 @@ func environments(all []withDeps, kept []store.Env) (r []*environment) {
 				continue
 			}
 			e.bytes += p.Own
-			if e.kept == nil && e.common == nil { // it was replaced: its clones still have it (R-13)
-				e.bytes, e.common = e.bytes+p.Base, p.Packages
+			if !e.based { // it was replaced: its clones still have it (R-13)
+				e.bytes, e.common, e.based = e.bytes+p.Base, p.Packages, true
 			}
 		}
 	}
@@ -97,12 +101,16 @@ func takesUp(es []*environment) takenUp {
 
 // frees is what deleting one of them would free: what no other has.
 func (t takenUp) frees(e *environment) int64 {
-	n, mine := e.bytes, map[string]int{}
+	n, here := e.bytes, map[string]int{}
 	for _, p := range e.common {
-		mine[p.Same]++
+		here[p.Same]++
 	}
+	mine := maps.Clone(here)
 	for _, p := range e.common {
-		if p.Same != "" && t.times[p.Same] > mine[p.Same] {
+		if p.Same == "" {
+			continue
+		}
+		if mine[p.Same]--; mine[p.Same] > 0 || t.times[p.Same] > here[p.Same] { // it is there again, or another has it
 			n -= p.Bytes
 		}
 	}
@@ -168,12 +176,22 @@ func (e *environment) name() string {
 	case len(e.clones) == 0:
 		return ""
 	}
-	return nameOf(e.clones[0].folder)
+	c := e.clones[0]
+	language, dir, _ := strings.Cut(c.Name, " ")
+	if language == "python" { // there it is the environment itself
+		dir = path.Dir(dir)
+	}
+	if languages[language] == "" {
+		return nameOf(c.folder)
+	}
+	return named(nameOf(c.folder), language, dir)
 }
+
+var languages = map[string]string{"python": "Python", "node": "Node", "dart": "Dart"}
 
 func named(project, language, dir string) string {
 	n := project
-	if l := map[string]string{"python": "Python", "node": "Node", "dart": "Dart"}[language]; l != "" {
+	if l := languages[language]; l != "" {
 		n += ", " + l
 	}
 	if d := path.Clean(dir); d != "." && dir != "" {
@@ -182,11 +200,21 @@ func named(project, language, dir string) string {
 	return n
 }
 
-func (x surplusOne) rubbish(asks bool) Rubbish {
-	r := Rubbish{Kind: Dependencies, Name: x.name(), Bytes: x.bytes, Used: x.used, Asks: asks, Copies: len(x.clones), environment: x.environment}
-	if r.Shared = x.kept != nil; r.Shared {
-		r.UpTo = x.kept.Cached
+// upTo says that deleting it may free less.
+func (e *environment) upTo() bool {
+	return e.kept != nil && e.kept.Cached || slices.ContainsFunc(e.clones, func(c clone) bool { return c.Cached })
+}
+
+// in are the copies that have it: the folder of their machine, and theirs.
+func (e *environment) in() (r []string) {
+	for _, c := range e.clones {
+		r = append(r, filepath.Base(filepath.Dir(c.folder))+"/"+filepath.Base(c.folder))
 	}
+	return r
+}
+
+func (x surplusOne) rubbish(asks bool) Rubbish {
+	r := Rubbish{Kind: Dependencies, Name: x.name(), Bytes: x.bytes, Used: x.used, Asks: asks, Shared: x.kept != nil, In: x.in(), UpTo: x.upTo(), environment: x.environment}
 	if len(x.clones) > 0 {
 		r.folder = x.clones[0].folder
 	}
@@ -331,12 +359,50 @@ func (d *Daemon) shown() (r []EnvironmentUse) {
 	es := environments(d.withDeps, d.kept)
 	t := takesUp(es)
 	for _, e := range es {
-		u := EnvironmentUse{Name: e.name(), Copies: len(e.clones), Shared: e.kept != nil, Bytes: t.frees(e)}
-		u.UpTo = e.kept != nil && e.kept.Cached
-		r = append(r, u)
+		r = append(r, EnvironmentUse{Name: e.name(), Copies: len(e.clones), Shared: e.kept != nil, Bytes: t.frees(e), UpTo: e.upTo()})
 	}
 	slices.SortStableFunc(r, func(a, b EnvironmentUse) int { return int(min(1, max(-1, b.Bytes-a.Bytes))) })
 	return r[:min(len(r), maxShown)]
+}
+
+// halfway takes out of the copies what a clone that was cut off left in them (0008, R-12). The names are
+// those of the store: what else a copy has is not looked at.
+func (d *Daemon) halfway() (to []string) {
+	names := map[string]bool{}
+	for _, e := range store.List() {
+		for _, p := range e.Left {
+			names[path.Clean(p.Name)+store.Halfway] = true
+		}
+	}
+	for _, c := range copiesHere() {
+		st, err := os.Stat(c)
+		if err != nil {
+			continue
+		}
+		for n := range names {
+			f := filepath.Join(target(c).Folder, filepath.FromSlash(n))
+			if _, err := os.Lstat(f); err != nil {
+				continue
+			}
+			d.mu.Lock()
+			if !d.inUse(c) {
+				if x, err := remote.TakeOut(f); err == nil && x != "" {
+					to = append(to, x)
+				}
+				_ = os.Chtimes(c, st.ModTime(), st.ModTime()) // nobody has used it
+			}
+			d.mu.Unlock()
+		}
+	}
+	return to
+}
+
+// dropAside deletes what the jobs set aside: each one ends without waiting for it.
+func (d *Daemon) dropAside() {
+	if d.dropping.TryLock() {
+		defer d.dropping.Unlock()
+		remote.DropAside()
+	}
 }
 
 // looksWhetherItShares: with a disk that cannot clone, each copy installs its own (R-14).
@@ -348,20 +414,23 @@ func (d *Daemon) looksWhetherItShares() {
 	d.mu.Unlock()
 }
 
-// inWords says how many copies have what is deleted.
-func inWords(rs []Rubbish) string {
-	n, none := 0, 0
+// InWords says whose dependencies are the ones that are deleted. A copy may have several.
+func InWords(rs []Rubbish) string {
+	copies, none, earlier := map[string]bool{}, 0, 0
 	for _, x := range rs {
 		switch {
 		case x.Kind != Dependencies:
-		case x.Shared && x.Copies == 0:
+		case x.Shared && len(x.In) == 0:
 			none++
-		default:
-			n += max(1, x.Copies)
+		case len(x.In) == 0:
+			earlier++ // a machine with an earlier version: each one is a copy
+		}
+		for _, n := range x.In {
+			copies[n] = true
 		}
 	}
 	var what []string
-	if n > 0 {
+	if n := len(copies) + earlier; n > 0 {
 		what = append(what, "the dependencies of "+text.Plural(n, "copy", "copies"))
 	}
 	if none > 0 {

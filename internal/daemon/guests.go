@@ -124,6 +124,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	if err == nil {
 		err = d.execute(e, a, g)
 	}
+	go d.dropAside()
 	d.mu.Lock()
 	g.leavesECores(d, time.Now())
 	delete(d.guests, k)

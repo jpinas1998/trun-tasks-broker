@@ -151,7 +151,7 @@ func TestOldestEnvironmentGoes(t *testing.T) {
 
 	s.max(15)
 	rs := s.d.rubbish(context.Background(), nil)
-	if len(rs) != 1 || rs[0].Name != "web, Node" || rs[0].Copies != 2 || !rs[0].Shared || rs[0].Asks {
+	if len(rs) != 1 || rs[0].Name != "web, Node" || len(rs[0].In) != 2 || !rs[0].Shared || rs[0].Asks {
 		t.Fatalf("%+v", rs)
 	}
 	s.about("what it frees", rs[0].Bytes, 10)
@@ -171,6 +171,31 @@ func TestOldestEnvironmentGoes(t *testing.T) {
 		t.Errorf("the note: %s %v", b, err)
 	}
 	s.about("afterwards", s.total(), 10)
+}
+
+// CA-15 and CA-16: when several go at once, each one is the one that was announced, and not the next in
+// the store.
+func TestSeveralEnvironmentsGo(t *testing.T) {
+	for _, keys := range [][3]string{{"a", "b", "c"}, {"b", "c", "a"}, {"c", "a", "b"}} { // the two oldest, and the one in use
+		s := shares(t)
+		var copies []string
+		for i, k := range keys {
+			c := s.copyWith("copy-"+k, 10+i, time.Duration(72-i)*time.Hour)
+			s.environment(k, nil, 10+i, c)
+			s.unused(k, time.Duration(72-i)*time.Hour)
+			copies = append(copies, c)
+		}
+		s.d.guests[plan.Key{Origin: "k", ID: 1}] = &guest{runs: RunningJob{Origin: "k", Folder: "k:/a/copy-" + keys[2]}}
+		s.max(13)
+		if g := s.d.cleanCopies(context.Background()); len(g) != 2 || g[0].Bytes < 10*mb || g[1].Bytes < 11*mb {
+			t.Errorf("%v: %+v", keys, g)
+		}
+		for i, k := range keys {
+			if _, ok := store.Get(k); ok != (i == 2) || installed(copies[i]) != (i == 2) {
+				t.Errorf("%v: %s is in the store: %t; in its copy: %t", keys, k, ok, installed(copies[i]))
+			}
+		}
+	}
 }
 
 // CA-15, too: if a copy is in use, only what was written in the idle clones goes.
@@ -262,6 +287,93 @@ func TestCommonPackages(t *testing.T) {
 		t.Fatalf("%+v", rs)
 	}
 	s.about("and the last one, all of it", rs[1].Bytes, 10)
+}
+
+// Whoever asks may leave before everything is measured: what was known is not lost, nor taken for all
+// there is.
+func TestMeasuringCutOff(t *testing.T) {
+	s := shares(t)
+	a := s.copyWith("a", 2, 2*time.Hour)
+	s.environment("a", nil, 2, a)
+	gone, end := context.WithCancel(context.Background())
+	end()
+	if s.d.lookDeps(gone); s.d.lookedDeps {
+		t.Error("it has not looked at anything")
+	}
+	s.about("everything", s.total(), 2)
+	_ = os.Chtimes(a, time.Now(), time.Now())
+	s.d.lookDeps(gone)
+	if n := s.d.depsBytes(); n < 2*mb || len(s.d.withDeps) != 1 {
+		t.Errorf("%d bytes in %d copies", n, len(s.d.withDeps))
+	}
+}
+
+// What a clone that was cut off left in a copy goes when trund starts, except in one that is in use (CA-11).
+func TestHalfwayInACopy(t *testing.T) {
+	s := shares(t)
+	a, b := s.copyWith("a", 1, 2*time.Hour), s.copyWith("b", 1, 2*time.Hour)
+	s.environment("a", nil, 1, a)
+	for _, c := range []string{a, b} {
+		if err := os.Mkdir(filepath.Join(c, "node_modules"+store.Halfway), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(c, time.Now().Add(-2*time.Hour), time.Now().Add(-2*time.Hour))
+	}
+	s.d.guests[plan.Key{Origin: "k", ID: 1}] = &guest{runs: RunningJob{Origin: "k", Folder: "k:/a/b"}}
+	used := modTime(t, a)
+	discard(s.d.halfway())
+	for c, there := range map[string]bool{a: false, b: true} {
+		if _, err := os.Stat(filepath.Join(c, "node_modules"+store.Halfway)); (err == nil) != there {
+			t.Errorf("%s: %v", c, err)
+		}
+	}
+	if !installed(a) || !modTime(t, a).Equal(used) {
+		t.Error("the good one, or the date")
+	}
+}
+
+// What several clones or several folders of one environment have in common is not counted twice, nor
+// taken off twice.
+func TestAccounts(t *testing.T) {
+	p := func(same string, mbs int64) store.Package { return store.Package{Same: same, Bytes: mbs * mb} }
+	part := func(name, id string, base, own int64, ps ...store.Package) remote.Part {
+		return remote.Part{Name: name, Store: id, Base: base * mb, Bytes: base * mb, Own: own * mb, Packages: ps}
+	}
+	for _, x := range []struct {
+		what  string
+		all   []withDeps
+		kept  []store.Env
+		total int64
+		frees []int64
+		names string
+	}{
+		{"replaced, with no big package", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "old", 600, 1)}}, {folder: "/w/nuc-1/web@b-1", parts: []remote.Part{part("node .", "old", 600, 0)}}}, nil, 601, []int64{601}, "web@a from nuc, Node"},
+		{"the same package twice in one", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "", 100, 0, p("s", 10), p("s", 10), p("s", 10))}}}, nil, 80, []int64{80}, "web@a from nuc, Node"},
+		{"and in another one", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "", 100, 0, p("s", 10), p("s", 10))}}}, []store.Env{{ID: "k", Project: "shop", Bytes: 50 * mb, Packages: []store.Package{p("s", 10)}}}, 130, []int64{40, 80}, "shop; web@a from nuc, Node"},
+		{"two languages in a copy", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "", 10, 0), part("python api/.venv", "", 20, 0)}}}, nil, 30, []int64{10, 20}, "web@a from nuc, Node; web@a from nuc, Python in api"},
+	} {
+		es := environments(x.all, x.kept)
+		u := takesUp(es)
+		if u.total != x.total*mb || len(es) != len(x.frees) {
+			t.Fatalf("%s: %d MB in %d", x.what, u.total/mb, len(es))
+		}
+		var names []string
+		for i, e := range es {
+			if n := u.frees(e); n != x.frees[i]*mb {
+				t.Errorf("%s: %s would free %d MB", x.what, e.name(), n/mb)
+			}
+			names = append(names, e.name())
+		}
+		if n := strings.Join(names, "; "); n != x.names {
+			t.Errorf("%s: %s", x.what, n)
+		}
+		for _, e := range es {
+			u.without(e)
+		}
+		if u.total != 0 {
+			t.Errorf("%s: %d MB are left without any of them", x.what, u.total/mb)
+		}
+	}
 }
 
 // CA-16: a job that is waiting for, storing or cloning an environment never finds it halfway, and
@@ -365,6 +477,31 @@ func TestClock(t *testing.T) {
 	c.goes(time.Now())
 	select {
 	case <-c.over():
+	case <-time.After(5 * time.Second):
+		t.Error("it never ends")
+	}
+}
+
+// CA-10, too: and the trial that waits is not ended for being late, but one that installs is.
+func TestTrialThatWaits(t *testing.T) {
+	ended, waits := make(chan struct{}), make(chan bool)
+	how := make(chan string, 1)
+	go func() {
+		h, _ := trialEnds(&clock{left: 100 * time.Millisecond}, ended, nil, nil, waits, func() bool { return true })
+		how <- h
+	}()
+	waits <- true
+	select {
+	case h := <-how:
+		t.Fatalf("it ends while it waits: %q", h)
+	case <-time.After(400 * time.Millisecond):
+	}
+	waits <- false
+	select {
+	case h := <-how:
+		if h != trialLate {
+			t.Errorf("%q", h)
+		}
 	case <-time.After(5 * time.Second):
 		t.Error("it never ends")
 	}

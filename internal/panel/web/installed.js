@@ -46,14 +46,14 @@ export function installed(key) {
     if (!d) return null;
     const pct = Math.min(100, d.bytes / (d.max_gb * GB) * 100), down = m.state === 'down';
     const pair = (a, b) => h('li', { class: 'pair', key: a }, h('span', null, a), h('span', null, b));
-    const used = e => e.shared ? e.copies === 1 ? ' · 1 copy' : ` · ${e.copies || 'no'} copies` : '';
+    const used = e => e.copies > 1 ? ` · ${e.copies} copies` : e.shared ? e.copies ? ' · 1 copy' : ' · no copy' : '';
     const several = d.environments?.length > 1 || d.environments?.[0]?.shared;
     return section('installed', 'Installed for other machines', [
       h('div', { class: 'uses' }, h('div', null, h('span', null, d.bytes ? upper(size(d.bytes)) : 'Nothing'), h('span', { class: 'faint' }, `of ${thousands(d.max_gb)} GB`)), h('div', { class: 'fill', 'aria-hidden': 'true' }, h('i', { style: { width: `${pct}%` } }))),
       !down && setting('most', 'At most', 'Over this, those unused for longest are deleted.', field('most', 'GB', d.max_gb, gigas, save)),
-      several && h('ul', { class: 'list', 'aria-label': 'What takes up the most' }, d.environments.map((e, i) => h('li', { class: 'pair', key: i }, h('span', null, e.name + used(e)), h('span', null, (e.up_to ? 'up to ' : '') + size(e.bytes))))),
       d.cannot_share && h('p', { class: 'note' }, 'trun cannot share dependencies on this machine: each copy installs its own.'),
-      h('ul', { class: 'list' }, pair('Last clean-up', c.last ? day(c.last) : 'Not yet'), !down && c.next && pair('Next one', c.next < Date.now() ? 'In a moment' : day(c.next)))]);
+      h('ul', { class: 'list' }, several && d.environments.map((e, i) => h('li', { class: 'pair', key: i }, h('span', null, e.name + used(e)), h('span', null, (e.up_to ? 'up to ' : '') + size(e.bytes)))),
+        pair('Last clean-up', c.last ? day(c.last) : 'Not yet'), !down && c.next && pair('Next one', c.next < Date.now() ? 'In a moment' : day(c.next)))]);
   }
   return { asks, part };
 }
