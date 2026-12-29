@@ -36,6 +36,7 @@ type Job struct {
 	MS        []int64 `json:"ms,omitempty"`        // how long it takes on each machine
 	Estimated []bool  `json:"estimated,omitempty"` // on the ones where it did not run
 	LeftMS    int64   `json:"left_ms,omitempty"`   // it never started: how long it waited
+	Used      float64 `json:"used,omitempty"`      // cores, on average, if it was measured and got all it asked for (0009)
 }
 
 // Runners are the only names a job may have.
