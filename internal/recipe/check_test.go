@@ -48,10 +48,13 @@ func TestChecks(t *testing.T) {
 	if ns := Needs(rs, argv, d); len(ns) != 2 || ns[0].Runner != "pytest" || ns[1].Runner != profile.Script || ns[0].Recipe == ns[1].Recipe {
 		t.Errorf("%+v", ns)
 	}
+	if argv := []string{"bash", "-c", "npm ci && vitest run"}; len(Needs(of(d, "", argv...), argv, d)) != 1 {
+		t.Error("what installs needs nothing")
+	}
 	if cs := Checks(rs, argv, d, d, map[string]string{"pytest": "make check-tests", "script": "true"}); len(cs) != 2 || cs[0].Argv[2] != "make check-tests" || cs[1].Argv[2] != "true" {
 		t.Errorf("the ones of the project: %+v", cs)
 	}
-	for cmd, q := range map[string]bool{"pytest": false, "pytest -x -k a": false, "pytest tests/a.py": true, "vitest run src/a": true, "vitest run": false, "manage.py test apps.web": true, "node x.js": false} {
+	for cmd, q := range map[string]bool{"pytest": false, "pytest -x -k a": false, "pytest tests/a.py": true, "vitest run src/a": false, "vitest run": false, "manage.py test apps.web": false, "node x.js": false} {
 		if NamesFiles(strings.Fields(cmd), d) != q {
 			t.Errorf("%s", cmd)
 		}
@@ -64,7 +67,7 @@ func TestBare(t *testing.T) {
 	full := project(t, map[string]string{"requirements.txt": "", ".venv/pyvenv.cfg": "", "package.json": "{}", "package-lock.json": "", "node_modules/x": "", "sub/x": ""})
 	nowhere := func(string, string) bool { return false }
 	for cmd, q := range map[string]bool{"pytest": true, "python manage.py test": true, "vitest run": true, "npx vitest run": false, "uv run pytest": false, "npm ci && vitest run": false,
-		"poetry run pytest": false, "node x.js": false, "cd sub && vitest run": true} {
+		"poetry run pytest": false, "node x.js": false, "cd sub && vitest run": true, ".venv/bin/python -m pytest": true, "cd sub && ../.venv/bin/python manage.py test": true} {
 		argv := []string{"bash", "-c", cmd}
 		if got := Bare(of(bare, "", argv...), argv, bare, bare, nowhere); got != q {
 			t.Errorf("%s: %v", cmd, got)
@@ -72,7 +75,7 @@ func TestBare(t *testing.T) {
 		if Bare(of(full, "", argv...), argv, full, full, nowhere) {
 			t.Errorf("%s: it is installed", cmd)
 		}
-		if Bare(of(bare, "", argv...), argv, bare, bare, func(string, string) bool { return true }) {
+		if named := strings.Contains(cmd, ".venv/"); Bare(of(bare, "", argv...), argv, bare, bare, func(string, string) bool { return true }) != named { // that one, and no other
 			t.Errorf("%s: the runner is somewhere else", cmd)
 		}
 	}
@@ -80,7 +83,8 @@ func TestBare(t *testing.T) {
 	if argv := []string{"vitest", "run"}; Bare(of(zipped, "", argv...), argv, zipped, zipped, nowhere) {
 		t.Error("yarn keeps them without node_modules")
 	}
-	for cmd, q := range map[string]bool{"pytest --cov src/app": false, "pytest -k x": false, "pytest tests/a.py": true, "pytest --cov src tests/a.py::t": true, "vitest run": false, "vitest run src/a": true} {
+	for cmd, q := range map[string]bool{"pytest --cov src/app": false, "pytest -k x": false, "pytest tests/a.py": true, "pytest --cov src tests/a.py::t": true, "vitest run src/a": false,
+		"pytest -c a.ini -p a.b --ds config.settings": false, "python manage.py test apps.web --settings config.tests": false} {
 		if got := NamesFiles(strings.Fields(cmd), bare); got != q {
 			t.Errorf("%s names files: %v", cmd, got)
 		}

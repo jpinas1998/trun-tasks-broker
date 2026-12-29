@@ -322,6 +322,15 @@ func TestDeclared(t *testing.T) {
 	if rs := Of(b); installs(rs) != "app$ /bin/sh -c near" {
 		t.Errorf("%+v", rs)
 	}
+	// Nothing is detected, and the environment the command names is not here: the version is that of the
+	// last one that worked (R-6).
+	b.Config.Dependencies.Steps = b.Config.Dependencies.Steps[1:2]
+	b.Root, b.Cwd, b.Files = project(t, map[string]string{"app/x.py": ""}), "", nil
+	b.Config.Root, b.Cwd = b.Root, filepath.Join(b.Root, "app")
+	b.Argv, b.Last = []string{".venv/bin/pytest"}, func(string) *Saved { return &Saved{Python: &Python{Version: "3.14", Path: "app/.venv"}} }
+	if rs := Of(b); len(rs) != 1 || rs[0].Python == nil || *rs[0].Python != (Python{"3.14", "app/.venv"}) {
+		t.Errorf("%+v", rs)
+	}
 	// The only one there is, from a folder that has nothing.
 	a.Config.Dependencies.Steps = a.Config.Dependencies.Steps[2:]
 	a.Cwd, a.Argv = d, []string{"pytest"}

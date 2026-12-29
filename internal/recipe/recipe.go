@@ -217,9 +217,7 @@ func (a Asked) declared(l, dir, named string, found *Recipe) *Recipe {
 		r.Python, r.ByHand = found.Python, found.ByHand
 	}
 	if here := cmpOr(named, closest(dir, a.Root)); l == Python3 && r.Python == nil {
-		if r.Python = a.environ(where, ""); here != "" {
-			r.Python = &Python{Version: versionOf(here), Path: a.rel(here)} // the one of here, wherever it is (R-5)
-		}
+		r.Python = a.environ(where, here) // the one of here, wherever it is (R-5)
 	}
 	for _, s := range in[where] {
 		x := Step{Dir: where, Install: []string{"/bin/sh", "-c", s.Install}}

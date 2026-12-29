@@ -35,6 +35,9 @@ func Needs(rs []Recipe, argv []string, cwd string) (ns []plan.Need) {
 
 func eachNeed(rs []Recipe, argv []string, cwd string, f func(plan.Need, profile.Part)) {
 	for _, p := range profile.Parts(argv, cwd) {
+		if profile.Installer(p.Word) != "" {
+			continue // it puts it in place, and does not need it
+		}
 		for _, r := range rs {
 			if r.Language != "" && r.Language != p.Language {
 				continue
@@ -85,6 +88,8 @@ var (
 	withValue = []string{"-n", "--numprocesses", "--maxprocesses", "--dist", "--junitxml", "--junit-xml", "--junit-prefix", "--cov-report", "--cov-config", "--cov-fail-under", "--cov-context",
 		"--html", "--report-log", "--json-report-file", "--reruns", "--reruns-delay", "--timeout", "--timeout-method", "-r"}
 	valueToo = []string{"--durations", "--durations-min", "--tb", "--color", "--show-capture", "--maxfail"} // also in the next word
+	// These do say how they load, and take their value there too.
+	chooses = []string{"-k", "-m", "-p", "-c", "-o", "-W", "--rootdir", "--confcutdir", "--import-mode", "--ignore", "--deselect", "--ds"}
 )
 
 // collecting leaves the arguments that choose the tests and how they load.
@@ -106,7 +111,7 @@ func collecting(args []string) (r []string) {
 		case len(a) > 1 && a[0] == '-' && strings.Trim(a[1:], "qvxsl") == "":
 		default:
 			r = append(r, a)
-			if slices.Contains([]string{"-k", "-m", "-p", "-c", "-o", "-W", "--rootdir", "--confcutdir", "--import-mode", "--ignore", "--deselect"}, a) && i+1 < len(args) {
+			if slices.Contains(chooses, a) && i+1 < len(args) {
 				i++
 				r = append(r, args[i]) // `-m -x` would be its value
 			}
@@ -139,20 +144,28 @@ func Plain(p profile.Part) []string {
 	return append(first, p.Word[1:]...)
 }
 
-// NamesFiles says whether a command chooses which files to load: what it does not load says
-// nothing of the rest.
+// Reads are the arguments of a part of a command that it may read: not where it leaves its reports.
+func Reads(p profile.Part) []string {
+	if p.Runner == "pytest" {
+		return collecting(p.Word[1:])
+	}
+	return p.Word[1:]
+}
+
+// NamesFiles says whether the check of a command only loads the files it chooses: what it does not
+// load says nothing of the rest. Only that of pytest does: the others check the whole project.
 func NamesFiles(argv []string, cwd string) bool {
 	return slices.ContainsFunc(profile.Parts(argv, cwd), func(p profile.Part) bool {
-		if p.Kind != profile.Test {
+		if p.Kind != profile.Test || p.Runner != "pytest" {
 			return false
 		}
-		args := p.Word[1:]
-		if p.Runner == "pytest" {
-			args = collecting(args) // `--cov src` chooses nothing
+		args := collecting(p.Word[1:])
+		for i, a := range args {
+			if !strings.HasPrefix(a, "-") && (i == 0 || !slices.Contains(chooses, args[i-1])) && strings.ContainsAny(a, "/.:") {
+				return true
+			}
 		}
-		return slices.ContainsFunc(args, func(a string) bool {
-			return !strings.HasPrefix(a, "-") && (strings.ContainsAny(a, "/") || strings.Contains(a, "::") || strings.Contains(a, "."))
-		})
+		return false
 	})
 }
 
@@ -168,8 +181,16 @@ func Bare(rs []Recipe, argv []string, cwd, root string, find func(name, dir stri
 		case p.Kind == profile.Script, len(p.Before) > 0 && slices.Contains([]string{"poetry", "pipenv"}, filepath.Base(p.Before[0])): // these keep theirs elsewhere
 			return
 		case p.Language == Python3:
-			if p.Environ != "" || closest(p.Dir, root) != "" {
-				return // the command uses that one, whatever it has inside
+			if e := p.Environ; e != "" {
+				if !filepath.IsAbs(e) {
+					e = filepath.Join(p.Dir, e)
+				}
+				_, err := os.Stat(e)
+				bare = bare || err != nil
+				return // the command uses that one, whatever it has inside, and no other
+			}
+			if closest(p.Dir, root) != "" {
+				return
 			}
 			if name == "django" {
 				name = "django-admin"
