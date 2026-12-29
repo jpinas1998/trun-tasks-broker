@@ -30,7 +30,8 @@ Usage:
   trun [options] <task> [args] [-- flags]   runs a task from .trun.toml
 
 Options:
-  --cores N        cores it asks for (by default, those of its profile)
+  --cores N        cores it asks for, and the most it gets (by default, those of its
+                   profile, and a long test that uses them up may get more)
   --timeout S      terminates it after S seconds and returns 124
   --max-wait S     leaves the queue after S seconds and returns 75
   --local          only here, if it needs something on this machine; otherwise trun chooses
@@ -330,6 +331,8 @@ func configure(a []string, _ bool) int {
 		switch k := legacy.TOMLKey(a[1]); {
 		case k == "admission.reserve":
 			fmt.Println("Only on this machine: each one has its own. The jobs that are running keep what they took.")
+		case k == "admission.test_cores_max":
+			fmt.Println("Only on this machine: each one has its own. It counts for the jobs that start from now on.")
 		case k == "cleanup.deps_max_gb":
 			return afterDeps()
 		case strings.HasPrefix(k, "cleanup."):

@@ -306,7 +306,7 @@ func (g Global) validate() error {
 	case !one(a.Reserve, "used", "asked"):
 		return fmt.Errorf("admission.reserve: %q is not valid: it is \"used\" or \"asked\"", a.Reserve)
 	case a.TestCoresMax != 2 && a.TestCoresMax != 4 && a.TestCoresMax != 8:
-		return fmt.Errorf("admission.test_cores_max: %d is not 2, 4 or 8", a.TestCoresMax)
+		return fmt.Errorf("admission.test_cores_max: %d is not valid: it is 2, 4 or 8", a.TestCoresMax)
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case g.Cleanup.DepsMaxGB <= 0:
@@ -547,7 +547,7 @@ cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"      # resource | repo | worktree | N
 reserve = "used"              # used | asked: a job takes what its last runs used, or all it is granted
-# test_cores_max = 8          # for a long test suite that uses up its cores: 2, 4 or 8. If it says nothing, 8 on Linux and 2 on macOS
+# test_cores_max = 8          # the most for a test of over a minute that uses up its cores: 4, 8, or 2 for never more. Without this line, 8 on Linux and 2 on macOS
 free_ram_pct = 15             # with less memory available, no other job gets in
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now
