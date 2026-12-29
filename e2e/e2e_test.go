@@ -164,9 +164,12 @@ func (b *bench) state() (e struct {
 		InUse int `json:"cores_in_use"`
 	} `json:"machines"`
 	Recent []struct {
-		ID    int
-		State string `json:"state"`
-		Exit  int    `json:"exit_code"`
+		ID     int
+		State  string    `json:"state"`
+		Exit   int       `json:"exit_code"`
+		Start  time.Time `json:"t_start"`
+		End    time.Time `json:"t_end"`
+		SyncMS int       `json:"t_sync_ms"`
 	} `json:"recent"`
 }) {
 	b.t.Helper()
