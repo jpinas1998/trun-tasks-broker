@@ -496,8 +496,9 @@ func TestRemoteRepeat(t *testing.T) {
 // R-4 and R-11: reading the project is part of the copy, not of what the test takes.
 func TestRemoteUsual(t *testing.T) {
 	t.Parallel()
-	_, a := sharing(t, "a", "b")
+	c, a := sharing(t, "a", "b")
 	a.trun("config", "set", "admission.local_preference_s", "1")
+	c.eq["b"].trun("config", "set", "os.mac_policy", "none") // in the background, with the rest of the tests at once, it takes seconds
 	d := a.project("p", map[string]string{"pytest.sh": "echo runs on $MACHINE\n" + passes})
 	for i := range 60 {
 		_ = os.MkdirAll(filepath.Join(d, fmt.Sprint("d", i)), 0o755)

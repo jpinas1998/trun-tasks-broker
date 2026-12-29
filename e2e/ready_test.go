@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -204,6 +205,57 @@ PATH="$PWD/node_modules/.bin:$PATH"; exec vitest run`)
 	a.project("web", map[string]string{".gitignore": "node_modules\n", "package.json": `{"scripts":{"test":"vitest run"}}`, "package-lock.json": "{}"})
 	a.launches("web", "npm", "test").es(t, "nothing installed here", 0, "runs on b", "!marked")
 	a.launches("web", "npm", "test").es(t, "with it ready", 0, "runs on b")
+}
+
+// R-10: when no copy of the project can be made there is no trial, and the job goes and says why
+// instead of waiting for one for ever.
+func TestReadyNoCopy(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	c.eq["b"].program("flutter", "true")
+	a.learns(c.eq["b"], "flutter")
+	q := t.TempDir()
+	a.write(filepath.Join(q, "go"), "")
+	files := needy(q, lists, passes)
+	files[".trun.toml"] = "[project]\nrequires = [\"flutter\"]\n" + files[".trun.toml"]
+	d := a.project("p", files)
+	a.write(filepath.Join(d, "closed"), "x")
+	if err := os.Chmod(filepath.Join(d, "closed"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	r := a.launches("p", "pytest")
+	if r.code == 0 || !strings.Contains(r.err, "SYNC_FAILED: the project could not be copied to b") || time.Since(t0) > 30*time.Second {
+		t.Errorf("%d after %s: %s%s", r.code, time.Since(t0), r.out, r.err)
+	}
+	if err := os.Chmod(filepath.Join(d, "closed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.launches("p", "pytest").es(t, "once it can be read", 0, "runs on b")
+}
+
+// R-11: a trial of a machine that is unlinked goes no further, and its copy is deleted (0002, R-16).
+func TestReadyUnlinked(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	b, q := c.eq["b"], t.TempDir()
+	a.project("p", needy(q, lists, passes))
+	x, hold := a.en("p", "pytest"), filepath.Join(q, "hold")
+	x.Env = append(x.Env, "HOLD="+hold)
+	l := a.starts(x)
+	a.runs("it installs", filepath.Join(q, "installing"))
+	a.write(hold, "")
+	l.ends(t).es(t, "nobody waits for it", 0, "runs on a")
+	if code, s := a.terminal("unlink", "b").waits("copies of", "y\n").waits("Continue?", "y\n").end(); code != 0 {
+		t.Fatalf("%d\n%s", code, s)
+	}
+	b.until("no copy is left", 15*time.Second, func() bool {
+		g, _ := filepath.Glob(filepath.Join(b.home, "work", "*", "*"))
+		return len(g) == 0
+	})
+	if pid, _ := strconv.Atoi(strings.TrimSpace(reads(filepath.Join(q, "installing")))); pid == 0 || syscall.Kill(pid, 0) == nil {
+		t.Errorf("its installation goes on: %d", pid)
+	}
 }
 
 // CA-11: what does not load there and does here counts here, and only that command stops going; two
