@@ -21,3 +21,7 @@ States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being 
 | [0005](0005-measure-the-split.md) | Measure how jobs are shared out: how long they wait, why, and whether it gets better | en desarrollo |
 | [0006](0006-lock-by-resource.md) | Several jobs of one project running at once if they do not get in each other's way | en desarrollo |
 | [0007](0007-ready-environments.md) | Ready environments on the other machines | en desarrollo |
+| [0008](0008-known-commands.md) | Recognise the commands that today count as unknown scripts | en desarrollo |
+| [0009](0009-reserve-what-is-used.md) | Reserve the cores each job really uses | aprobada |
+| [0010](0010-own-ports.md) | A free port for each job, and what is only of its folder | descartada |
+| [0011](0011-more-cores-for-long-suites.md) | More cores for the test suites that use them up | aprobada |

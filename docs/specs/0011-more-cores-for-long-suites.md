@@ -1,0 +1,215 @@
+# 0011 · More cores for the test suites that use them up
+
+**Estado:** aprobada
+**Asked by:** the user, in the conversation · **Date:** 2026-12-29 · **Branch:** `feat/more-capacity`
+
+## Análisis
+
+**What is asked for**, in the user's words: "I want to do every optimisation possible to get the most computing capacity
+possible", and, being shown the list with "split long jobs between the two machines" in fifth place: "go ahead, start
+with all of them". What is behind that point is that a long suite ends sooner. Before splitting it between machines, this
+does it on one.
+
+**How it works today.** Every test asks for 2 cores (SPEC 6.3), whatever it is and whatever is free, and trun lowers its
+workers to 2 (RF-26).
+
+**What the data says** (Ubuntu, 29/12/2026):
+
+- Two real suites of caefy, measured with the same result each time:
+
+  | Suite | 2 cores | 4 | 8 |
+  |---|---|---|---|
+  | Vitest, 8,606 tests | 296 s | 153 s | 76 s |
+  | pytest, 3,764 tests | 166 s | 114 s | 95 s |
+
+  Vitest spends the same CPU with 2 as with 8. pytest spends 34 % more with 4, and 77 % more with 8. Its memory goes from
+  2.2 GB to 3.3 and 5.3; that of Vitest, from 1.4 to 1.9 and 2.9.
+- 3.1 h of that day went on tests of more than a minute that used up their 2 cores. During 68 % of that time, 4 cores or
+  more of the budget were free.
+- `flutter test` hardly gains: from between 37 and 54 s with 4 cores to between 30 and 36 with 8.
+
+**What is gained.** In a simulation of that day, with 0008 and 0009 and learning along the day from nothing, the 24 suites
+of Vitest and pytest of more than a minute go from 1.82 to 1.42 h, counting what they wait: 22 % less. The wait of the
+rest goes from 3.53 to 3.64 h. It does not count the brakes of the CPU and the memory.
+
+## Alcance
+
+**In:** giving more cores, and with them more workers, to the tests of pytest, Vitest and Jest that are known to use up
+the ones they get, when they are free.
+
+**Out:** changing the cores of a job that is already running; Playwright, Django and Flutter (D-2); builds and scripts;
+and splitting a suite between machines (RF-83 to RF-85), which needs both of them on and gives less while there are free
+cores on one (D-3).
+
+## Reglas
+
+- **R-1** A pytest with `-n`, a Vitest or a Jest whose workers trun sets has a step on each machine: 2, 4 or 8 cores. It
+  starts at 2, as today. The highest one is the largest that machine can give (R-4).
+- **R-2** What says the step are the last runs of that command on that machine that count for 0009 (R-2), got the cores
+  of their step and are long: more than 60 s, or more than 90 s of CPU. It goes up one if the last one used 80 % of them
+  or more. It goes down one if two of the last three at that step used less than 70 %, and then it does not go up again
+  for 30 days.
+- **R-3** A command without runs that count, long or short, has the step of its runner in that project on that machine,
+  which is 2 or 4: it goes up with the last long run at its step, and goes down, as in R-2. A command whose runs are all
+  short stays at 2.
+- **R-4** The job still asks for 2 cores: with them its machine is chosen (RF-47) and its turn comes. When it gets in, it
+  gets its step if what is expected of it at that step fits, and if not, the whole cores left, all of which it takes; but
+  what goes over 2 is never more than two thirds of the budget, and never the room that those behind it in that queue would get. Those who
+  have waited for nothing but the pause since they arrived, or who wait for something in use, do not count. It only gets
+  more than the 2 of today with the CPU below `cpu_low` and at least twice `free_ram_pct` of memory available.
+- **R-5** It takes from the budget what it is known to use at that step, as in 0009 (R-2); if it is not known yet, all it
+  is granted. Whoever launches sends the step and what is expected at each one.
+- **R-6** The workers written by the person are its highest step: with `-n 6`, they are 2, 4 and 6; with `-n 2` or a
+  percentage it does not go up. With `--cores`, or a profile or a task that says the cores, there are no steps. What the
+  project has in the file of its runner is not looked at, as today.
+- **R-7** If it fails with more than 2 cores and that command has never passed with that many or more, the summary says so
+  and with which command to check it: `trun --cores 2 …`. If the same code then passes with fewer, its step, and
+  that of its runner for the new commands, goes back to the highest one that is not above that number, for 30 days.
+- **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If it gets
+  others, only a result that comes out the same marks a machine or a pair. The step does go down as in R-7, on the machine
+  where it failed, unless the first one had a sign of a clash that goes away when alone (0006, R-9).
+- **R-9** `[admission] test_cores_max` is 8 by default on Linux, and 2 on macOS until CA-13 is met there. It can be 2, 4
+  or 8. The one that counts is that of the
+  machine where it runs. With 2, everything is as before this spec.
+- **R-10** `trun --dry-run` says the step and why: "up to 4 cores: it used up 2 the last time".
+
+## Criterios de aceptación
+
+- **CA-1** Given a Vitest that lasted 5 minutes and used 2.0 of 2 cores, and an idle machine with a budget of 12, then
+  the next one gets 4 cores and `--maxWorkers=4`; and if it used 3.9 of those 4, the one after gets 8.
+- **CA-2** Given a pytest with `-n auto` that used 5.2 of 8 cores twice, then the next one gets 4, and does not go up to 8
+  again within 30 days.
+- **CA-3** Given one that lasted 20 s with 30 s of CPU, or that used 1.2 of 2 cores, then it still gets 2. Given one at
+  the step of 8 that breaks twice after 1 s, then its step is still 8. Given one of 100 s that at 4 cores lasts 55 s and
+  uses 2.2, twice, then it goes back to 2.
+- **CA-4** Given one whose step is 8: with 3 cores free, it gets 3; with less than twice `free_ram_pct` available or the
+  CPU at 75 %, 2; with one behind that has been waiting for cores, asks for 4 and 10 are free, 6; and with one behind that
+  has only waited for the pause, 8.
+- **CA-5** Given a step of 8, then `pytest -n 4` gets 4, `pytest -n 6` gets 6, and `pytest -n 2`, `--maxWorkers=50%`,
+  `trun --cores 2` and a profile of the project with `cores = 2` get 2. A `pytest -n 6` that uses 2 of 6 twice goes down.
+- **CA-6** Given a machine with a budget of 6, then it never gets more than 4, and with two runs that used less than 70 %
+  of 4 it goes down to 2.
+- **CA-7** Given `test_cores_max = 2` on a machine, then all of them get 2 there. Given any other number than 2, 4 or 8,
+  then it is an error of the file, as the others.
+- **CA-8** Given a new command of a project whose last pytest of more than a minute used up 2 cores, then it gets 4, and
+  never 8. Given a command that has only had short runs, it gets 2.
+- **CA-9** Given the jobs of 29/12/2026, with the factors measured (Vitest, 0.52 with 4 and 0.26 with 8; pytest, 0.69 and
+  0.57) and the step worked out only from the jobs before each one, then the wait plus the running time of the suites of
+  more than a minute goes down at least 20 %, and the wait of the rest does not go up by more than 5 %.
+- **CA-10** Given a real suite of Vitest and one of pytest launched three times in a row on an idle machine, then the
+  third one takes, at most, 60 % and 75 % of what the first one did, with the same tests passed, failed and skipped.
+- **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
+  gives the command; if the same code passes with it, the next one gets 2, and so does a new command
+  of that runner in that project. If the code had changed, its step stays.
+- **CA-12** Given one that fails on another machine with 8 cores and passes here with 2, then that machine is not marked,
+  and the next one gets 2 there and, if it passes, is not repeated.
+  Given one that fails the same with 8 there and with 2 here, then the next failure there is not repeated.
+- **CA-13** Given `e2e/ca02.py` on each machine, with `test_cores_max = 8` and long suites that already are at their
+  highest step, then its output shows that at least one got it, and RNF-01 is still met. If it is not on Linux, the
+  default there goes down to 4.
+- **CA-14** Given one at the step of 4 that is known to use 3.3, then it takes 3.3 from the budget, and 4 if it is not
+  known. `trun --dry-run` says the step and why.
+
+## Diseño
+
+- `internal/history`: next to `Expected` (0009), the steps of a command and of its runner on each machine, with the cores
+  each run was granted, and since when it cannot go up.
+- `internal/profile`: which commands have steps, and up to how many workers.
+- `internal/plan`: `Job` carries its step and what is expected at each one; a function without I/O says the cores it gets
+  once its machine is chosen.
+- `internal/client`: the notice of R-7 in the summary, and the repeats of R-8 (`rounds.go` and `alone.go`).
+- `internal/config`: `test_cores_max`.
+- `internal/simulate`: the steps and the factors of CA-9.
+- `e2e/ca02.py`: long suites, and rounds before measuring until they reach their highest step.
+
+## Plan de pruebas
+
+| CA | Test |
+|---|---|
+| CA-1 | `internal/history/history_test.go` and `e2e/e2e_test.go` |
+| CA-2 | `internal/history/history_test.go` |
+| CA-3 | `internal/history/history_test.go` |
+| CA-4 | `internal/plan/plan_test.go` |
+| CA-5 | `internal/profile/profile_test.go` |
+| CA-6 | `internal/plan/plan_test.go` |
+| CA-7 | `internal/plan/plan_test.go` and `internal/config/config_test.go` |
+| CA-8 | `internal/history/history_test.go` |
+| CA-9 | manual: those jobs through `internal/simulate`, with the figures written in "Resultado" |
+| CA-10 | manual: the two suites of "Análisis", three times each, saved in `docs/results/` |
+| CA-11 | `e2e/e2e_test.go` |
+| CA-12 | `e2e/remote_test.go` |
+| CA-13 | manual: `e2e/ca02.py`, 5 minutes on each machine, before installing it there |
+| CA-14 | `internal/plan/plan_test.go` |
+
+## Impacto
+
+- `docs/SPEC.md`: RF-14, RF-26, RF-47, 6.2, 6.3 and the change table. 0009: R-1 and R-7 (what is expected goes by step),
+  CA-11 (only runs with the same cores granted are compared) and D-4.
+- A suite with more workers takes more memory, and a test that depends on the order or on time may fail with 8 and not
+  with 2: R-7.
+- On the Mac there is nothing measured yet: it stays at 2 until CA-13 is met there.
+- The projects that launch pytest without `-n` gain nothing here: they run on a single core. It is each one that has to
+  change it. Measured with 4 workers and `--dist worksteal`: the backend of Eco goes from 348 to 96 s, and that of
+  Atlantic from 516 to 326, with the same tests passed.
+
+## Preguntas abiertas
+
+- [x] The fifth point was "split long jobs between the two machines", and this makes them shorter in another way. Is
+  splitting them left for later (D-3)? — Yes, for later.
+
+## Decisiones
+
+- **D-1** (al escribirla) Do all the tests get more cores, or only those that use them up? → Only those that are known to (R-2).
+  - Por qué: half of what is reserved today is not used. A test of 5 s with 8 workers takes longer to start.
+  - Otras opciones: B) 4 for all the tests.
+- **D-2** (al escribirla) And Playwright, Django and Flutter? → Not for now (R-1).
+  - Por qué: Flutter hardly gains; Playwright with more browsers at once fails more often, and nothing is measured. A project can already ask for 4 with a profile of its own.
+  - Otras opciones: B) also Playwright, up to 4.
+- **D-3** (la persona) And splitting a suite between the Ubuntu and the Mac? → Later, if it is still needed (RF-83 to RF-85).
+  - Por qué: with 8 cores Vitest takes a quarter of the time here, but only a command that is repeated gets there. Splitting needs the Mac on, and with trun up to date.
+  - Otras opciones: B) do it as well, in this same delivery.
+- **D-4** (al escribirla) Are 8 of 12 cores too many for a single job? → Only if nobody else is waiting (R-4).
+  - Por qué: 4 are left for whoever arrives, and in the simulation the others wait 7 minutes more in all in the whole day.
+  - Otras opciones: B) up to 6; C) always leave 2 free.
+
+- **D-5** (ronda 1) And if a suite only fails with many cores? → trun says so and gives the command to check it (R-7).
+  - Por qué: whoever launched it would look for a fault that is not there. Repeating it always would spend what is saved.
+  - Otras opciones: B) trun repeats it on its own with 2.
+- **D-6** (ronda 1) What are the limits to go up and down? → 60 s and 80 %, and two of three under 70 % (R-2).
+  - Por qué: a single run that breaks in one second must not leave the suite with few cores for a month.
+  - Otras opciones: B) compare how much shorter it got.
+- **D-7** (ronda 1) Does it ask for its step, or for 2? → For 2, and the rest is a gift if it is free (R-4).
+  - Por qué: if it asked for 8, it would wait longer and would be sent to the other machine more often, with its copy.
+  - Otras opciones: B) ask for the step.
+- **D-8** (ronda 1) And the workers written by hand? → They are the most it gets (R-6).
+  - Por qué: 6 of the 9 long pytest of the history had `-n 4` or `-n 6`: giving them 8 cores would be keeping cores for nothing.
+  - Otras opciones: B) no steps with any number written.
+- **D-9** (al escribirla) Is Jest in without having been measured? → Yes (R-1).
+  - Por qué: it shares its work out as Vitest does, and if it does not use the cores it goes back down on its own.
+  - Otras opciones: B) leave it out until it is measured.
+
+- **D-10** (al escribirla) How fast does it go up? → One step each time: 2, 4 and 8 (R-2).
+  - Por qué: the third run already has them all, and a suite that does not gain never takes 8.
+  - Otras opciones: B) jump to 8 the first time.
+- **D-11** (ronda 2) And a new command? → It has the step of its runner, up to 4 (R-3).
+  - Por qué: agents test different files each time: that day hardly any long command was repeated. With 8 for the new ones, it would gain 27 % instead of 22, but a suite nobody has seen would get them.
+  - Otras opciones: B) up to 8; C) only what each command has done.
+
+## Solución
+
+_Pendiente: written while building._
+
+## Resultado
+
+_Pendiente: written on closing._
+
+## Registro del ciclo
+
+| Fecha | Fase | Resultado |
+|---|---|---|
+| 2026-12-29 | análisis | The long suites run with 2 cores while 4 or more are free |
+| 2026-12-29 | especificación | 7 rules and 10 criteria |
+| 2026-12-29 | ronda 1 | 1 serious, 11 important and 4 minor, all accepted: a suite that only fails with 8 would fail for ever, a broken run left it with few cores for a month, and what it asks for, the numbers written by hand and the Mac were not said. 10 rules and 14 criteria are left |
+| 2026-12-29 | ronda 2 | 1 serious, 8 important and 2 minor, all accepted: a suite that had never passed did not get the notice, one that got faster stopped counting, and the CPU was not looked at. One loose remark is discarded: pytest used 65 % of 8 cores, not 77 % |
+| 2026-12-29 | ronda 3 | 1 serious, 3 important and 4 minor, all accepted: the gain had been worked out as if everything was already known. Worked out again with these very rules, it is 22 % and not 44 |
+| 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
