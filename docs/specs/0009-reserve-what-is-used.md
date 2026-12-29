@@ -228,7 +228,23 @@ None.
 
 ## Resultado
 
-_Pendiente: written on closing._
+CA-8, in the simulator of the project. The history has 4,461 jobs, from the 25th to the 29th, but only the 557 of the last
+day have a measure of what they used, so the gain in all of it is small. "The last day" is that part alone: 11 hours of the
+Ubuntu, 608 jobs.
+
+| Setting | Wait, reserving what is asked → what is used | 95th percentile |
+|---|---|---|
+| By what each one uses, the whole history | 77 h 03 m → 76 h 25 m | 407 → 398 s |
+| One per worktree, the whole history | 89 h 40 m → 89 h 04 m | 506 → 504 s |
+| By what each one uses, the last day | 5.11 → 4.62 h | 126 → 101 s |
+| One per worktree, the last day | 6.28 → 5.82 h | 162 → 126 s |
+| One per project, the last day | 15.84 → 15.77 h | the same |
+
+It is less than what "Análisis" expected, 0.8 h, because there the jobs were taken with more of the day already known.
+Waiting for each other still weighs much more than the cores (0006 and 0008).
+
+Left to check by hand: CA-10, on an idle machine, and CA-11, after a week of use. If CA-10 fails somewhere, `reserve =
+"asked"` is set there.
 
 ## Registro del ciclo
 
@@ -241,3 +257,5 @@ _Pendiente: written on closing._
 | 2026-12-29 | ronda 3 | No serious ones, 2 important, both of them criteria that would have checked nothing, and 4 minor, all accepted |
 | 2026-12-29 | especificación | The figures of the wait were worked out again, with the root of the worktree as the folder: 3.4 h and not 2.7 |
 | 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
+| 2026-12-29 | desarrollo | The 9 rules. The figures, with the rules of 0008 already in, are lower than the ones expected |
+| 2026-12-29 | puerta | On the Ubuntu, 16 of 16. The simulations are played once and at the same time: with the race detector they took 85 s and now 32 |
