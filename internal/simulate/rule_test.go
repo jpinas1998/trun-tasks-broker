@@ -7,17 +7,6 @@ import (
 	"time"
 )
 
-// played is the whole history with some rules.
-type played struct {
-	Result
-	waits []float64
-}
-
-type rules struct {
-	mode  string
-	byUse bool
-}
-
 // games are played at once, and each one only the first time: they take most of the time of these
 // tests.
 var games = sync.OnceValue(func() map[rules]func() played {
@@ -26,11 +15,8 @@ var games = sync.OnceValue(func() map[rules]func() played {
 		panic(err)
 	}
 	r := map[rules]func() played{}
-	for _, x := range []rules{{"repo", false}, {"resource", false}, {"resource", true}, {"worktree", false}, {"worktree", true}} {
-		one := sync.OnceValue(func() played {
-			is, waits := run(h, x.mode, x.byUse)
-			return played{is, waits}
-		})
+	for _, x := range []rules{{"repo", false, false}, {"resource", false, false}, {"resource", true, false}, {"resource", true, true}, {"worktree", false, false}, {"worktree", true, false}, {"worktree", true, true}} {
+		one := sync.OnceValue(func() played { return run(h, x) })
 		r[x] = one
 		go one()
 	}
@@ -41,7 +27,7 @@ var games = sync.OnceValue(func() map[rules]func() played {
 // half or more, the longest one does not grow, and no project with more than 25 jobs waits 2
 // minutes more per job.
 func TestTheWaitGoesDown(t *testing.T) {
-	was, is := games()[rules{"repo", false}](), games()[rules{"resource", false}]()
+	was, is := games()[rules{"repo", false, false}](), games()[rules{"resource", false, false}]()
 	if says(t, was, is); is.WaitS > was.WaitS/2 {
 		t.Errorf("it goes from %.0f to %.0f s", was.WaitS, is.WaitS)
 	}
@@ -55,7 +41,7 @@ func TestTheWaitGoesDown(t *testing.T) {
 // launched, the wait goes down, and nobody pays for it.
 func TestReservingWhatIsUsed(t *testing.T) {
 	for _, mode := range []string{"resource", "worktree"} {
-		was, is := games()[rules{mode, false}](), games()[rules{mode, true}]()
+		was, is := games()[rules{mode, false, false}](), games()[rules{mode, true, false}]()
 		if says(t, was, is); is.WaitS >= was.WaitS {
 			t.Errorf("%s: it goes from %.0f to %.0f s", mode, was.WaitS, is.WaitS)
 		}

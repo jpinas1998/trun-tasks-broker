@@ -38,7 +38,7 @@ func TestTheWaitDoesNotGetWorse(t *testing.T) {
 	if err := Compare(is, was); err != nil {
 		t.Error(err)
 	}
-	if again := games()[rules{"resource", true}]().Result; again != is {
+	if again := games()[rules{"resource", true, true}]().Result; again != is {
 		t.Errorf("the same history gives %+v and %+v", is, again)
 	}
 }

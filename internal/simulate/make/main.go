@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"trun/internal/config"
 	"trun/internal/history"
 	"trun/internal/profile"
 	"trun/internal/shell"
@@ -171,7 +172,7 @@ func anonymous(ts []history.Job, machines int) ([]simulate.Job, error) {
 			folder = from + "\x00" + cmp.Or(t.Project, t.Repo) + "\x00" + t.Worktree
 		}
 		j := simulate.Job{AtMS: t.QueuedAt.Sub(first).Milliseconds(), From: slices.Index(keys, from), Project: projects.of(cmp.Or(t.Project, from+t.Cwd)), Folder: folders.of(folder),
-			Command: commands.of(command(t)), Cores: max(1, t.CoresRequested), Used: used(t)}
+			Command: commands.of(command(t)), Cores: max(1, t.CoresRequested), Used: used(t), Most: most(t)}
 		if j.From < 0 {
 			return nil, fmt.Errorf("job %d was launched by a machine that ran nothing", t.ID)
 		}
@@ -227,6 +228,19 @@ func uses(t *history.Job) (runner string, shares, writes bool) {
 		}
 	}
 	return runner, true, true
+}
+
+// most is how many cores it could use up, if it is a test that trun can give more to (0011, R-1).
+func most(t *history.Job) int {
+	argv, simple := shell.Split(t.CmdOriginal)
+	if !simple || t.CoresRequested != 2 {
+		return 0
+	}
+	_, argv = profile.Assignments(argv)
+	if n := min(8, profile.Classify(profile.Rules(config.Default(), nil), argv, t.Cwd).Most(argv)); n > 2 {
+		return n
+	}
+	return 0
 }
 
 // root is the worktree a folder is in. One that is no longer there loses the usual subfolders.
