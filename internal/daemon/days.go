@@ -31,6 +31,9 @@ type Deps struct {
 	Uses  float64 `json:"uses_gb"`         // the one in use; 0, none until the first clean-up is confirmed
 	Asks  bool    `json:"asks,omitempty"`  // it waits for a person
 	Frees int64   `json:"frees,omitempty"` // with a "yes", now
+
+	Environments []EnvironmentUse `json:"environments,omitempty"` // the ones that take up the most (0008, R-19)
+	CannotShare  bool             `json:"cannot_share,omitempty"` // each copy installs its own (0008, R-14)
 }
 
 var ofCleanup = [2]string{config.SettingOutputs, config.SettingCopies}

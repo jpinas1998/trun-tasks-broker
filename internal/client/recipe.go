@@ -38,7 +38,8 @@ type FolderRecipe struct {
 	Runners   []RunnerState  `json:"runners"`
 	Unknown   []string       `json:"unknown,omitempty"` // runners for which there is nothing to install, as far as trun can see
 
-	es []*execution
+	es     []*execution
+	shared []daemon.SharedOn
 }
 
 // LanguageNeed is a recipe, with where each part comes from.
@@ -52,6 +53,19 @@ type LanguageNeed struct {
 	ByHand   []recipe.Package `json:"by_hand,omitempty"`        // installed here and in no file
 	Others   []recipe.Package `json:"other_versions,omitempty"` // here there is another one
 	AddTo    string           `json:"add_to,omitempty"`         // where a missing package is written
+	Sharing  Sharing          `json:"sharing"`                  // whether what is installed is good for the other copies (0008, R-19)
+}
+
+// Sharing is whether a recipe is shared, as far as can be seen from here, and how it is on each machine.
+type Sharing struct {
+	remote.Sharing
+	Machines []SharedOn `json:"machines"`
+}
+
+// SharedOn is how it is on a machine that has already installed it for this folder.
+type SharedOn struct {
+	Peer string `json:"peer"`
+	daemon.Shared
 }
 
 // RunnerState is how what a runner needs is on each machine.
@@ -214,9 +228,34 @@ func (r *FolderRecipe) add(e *execution, runner string) {
 				l.AddTo = path.Join(p.Dir, p.Install[i+1])
 			}
 		}
+		l.Sharing = r.sharing(e, x)
 		r.Languages = append(r.Languages, l)
 	}
 	r.Runners = append(r.Runners, s)
+}
+
+func (r *FolderRecipe) sharing(e *execution, x recipe.Recipe) Sharing {
+	var share *bool
+	if e.projConfig != nil {
+		share = e.projConfig.Dependencies.Share
+	}
+	var files []string
+	for _, s := range x.Steps {
+		for _, f := range s.Files {
+			files = append(files, path.Join(filepath.ToSlash(s.Dir), f))
+		}
+	}
+	s := Sharing{Sharing: remote.ShareOf(e.root, files, x, e.ped.Project, share), Machines: []SharedOn{}}
+	if r.shared == nil {
+		r.shared = []daemon.SharedOn{}
+		_ = Action("shared", map[string]string{"copy": e.mirrorOf()}, &r.shared) // without it, the rest is still said
+	}
+	for _, m := range r.shared {
+		if y, ok := m.Recipes[remote.NoteOf(x)]; ok {
+			s.Machines = append(s.Machines, SharedOn{m.Peer, y})
+		}
+	}
+	return s
 }
 
 // Look asks how all that is on the other machines.

@@ -67,12 +67,14 @@ func readNotes(d mirror.Target) map[string]doneTask {
 }
 
 // noteDown writes them whole or not at all.
-func (e *executor) noteDown(n map[string]doneTask) error {
+func (e *executor) noteDown(n map[string]doneTask) error { return write(e.d, n) }
+
+func write(d mirror.Target, n map[string]doneTask) error {
 	b, _ := json.Marshal(n)
-	if err := os.WriteFile(e.notesFile()+".new", b, 0o600); err != nil {
+	if err := os.WriteFile(Notes(d)+".new", b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(e.notesFile()+".new", e.notesFile())
+	return os.Rename(Notes(d)+".new", Notes(d))
 }
 
 // recipesOf the order. An earlier version of trun only sends loose installations: those of one
@@ -90,6 +92,9 @@ func (o Order) recipesOf() (rs []recipe.Recipe) {
 	}
 	return rs
 }
+
+// NoteOf is the name a recipe has in the notes of a copy.
+func NoteOf(r recipe.Recipe) string { return which(r) }
 
 // which names an installation: two of the same folder do not reinstall each other for ever.
 func which(r recipe.Recipe) string {
@@ -482,30 +487,72 @@ func TakeOut(folder string) (to string, err error) {
 	return store.Aside(folder)
 }
 
-// Dependencies are the folders with what is installed in a copy, also those that only its notes
-// name, such as a Python environment with another name.
-func Dependencies(ctx context.Context, d mirror.Target) ([]string, error) {
-	r, err := d.Dependencies(ctx)
+// Part is what a recipe has installed in a copy.
+type Part struct {
+	Name     string // that of its note; empty, what none of them names
+	Paths    []string
+	Store    string // the installation it is a clone of
+	Cloned   time.Time
+	Bytes    int64 // everything in it
+	Own      int64 // what has been written there since it was cloned
+	Base     int64 // what that installation takes up
+	Packages []store.Package
+	Why      string // it is not shared
+	Line     string // and what changes it
+}
+
+// PartsOf says what the notes of a copy say.
+func PartsOf(d mirror.Target) (r []Part) {
+	notes := readNotes(d)
+	for _, n := range sortedKeys(notes) {
+		x := notes[n]
+		p := Part{Name: n, Store: x.Store, Cloned: x.Cloned, Base: x.Bytes, Packages: x.Packages, Why: x.Why, Line: x.Line}
+		for _, l := range slices.Concat(x.Leaves, x.Left) {
+			if filepath.IsLocal(l) && !slices.ContainsFunc(p.Paths, func(y string) bool { return nested(l, y) }) {
+				p.Paths = append(p.Paths, l)
+			}
+		}
+		r = append(r, p)
+	}
+	return r
+}
+
+// Installed are the parts of a copy, with what each one takes up.
+func Installed(ctx context.Context, d mirror.Target) ([]Part, error) {
+	all, err := d.Dependencies(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, x := range readNotes(d) {
-		for _, l := range x.Leaves {
-			if filepath.IsLocal(l) && !slices.Contains(r, l) {
-				r = append(r, l)
-			}
+	r := PartsOf(d)
+	loose := Part{}
+	for _, f := range all {
+		if !slices.ContainsFunc(r, func(p Part) bool { return slices.ContainsFunc(p.Paths, func(y string) bool { return nested(f, y) }) }) {
+			loose.Paths = append(loose.Paths, f)
+		}
+	}
+	r = slices.DeleteFunc(append(r, loose), func(p Part) bool { return len(p.Paths) == 0 })
+	for i := range r {
+		for _, f := range r[i].Paths {
+			all, own := system.Written(filepath.Join(d.Folder, filepath.FromSlash(f)), r[i].Cloned)
+			r[i].Bytes, r[i].Own = r[i].Bytes+all, r[i].Own+own
 		}
 	}
 	return r, nil
 }
 
-// TakeOutDependencies takes those folders out of a copy, for them to be deleted. The note goes first:
-// from then on, a job installs them whole (0007, R-12). Nobody may be using the copy.
-func TakeOutDependencies(d mirror.Target, folders []string) (to []string, err error) {
-	if err := os.Remove(Notes(d)); err != nil && !os.IsNotExist(err) {
+// TakeOutPart takes that out of a copy, for it to be deleted. Its note goes first: from then on, a
+// job puts it in place whole (0007, R-12). Nobody may be using the copy.
+func TakeOutPart(d mirror.Target, p Part) (to []string, err error) {
+	notes := readNotes(d)
+	if delete(notes, p.Name); len(notes) > 0 {
+		err = write(d, notes)
+	} else if err = os.Remove(Notes(d)); os.IsNotExist(err) {
+		err = nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	for _, f := range folders {
+	for _, f := range p.Paths {
 		x, err := TakeOut(filepath.Join(d.Folder, filepath.FromSlash(f)))
 		if x != "" {
 			to = append(to, x)

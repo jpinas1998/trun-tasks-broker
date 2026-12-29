@@ -81,7 +81,7 @@ func clean(a []string, js bool) int {
 func asked(g daemon.Garbage) (n int, bytes int64) {
 	for _, x := range g.Items {
 		if x.Asks {
-			n, bytes = n+1, bytes+x.Bytes
+			n, bytes = n+max(1, x.Copies), bytes+x.Bytes
 		}
 	}
 	return n, bytes
@@ -104,8 +104,14 @@ func garbage(g daemon.Garbage) string {
 	}
 	for _, x := range g.Items {
 		says := ""
+		if x.Shared {
+			says = "  used by " + text.Plural(x.Copies, "copy", "copies")
+		}
+		if x.UpTo {
+			says += "  up to that much: uv keeps part of it"
+		}
 		if x.Asks {
-			says = "  waits for a person"
+			says += "  waits for a person"
 		}
 		fmt.Fprintf(&b, "  %-12s  %-*s  %8s  unused for %s%s\n", x.Kind, wide, x.Name, text.Bytes(x.Bytes), unused(time.Since(x.Used)), says)
 	}

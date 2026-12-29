@@ -29,6 +29,7 @@ import (
 	"trun/internal/programs"
 	"trun/internal/remote"
 	"trun/internal/repo"
+	"trun/internal/store"
 	"trun/internal/system"
 	"trun/internal/text"
 	"trun/internal/version"
@@ -142,11 +143,13 @@ type Daemon struct {
 	configError    string
 	seen           map[string]string // the common settings that config.toml says
 
-	cleaned    cleaned
-	withDeps   []withDeps // the copies with something installed, as of the last look
-	lookedDeps bool
-	makingRoom bool
-	roomAt     time.Time
+	cleaned     cleaned
+	withDeps    []withDeps  // the copies with something installed, as of the last look
+	kept        []store.Env // what there was then in the store
+	cannotShare bool        // this disk cannot clone (0008, R-14)
+	lookedDeps  bool
+	makingRoom  bool
+	roomAt      time.Time
 
 	days         [2]int // the ones used to clean outputs and copies (0004, R-25)
 	cleanup      *Cleanup

@@ -63,6 +63,30 @@ func showRecipe(a []string, js bool) int {
 	return code
 }
 
+// sharing says whether the other copies reuse what is installed, and the line that changes it (0008,
+// R-19).
+func sharing(line func(string, ...any), s client.Sharing) {
+	why, change := s.Why, s.Line
+	for _, m := range s.Machines {
+		switch {
+		case m.Cannot:
+			line("  On %s each copy installs its own: trun cannot share dependencies on that machine.", m.Peer)
+		case m.Copies > 0 && why == "":
+			line("  On %s, shared by %s.", m.Peer, text.Plural(m.Copies, "copy", "copies"))
+		case m.Why != "" && why == "":
+			why, change = m.Why, m.Line
+		}
+	}
+	if why == "" {
+		return
+	}
+	line("  Each copy installs its own: %s.", why)
+	if change != "" {
+		line("    If what it installs does not depend on the code of the branch, share it, in .trun.toml:")
+		line("      [dependencies]\n      %s", change)
+	}
+}
+
 func recipeText(r *client.FolderRecipe, now time.Time) string {
 	var b strings.Builder
 	line := func(s string, args ...any) { fmt.Fprintf(&b, s+"\n", args...) }
@@ -105,6 +129,7 @@ func recipeText(r *client.FolderRecipe, now time.Time) string {
 				line("    it depends on %s", enumerate(s.Lockfiles))
 			}
 		}
+		sharing(line, l.Sharing)
 		if len(l.ByHand) > 0 {
 			line("  Installed here by hand, and not there. If the tests need one, add its line to %s:", l.AddTo)
 			for _, p := range l.ByHand {

@@ -1,0 +1,348 @@
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"trun/internal/plan"
+	"trun/internal/remote"
+	"trun/internal/store"
+	"trun/internal/system"
+)
+
+const mb = 1 << 20
+
+// sharesIt puts in the store what a copy has installed, and clones it in others: the same that an
+// executor leaves.
+type sharesIt struct {
+	*testing.T
+	d        *Daemon
+	copyWith func(name string, mb int, ago time.Duration) string
+}
+
+func shares(t *testing.T) *sharesIt {
+	d, copyWith, _ := cleaner(t)
+	if runtime.GOOS != "darwin" {
+		t.Setenv(system.TestClone, "copy")
+	}
+	d.cleaned.DepsMax, d.cfg.Cleanup.DepsMaxGB = 10, 10
+	return &sharesIt{t, d, copyWith}
+}
+
+func (s *sharesIt) max(mbs float64) {
+	s.d.cleaned.DepsMax, s.d.cfg.Cleanup.DepsMaxGB = mbs/1024, mbs/1024
+}
+
+// environment of a project with files of these MB; the folder is that of a copy.
+func (s *sharesIt) environment(key string, ps []store.Package, mbs int, from string) store.Env {
+	s.Helper()
+	l := store.Take(key)
+	defer l.Release()
+	e, _, err := store.Keep(store.Env{Key: key, ID: store.NewID(), Project: "web", Language: "node", Dir: ".", Left: []store.Path{{Name: "node_modules/", Deps: true}}, Packages: ps}, from)
+	if err != nil || e.Bytes < int64(mbs)*mb {
+		s.Fatalf("%+v %v", e, err)
+	}
+	s.noted(from, e)
+	return e
+}
+
+func (s *sharesIt) noted(copy string, e store.Env) {
+	s.Helper()
+	st, err := os.Stat(copy)
+	if err != nil {
+		s.Fatal(err)
+	}
+	n, _ := json.Marshal(map[string]any{"node .": map[string]any{"fingerprint": "f", "inputs": "i", "leaves": []string{"node_modules/"}, "left": []string{"node_modules/"},
+		"store": e.ID, "key": e.Key, "cloned": time.Now(), "bytes": e.Bytes, "packages": e.Packages}})
+	put(s.T, remote.Notes(target(copy)), n)
+	_ = os.Chtimes(copy, st.ModTime(), st.ModTime())
+}
+
+// clone is another copy with that environment.
+func (s *sharesIt) clone(name string, e store.Env, ago time.Duration) string {
+	s.Helper()
+	c := s.copyWith(name, 0, ago)
+	if err := os.RemoveAll(filepath.Join(c, "node_modules")); err != nil {
+		s.Fatal(err)
+	}
+	if _, err := e.Give(c, func(store.Path) bool { return true }, nil); err != nil {
+		s.Fatal(err)
+	}
+	s.noted(c, e)
+	f := time.Now().Add(-ago)
+	_ = os.Chtimes(c, f, f)
+	return c
+}
+
+func (s *sharesIt) unused(key string, ago time.Duration) {
+	f := time.Now().Add(-ago)
+	if err := os.Chtimes(filepath.Join(store.Dir(), key, "card.json"), f, f); err != nil {
+		s.Fatal(err)
+	}
+}
+
+func (s *sharesIt) total() int64 {
+	s.d.lookDeps(context.Background())
+	s.d.mu.Lock()
+	defer s.d.mu.Unlock()
+	return s.d.depsBytes()
+}
+
+func (s *sharesIt) about(what string, got int64, mbs int) {
+	s.Helper()
+	if got < int64(mbs)*mb || got > int64(mbs)*mb+mb/2 {
+		s.Errorf("%s: %.1f MB, and about %d were expected", what, float64(got)/mb, mbs)
+	}
+}
+
+// CA-14: what several copies share counts once; what one writes, or installs on its own, apart.
+func TestSharedCountsOnce(t *testing.T) {
+	s := shares(t)
+	first := s.copyWith("one", 10, 2*time.Hour)
+	e := s.environment("k", nil, 10, first)
+	var c string
+	for i := range 9 {
+		c = s.clone(fmt.Sprintf("copy%d", i), e, 2*time.Hour)
+	}
+	s.about("ten copies", s.total(), 10)
+	if g := s.d.cleanCopies(context.Background()); len(g) != 0 {
+		t.Errorf("%+v", g)
+	}
+
+	f := filepath.Join(c, "node_modules", "written")
+	put(t, f, make([]byte, 5*mb))
+	old := time.Now().AddDate(-1, 0, 0)
+	_ = os.Chtimes(f, old, old) // as uv and tar leave them
+	_ = os.Chtimes(c, time.Now(), time.Now())
+	s.about("one writes 5 MB", s.total(), 15)
+
+	n, _ := json.Marshal(map[string]any{"node .": map[string]any{"fingerprint": "f", "inputs": "i", "leaves": []string{"node_modules/"}, "left": []string{"node_modules/"}}})
+	put(t, remote.Notes(target(first)), n) // it ran `npm ci && …`
+	_ = os.Chtimes(first, time.Now(), time.Now())
+	s.about("another installs its own", s.total(), 25)
+}
+
+// CA-15: the environment unused for longest goes, with all its clones; the code and what other recipes
+// installed stay, and the disk recovers what was said.
+func TestOldestEnvironmentGoes(t *testing.T) {
+	s := shares(t)
+	a, b := s.copyWith("a1", 10, 72*time.Hour), s.copyWith("b1", 10, 48*time.Hour)
+	ea, eb := s.environment("a", nil, 10, a), s.environment("b", nil, 10, b)
+	a2, b2 := s.clone("a2", ea, 73*time.Hour), s.clone("b2", eb, 49*time.Hour)
+	s.unused("a", 72*time.Hour)
+	s.unused("b", 48*time.Hour)
+	venv := filepath.Join(a, ".venv")
+	if err := os.MkdirAll(venv, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(venv, "x"), []byte("python"))
+	b1, _ := os.ReadFile(remote.Notes(target(a)))
+	put(t, remote.Notes(target(a)), []byte(strings.Replace(string(b1), "{", `{"python .venv":{"fingerprint":"p","leaves":[".venv/"],"left":[".venv/"]},`, 1)))
+	_ = os.Chtimes(a, time.Now().Add(-72*time.Hour), time.Now().Add(-72*time.Hour))
+
+	s.max(15)
+	rs := s.d.rubbish(context.Background(), nil)
+	if len(rs) != 1 || rs[0].Name != "web, Node" || rs[0].Copies != 2 || !rs[0].Shared || rs[0].Asks {
+		t.Fatalf("%+v", rs)
+	}
+	s.about("what it frees", rs[0].Bytes, 10)
+	if g := s.d.cleanCopies(context.Background()); len(g) != 1 || Summary(g) != "the dependencies of 2 copies (10 MB)" {
+		t.Errorf("%s", Summary(g))
+	}
+	if _, ok := store.Get("a"); ok || installed(a) || installed(a2) || !installed(b) || !installed(b2) {
+		t.Error("the wrong ones")
+	}
+	if _, ok := store.Get("b"); !ok {
+		t.Error("the other one is no longer in the store")
+	}
+	if _, err := os.Stat(filepath.Join(venv, "x")); err != nil {
+		t.Errorf("Python's: %v", err)
+	}
+	if b, err := os.ReadFile(remote.Notes(target(a))); err != nil || strings.Contains(string(b), "node") || !strings.Contains(string(b), "python") {
+		t.Errorf("the note: %s %v", b, err)
+	}
+	s.about("afterwards", s.total(), 10)
+}
+
+// CA-15, too: if a copy is in use, only what was written in the idle clones goes.
+func TestEnvironmentInUse(t *testing.T) {
+	s := shares(t)
+	busy := s.copyWith("busy", 10, 72*time.Hour)
+	e := s.environment("k", nil, 10, busy)
+	idle, clean := s.clone("idle", e, 72*time.Hour), s.clone("clean", e, 72*time.Hour)
+	put(t, filepath.Join(idle, "node_modules", "written"), make([]byte, 5*mb))
+	_ = os.Chtimes(idle, time.Now().Add(-72*time.Hour), time.Now().Add(-72*time.Hour))
+	s.unused("k", 72*time.Hour)
+	s.d.guests[plan.Key{Origin: "k", ID: 1}] = &guest{runs: RunningJob{Origin: "k", Folder: "k:/a/busy"}}
+	s.max(1)
+	if g := s.d.cleanCopies(context.Background()); len(g) != 1 || g[0].folder != idle || g[0].Bytes < 5*mb || g[0].Bytes > 6*mb {
+		t.Errorf("%+v", g)
+	}
+	if installed(idle) || !installed(clean) || !installed(busy) {
+		t.Error("the wrong ones")
+	}
+	if _, ok := store.Get("k"); !ok {
+		t.Error("the store has lost it")
+	}
+}
+
+// CA-12, CA-15 and CA-17: the clones of one that was replaced, a whole copy, and one that nobody uses.
+func TestWhatIsLeftOfAnEnvironment(t *testing.T) {
+	s := shares(t)
+	first := s.copyWith("one", 10, 2*time.Hour)
+	e := s.environment("k", nil, 10, first)
+	old := s.clone("old", e, 40*24*time.Hour)
+	again := s.environment("k", nil, 10, first) // from scratch
+	s.about("the new one and the clone of the old one", s.total(), 20)
+	s.max(100)
+	rs := s.d.rubbish(context.Background(), nil)
+	if len(rs) != 1 || rs[0].Kind != WholeCopy || rs[0].folder != old {
+		t.Fatalf("%+v", rs)
+	}
+	s.about("the only copy with the old one", rs[0].Bytes, 10)
+	s.d.cleanCopies(context.Background())
+	s.about("without it", s.total(), 10)
+
+	s.clone("other", again, 40*24*time.Hour)
+	if rs = s.d.rubbish(context.Background(), nil); len(rs) != 1 || rs[0].Bytes > mb {
+		t.Errorf("a copy that shares frees only its code: %+v", rs)
+	}
+	s.d.cleanCopies(context.Background())
+	_, waiting := s.d.delete([]Rubbish{s.d.wholeCopy(first, modTime(t, first))})
+	discard(waiting)
+	if g := s.d.cleanCopies(context.Background()); len(g) != 0 || len(store.List()) != 1 {
+		t.Errorf("it has just been used: %+v", g)
+	}
+	s.unused("k", 31*24*time.Hour)
+	if g := s.d.cleanCopies(context.Background()); len(g) != 1 || len(store.List()) != 0 || Summary(g) != "1 environment that no copy uses (10 MB)" {
+		t.Errorf("%s", Summary(g))
+	}
+	s.d.deleteCopies()
+	if es, _ := os.ReadDir(store.Dir()); len(es) != 0 {
+		t.Errorf("%v", es)
+	}
+}
+
+func modTime(t *testing.T, f string) time.Time {
+	st, err := os.Stat(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.ModTime()
+}
+
+// CA-21 and CA-23: a package that several environments have counts once, and deleting one of them says
+// only what no other has.
+func TestCommonPackages(t *testing.T) {
+	s := shares(t)
+	common := store.Package{Digest: "d", Same: "s", Bytes: 6 * mb}
+	a, b := s.copyWith("a", 10, 72*time.Hour), s.copyWith("b", 10, 48*time.Hour)
+	s.environment("a", []store.Package{common, {Digest: "a", Same: "a", Bytes: mb}}, 10, a)
+	s.environment("b", []store.Package{common}, 10, b)
+	s.unused("a", 72*time.Hour)
+	s.unused("b", 48*time.Hour)
+	s.about("both", s.total(), 14)
+	s.max(12)
+	rs := s.d.rubbish(context.Background(), nil)
+	if len(rs) != 1 {
+		t.Fatalf("%+v", rs)
+	}
+	s.about("what the other does not have", rs[0].Bytes, 4)
+	s.max(1)
+	if rs = s.d.rubbish(context.Background(), nil); len(rs) != 2 {
+		t.Fatalf("%+v", rs)
+	}
+	s.about("and the last one, all of it", rs[1].Bytes, 10)
+}
+
+// CA-16: a job that is waiting for, storing or cloning an environment never finds it halfway, and
+// neither of the two holds the other up.
+func TestCleaningAndCloning(t *testing.T) {
+	s := shares(t)
+	from := s.copyWith("one", 1, 72*time.Hour)
+	for i := range 20 {
+		put(t, filepath.Join(from, "node_modules", fmt.Sprint(i)), []byte(rand.Text()))
+	}
+	s.max(0.5)
+	slowest := time.Duration(0)
+	for i := range 100 {
+		e := s.environment("k", nil, 1, from)
+		s.unused("k", 72*time.Hour)
+		to := filepath.Join(t.TempDir(), "copy")
+		if err := os.Mkdir(to, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var both sync.WaitGroup
+		both.Go(func() {
+			t0 := time.Now()
+			_, waiting := s.d.delete(s.d.rubbish(context.Background(), nil))
+			discard(waiting)
+			slowest = max(slowest, time.Since(t0))
+		})
+		both.Go(func() {
+			time.Sleep(time.Duration(i%10) * time.Millisecond)
+			l := store.Share("k")
+			if l == nil {
+				return // it is being deleted: it would install
+			}
+			defer l.Release()
+			if now, ok := store.Get("k"); ok {
+				if _, err := now.Give(to, func(store.Path) bool { return true }, nil); err != nil {
+					t.Errorf("%d: %v", i, err)
+				}
+			}
+		})
+		both.Wait()
+		if es, err := os.ReadDir(filepath.Join(to, "node_modules")); err == nil && len(es) != 21 {
+			t.Fatalf("%d: halfway, with %d", i, len(es))
+		}
+		if !installed(from) { // its clone went with it
+			if err := os.MkdirAll(filepath.Join(from, "node_modules", "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			put(t, filepath.Join(from, "node_modules", "x", "big"), make([]byte, mb))
+			for i := range 20 {
+				put(t, filepath.Join(from, "node_modules", fmt.Sprint(i)), []byte(rand.Text()))
+			}
+			f := time.Now().Add(-72 * time.Hour)
+			_ = os.Chtimes(from, f, f)
+		}
+		_ = e
+	}
+	if slowest > 2*time.Second {
+		t.Errorf("it held the other up for %v", slowest)
+	}
+}
+
+// R-19: each copy says how many share what it has, or why not.
+func TestSharedIn(t *testing.T) {
+	s := shares(t)
+	a := s.copyWith("a", 1, time.Hour)
+	e := s.environment("k", nil, 1, a)
+	s.clone("b", e, time.Hour)
+	c := s.copyWith("c", 1, time.Hour)
+	put(t, remote.Notes(target(c)), []byte(`{"node .":{"fingerprint":"f","leaves":["node_modules/"],"left":[],"why":"a script","line":"share = true"}}`))
+	if x := s.d.sharedIn(a)["node ."]; x.Copies != 2 || x.Why != "" {
+		t.Errorf("%+v", x)
+	}
+	if x := s.d.sharedIn(c)["node ."]; x.Copies != 0 || x.Why != "a script" || x.Line != "share = true" {
+		t.Errorf("%+v", x)
+	}
+	s.d.lookDeps(context.Background())
+	if l := s.d.shown(); len(l) != 2 || l[0].Copies+l[1].Copies != 3 {
+		t.Errorf("%+v", l)
+	}
+	t.Setenv(system.TestClone, "no")
+	if s.d.looksWhetherItShares(); !s.d.cannotShare {
+		t.Error("it says that it can")
+	}
+}

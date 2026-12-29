@@ -230,6 +230,11 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		defer d.mu.Unlock()
 		g.Bytes, g.MaxGB, g.Asks = d.depsBytes(), d.cfg.Cleanup.DepsMaxGB, d.depsAsk()
 		return g, nil, nil
+	case "shared":
+		if len(c.Names) != 1 {
+			return nil, nil, errors.New("it does not say which copy")
+		}
+		return d.sharedIn(d.copyOf(c.key, c.Names[0])), nil, nil
 	case "deps":
 		return nil, nil, d.confirmDeps(c.Yes, c.GB, true)
 	case "deps_max":

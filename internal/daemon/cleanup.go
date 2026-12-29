@@ -16,6 +16,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/mirror"
 	"trun/internal/remote"
+	"trun/internal/store"
 	"trun/internal/system"
 	"trun/internal/text"
 )
@@ -35,9 +36,14 @@ type Rubbish struct {
 	Used  time.Time `json:"used,omitzero"`
 	Asks  bool      `json:"asks,omitempty"` // only once a person confirms the maximum
 
-	folder string
-	deps   []string
-	card   mirror.Card
+	// Of the dependencies (0008, R-19)
+	Shared bool `json:"shared,omitempty"` // an environment of a project, and not that of a single copy
+	Copies int  `json:"copies,omitempty"` // that use it
+	UpTo   bool `json:"up_to,omitempty"`  // it may free less: uv keeps part of it, too
+
+	folder      string
+	environment *environment
+	card        mirror.Card
 }
 
 const (
@@ -55,8 +61,7 @@ type cleaned struct {
 // withDeps is a copy from another machine with something installed.
 type withDeps struct {
 	folder string
-	deps   []string
-	bytes  int64
+	parts  []remote.Part
 	used   time.Time
 	noted  time.Time // when it was installed
 }
@@ -94,6 +99,9 @@ func (d *Daemon) cleanUpDue(now time.Time) bool {
 // cleaningUp cleans every so many days for as long as trund runs. On starting, and on waking up,
 // there are more urgent things.
 func (d *Daemon) cleaningUp(ctx context.Context) {
+	discard(store.Tidy()) // what was left halfway when it was cut off
+	remote.DropAside()
+	d.looksWhetherItShares()
 	for first := true; ; first = false {
 		select {
 		case <-ctx.Done():
@@ -138,14 +146,15 @@ func (d *Daemon) cleanCopies(ctx context.Context) []Rubbish {
 	since = since.Add(-time.Hour) // what was in use in the last one was not compacted
 
 	gone, waiting := d.delete(d.rubbish(ctx, nil))
+	waiting = append(waiting, store.Tidy()...)
 	go func() { // it may be a lot, and there is no need to wait for it
 		discard(waiting)
 		remote.DropAside()
 	}()
 
 	for _, c := range copiesHere() {
-		if store := storeOf(c); usedSince(store, since) {
-			d.compact(ctx, store, c)
+		if s := storeOf(c); usedSince(s, since) {
+			d.compact(ctx, s, c)
 		}
 	}
 	for _, f := range mirror.Cards(config.Path("objects")) {
@@ -196,9 +205,10 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 	d.mu.Lock()
 	max := time.Duration(d.days[1]) * 24 * time.Hour
 	d.mu.Unlock()
+	d.lookDeps(ctx)
 	for _, c := range copiesHere() {
 		if st, err := os.Stat(c); err == nil && (slices.Contains(gone, c) || time.Since(st.ModTime()) > max) {
-			r = append(r, Rubbish{Kind: WholeCopy, Name: nameOf(c), Bytes: system.Size(c) + system.Size(storeOf(c)), Used: st.ModTime(), folder: c})
+			r = append(r, d.wholeCopy(c, st.ModTime()))
 		}
 	}
 	for _, f := range mirror.Cards(config.Path("objects")) {
@@ -206,7 +216,6 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 			r = append(r, Rubbish{Kind: Sent, Name: f.Root, Bytes: system.Size(f.Store), Used: f.Used, card: f})
 		}
 	}
-	d.lookDeps(ctx)
 	now := time.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -216,43 +225,46 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 		short -= x.Bytes
 		all = slices.DeleteFunc(all, func(y withDeps) bool { return y.folder == x.folder })
 	}
-	free := func(x withDeps) bool { return now.Sub(x.used) >= notLately && !d.inUse(x.folder) }
-	have := func(x withDeps, asks bool) Rubbish {
-		return Rubbish{Kind: Dependencies, Name: nameOf(x.folder), Bytes: x.bytes, Used: x.used, Asks: asks, folder: x.folder, deps: x.deps}
-	}
-	var sure []withDeps
+	es := environments(all, d.kept)
+	es = slices.DeleteFunc(es, func(e *environment) bool { // one that no copy uses expires as a copy does (0008, R-17)
+		old := len(e.clones) == 0 && now.Sub(e.used) > max
+		if old {
+			x := surplusOne{e, true, takesUp(es).frees(e)}
+			r, short = append(r, x.rubbish(false)), short-x.bytes
+		}
+		return old
+	})
+	var sure []surplusOne
 	if d.cleaned.DepsMax > 0 { // nothing is deleted for the first time without a person, not even if the disk is short
-		sure = tooMany(all, inBytes(d.cleaned.DepsMax), short, free)
+		sure = tooMany(es, inBytes(d.cleaned.DepsMax), short, d.isFree(now))
 		for _, x := range sure {
-			r = append(r, have(x, false))
+			r = append(r, x.rubbish(false))
 		}
 	}
 	if d.depsAsk() {
-		for _, x := range tooMany(all, inBytes(d.cfg.Cleanup.DepsMaxGB), short, free) {
-			if !slices.ContainsFunc(sure, func(y withDeps) bool { return y.folder == x.folder }) {
-				r = append(r, have(x, true))
+		for _, x := range tooMany(es, inBytes(d.cfg.Cleanup.DepsMaxGB), short, d.isFree(now)) {
+			if !slices.ContainsFunc(sure, func(y surplusOne) bool { return y.id == x.id && (y.whole || y.clones[0].folder == x.clones[0].folder) }) {
+				r = append(r, x.rubbish(true))
 			}
 		}
 	}
 	return r
 }
 
-// tooMany are the ones unused for longest, until the rest fits in the maximum and the disk has what
-// it lacks (R-20). The ones that are not free stay, and count (R-21).
-func tooMany(all []withDeps, max, short int64, free func(withDeps) bool) (r []withDeps) {
-	total := int64(0)
-	for _, x := range all {
-		total += x.bytes
+// isFree says whether nobody uses a copy, nor has done so lately. With d.mu held.
+func (d *Daemon) isFree(now time.Time) func(string, time.Time) bool {
+	return func(folder string, used time.Time) bool {
+		return now.Sub(used) >= notLately && (folder == "" || !d.inUse(folder))
 	}
-	for _, x := range slices.SortedFunc(slices.Values(all), func(a, b withDeps) int { return a.used.Compare(b.used) }) {
-		if total <= max && short <= 0 {
-			break
-		}
-		if x.bytes > 0 && free(x) {
-			r, total, short = append(r, x), total-x.bytes, short-x.bytes
-		}
-	}
-	return r
+}
+
+// wholeCopy is a copy with its store. What it shares with others is not freed (0008, R-15).
+func (d *Daemon) wholeCopy(folder string, used time.Time) Rubbish {
+	n := system.Size(folder) + system.Size(storeOf(folder))
+	d.mu.Lock()
+	raw, frees := d.freesWhole(folder)
+	d.mu.Unlock()
+	return Rubbish{Kind: WholeCopy, Name: nameOf(folder), Bytes: max(0, n-raw) + frees, Used: used, folder: folder}
 }
 
 // lookDeps measures what is installed in the copies that have been used since the last time.
@@ -278,31 +290,24 @@ func (d *Daemon) lookDeps(ctx context.Context) {
 			all = append(all, y)
 			continue
 		}
-		if x.deps, err = remote.Dependencies(ctx, t); err != nil {
+		if x.parts, err = remote.Installed(ctx, t); err != nil {
 			continue // halfway through arriving, or without its store: it expires as a whole
 		}
-		for _, f := range x.deps {
-			x.bytes += system.Size(filepath.Join(c, filepath.FromSlash(f)))
-		}
-		if len(x.deps) > 0 {
+		if len(x.parts) > 0 {
 			all = append(all, x)
 		}
 	}
+	kept := store.List()
 	if ctx.Err() != nil {
 		return
 	}
 	d.mu.Lock()
-	d.withDeps, d.lookedDeps = all, true
+	d.withDeps, d.kept, d.lookedDeps = all, kept, true
 	d.settleDeps()
 	d.mu.Unlock()
 }
 
-func (d *Daemon) depsBytes() (n int64) {
-	for _, x := range d.withDeps {
-		n += x.bytes
-	}
-	return n
-}
+func (d *Daemon) depsBytes() int64 { return takesUp(environments(d.withDeps, d.kept)).total }
 
 // settleDeps puts the maximum to use: at once if it is a higher one; if it is lower, only when a
 // person confirms it. The first time too, unless there is nothing to delete (R-22). With d.mu held.
@@ -330,10 +335,9 @@ func (d *Daemon) depsNow() *Deps {
 	if !d.lookedDeps {
 		return nil
 	}
-	r := &Deps{Bytes: d.depsBytes(), MaxGB: d.cfg.Cleanup.DepsMaxGB, Uses: d.cleaned.DepsMax, Asks: d.depsAsk()}
+	r := &Deps{Bytes: d.depsBytes(), MaxGB: d.cfg.Cleanup.DepsMaxGB, Uses: d.cleaned.DepsMax, Asks: d.depsAsk(), Environments: d.shown(), CannotShare: d.cannotShare}
 	if r.Asks {
-		now := time.Now()
-		for _, x := range tooMany(d.withDeps, inBytes(r.MaxGB), d.lacks(freeDisk(config.Dir())), func(x withDeps) bool { return now.Sub(x.used) >= notLately && !d.inUse(x.folder) }) {
+		for _, x := range tooMany(environments(d.withDeps, d.kept), inBytes(r.MaxGB), d.lacks(freeDisk(config.Dir())), d.isFree(time.Now())) {
 			r.Frees += x.bytes
 		}
 	}
@@ -446,6 +450,14 @@ func (d *Daemon) delete(rs []Rubbish) (gone []Rubbish, waiting []string) {
 				continue
 			}
 			err = x.card.Forget()
+		case Dependencies:
+			d.mu.Lock()
+			var ok bool
+			to, ok, err = d.takeOut(x.environment)
+			d.mu.Unlock()
+			if !ok && err == nil {
+				continue // it has been used since it was looked at
+			}
 		default:
 			d.mu.Lock()
 			st, e := os.Stat(x.folder)
@@ -453,12 +465,7 @@ func (d *Daemon) delete(rs []Rubbish) (gone []Rubbish, waiting []string) {
 				d.mu.Unlock()
 				continue // it has been used since it was looked at
 			}
-			if x.Kind == WholeCopy {
-				to, err = takeOutCopy(x.folder)
-			} else {
-				to, err = remote.TakeOutDependencies(target(x.folder), x.deps)
-				_ = os.Chtimes(x.folder, x.Used, x.Used) // nobody has used it
-			}
+			to, err = takeOutCopy(x.folder)
 			d.withDeps = slices.DeleteFunc(d.withDeps, func(y withDeps) bool { return y.folder == x.folder })
 			d.mu.Unlock()
 		}
@@ -478,8 +485,8 @@ func (d *Daemon) delete(rs []Rubbish) (gone []Rubbish, waiting []string) {
 // takeOutCopy takes out a copy from another machine and its store. A job that arrives afterwards
 // receives it whole again.
 func takeOutCopy(folder string) (to []string, err error) {
-	store := storeOf(folder)
-	for _, x := range []string{store, folder} {
+	s := storeOf(folder)
+	for _, x := range []string{s, folder} {
 		t, err := remote.TakeOut(x)
 		if t != "" {
 			to = append(to, t)
@@ -488,7 +495,7 @@ func takeOutCopy(folder string) (to []string, err error) {
 			return to, err
 		}
 	}
-	_ = os.Remove(store + ".lock")
+	_ = os.Remove(s + ".lock")
 	return to, nil
 }
 
@@ -568,7 +575,7 @@ func (d *Daemon) surplus(key, name string) {
 	}
 	d.cleaning.Lock()
 	defer d.cleaning.Unlock()
-	_, waiting := d.delete([]Rubbish{{Kind: WholeCopy, Name: nameOf(c), Bytes: system.Size(c) + system.Size(storeOf(c)), Used: st.ModTime(), folder: c}})
+	_, waiting := d.delete([]Rubbish{d.wholeCopy(c, st.ModTime())})
 	discard(waiting)
 }
 
@@ -583,8 +590,8 @@ func Summary(rs []Rubbish) string {
 	if c := n[WholeCopy]; c > 0 {
 		what = append(what, text.Plural(c, "copy", "copies"))
 	}
-	if c := n[Dependencies]; c > 0 {
-		what = append(what, "the dependencies of "+text.Plural(c, "copy", "copies"))
+	if s := inWords(rs); s != "" {
+		what = append(what, s)
 	}
 	if c := n[Sent]; c > 0 {
 		what = append(what, "what was kept to send "+text.Plural(c, "folder", "folders"))
