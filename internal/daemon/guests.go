@@ -125,7 +125,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 		err = d.execute(e, a, g)
 	}
 	d.mu.Lock()
-	g.leavesECores()
+	g.leavesECores(d, time.Now())
 	delete(d.guests, k)
 	d.plan.Remove(k)
 	d.reg.Printf("#%d from %s: finishes after %s%s", k.ID, x.RunningJob.Since, time.Since(t0).Round(time.Millisecond), ifErr(err))

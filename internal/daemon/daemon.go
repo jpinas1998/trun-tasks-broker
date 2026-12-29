@@ -123,6 +123,7 @@ type Daemon struct {
 	guests         map[plan.Key]*guest
 	serial         int
 	letGoAt        time.Time // the last job that left the efficiency cores
+	left           []*aside  // the ones that have just left them
 	prepared       int       // trials somebody has asked for with trun recipe prepare
 	knowledge      *knowledge
 	said           map[string]time.Time // when it was last said that a recipe is broken on a machine
@@ -370,7 +371,7 @@ func (d *Daemon) stop() {
 	d.saveUsage()
 	for _, t := range d.jobs { // the jobs go on, and it is not known whether it starts again
 		if t.aside != nil {
-			t.leavesECores(now)
+			t.leavesECores(d, now)
 			d.save(t)
 		}
 	}
@@ -546,7 +547,7 @@ func (d *Daemon) serve(c *connection) {
 		case m.T == "again" && myOne != nil && m.Request != nil:
 			d.again(myOne, m.Request)
 		case m.T == "done" && myOne != nil:
-			myOne.leavesECores(time.Now()) // before: what counts may be the row of another machine
+			myOne.leavesECores(d, time.Now()) // before: what counts may be the row of another machine
 			m.Record(&myOne.reg)
 			r := Msg{T: "noted"}
 			if err := d.shut(myOne, m.State); err != nil {
@@ -814,7 +815,7 @@ func (d *Daemon) shut(t *job, state string) error {
 	if t.reg.StartedAt.IsZero() && len(t.reg.Journey) == 0 && t.reason != "" {
 		t.reg.Journey = []history.Stage{{Phase: "wait", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
 	}
-	t.leavesECores(t.reg.End)
+	t.leavesECores(d, t.reg.End)
 	t.release()
 	for _, x := range t.trials {
 		if x.alive != nil { // once its copy has arrived, it goes on there

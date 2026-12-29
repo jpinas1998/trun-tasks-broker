@@ -26,6 +26,7 @@ type aside struct {
 
 	meter proc.Meter
 	at    time.Time // when it was last measured, and what it had used
+	left  time.Time // when it was let go
 	cpu   time.Duration
 	uses  float64 // % of the CPU of the machine
 }
@@ -90,6 +91,10 @@ func (a *aside) letGo() {
 // either when they were put there, and those cores alone are half of the machine. The next one waits
 // as much as if it were admitted then, to see what the first one uses. With d.mu held.
 func (d *Daemon) eCores(now time.Time) {
+	d.left = slices.DeleteFunc(d.left, func(a *aside) bool {
+		a.letGo() // a process that was starting another program at that moment did not take it in
+		return now.Sub(a.left) > 2*time.Second
+	})
 	var first *aside
 	var leaves func()
 	cpu := d.local.CPU
@@ -108,12 +113,12 @@ func (d *Daemon) eCores(now time.Time) {
 	}
 	for _, t := range d.jobs {
 		look(t.aside, func() {
-			t.leavesECores(now)
+			t.leavesECores(d, now)
 			d.save(t)
 		})
 	}
 	for _, g := range d.guests {
-		look(g.aside, func() { g.leavesECores() })
+		look(g.aside, func() { g.leavesECores(d, now) })
 	}
 	if first == nil || system.Busy(d.cfg.OS, cpu) || now.Sub(d.letGoAt) < max(d.plan.U.Spacing, d.cpu.Window) {
 		return
@@ -126,12 +131,12 @@ func (d *Daemon) eCores(now time.Time) {
 }
 
 // leavesECores lets it go, and says in its row how long it has been there.
-func (t *job) leavesECores(now time.Time) {
+func (t *job) leavesECores(d *Daemon, now time.Time) {
 	a := t.aside
 	if a == nil {
 		return
 	}
-	a.letGo()
+	d.leaves(a, now)
 	if !a.free {
 		t.reg.OSLimit = strings.Replace(t.reg.OSLimit, system.WhileBusy, text.Duration(now.Sub(a.since))+" on the E-cores", 1)
 	}
@@ -153,9 +158,15 @@ func (d *Daemon) stillAside(t *job) {
 	t.aside = &aside{since: t.reg.StartedAt, pid: t.pid, free: true}
 }
 
-func (g *guest) leavesECores() {
+func (g *guest) leavesECores(d *Daemon, now time.Time) {
 	if g.aside != nil {
-		g.aside.letGo()
+		d.leaves(g.aside, now)
 		g.aside = nil
 	}
+}
+
+func (d *Daemon) leaves(a *aside, now time.Time) {
+	a.letGo()
+	a.left = now
+	d.left = append(d.left, a)
 }

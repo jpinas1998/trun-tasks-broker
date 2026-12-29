@@ -428,7 +428,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	g.leavesECores()
+	g.leavesECores(d, time.Now())
 	delete(d.guests, k)
 	d.plan.Remove(k)
 	if !d.stopped {

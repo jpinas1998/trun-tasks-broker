@@ -190,7 +190,7 @@ time.sleep(30)' `+out)
 	if ps := prioritiesOf(t, one); len(ps) != 1 || ps[0] != lowest {
 		t.Fatalf("the server is at %v", ps)
 	}
-	d.jobs[1].leavesECores(time.Now())
+	d.jobs[1].leavesECores(d, time.Now())
 	if ps := prioritiesOf(t, one); len(ps) != 1 || ps[0] == lowest {
 		t.Errorf("the job is over and its server stays there: %v", ps)
 	}
@@ -219,19 +219,26 @@ job.wait()`)
 	g := &guest{aside: asideFor(system.Limiting(d.cfg.OS, 90, 2, 1), "#1 from b", true)}
 	g.aside.pid = c.Process.Pid
 	d.guests[plan.Key{Origin: "b", ID: 1}] = g
-	d.eCores(time.Now())
 	at := func(pid int) int {
 		if r := prioritiesOf(t, []proc.Proc{{PID: pid}}); len(r) > 0 {
 			return r[0]
 		}
 		return -1
 	}
-	if at(c.Process.Pid) == lowest || at(own) == lowest || at(launched) != lowest {
+	// As trund does all the time: one that is still starting does not take it in at once.
+	turns := func(ends func() bool) bool {
+		for limit := time.Now().Add(5 * time.Second); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+			if d.eCores(time.Now()); ends() {
+				return true
+			}
+		}
+		return false
+	}
+	if !turns(func() bool { return at(launched) == lowest }) || at(c.Process.Pid) == lowest || at(own) == lowest {
 		t.Errorf("executor %d, its own %d, the job %d", at(c.Process.Pid), at(own), at(launched))
 	}
 	d.local.CPU = 30
-	d.eCores(time.Now().Add(time.Minute))
-	if at(launched) == lowest || g.aside != nil {
+	if !turns(func() bool { return at(launched) != lowest && g.aside == nil }) {
 		t.Errorf("the job is still at %d", at(launched))
 	}
 }
