@@ -371,7 +371,8 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
   went on afterwards with no errors.
 - **CA-18**: with 6 jobs for 60 s, 0.20 % of a core before and 0.38 % now.
 - **Coverage**, with the e2e: planner 95 %, hook 98 %, `shell` 89 %, profiles 97 %, `outcome` 96 % and `daemon` 80 %.
-- **Not checked:** CA-17, which needs a pull request, and CA-8 on the Ubuntu, which needs its permission.
+- **CA-8**, also on the Ubuntu: `TestStatsUse` passes.
+- **Not checked:** CA-17, which needs a pull request.
 
 ## Registro del ciclo
 
