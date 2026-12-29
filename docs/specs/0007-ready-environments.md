@@ -457,6 +457,7 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 | 2026-12-29 | aprobación | Joaquín, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown when starting |
 | 2026-12-29 | programación | In 16 commits, with a test for each criterion that does not need the panel or a week of use |
 | 2026-12-29 | revisión 1 | Two reviewers, 22 findings, 5 of them serious, all corrected with tests: a copy that could not be made repeated the trial for ever, and with `source .venv/bin/activate && pytest` nothing was tried |
-| 2026-12-29 | revisión 2 | Another reviewer: nothing serious, 5 important and 6 minor, all corrected. One of its tests, and a trial with the real tools, found two serious faults: Python was taken from the environment about to be replaced, and `npm test -w web` installed nothing |
+| 2026-12-29 | revisión 2 | Another reviewer: nothing serious, 5 important and 6 minor, all corrected. One of its tests and the real tools found two serious faults: Python was taken from the environment to be replaced, and `npm test -w web` installed nothing |
 | 2026-12-29 | aprobación | The mock-up of the panel, by Joaquín: "si dale" |
-| 2026-12-29 | revisión 3 | The last one, of the panel and of RF-24, by two reviewers: nothing serious, 9 important and 7 minor, all corrected with tests. The question before deleting could announce less than what would go, and a job on the E-cores could stay there because of what it used itself |
+| 2026-12-29 | revisión 3 | Of the panel and RF-24, two reviewers: 9 important and 7 minor, all corrected with tests. The question before deleting could announce less than would go, and a job could stay on the E-cores because of what it used itself |
+| 2026-12-29 | puerta | `harness gate feature`, on Ubuntu: 16 of 16 green |
