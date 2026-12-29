@@ -464,6 +464,9 @@ func Meets(caps map[string]string, needs string) bool {
 	i := strings.IndexAny(needs, "<>=!~ ")
 	if i < 0 {
 		_, ok := caps[needs]
+		if v, specific := strings.CutPrefix(needs, "python3."); !ok && specific { // an earlier version of trun does not announce each one
+			return strings.HasPrefix(caps["python"]+".", "3."+v+".")
+		}
 		return ok
 	}
 	v, ok := caps[needs[:i]]

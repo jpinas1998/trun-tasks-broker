@@ -22,6 +22,33 @@ func (o Origin) Tracked(ctx context.Context, paths ...string) ([]string, error) 
 
 const maxLook = 20000 // no more files are looked at in a folder that is ignored whole
 
+// Named are the files of the project that match: the ones git tracks or, in a folder without git,
+// the ones that are copied (0007, R-3).
+func (o Origin) Named(ctx context.Context, matches func(string) bool) (r []string) {
+	if o.Common != "" {
+		b, _ := o.own(ctx, "ls-files", "-z")
+		return slices.DeleteFunc(zeros(b), func(n string) bool { return !matches(n) })
+	}
+	remain := maxLook
+	_ = filepath.WalkDir(o.Root, func(file string, d fs.DirEntry, err error) error {
+		if remain--; remain < 0 {
+			return fs.SkipAll
+		}
+		rel, bad := filepath.Rel(o.Root, file)
+		if err != nil || bad != nil {
+			return nil
+		}
+		switch rel = filepath.ToSlash(rel); {
+		case d.IsDir() && file != o.Root && IsCache(rel):
+			return fs.SkipDir
+		case !d.IsDir() && matches(rel):
+			r = append(r, rel)
+		}
+		return nil
+	})
+	return r
+}
+
 // Secrets are the project's .env files that do not travel: git ignores them and nobody has
 // declared them (R-9 and R-13).
 func (o Origin) Secrets(ctx context.Context) (r []string) {

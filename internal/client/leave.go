@@ -17,6 +17,7 @@ import (
 	"trun/internal/mirror"
 	"trun/internal/plan"
 	"trun/internal/profile"
+	"trun/internal/recipe"
 	"trun/internal/remote"
 	"trun/internal/system"
 )
@@ -95,8 +96,8 @@ func (e *execution) greet() (code int) {
 		e.ped.Here = e.censor.Redact(e.staying.why)
 		return e.missingHere()
 	}
-	e.deps = e.dependencies()
-	e.ped.Tools = profile.Tools(e.argv, e.cwd, e.deps)
+	e.recipes = e.recipesOf()
+	e.ped.Tools = profile.Tools(e.argv, e.cwd, recipe.Tools(e.recipes))
 	if b := filepath.Base(e.argv[0]); !exists(e.argv[0], e.vars) && !slices.Contains(e.ped.Tools, b) {
 		if system.Announces(b) {
 			e.ped.Tools = append(e.ped.Tools, b)
@@ -257,34 +258,17 @@ func (e *execution) toToml(fs []string) string {
 	return "[" + strings.Join(r, ", ") + "]"
 }
 
-// dependencies are the installations needed there: the project's, if it declares them, or the
-// ones trun recognises (R-14).
-func (e *execution) dependencies() []profile.Dependency {
-	ds := profile.Dependencies(e.argv, e.cwd, e.root)
-	if e.projConfig == nil {
-		return ds
-	}
-	x := e.projConfig.Dependencies
-	rel, err := filepath.Rel(e.root, e.projConfig.Root)
-	if err != nil || x.Install == "" && len(x.Lockfiles) == 0 {
-		return ds
-	}
-	d := profile.Dependency{Dir: filepath.ToSlash(rel), Lockfiles: x.Lockfiles, Install: []string{"/bin/sh", "-c", x.Install}}
-	for _, o := range ds {
-		if o.Dir != d.Dir {
-			continue
-		}
-		if x.Install == "" {
-			d.Install, d.ToolName = o.Install, o.ToolName
-		}
-		if len(x.Lockfiles) == 0 {
-			d.Lockfiles = o.Lockfiles
-		}
-	}
-	if d.Install[len(d.Install)-1] == "" {
-		return ds
-	}
-	return []profile.Dependency{d}
+// recipesOf is what the command needs there: what the project declares and, for the rest, what
+// trun works out by looking at what is installed here (0007, R-1 to R-6).
+func (e *execution) recipesOf() []recipe.Recipe {
+	return recipe.Of(recipe.Asked{Argv: e.argv, Cwd: e.cwd, Root: e.root, Config: e.projConfig, Last: recipe.Last(e.ped.Project, e.folder()),
+		Files: e.origin.Named(context.Background(), recipe.Matters)})
+}
+
+// folder is the one it is launched from, inside the project.
+func (e *execution) folder() string {
+	rel, _ := filepath.Rel(e.root, e.cwd)
+	return filepath.ToSlash(rel)
 }
 
 // toml is the fingerprint of what the project says of itself: when it changes, what was learnt with
@@ -300,10 +284,12 @@ func (e *execution) toml() string {
 // lockfiles is the fingerprint of the ones there are: when they change, a marked machine counts again.
 func (e *execution) lockfiles() string {
 	var b []byte
-	for _, d := range e.deps {
-		for _, l := range d.Lockfiles {
-			c, _ := os.ReadFile(filepath.Join(e.root, d.Dir, l))
-			b = append(append(b, l...), c...)
+	for _, r := range e.recipes {
+		for _, d := range r.Steps {
+			for _, l := range d.Lockfiles {
+				c, _ := os.ReadFile(filepath.Join(e.root, d.Dir, l))
+				b = append(append(b, l...), c...)
+			}
 		}
 	}
 	if len(b) == 0 {

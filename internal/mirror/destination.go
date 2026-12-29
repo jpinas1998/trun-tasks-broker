@@ -176,12 +176,23 @@ func (d Target) Installed(ctx context.Context) (deps []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, n := range present {
+	return onlyDependencies(present), os.WriteFile(d.installed(), []byte(strings.Join(present, "\x00")+"\x00"), 0o600)
+}
+
+// Dependencies are the folders of the copy with what a package manager installs, those of its
+// workspaces included.
+func (d Target) Dependencies(ctx context.Context) ([]string, error) {
+	present, err := d.git().list(ctx, "ls-files", "-o", "--directory")
+	return onlyDependencies(present), err
+}
+
+func onlyDependencies(ns []string) (r []string) {
+	for _, n := range ns {
 		if strings.HasSuffix(n, "/") && slices.Contains(dependencies, path.Base(n)) {
-			deps = append(deps, n)
+			r = append(r, n)
 		}
 	}
-	return deps, os.WriteFile(d.installed(), []byte(strings.Join(present, "\x00")+"\x00"), 0o600)
+	return r
 }
 
 // OfInstall are the files and folders the installation left, the latter with a trailing slash.

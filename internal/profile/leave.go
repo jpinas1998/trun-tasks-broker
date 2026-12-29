@@ -1,7 +1,6 @@
 package profile
 
 import (
-	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
@@ -255,169 +254,35 @@ func Needs(argv []string, cwd string) (r []string) {
 	return r
 }
 
-// Lockfiles trun recognises, with what it takes to install them and their order (R-14).
-var lockfiles = []struct {
-	file, toolName string
-	install        []string
-	forWhat        string
-}{
-	{"uv.lock", "uv", []string{"uv", "sync", "--frozen"}, "python"},
-	{"poetry.lock", "poetry", []string{"poetry", "install", "--no-interaction"}, "python"},
-	{"Pipfile.lock", "pipenv", []string{"pipenv", "sync", "--dev"}, "python"},
-	{"pnpm-lock.yaml", "pnpm", []string{"pnpm", "install", "--frozen-lockfile"}, "node"},
-	{"yarn.lock", "yarn", []string{"yarn", "install", "--frozen-lockfile"}, "node"},
-	{"package-lock.json", "npm", []string{"npm", "ci", "--no-audit", "--no-fund"}, "node"},
-	{"npm-shrinkwrap.json", "npm", []string{"npm", "ci", "--no-audit", "--no-fund"}, "node"},
-	{"pubspec.lock", "flutter", []string{"flutter", "pub", "get"}, "dart"},
-}
-
-// Dependency is an installation needed before running.
-type Dependency struct {
-	Dir       string   `json:"dir"` // inside the project
-	Lockfiles []string `json:"lockfiles"`
-	Install   []string `json:"install"`
-	ToolName  string   `json:"tool,omitempty"`
-}
-
 var languages = map[string]string{"pytest": "python", "python": "python", "django": "python", "flutter": "dart", "dart": "dart",
 	"vitest": "node", "jest": "node", "playwright": "node", "tsc": "node", "vue-tsc": "node", "next": "node", "vite": "node", "node": "node",
 	"npm": "node", "pnpm": "node", "yarn": "node", "npx": "node", "tsx": "node", "ts-node": "node", "eslint": "node", "turbo": "node", "nx": "node"}
 
-// Dependencies looks for the lockfiles that apply to the command, from its folder upwards. If
-// there is none, the project's own list of dependencies will do.
-func Dependencies(argv []string, cwd, root string) (ds []Dependency) {
-	seenList := map[string]bool{}
-	ps := parts(argv, cwd, 0)
-	environ := projectEnviron(ps, root)
-	for _, o := range ps {
-		l, dir := languages[base(o.word[0])], o.dir
-		if l == "python" && environ != "" {
-			dir = filepath.Dir(environ) // with backend/venv/bin/python, its requirements are in backend
-		}
-		if l == "" || seenList[l] {
-			continue
-		}
-		seenList[l] = true
-		if d := goUp(dir, root, func(dir string) *Dependency { return withLockfile(l, dir) }); d != nil {
-			ds = append(ds, *d)
-		} else if d := goUp(dir, root, func(dir string) *Dependency { return noLockfile(l, dir, environ) }); d != nil {
-			ds = append(ds, *d)
-		}
-		if n := len(ds); n > 0 && l == "dart" && base(o.word[0]) == "dart" {
-			ds[n-1].Install, ds[n-1].ToolName = []string{"dart", "pub", "get"}, "dart"
-		}
-	}
-	return ds
+// Part is one of the commands that are going to be run, seen from outside.
+type Part struct {
+	Runner   string   // pytest, vitest, node…
+	Language string   // python, node or dart; empty if it is another one
+	Word     []string // from the real program, without wrappers
+	Dir      string
+	Environ  string // the Python environment it names, relative to Dir
+	Vars     []string
 }
 
-// projectEnviron is the Python environment the command names, if it is in the project: there it
-// is created with that name, or the command would not find it (R-14).
-func projectEnviron(ps []part, root string) string {
-	for _, o := range ps {
-		e := o.environ
-		if e != "" && !filepath.IsAbs(e) {
-			e = filepath.Join(o.dir, e)
-		}
-		if e != "" && inside(filepath.Dir(e), root) {
-			return e
-		}
+// Parts unfolds a command into the ones that are going to be run.
+func Parts(argv []string, cwd string) (r []Part) {
+	for _, o := range parts(argv, cwd, 0) {
+		n := base(o.word[0])
+		r = append(r, Part{Runner: n, Language: languages[n], Word: o.word, Dir: o.dir, Environ: o.environ, Vars: o.vars})
 	}
-	return ""
+	return r
 }
 
-func goUp(dir, root string, looks func(string) *Dependency) *Dependency {
-	for d := dir; inside(d, root); d = filepath.Dir(d) {
-		if x := looks(d); x != nil {
-			rel, _ := filepath.Rel(root, d)
-			x.Dir = filepath.ToSlash(rel)
-			return x
-		}
-		if d == root {
-			break
-		}
-	}
-	return nil
-}
+// Inside says whether a path is in a folder, through links too.
+func Inside(path, root string) bool { return inside(path, root) }
 
-func this(dir, f string) bool { _, err := os.Stat(filepath.Join(dir, f)); return err == nil }
-
-func withLockfile(l, dir string) *Dependency {
-	for _, k := range lockfiles {
-		if k.forWhat == l && this(dir, k.file) {
-			x := &Dependency{Lockfiles: []string{k.file}, Install: k.install, ToolName: k.toolName}
-			if k.file == "yarn.lock" && this(dir, ".yarnrc.yml") { // newer versions change the option
-				x.Install = []string{"yarn", "install", "--immutable"}
-			}
-			if k.toolName == "npm" {
-				x.Install = withItsNpm(dir, k.install)
-			}
-			return x
-		}
-	}
-	return nil
-}
-
-// Only an exact version: whatever the project says ends up in a command.
-var exactVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`)
-
-// withItsNpm installs with the version of npm the project pins. With another, a project with
-// `engine-strict` does not install (R-14).
-func withItsNpm(dir string, order []string) []string {
-	var p struct {
-		Manager string          `json:"packageManager"`
-		Engines json.RawMessage `json:"engines"` // some people do not put an object there
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	if err != nil || json.Unmarshal(b, &p) != nil {
-		return order
-	}
-	v, es := strings.CutPrefix(p.Manager, "npm@")
-	if v, _, _ = strings.Cut(v, "+"); !es { // its hash comes after the +
-		var m struct {
-			Npm string `json:"npm"`
-		}
-		_ = json.Unmarshal(p.Engines, &m)
-		v = m.Npm
-	}
-	if !exactVersion.MatchString(v) {
-		return order
-	}
-	return append([]string{"npm", "exec", "--yes", "--", "npm@" + v}, order[1:]...)
-}
-
-func noLockfile(l, dir, environ string) *Dependency {
-	switch {
-	case l == "node" && this(dir, "package.json"):
-		return &Dependency{Lockfiles: []string{"package.json"}, Install: withItsNpm(dir, []string{"npm", "install", "--no-package-lock", "--no-audit", "--no-fund"}), ToolName: "npm"}
-	case l == "dart" && this(dir, "pubspec.yaml"):
-		return &Dependency{Lockfiles: []string{"pubspec.yaml"}, Install: []string{"flutter", "pub", "get"}, ToolName: "flutter"}
-	case l == "python":
-		rs, _ := filepath.Glob(filepath.Join(literalGlob(dir), "requirements*.txt"))
-		if len(rs) == 0 {
-			return nil
-		}
-		x := &Dependency{ToolName: "python"}
-		venvDir := ".venv"
-		if rel, err := filepath.Rel(dir, environ); err == nil && filepath.IsLocal(rel) {
-			venvDir = shell.Quote(filepath.ToSlash(rel))
-		}
-		line := "python3 -m venv " + venvDir + " && " + venvDir + "/bin/python -m pip install -q --disable-pip-version-check"
-		for _, r := range rs {
-			x.Lockfiles = append(x.Lockfiles, filepath.Base(r))
-			line += " -r " + shell.Quote(filepath.Base(r))
-		}
-		x.Install = []string{"/bin/sh", "-c", line}
-		return x
-	}
-	return nil
-}
-
-func literalGlob(n string) string {
-	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(n)
-}
-
-// Tools are the programs the command uses and a machine may not have (R-3).
-func Tools(argv []string, cwd string, ds []Dependency) (r []string) {
+// Tools are the programs the command uses and a machine may not have (R-3), and the ones that
+// install what it needs.
+func Tools(argv []string, cwd string, install []string) (r []string) {
 	add := func(h string) {
 		if h != "" && !slices.Contains(r, h) {
 			r = append(r, h)
@@ -443,8 +308,8 @@ func Tools(argv []string, cwd string, ds []Dependency) (r []string) {
 			}
 		}
 	}
-	for _, d := range ds {
-		add(d.ToolName)
+	for _, h := range install {
+		add(h)
 	}
 	return r
 }

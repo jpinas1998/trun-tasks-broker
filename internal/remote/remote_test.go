@@ -16,7 +16,7 @@ import (
 
 	"trun/internal/mirror"
 	"trun/internal/process"
-	"trun/internal/profile"
+	"trun/internal/recipe"
 	"trun/internal/system"
 )
 
@@ -139,7 +139,7 @@ func TestTerminal(t *testing.T) {
 func TestDependencies(t *testing.T) {
 	b := newOne(t, map[string]string{"lock.lock": "1", ".gitignore": "node_modules\ngenerated\n",
 		"install.sh": "#!/bin/sh\necho installing\nmkdir -p node_modules/.bin generated; echo g > generated/g; printf '#!/bin/sh\\necho I am $(cat lock.lock)\\n' > node_modules/.bin/mine; chmod +x node_modules/.bin/mine; [ \"$(cat lock.lock)\" != bad ]\n"})
-	b.o.Deps = []profile.Dependency{{Dir: ".", Lockfiles: []string{"lock.lock"}, Install: []string{"./install.sh"}}}
+	b.o.Deps = []recipe.Step{{Dir: ".", Lockfiles: []string{"lock.lock"}, Install: []string{"./install.sh"}}}
 	end, _, err := b.runs("mine")
 	if err != nil || b.stdout.String() != "I am 1\n" || end.DepsMS == 0 || len(b.phases) != 2 || b.phases[0].Phase != PhaseInstalling {
 		t.Fatalf("%q %+v %+v %v", b.stdout.String(), end, b.phases, err)
@@ -160,9 +160,9 @@ func TestDependencies(t *testing.T) {
 // Two lockfiles in the same folder do not reinstall each other for ever.
 func TestTwoInstallations(t *testing.T) {
 	b := newOne(t, map[string]string{"uv.lock": "1", "pnpm-lock.yaml": "1", "i.sh": "#!/bin/sh\nexit 0\n"})
-	py := []profile.Dependency{{Dir: ".", Lockfiles: []string{"uv.lock"}, Install: []string{"./i.sh", "py"}}}
-	js := []profile.Dependency{{Dir: ".", Lockfiles: []string{"pnpm-lock.yaml"}, Install: []string{"./i.sh", "js"}}}
-	for i, ds := range [][]profile.Dependency{py, js, py, js} {
+	py := []recipe.Step{{Dir: ".", Lockfiles: []string{"uv.lock"}, Install: []string{"./i.sh", "py"}}}
+	js := []recipe.Step{{Dir: ".", Lockfiles: []string{"pnpm-lock.yaml"}, Install: []string{"./i.sh", "js"}}}
+	for i, ds := range [][]recipe.Step{py, js, py, js} {
 		b.o.Deps = ds
 		if end, _, err := b.runs("/bin/echo"); err != nil || (end.DepsMS > 0 || len(b.phases) > 1) != (i < 2) {
 			t.Errorf("%d: %+v %+v %v", i, end, b.phases, err)
@@ -193,7 +193,7 @@ func TestMissing(t *testing.T) {
 	if end, _, err := b.runs("./x.sh"); err != nil || end.Stage != StageMissing || end.Missing != "neither-does-this" {
 		t.Errorf("%+v %v %q", end, err, b.bad.String())
 	}
-	b.o.Deps = []profile.Dependency{{Dir: ".", Lockfiles: []string{"x.sh"}, Install: []string{"uvx-does-not-exist", "sync"}}}
+	b.o.Deps = []recipe.Step{{Dir: ".", Lockfiles: []string{"x.sh"}, Install: []string{"uvx-does-not-exist", "sync"}}}
 	if end, _, err := b.runs("/bin/echo"); err != nil || end.Stage != StageMissing || end.Missing != "uvx-does-not-exist" {
 		t.Errorf("%+v %v", end, err)
 	}
@@ -378,7 +378,7 @@ func TestInstallationsLost(t *testing.T) {
 		"one.sh": "#!/bin/sh\nmkdir -p generated node_modules/.bin; echo g > generated/client.py\nprintf '#!/bin/sh\\necho 1 passed\\n' > node_modules/.bin/mytest; chmod +x node_modules/.bin/mytest\n",
 		"two.sh": "#!/bin/sh\n[ \"$(cat two.lock)\" != bad ]\n"})
 	b.o.Repeats = true
-	b.o.Deps = []profile.Dependency{{Dir: ".", Lockfiles: []string{"one.lock"}, Install: []string{"./one.sh"}}, {Dir: ".", Lockfiles: []string{"two.lock"}, Install: []string{"./two.sh"}}}
+	b.o.Deps = []recipe.Step{{Dir: ".", Lockfiles: []string{"one.lock"}, Install: []string{"./one.sh"}}, {Dir: ".", Lockfiles: []string{"two.lock"}, Install: []string{"./two.sh"}}}
 	if end, _, err := b.runs("/bin/cat", "generated/client.py"); err != nil || end.Stage != StageDeps {
 		t.Fatalf("the second one had to fail: %+v %v", end, err)
 	}
@@ -397,6 +397,117 @@ func TestInstallationsLost(t *testing.T) {
 	}
 }
 
+// python puts in the PATH of there a Python of that version that only knows how to make an
+// environment, whose own python notes down in `log` what it is asked for.
+func (b *bench) python(versions ...string) {
+	dir := b.TempDir()
+	for _, v := range versions {
+		writes(b.T, dir, map[string]string{"python" + v: "#!/bin/sh\nmkdir -p \"$3/bin\"; echo 'version = " + v + ".1' > \"$3/pyvenv.cfg\"\n" +
+			"printf '#!/bin/sh\\necho " + v + " \"$@\" >> \"$VIRTUAL_ENV/log\"\\n' > \"$3/bin/python\"; cp \"$3/bin/python\" \"$3/bin/pytest\"; chmod +x \"$3/bin/\"*\n"})
+	}
+	b.ent = append(b.ent, "PATH="+dir+":/usr/bin:/bin")
+}
+
+func pip(dir, environ, version string, files ...string) recipe.Recipe {
+	return recipe.Recipe{ID: "x", Language: recipe.Python3, Dir: dir, Python: &recipe.Python{Version: version, Path: environ},
+		Steps: []recipe.Step{{Dir: dir, ToolName: "python", Lockfiles: files, Install: append([]string{"python", "-m", "pip", "install", "-r"}, files[0])}}}
+}
+
+// 0007, CA-9: the environment is made with the version and in the path of here, or not at all.
+func TestVersionOfPython(t *testing.T) {
+	b := newOne(t, map[string]string{"api/r.txt": "1", ".gitignore": "venv\n"})
+	b.python("3.12", "3.14")
+	b.o.Recipes = []recipe.Recipe{pip("api", "api/venv", "3.14", "r.txt")}
+	if end, _, err := b.runs("/bin/sh", "-c", "pytest a; cat api/venv/log"); err != nil || end.Code != 0 || b.stdout.String() != "3.14 -m pip install -r r.txt\n" {
+		t.Errorf("%q %q %+v %v", b.stdout.String(), b.bad.String(), end, err)
+	}
+	b.o.Recipes = []recipe.Recipe{pip("api", "api/venv", "3.13", "r.txt")}
+	if end, _, _ := b.runs("/bin/echo"); end.Stage != StageMissing || end.Missing != "python3.13" || end.Code != 127 || end.Recipe != "x" {
+		t.Errorf("%+v", end)
+	}
+	// uv makes its own, with that version and without downloading any.
+	writes(t, b.o.Root, map[string]string{"uv": "#!/bin/sh\nmkdir -p venv; echo $UV_PYTHON_DOWNLOADS $UV_PROJECT_ENVIRONMENT $(basename $UV_PYTHON) > ../got\n"})
+	r := pip(".", ".venv", "3.12", "uv.lock")
+	r.Steps[0].Install, r.Steps[0].ToolName = []string{"./uv", "sync"}, "uv"
+	b.o.Recipes = []recipe.Recipe{r}
+	writes(t, b.o.Root, map[string]string{"uv": "#!/bin/sh\necho $UV_PYTHON_DOWNLOADS $UV_PROJECT_ENVIRONMENT $(basename $UV_PYTHON) > venv\n"})
+	if end, _, err := b.runs("/bin/cat", "venv"); err != nil || b.stdout.String() != "never "+b.o.Root+"/.venv python3.12\n" {
+		t.Errorf("%q %+v %v", b.stdout.String(), end, err)
+	}
+}
+
+// 0007, CA-8: what makes it install again, and what does not.
+func TestInstallsAgain(t *testing.T) {
+	b := newOne(t, map[string]string{"r.txt": "-r base.txt", "base.txt": "1", "package-lock.json": "1", "package.json": "1", "db/schema.prisma": "1", ".gitignore": "node_modules\n.venv\ndone\nnode\n",
+		"one.sh": "#!/bin/sh\nmkdir -p node_modules apps/a/node_modules; ls node_modules >> done; echo one >> done; touch node_modules/one\n", "two.sh": "#!/bin/sh\necho two >> done; touch node_modules/two\n"})
+	b.python("3.12")
+	js := recipe.Recipe{Language: recipe.Node, Dir: ".", Steps: []recipe.Step{{Dir: ".", Lockfiles: []string{"package-lock.json"}, Install: []string{"./one.sh"}},
+		{Dir: ".", Install: []string{"./two.sh"}, Files: []string{"package.json", "db/schema.prisma"}}}}
+	b.o.Recipes = []recipe.Recipe{pip(".", ".venv", "3.12", "r.txt", "base.txt"), js}
+	node := t.TempDir()
+	version := func(v string) { writes(t, node, map[string]string{"node": "#!/bin/sh\necho v" + v + "\n"}) }
+	version("22.1.0")
+	b.ent = append(b.ent, "PATH="+node+":"+process.ValueOf(b.ent, "PATH"))
+	run := func(what, wanted string) {
+		t.Helper()
+		if end, _, err := b.runs("/bin/sh", "-c", "touch done; tr '\\n' ' ' < done; [ ! -f .venv/log ] || echo py; rm -f done .venv/log"); err != nil || end.Stage != "" || strings.TrimSpace(b.stdout.String()) != wanted {
+			t.Errorf("%s: %q, not %q %+v %v", what, b.stdout.String(), wanted, end, err)
+		}
+	}
+	run("the first time", "one two py")
+	run("without changes", "")
+	writes(t, b.o.Root, map[string]string{"base.txt": "2"})
+	run("a file reached by a -r", "py")
+	writes(t, b.o.Root, map[string]string{"db/schema.prisma": "2"}) // both, and over nothing: `ls` finds it empty
+	run("only the schema", "one two")
+	version("24.0.0")
+	run("another version of Node", "one two")
+	writes(t, b.o.Root, map[string]string{"package.json": "2"})
+	run("package.json", "one two")
+	b.o.FromScratch = true
+	run("from scratch", "one two py")
+	b.o.FromScratch = false
+	if ds, _ := os.ReadDir(filepath.Join(os.Getenv("TRUN_HOME"), "work/mac-1a/web@main-1a")); !slices.ContainsFunc(ds, func(d os.DirEntry) bool { return d.Name() == "node_modules" }) {
+		t.Errorf("%v", ds)
+	}
+}
+
+// 0007, CA-13: what was left halfway is never used, not even on going back to the earlier lockfile.
+func TestHalfwayInstallation(t *testing.T) {
+	b := newOne(t, map[string]string{"p.lock": "1", ".gitignore": "node_modules\n",
+		"i.sh": "#!/bin/sh\nmkdir -p node_modules\ncp p.lock node_modules/one\n[ \"$(cat p.lock)\" = 1 ] || { touch ../started; [ \"$(cat p.lock)\" = full ] && exit 1; sleep 60; }\ncp p.lock node_modules/two\n"})
+	b.o.Recipes = []recipe.Recipe{{Language: recipe.Node, Dir: ".", Steps: []recipe.Step{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"./i.sh"}}}}}
+	whole := func(what string) {
+		t.Helper()
+		if end, _, err := b.runs("/bin/sh", "-c", "cat node_modules/one node_modules/two"); err != nil || end.Code != 0 || b.stdout.String() != "11" {
+			t.Errorf("%s: %q %+v %v", what, b.stdout.String(), end, err)
+		}
+	}
+	whole("the first time")
+	started := filepath.Join(os.Getenv("TRUN_HOME"), "work/mac-1a/started")
+	writes(t, b.o.Root, map[string]string{"p.lock": "2"})
+	go func() {
+		for range 200 {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		b.cut()
+	}()
+	if _, _, err := b.runs("/bin/echo"); err == nil {
+		t.Error("it had to be cut off")
+	}
+	writes(t, b.o.Root, map[string]string{"p.lock": "1"})
+	whole("cut off halfway")
+	writes(t, b.o.Root, map[string]string{"p.lock": "full"})
+	if end, _, _ := b.runs("/bin/echo"); end.Stage != StageDeps {
+		t.Errorf("%+v", end)
+	}
+	writes(t, b.o.Root, map[string]string{"p.lock": "1"})
+	whole("without room on the disk")
+}
+
 // R-18: from a declared output the dependencies installed there do not come back; those the
 // build itself has put do.
 func TestDependenciesInAnOutput(t *testing.T) {
@@ -404,7 +515,7 @@ func TestDependenciesInAnOutput(t *testing.T) {
 		"i.sh": "#!/bin/sh\nmkdir -p functions/node_modules/native; printf '\\177ELFthere' > functions/node_modules/native/a.node\n",
 		"x.sh": "#!/bin/sh\nmkdir -p functions/lib/node_modules/y; echo js > functions/lib/i.js; echo y > functions/lib/node_modules/y/y.js\n"})
 	b.o.ComesBack = []string{"functions"}
-	b.o.Deps = []profile.Dependency{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"./i.sh"}}}
+	b.o.Deps = []recipe.Step{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"./i.sh"}}}
 	end, collected, err := b.runs("./x.sh")
 	if err != nil || end.Code != 0 || collected.Put() != nil {
 		t.Fatalf("%+v %v %+v", end, err, collected)

@@ -3,8 +3,6 @@ package remote
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -26,7 +25,6 @@ import (
 	"trun/internal/mirror"
 	"trun/internal/proc"
 	"trun/internal/process"
-	"trun/internal/profile"
 	"trun/internal/text"
 )
 
@@ -307,108 +305,32 @@ func (e *executor) environ() {
 	}
 	e.env = slices.Concat(e.a.Environ, e.o.Environ, mineOnes)
 	var ahead []string
-	for _, d := range append([]string{e.o.Cwd, "."}, dirs(e.o.Deps)...) {
-		for _, b := range []string{".venv/bin", "node_modules/.bin"} {
-			if r := filepath.Join(e.folder, d, b); !slices.Contains(ahead, r) {
-				ahead = append(ahead, r)
-			}
+	add := func(d string) {
+		if r := filepath.Join(e.folder, filepath.FromSlash(d)); !slices.Contains(ahead, r) {
+			ahead = append(ahead, r)
 		}
 	}
-	path := process.ValueOf(e.env, "PATH")
-	if path == "" {
-		path = "/usr/local/bin:/usr/bin:/bin"
+	from := []string{e.o.Cwd, "."}
+	for _, r := range e.o.recipesOf() {
+		if r.Python != nil && valid(r) { // the one of the project may not be called .venv
+			add(path.Join(r.Python.Path, "bin"))
+		}
+		from = append(from, r.Dir)
 	}
-	e.env = append(e.env, "PATH="+strings.Join(append(ahead, path), ":"))
+	for _, d := range from {
+		add(path.Join(d, ".venv/bin"))
+		add(path.Join(d, "node_modules/.bin"))
+	}
+	inherited := process.ValueOf(e.env, "PATH")
+	if inherited == "" {
+		inherited = "/usr/local/bin:/usr/bin:/bin"
+	}
+	e.env = append(e.env, "PATH="+strings.Join(append(ahead, inherited), ":"))
 	e.env = append(e.env, translate(e.o.Vars, e.o.Root, e.folder)...)
-}
-
-func dirs(ds []profile.Dependency) (r []string) {
-	for _, d := range ds {
-		r = append(r, d.Dir)
-	}
-	return r
 }
 
 // finds says whether a program is in the job's PATH.
 func (e *executor) finds(prog, dir string) bool { return process.Find(prog, dir, e.env) != "" }
-
-// install puts the dependencies in place if any lockfile has changed (R-14).
-func (e *executor) install(ctx context.Context) error {
-	notesFile := filepath.Join(e.d.Store, "dependencies.json")
-	type doneTask struct {
-		Fingerprint string   `json:"fingerprint"`
-		Leaves      []string `json:"leaves,omitempty"` // dependency folders there were at the end
-	}
-	doneOnes := map[string]doneTask{}
-	if b, err := os.ReadFile(notesFile); err == nil {
-		_ = json.Unmarshal(b, &doneOnes)
-	}
-	something := false
-	t0 := time.Now()
-	for i, d := range e.o.Deps {
-		if !filepath.IsLocal(d.Dir) || len(d.Install) == 0 {
-			continue
-		}
-		dir := filepath.Join(e.folder, d.Dir)
-		h := sha256.New()
-		fmt.Fprintf(h, "%q", d.Install)
-		for _, l := range d.Lockfiles {
-			if filepath.IsLocal(l) {
-				b, _ := os.ReadFile(filepath.Join(dir, l))
-				fmt.Fprintf(h, "%s %d %s", l, len(b), b)
-			}
-		}
-		fingerprint := hex.EncodeToString(h.Sum(nil)[:12])
-		which := d.Dir + " " + strings.Join(d.Install, " ") // there may be more than one in a folder
-		missing := func(n string) bool {                    // a job may have deleted it
-			_, err := os.Stat(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
-			return err != nil
-		}
-		if x := doneOnes[which]; x.Fingerprint == fingerprint && !slices.ContainsFunc(x.Leaves, missing) {
-			continue
-		}
-		something = true
-		line := strings.Join(d.Install, " ")
-		_ = e.t.SendJSON(TPhase, Phase{Phase: PhaseInstalling, TextLine: line, SyncMS: e.end.SyncMS})
-		if !e.finds(d.Install[0], dir) {
-			return e.missing(d.Install[0])
-		}
-		stdout := &queue{max: maxInstallOutput}
-		w := NewPaths(stdout, e.o.Root, e.folder, e.d.Folder)
-		code, err := e.launch(ctx, process.Options{Argv: append(e.limit(fmt.Sprintf("-deps%d", i)), d.Install...), Dir: dir,
-			Env: append(slices.Clone(e.env), "CI=1", "HUSKY=0"), Output: w, Error: w, Terminal: process.Terminal{Together: true}})
-		if err != nil {
-			return err
-		}
-		w.Drain()
-		if code != 0 {
-			e.end.Stage, e.end.Code, e.end.Detail, e.end.Output = StageDeps, code, line, stdout.final()
-			e.end.DepsMS = time.Since(t0).Milliseconds()
-			if code == 127 {
-				e.end.Missing = whoIsMissing(stdout.final())
-			}
-			return nil
-		}
-		leaves, err := e.d.Installed(ctx) // after each one: the next one may fail
-		if err != nil {
-			return e.noCopy(err)
-		}
-		mine := "" // those of its folder: another installation will have its own
-		if d.Dir != "." && d.Dir != "" {
-			mine = filepath.ToSlash(filepath.Clean(d.Dir)) + "/"
-		}
-		leaves = slices.DeleteFunc(leaves, func(n string) bool { return !strings.HasPrefix(n, mine) })
-		doneOnes[which] = doneTask{fingerprint, leaves}
-		b, _ := json.Marshal(doneOnes)
-		if err := os.WriteFile(notesFile, b, 0o600); err != nil {
-			return e.noCopy(err)
-		}
-	}
-	if something {
-		e.end.DepsMS = time.Since(t0).Milliseconds()
-	}
-	return nil
-}
 
 // openInput gives the command a pipe as silent as that of whoever launched it. With the input
 // closed, a command that reads it would believe there was no data.

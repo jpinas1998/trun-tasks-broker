@@ -81,88 +81,19 @@ func TestAlias(t *testing.T) {
 	}
 }
 
-func TestDependenciesAndTools(t *testing.T) {
-	d := homeWith(t, map[string]string{"pnpm-lock.yaml": "", "apps/web/package.json": `{"scripts":{"test":"vitest run"}}`, "api/uv.lock": "", "api/a.py": "",
-		"old/requirements.txt": "", "old/requirements-dev.txt": "", "app/pubspec.yaml": "", "npm/package.json": `{"scripts":{"test":"jest"}}`})
-	pip := func(venvDir string) string {
-		return "/bin/sh -c python3 -m venv " + venvDir + " && " + venvDir + "/bin/python -m pip install -q --disable-pip-version-check -r requirements-dev.txt -r requirements.txt"
-	}
-	cases := []struct{ cmd, dir, installs, en, uses string }{
-		{"npm test", "apps/web", "pnpm install --frozen-lockfile", ".", "node npm pnpm"},
-		{"uv run pytest", "api", "uv sync --frozen", "api", "uv"},
-		{"pytest", "old", pip(".venv"), "old", "python"},
-		// The environment has the name the command gives it there, and is where the command
-		// looks for it.
-		{"python manage.py test", "old", pip(".venv"), "old", "python"},
-		{"venv/bin/python manage.py test", "old", pip("venv"), "old", "python"},
-		{"venv/bin/pytest -n 2", "old", pip("venv"), "old", "python"},
-		{"old/venv/bin/python old/manage.py test", "", pip("venv"), "old", "python"},
-		{"../venv/bin/python -m pytest", "old/apps", pip("venv"), "old", "python"},
-		{"sub/.venv/bin/python -m pytest", "old", pip("sub/.venv"), "old", "python"},
-		{"env/bin/python manage.py test", "old", pip(".venv"), "old", "python"},
-		{"flutter test", "app", "flutter pub get", "app", "flutter"},
-		{"dart test", "app", "dart pub get", "app", "dart"},
-		{"npm test", "npm", "npm install --no-package-lock --no-audit --no-fund", "npm", "node npm"},
-		{"go test ./...", "", "", "", "go"}, {"make check", "", "", "", "make"}, {"bash x.sh", "", "", "", ""},
-	}
-	// A package.json without a lockfile of its own uses the one further up.
-	os.Remove(filepath.Join(d, "x"))
-	for _, c := range cases {
-		argv, cwd := strings.Fields(c.cmd), filepath.Join(d, c.dir)
-		root := d
-		if c.dir == "npm" {
-			root = cwd
-			c.en = "."
-		}
-		ds := Dependencies(argv, cwd, root)
-		in, en := "", ""
-		if len(ds) > 0 {
-			in, en = strings.Join(ds[0].Install, " "), ds[0].Dir
-		}
-		if in != c.installs || en != c.en {
-			t.Errorf("%s in %s installs %q in %q", c.cmd, c.dir, in, en)
-		}
-		if h := strings.Join(Tools(argv, cwd, ds), " "); h != c.uses {
-			t.Errorf("%s in %s uses %q, not %q", c.cmd, c.dir, h, c.uses)
-		}
-	}
-	for _, line := range []string{"cd old && venv/bin/python manage.py test", "cd old && . venv/bin/activate && python manage.py test"} {
-		if ds := Dependencies([]string{"bash", "-c", line}, d, d); len(ds) != 1 || strings.Join(ds[0].Install, " ") != pip("venv") || ds[0].Dir != "old" {
-			t.Errorf("%s installs %+v", line, ds)
+// CA-9 of 0003: what a machine has to have for a command.
+func TestToolsAndNeeds(t *testing.T) {
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run"}}`})
+	for cmd, uses := range map[string]string{"npm test": "node npm x", "uv run pytest": "uv x", "python manage.py test": "python x", "flutter test": "flutter x", "dart test": "dart x",
+		"go test ./...": "go x", "make check": "make x", "bash x.sh": "x"} {
+		if h := strings.Join(Tools(strings.Fields(cmd), d, []string{"", "x"}), " "); h != uses {
+			t.Errorf("%s uses %q, not %q", cmd, h, uses)
 		}
 	}
 	for cmd, q := range map[string]string{"xcodebuild -scheme x": "macos", "flutter build ipa --release": "macos", "flutter build apk": "", "flutter test": ""} {
 		if r := strings.Join(Needs(strings.Fields(cmd), d), " "); r != q {
 			t.Errorf("%s requires %q", cmd, r)
 		}
-	}
-}
-
-// R-14: npm installs with the version the project pins, if it is one and exact.
-func TestNpmVersion(t *testing.T) {
-	ci := "ci --no-audit --no-fund"
-	for pkg, q := range map[string]string{
-		`{"packageManager":"npm@10.8.2"}`:                                  "npm exec --yes -- npm@10.8.2 " + ci,
-		`{"packageManager":"npm@10.8.2+sha512.abc"}`:                       "npm exec --yes -- npm@10.8.2 " + ci,
-		`{"packageManager":"npm@11.0.0-pre.1","engines":{"npm":"10.8.2"}}`: "npm exec --yes -- npm@11.0.0-pre.1 " + ci,
-		`{"engines":{"node":">=22","npm":"10.8.2"}}`:                       "npm exec --yes -- npm@10.8.2 " + ci,
-		`{"engines":{"npm":">=10"}}`:                                       "npm " + ci,
-		`{"engines":["node"]}`:                                             "npm " + ci,
-		`{"packageManager":"npm@file:../other"}`:                           "npm " + ci,
-		`{"packageManager":"npm@latest"}`:                                  "npm " + ci,
-		`{"packageManager":"pnpm@9.0.0"}`:                                  "npm " + ci,
-		`{}`:                                                               "npm " + ci,
-		`not json`:                                                         "npm " + ci,
-	} {
-		d := homeWith(t, map[string]string{"package.json": pkg, "package-lock.json": ""})
-		ds := Dependencies([]string{"vitest", "run"}, d, d)
-		if len(ds) != 1 || strings.Join(ds[0].Install, " ") != q || ds[0].ToolName != "npm" {
-			t.Errorf("%s: %+v", pkg, ds)
-		}
-	}
-	d := homeWith(t, map[string]string{"package.json": `{"packageManager":"npm@10.8.2"}`})
-	if ds := Dependencies([]string{"vitest"}, d, d); strings.Join(ds[0].Install, " ") != "npm exec --yes -- npm@10.8.2 install --no-package-lock --no-audit --no-fund" {
-		t.Errorf("without a lockfile: %+v", ds)
 	}
 }
 

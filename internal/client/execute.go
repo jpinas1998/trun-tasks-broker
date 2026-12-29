@@ -31,6 +31,7 @@ import (
 	"trun/internal/proc"
 	"trun/internal/process"
 	"trun/internal/profile"
+	"trun/internal/recipe"
 	"trun/internal/repo"
 	"trun/internal/shell"
 	"trun/internal/system"
@@ -96,7 +97,7 @@ type execution struct {
 	ped      daemon.Request
 	staying  staying
 	quiet    bool // the input is a pipe that has not said anything yet
-	deps     []profile.Dependency
+	recipes  []recipe.Recipe
 	outputs  []string // relative to the root
 	known    bool     // trun knows the outputs; the project does not declare them
 	reports  []string

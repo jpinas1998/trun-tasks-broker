@@ -18,6 +18,7 @@ import (
 	"trun/internal/history"
 	"trun/internal/outcome"
 	"trun/internal/process"
+	"trun/internal/recipe"
 	"trun/internal/remote"
 	"trun/internal/shell"
 	"trun/internal/text"
@@ -117,7 +118,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	var said time.Duration
 	l := &remote.Launch{T: pipe, Peer: m.Key, Origin: e.origin, Output: io.MultiWriter(stdout, mute{reg}), Error: io.MultiWriter(bad, mute{reg}),
 		Order: remote.Order{ID: m.ID, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.whatTravels(), Umask: mask(),
-			Cores: m.Cores, Terminal: e.terminal, Quiet: e.quiet, Deps: e.deps, ComesBack: e.outputs, Reports: e.reports, WholeOnes: e.known, Repeats: e.repeats},
+			Cores: m.Cores, Terminal: e.terminal, Quiet: e.quiet, Deps: recipe.Steps(e.recipes), Recipes: e.recipes, ComesBack: e.outputs, Reports: e.reports, WholeOnes: e.known, Repeats: e.repeats},
 		Tracked: func(rs []string) ([]string, error) { return e.origin.Tracked(ctx, rs...) },
 		Secrets: e.censor.AddSecrets,
 		OnCopy: func(n int64, since time.Duration) {

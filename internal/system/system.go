@@ -5,6 +5,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,18 +176,76 @@ func capabilities(path string, versions bool) []string {
 		n := h.name
 		// On a Mac without Apple's tools, these programs are a prompt to install them.
 		if o := withVersion[n]; versions && o != "" && !(runtime.GOOS == "darwin" && strings.HasPrefix(f, "/usr/bin/")) {
-			ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
-			c := exec.CommandContext(ctx, f, o)
-			c.Env = append(os.Environ(), "PATH="+path)
-			b, _ := c.Output()
-			end()
-			if v := reVersion.Find(b); v != nil {
-				n += " " + string(v)
+			if v := ask(f, o, path); v != "" {
+				n += " " + v
 			}
 		}
 		r = append(r, n)
 	}
+	for _, v := range slices.Sorted(maps.Keys(pythons(path))) { // each one on its own: a project may need a specific one
+		r = append(r, "python"+v)
+	}
 	return r
+}
+
+// pythons are the programs of a PATH that are a specific version of Python, by it: "3.12" → its
+// path. The ones uv installed count: they are Python as any other.
+func pythons(path string) map[string]string {
+	r := map[string]string{}
+	look := func(pattern string) {
+		fs, _ := filepath.Glob(pattern)
+		for _, f := range fs {
+			v := strings.TrimPrefix(filepath.Base(f), "python")
+			if st, err := os.Stat(f); r[v] == "" && reMinor.MatchString(v) && err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				r[v] = f
+			}
+		}
+	}
+	for _, d := range filepath.SplitList(path) {
+		if filepath.IsAbs(d) {
+			look(filepath.Join(d, "python3.*"))
+		}
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		look(filepath.Join(h, ".local/share/uv/python/cpython-3.*/bin/python3.*"))
+	}
+	return r
+}
+
+var reMinor = regexp.MustCompile(`^3\.\d+$`)
+
+// Python looks for a version of Python, without counting its last number; with none, whichever
+// comes first. Empty if it is not there: no other is used (0007, R-5).
+func Python(version, path string) string {
+	first := ""
+	for _, d := range filepath.SplitList(path) {
+		f := filepath.Join(d, "python3")
+		if st, err := os.Stat(f); err == nil && filepath.IsAbs(d) && !st.IsDir() && st.Mode()&0o111 != 0 {
+			first = f
+			break
+		}
+	}
+	if version == "" {
+		return first
+	}
+	if f := pythons(path)[version]; f != "" {
+		return f
+	}
+	apple := runtime.GOOS == "darwin" && strings.HasPrefix(first, "/usr/bin/") // it may be a prompt to install it
+	if first != "" && !apple && strings.HasPrefix(ask(first, "--version", path)+".", version+".") {
+		return first
+	}
+	return ""
+}
+
+// ask runs a program that says its version right away.
+func ask(program, option, path string) string {
+	ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
+	defer end()
+	c := exec.CommandContext(ctx, program, option)
+	c.Env = append(os.Environ(), "PATH="+path)
+	b, _ := c.Output()
+	return string(reVersion.Find(b))
 }
 
 // FreeDisk of where a path is, in bytes; -1 if unknown.

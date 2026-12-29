@@ -11,7 +11,7 @@ import (
 	"sync"
 
 	"trun/internal/process"
-	"trun/internal/profile"
+	"trun/internal/recipe"
 	"trun/internal/system"
 )
 
@@ -114,22 +114,24 @@ type HostInfo struct {
 
 // Order is what whoever launches asks for.
 type Order struct {
-	ID        int                  `json:"id"`
-	Root      string               `json:"root"` // where it is launched
-	Copy      string               `json:"copy"` // name of the folder at the target
-	Cwd       string               `json:"cwd"`  // inside the project
-	Argv      []string             `json:"argv"`
-	Vars      []string             `json:"vars"`    // written before the command
-	Environ   []string             `json:"environ"` // the ones that do travel (R-13)
-	Umask     int                  `json:"umask"`
-	Cores     int                  `json:"cores"`
-	Terminal  process.Terminal     `json:"terminal"`
-	Quiet     bool                 `json:"quiet,omitempty"` // the input is a pipe that brings nothing yet: it must wait there too
-	Deps      []profile.Dependency `json:"deps"`
-	ComesBack []string             `json:"comes_back"`          // outputs
-	WholeOnes bool                 `json:"all_whole,omitempty"` // that command generates them: they replace the ones here
-	Repeats   bool                 `json:"repeats,omitempty"`   // it can be run again on another machine
-	Reports   []string             `json:"reports"`             // files the command names, with the paths from here
+	ID          int              `json:"id"`
+	Root        string           `json:"root"` // where it is launched
+	Copy        string           `json:"copy"` // name of the folder at the target
+	Cwd         string           `json:"cwd"`  // inside the project
+	Argv        []string         `json:"argv"`
+	Vars        []string         `json:"vars"`    // written before the command
+	Environ     []string         `json:"environ"` // the ones that do travel (R-13)
+	Umask       int              `json:"umask"`
+	Cores       int              `json:"cores"`
+	Terminal    process.Terminal `json:"terminal"`
+	Quiet       bool             `json:"quiet,omitempty"`        // the input is a pipe that brings nothing yet: it must wait there too
+	Deps        []recipe.Step    `json:"deps"`                   // for an earlier version, which knows no recipes
+	Recipes     []recipe.Recipe  `json:"recipes,omitempty"`      // what it needs (0007, R-1)
+	FromScratch bool             `json:"from_scratch,omitempty"` // whatever is installed is no good
+	ComesBack   []string         `json:"comes_back"`             // outputs
+	WholeOnes   bool             `json:"all_whole,omitempty"`    // that command generates them: they replace the ones here
+	Repeats     bool             `json:"repeats,omitempty"`      // it can be run again on another machine
+	Reports     []string         `json:"reports"`                // files the command names, with the paths from here
 }
 
 // Copy announces which snapshot is to be put in place. Without HasData, the executor already has
@@ -174,6 +176,7 @@ type End struct {
 	Stage        string   `json:"stage,omitempty"` // empty: the command ran
 	Detail       string   `json:"detail,omitempty"`
 	Missing      string   `json:"missing,omitempty"` // the tool that is not there
+	Recipe       string   `json:"recipe,omitempty"`  // the one that could not be installed
 	Output       []byte   `json:"output,omitempty"`  // that of the installation that failed
 	SyncMS       int64    `json:"sync_ms"`
 	DepsMS       int64    `json:"deps_ms"`
