@@ -257,7 +257,8 @@ func TestCA03SameRepo(t *testing.T) {
 	git("-C", "api", "worktree", "add", "-q", "../api-2")
 	git("init", "-q", "other")
 	mark := func(n string) string {
-		return fmt.Sprintf("echo %s+ >> %s/order; sleep 0.7; echo %s- >> %s/order", n, b.dir, n, b.dir)
+		// Long enough for c to start meanwhile even if the disk makes everyone wait for half a second.
+		return fmt.Sprintf("echo %s+ >> %s/order; sleep 2; echo %s- >> %s/order", n, b.dir, n, b.dir)
 	}
 	var cs []*exec.Cmd
 	for _, x := range [][2]string{{"api", "a"}, {"api-2", "b"}, {"other", "c"}} {
