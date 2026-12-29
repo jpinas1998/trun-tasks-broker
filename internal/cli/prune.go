@@ -104,8 +104,10 @@ func garbage(g daemon.Garbage) string {
 	}
 	for _, x := range g.Items {
 		says := ""
-		if x.Shared {
-			says = "  used by " + text.Plural(x.Copies, "copy", "copies")
+		if x.Shared && x.Copies > 0 {
+			says = "  in " + text.Plural(x.Copies, "copy", "copies")
+		} else if x.Shared {
+			says = "  in no copy"
 		}
 		if x.UpTo {
 			says += "  up to that much: uv keeps part of it"

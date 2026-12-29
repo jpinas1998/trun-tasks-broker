@@ -346,3 +346,26 @@ func TestSharedIn(t *testing.T) {
 		t.Error("it says that it can")
 	}
 }
+
+// CA-10: what a trial waits for another installation does not count in its 15 minutes.
+func TestClock(t *testing.T) {
+	now := time.Now()
+	c := &clock{left: time.Hour}
+	if c.over() != nil {
+		t.Error("it has not started")
+	}
+	c.goes(now)
+	c.goes(now.Add(time.Minute)) // it was already going
+	c.stops(now.Add(20 * time.Minute))
+	c.stops(now.Add(50 * time.Minute))
+	if c.left != 40*time.Minute || c.over() != nil {
+		t.Errorf("%v left", c.left)
+	}
+	c.left = time.Millisecond
+	c.goes(time.Now())
+	select {
+	case <-c.over():
+	case <-time.After(5 * time.Second):
+		t.Error("it never ends")
+	}
+}
