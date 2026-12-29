@@ -310,6 +310,7 @@ no internet.
 |---|---|
 | CA-1, CA-3, CA-9 | `internal/recipe/recipe_test.go` and `e2e/cases_test.go`; the line of CA-3, `internal/client/recipe_test.go` |
 | CA-2 | `internal/recipe/recipe_test.go` |
+| CA-1, CA-4, CA-9 | with the real tools, `e2e/real_test.go` |
 | CA-4, CA-22, CA-23 | `e2e/ready_test.go` and, the lines, `internal/client/recipe_test.go` |
 | CA-5, CA-6, CA-7, CA-10, CA-12 | `e2e/ready_test.go` |
 | CA-8, CA-13 | `internal/remote/remote_test.go` |
@@ -410,6 +411,12 @@ None.
 - **D-24** (al programar) What if what is missing there is a program that machine does have, under another name? → It counts as one more failure on installing or checking (R-15).
   - Por qué: "as soon as it appears" would try it again at once, and for ever.
   - Otras opciones: B) waiting for another name to appear, which trun cannot know.
+- **D-25** (al programar) And what a command installs itself, as in `npm ci && npm test`? → It only counts as installed if it ends well and could not have ended well otherwise; if not, the next job installs again (R-12).
+  - Por qué: cut off, or with other packages, what it leaves is not what the lockfile says.
+  - Otras opciones: B) never, and then each job of those installs twice.
+- **D-26** (al programar) How is it known that this works with the real tools? → With `e2e/real_test.go`, on purpose: it needs the internet.
+  - Por qué: a pretend Python hid that every second job of a project would have failed.
+  - Otras opciones: B) in every gate, which would depend on the network.
 
 ## Solución
 
@@ -439,3 +446,4 @@ _Pendiente: written on closing._
 | 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting; nothing is pushed or installed, and the panel (R-25) waits for its mock-up |
 | 2026-12-29 | programación | In 16 commits, with a test for each criterion that does not need the panel or a week of use |
 | 2026-12-29 | revisión 1 | Two reviewers, 22 findings, 5 of them serious, all accepted: a copy that could not be made, or a program with another name, repeated the trial for ever; what an earlier version had installed was taken for new; and with `source .venv/bin/activate && pytest` nothing was tried. Corrected, with tests |
+| 2026-12-29 | revisión 2 | Another reviewer: nothing serious, 5 important and 6 minor, all corrected. One of its tests, and a trial with the real tools, found two serious faults nobody had seen: Python was taken from the environment about to be replaced, and `npm test -w web` installed nothing |

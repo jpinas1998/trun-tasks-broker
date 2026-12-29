@@ -42,7 +42,8 @@ of the same project that use "what is common" go one after the other, and the re
 | `bash /tmp/loose.sh` | script | here: it names a path outside the project | none | what is common |
 
 - A script run with `npm run`, `pnpm` or `yarn` counts as the commands it has inside: a single one that trun does not
-  know is enough for it to stay.
+  know is enough for it to stay. In a monorepo, `npm test -w web`, `pnpm --filter web test` or `yarn workspace web test`
+  count as the script of that package; for several at once (`pnpm -r test`, `turbo run test`) trun does not see which.
 - "Trun does not know which files it leaves" is fixed by declaring it in the project's `.trun.toml`:
   `outputs = ["dist"]`, or `outputs = []` if it leaves nothing.
 - A test that uses a database because of a variable (`DATABASE_URL`, or one with `POSTGRES`, `MYSQL` or `MONGO` in its
