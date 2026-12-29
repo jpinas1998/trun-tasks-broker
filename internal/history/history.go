@@ -133,7 +133,7 @@ func (d *DB) extend() error {
 			}
 		}
 	}
-	if _, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint); CREATE INDEX IF NOT EXISTS jobs_kind ON jobs(project, kind);` + peersSchema + measuresSchema); err != nil {
+	if _, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint); CREATE INDEX IF NOT EXISTS jobs_kind ON jobs(project, kind);` + peersSchema + measuresSchema + stepsSchema); err != nil {
 		return err
 	}
 	var n int
@@ -389,17 +389,31 @@ func (d *DB) Usual(project, fingerprint string) (lasts time.Duration, ok bool) {
 	return time.Duration(ds[len(ds)/2]) * time.Millisecond, true
 }
 
+// lasts is how long the run that counted took: its command alone or, in the ones from before that was
+// stored, all but the copy and the installation.
+const lasts = `COALESCE(ran_ms, t_end-t_start-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0))`
+
 // Expected is what a job that asks for some cores is expected to use, by the last runs of the same
 // command or of the same runners in its project; 0, it is not known. Only the ones launched here
 // that ended by themselves with at least those cores count, and of each one, the run that counted,
 // without the copy, the installation or bringing its files back (0009, R-2).
 func (d *DB) Expected(project, fingerprint, kind string, cores int, now time.Time) (uses plan.Tenths, ofCommand bool) {
+	return d.expected(project, fingerprint, kind, "cores_granted>=? AND cores_granted<=cores_requested", cores, now) // with more than it asked for, it is another step
+}
+
+// ExpectedAt is the same for a test that gets just those cores, whatever it asked for (0011, R-5).
+func (d *DB) ExpectedAt(project, fingerprint, kind string, cores int, now time.Time) plan.Tenths {
+	uses, _ := d.expected(project, fingerprint, kind, "cores_granted=?", cores, now)
+	return uses
+}
+
+func (d *DB) expected(project, fingerprint, kind, granted string, cores int, now time.Time) (uses plan.Tenths, ofCommand bool) {
 	averages := func(column, value string) (r []float64) {
 		if value == "" {
 			return nil
 		}
-		f, err := d.db.Query(`SELECT 1.0*cpu/lasts FROM (SELECT id, cpu_ms-COALESCE(cpu_invalid_ms,0) cpu, COALESCE(ran_ms, t_end-t_start-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0)) lasts FROM jobs
-			WHERE `+column+`=? AND project=? AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted>=? AND t_end>=?)
+		f, err := d.db.Query(`SELECT 1.0*cpu/lasts FROM (SELECT id, cpu_ms-COALESCE(cpu_invalid_ms,0) cpu, `+lasts+` lasts FROM jobs
+			WHERE `+column+`=? AND project=? AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND `+granted+` AND t_end>=?)
 			WHERE cpu>0 AND lasts>0 ORDER BY id DESC LIMIT ?`, value, project, cores, now.AddDate(0, 0, -MeasuredDays).UnixMilli(), plan.LastRuns)
 		if err != nil {
 			return nil

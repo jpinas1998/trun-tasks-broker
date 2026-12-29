@@ -241,7 +241,7 @@ func TestExpected(t *testing.T) {
 		d := open(t)
 		for _, r := range runs {
 			const lasts = 10 * time.Second
-			x := &Job{Project: "acme/web", Fingerprint: r.command, Kind: "vitest", QueuedAt: now.Add(-time.Hour), Measures: &Measures{}}
+			x := &Job{Project: "acme/web", Fingerprint: r.command, Kind: "vitest", CoresRequested: 2, QueuedAt: now.Add(-time.Hour), Measures: &Measures{}}
 			if err := d.Create(x); err != nil {
 				t.Fatal(err)
 			}
@@ -278,6 +278,7 @@ func TestExpected(t *testing.T) {
 		"repeated: only the one that counts": {2, []run{own, own, but(func(x *Job) { x.Measures.InvalidMS = 12000 })}, 0.8, true},
 		"without the copy":                   {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS, x.SyncMS, x.DepsMS = 6000, 3000, 2000 })}, 1.2, true},
 		"without bringing its files back":    {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS, x.Measures.RanMS = 6000, 5000 })}, 1.2, true},
+		"with more than it asked for":        {2, []run{own, own, but(func(x *Job) { x.CoresGranted = 4 })}, 0.8, true}, // 0011, R-5
 		"of its runner":                      {2, append(slices.Repeat([]run{{"x", 0.9, nil}}, 18), run{"y", 2, nil}, run{"y", 2, nil}), 0.9, false},
 	} {
 		if uses, ofCommand := expects(c.cores, c.runs...); uses != plan.TenthsOf(c.uses) || ofCommand != c.ofCommand {
