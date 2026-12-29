@@ -19,6 +19,9 @@ import (
 const sixCores = "budget = 6\nconcurrency = 60\ntest_cores_max = 8\nfree_ram_pct = 0\n" // two thirds of 6 are 4
 
 // needsSix: a machine with fewer has no more cores to give than the 2 a test asks for.
+// vitestFails is what Vitest writes when a test fails.
+const vitestFails = `printf ' FAIL  a.test.js > it works\nError: no\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n'; exit 1;`
+
 func needsSix(t *testing.T) {
 	t.Helper()
 	if runtime.NumCPU() < 6 {
@@ -96,7 +99,7 @@ func TestStepsClimb(t *testing.T) {
 func TestStepsTooMany(t *testing.T) {
 	needsSix(t)
 	b := newOne(t, sixCores)
-	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ $TRUN_CORES -le 2 ] || { echo "it was too much" >&2; exit 1; }`)
+	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ $TRUN_CORES -le 2 ] || { `+vitestFails+` }`)
 	d := b.repo("web")
 	b.write(filepath.Join(d, "b.txt"), "more code")
 	git(d, "add", "b.txt")
@@ -156,7 +159,7 @@ func TestStepsDeleted(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := &pc{bench: newOne(t, sixCores)}
-			b.onPath("vitest", c.writes+`echo "$TRUN_CORES cores"; [ ! -e broken.test.js ] || { : > ../runs; while [ ! -e ../go ]; do sleep 0.05; done; echo "it is broken" >&2; exit 1; }`)
+			b.onPath("vitest", c.writes+`echo "$TRUN_CORES cores"; [ ! -e broken.test.js ] || { : > ../runs; while [ ! -e ../go ]; do sleep 0.05; done; `+vitestFails+` }`)
 			d := b.repo("web")
 			in := func(args ...string) output { return runCmd(b.en("web", args...)) }
 			in("vitest", "run").es(t, "with 2 it passes", 0, "2 cores")
@@ -195,7 +198,7 @@ func TestStepsDeleted(t *testing.T) {
 func TestStepsAlwaysFails(t *testing.T) {
 	needsSix(t)
 	b := newOne(t, sixCores)
-	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ "$2" != broken ] || { echo "it is broken" >&2; exit 1; }`)
+	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ "$2" != broken ] || { `+vitestFails+` }`)
 	d := b.repo("web")
 	untouched := func() {
 		if err := os.Chtimes(filepath.Join(d, "a.txt"), time.Now(), time.Now().Add(-time.Hour)); err != nil {
@@ -278,9 +281,8 @@ esac
 	v.ends(t)
 }
 
-// 0011, R-7: one that failed on two machines and then passes with fewer cores on one of them gets fewer
-// on both.
-func TestRemoteStepsOnBoth(t *testing.T) {
+// bothClimb are two machines that can give up to 4 cores, with a project that has had a long run on each.
+func bothClimb(t *testing.T, script string) *pc {
 	needsSix(t)
 	h, a := sharing(t, "a", "b")
 	for _, m := range h.eq {
@@ -288,16 +290,30 @@ func TestRemoteStepsOnBoth(t *testing.T) {
 			m.trun("config", "set", "admission."+k, v).es(t, k, 0)
 		}
 	}
-	a.project("web", map[string]string{"pytest.sh": `echo "runs on $MACHINE with $TRUN_CORES: $*"
-[ "$3" != breaks ] || [ $TRUN_CORES -le 2 ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
-` + passes})
+	a.project("web", map[string]string{"pytest.sh": "echo \"runs on $MACHINE with $TRUN_CORES: $*\"\n" + script + passes})
 	for _, where := range []string{"a", "b"} {
 		a.agent("web", "--host", where, "pytest", "-n", "auto").es(t, "a long one on "+where, 0, "with 2: -n 2")
 		a.wasLong(2)
 	}
-	a.until("both can give it 4", 15*time.Second, func() bool {
-		return strings.Contains(a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "breaks").err, "up to 4 cores") && strings.Contains(a.agent("web", "--dry-run", "--host", "a", "pytest", "-n", "auto", "breaks").err, "up to 4 cores")
-	})
+	return a
+}
+
+// gives waits for both machines to say how many cores a test would get.
+func (e *pc) gives(test, what string) {
+	e.t.Helper()
+	for _, where := range []string{"a", "b"} {
+		e.until(where+": "+what, 15*time.Second, func() bool {
+			return strings.Contains(e.agent("web", "--dry-run", "--host", where, "pytest", "-n", "auto", test).err, what)
+		})
+	}
+}
+
+// 0011, R-7: one that failed on two machines and then passes with fewer cores on one of them gets fewer
+// on both.
+func TestRemoteStepsOnBoth(t *testing.T) {
+	a := bothClimb(t, `[ "$3" != breaks ] || [ $TRUN_CORES -le 2 ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+`)
+	a.gives("breaks", "up to 4 cores")
 	a.agent("web", "pytest", "-n", "auto", "breaks").es(t, "with 4 on both", 1, "runs on a with 4", "trun --cores 2 pytest -n auto breaks", "!To check it here")
 	time.Sleep(20 * time.Millisecond)
 	a.agent("web", "--cores", "2", "pytest", "-n", "auto", "breaks").es(t, "and with 2", 0, "The same code failed with 4 cores on a, b. For 30 days it gets 2 at most there")
@@ -311,7 +327,7 @@ func TestRemoteStepsOnBoth(t *testing.T) {
 func TestStepsNotTheCores(t *testing.T) {
 	needsSix(t)
 	b := newOne(t, sixCores)
-	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ ! -f ../broken ] || { echo "it is broken" >&2; exit 1; }`)
+	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ ! -f ../broken ] || { `+vitestFails+` }`)
 	b.repo("web")
 	in := func(args ...string) output { return runCmd(b.en("web", args...)) }
 	in("vitest", "run").es(t, "with 2", 0, "2 cores")
@@ -352,34 +368,50 @@ func TestStepsNotTheCores(t *testing.T) {
 	in("--cores", "2", "pytest", "-n", "auto", "new").es(t, "and then it does", 0, "2 cores", "!The same code")
 }
 
+// 0011, R-7: with no summary no test loaded; but if it was killed, or if what prepares the tests did not
+// end in time, it may be the cores.
+func TestStepsNoSummary(t *testing.T) {
+	needsSix(t)
+	for name, c := range map[string]struct {
+		command, fails string
+		code           int
+		learns         bool
+	}{
+		"it does not load":        {"pytest -n auto", `echo "ImportError while loading conftest 'conftest.py'."; exit 4`, 4, false},
+		"it is out of memory":     {"pytest -n auto", `kill -9 $$`, 137, true},
+		"it does not get to load": {"vitest run", `printf ' FAIL  a.test.js [ a.test.js ]\nError: Cannot find module x\n\n Test Files  1 failed (1)\n      Tests  1 passed (1)\n'; exit 1`, 1, false},
+		"a hook takes too long":   {"vitest run", `printf ' FAIL  a.test.js [ a.test.js ]\nError: Hook timed out in 10000ms.\n\n Test Files  1 failed (1)\n      Tests  1 skipped (1)\n'; exit 1`, 1, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newOne(t, sixCores)
+			command := strings.Fields(c.command)
+			b.onPath(command[0], `echo "$TRUN_CORES cores"; [ $TRUN_CORES -le 2 ] || { `+c.fails+`; }; echo "1 passed in 0.01s"`)
+			b.repo("web")
+			in := func(args ...string) output { return runCmd(b.en("web", append(args, command...)...)) }
+			in().es(t, "with 2", 0, "2 cores")
+			b.wasLong(2)
+			notice, learnt, then := "!trun --cores", "!The same code", "up to 4 cores"
+			if c.learns {
+				notice, learnt, then = "trun --cores 2 "+c.command, "The same code failed with 4 cores", "up to 2 cores"
+			}
+			in().es(t, "with 4", c.code, "4 cores", notice)
+			time.Sleep(20 * time.Millisecond)
+			in("--cores", "2").es(t, "and with 2 again", 0, "2 cores", learnt)
+			in("--dry-run").es(t, "the next one", 0, then)
+		})
+	}
+}
+
 // 0011, R-7: it is not put down to the cores that it failed on another machine if there it passed, or if
 // there a test did not load.
 func TestRemoteStepsNotTheCores(t *testing.T) {
-	needsSix(t)
-	h, a := sharing(t, "a", "b")
-	for _, m := range h.eq {
-		for k, v := range map[string]string{"budget": "6", "test_cores_max": "8", "free_ram_pct": "0"} {
-			m.trun("config", "set", "admission."+k, v).es(t, k, 0)
-		}
-	}
-	a.project("web", map[string]string{"pytest.sh": `echo "runs on $MACHINE with $TRUN_CORES: $*"
-[ "$3" != skips ] || [ $MACHINE = a ] || { echo "40 passed, 2 skipped in 0.01s"; exit; }
+	a := bothClimb(t, `[ "$3" != skips ] || [ $MACHINE = a ] || { echo "40 passed, 2 skipped in 0.01s"; exit; }
 [ "$3" != skips ] || [ $TRUN_CORES -le 2 ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
 [ "$3" != loads ] || [ $MACHINE = a ] || { echo "ERROR tests/b.py - ImportError: no module named x"; echo "1 error in 0.01s"; exit 2; }
 [ "$3" != once ] || [ $MACHINE = a ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
 [ "$3" != fewer ] || { echo "FAILED t.py::t_y - never"; [ $MACHINE = a ] || { echo "FAILED t.py::t_x - no"; echo "2 failed in 0.01s"; exit 1; }; echo "1 failed in 0.01s"; exit 1; }
-` + passes})
-	for _, where := range []string{"a", "b"} {
-		a.agent("web", "--host", where, "pytest", "-n", "auto").es(t, "a long one on "+where, 0, "with 2: -n 2")
-		a.wasLong(2)
-	}
-	gives := func(test string) {
-		t.Helper()
-		a.until("both can give it 4", 15*time.Second, func() bool {
-			return strings.Contains(a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", test).err, "up to 4 cores") && strings.Contains(a.agent("web", "--dry-run", "--host", "a", "pytest", "-n", "auto", test).err, "up to 4 cores")
-		})
-	}
-	gives("once")
+`)
+	a.gives("once", "up to 4 cores")
 	a.agent("web", "--host", "a", "pytest", "-n", "auto", "once").es(t, "it passes here with 4", 0, "runs on a with 4")
 	a.trun("config", "set", "admission.test_cores_max", "2").es(t, "here no more than 2", 0)
 	a.until("b can give it 4", 15*time.Second, func() bool {
@@ -395,11 +427,36 @@ func TestRemoteStepsNotTheCores(t *testing.T) {
 	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "and the new ones do not", 0, "up to 4 cores")
 
 	a.trun("config", "set", "admission.test_cores_max", "8").es(t, "here up to 4 too", 0)
-	gives("skips")
+	a.gives("skips", "up to 4 cores")
 	a.agent("web", "pytest", "-n", "auto", "skips").es(t, "there it passes, and here it does not", 1, "runs on a with 4", "trun --cores 2 pytest -n auto skips")
 	time.Sleep(20 * time.Millisecond)
 	a.agent("web", "--cores", "2", "pytest", "-n", "auto", "skips").es(t, "with 2 it does", 0, "The same code failed with 4 cores on a. For 30 days it gets 2 at most there")
 	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "it says nothing of b", 0, "up to 4 cores")
+}
+
+// 0011, R-7: if there a test did not load, that it fails here because of the cores says nothing of there.
+func TestRemoteStepsNotLoaded(t *testing.T) {
+	a := bothClimb(t, `[ "$3" != both ] || [ $MACHINE = a ] || { echo "ERROR tests/b.py - ImportError: no module named x"; echo "1 error in 0.01s"; exit 2; }
+[ "$3" != both ] || [ $TRUN_CORES -le 2 ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+`)
+	a.gives("both", "up to 4 cores")
+	a.agent("web", "pytest", "-n", "auto", "both").es(t, "there it does not load, and here it fails", 1, "runs on a with 4", "trun --cores 2 pytest -n auto both")
+	time.Sleep(20 * time.Millisecond)
+	a.agent("web", "--cores", "2", "pytest", "-n", "auto", "both").es(t, "it is only known of a", 0, "The same code failed with 4 cores on a. ")
+	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "the new ones on b", 0, "up to 4 cores")
+}
+
+// 0011, R-7: what has just been learnt of a machine does not hide what failed on another one.
+func TestRemoteStepsOneByOne(t *testing.T) {
+	a := bothClimb(t, `[ "$3" != breaks ] || [ $TRUN_CORES -le 2 ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+`)
+	a.gives("breaks", "up to 4 cores")
+	a.agent("web", "--host", "a", "pytest", "-n", "auto", "breaks").es(t, "with 4 here", 1, "runs on a with 4", "trun --cores 2")
+	time.Sleep(20 * time.Millisecond)
+	a.trun("config", "set", "admission.test_cores_max", "2").es(t, "here no more than 2", 0)
+	a.agent("web", "pytest", "-n", "auto", "breaks").es(t, "with 4 there and 2 here", 0, "runs on a with 2", "with 4 cores on b it fails 1 test", "The same code failed with 4 cores on a. ")
+	a.trun("config", "set", "admission.test_cores_max", "8").es(t, "here, up to 4 again", 0)
+	a.gives("breaks", "up to 2 cores: it went worse with more than 2")
 }
 
 // 0011, R-8: a repeat with other cores still teaches something: if not of the machine, of the cores, and
