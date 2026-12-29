@@ -55,25 +55,27 @@ cores on one (D-3).
 - **R-4** The job still asks for 2 cores: with them its machine is chosen (RF-47) and its turn comes. When it gets in,
   it gets its step if what is expected of it at that step fits, and if not, the whole cores left, all of which it takes;
   but if they are more than 2, they are never more than two thirds of the budget in all, nor the room that those behind
-  it in that queue would get. Those who have waited for nothing but the pause since they arrived, or who wait for
-  something in use, do not count. It only gets more than the 2 of today with the CPU not above `cpu_low` and at least
-  twice `free_ram_pct` of memory available.
+  it in that queue would get. Those who have waited for nothing but the pause since they arrived, or whom something in
+  use, or this very job, keeps out, do not count. It only gets more than the 2 of today with the CPU not above `cpu_low`
+  and at least twice `free_ram_pct` of memory available.
 - **R-5** It takes from the budget what it is known to use at that step, as in 0009 (R-2); if it is not known yet, all it
   is granted. Whoever launches sends the step and what is expected at each one.
 - **R-6** The workers written by the person are its highest step: with `-n 6`, they are 2, 4 and 6; with `-n 2` or a
   percentage it does not go up. With `--cores`, or a profile or a task that says the cores, there are no steps. What the
   project has in the file of its runner is not looked at, as today.
-- **R-7** If it gets to run and fails with more than 2 cores, and that command has never passed with that many or more,
-  the summary says how to check whether that is why: `trun --cores 2 …`; not if the same code has just failed with fewer
-  too (D-15). On another machine it replaces how to check it here (0003, R-29). If the same code then passes with fewer,
-  its step, and that of its runner for the new commands, goes back to the highest one that is not above that number, for
-  30 days, on each machine where it failed, and the summary says so and how to give it more. Only git says whether the
-  code is the same, a deleted file included: without it, nothing is learnt.
+- **R-7** If its tests load and it fails with more than 2 cores, and that command has never passed with that many or
+  more, the summary says how to check whether that is why: `trun --cores 2 …`; not if the same code has just failed with
+  2 too (D-15), nor if it may have clashed with another job and could not be repeated alone (0006, R-8). On another
+  machine it replaces how to check it here (0003, R-29). If the same code then passes with fewer, its step, and that of
+  its runner for the new commands, goes back to the highest one that is not above that number, for 30 days, on each
+  machine where it failed with more, and the summary says so and how to give it more. Only git says whether the code is
+  the same, a deleted file included, also if it was deleted while it ran: without it, nothing is learnt.
 - **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If the first one
   had more than it asks for and than the repeat, with which it has never passed, and the repeat goes better, neither the
   machine nor the pair is marked: where it went worse its step goes down as in R-7, and that of its runner only if one
   failed and the other passed (D-16). So the next time both have the same cores, and it is known. It is not so if the
-  first one had a sign of a clash that goes away when alone (0006, R-9). In any other case nothing changes.
+  first one had a sign of a clash that goes away when alone (0006, R-9), nor if some test did not load
+  in it (D-18). In any other case nothing changes.
 - **R-9** `[admission] test_cores_max` is 8 by default (D-17). It can be 2, 4 or 8. The one that counts is that of the
   machine where it runs. With 2, everything is as before this spec.
 - **R-10** `trun --dry-run` says the step and why: "up to 4 cores: it used up 2 the last time"; also why it does not go
@@ -108,8 +110,8 @@ cores on one (D-3).
   tests passed, failed and skipped.
 - **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
   gives the command; if the same code passes with it, the next one gets 2, and so does a new command
-  of that runner in that project. If the code had changed, if it had passed with 8 before or if it did not get to run, its
-  step stays. If the same code fails with 2 as well, the notice does not come again until it changes.
+  of that runner in that project. If the code had changed, if it had passed with 8 before, if it did not get to run or if a
+  test did not load, its step stays. If the same code fails with 2 as well, the notice does not come again until it changes.
 - **CA-12** Given one that fails on another machine with 8 cores and passes here with 2, then that machine is not marked,
   and the next one gets 2 there and, if it passes, is not repeated.
   Given one that fails the same with 8 there and with 2 here, then the next failure there is not repeated. Given one that
@@ -225,6 +227,9 @@ cores on one (D-3).
 - **D-17** (al programar) How many on a Mac? → Up to 8, as on Linux: CA-13 is met there (R-9).
   - Por qué: with two long suites at once, on a Mac of 8 cores, whose budget of 6 gives 4 at most, the CPU was at 79 % on average, with 80 as the limit, and 2 s in a row above 90 %, with 5 as the limit.
   - Otras opciones: B) leave it at 2 there, and let each person raise it.
+- **D-18** (al programar) And if what fails is that a test does not load? → It is not put down to the cores (R-7, R-8).
+  - Por qué: a module that is missing or a syntax error is the same with 2: it was the machine, or the code, and trun already knew how to tell it (0007, R-17).
+  - Otras opciones: B) treat it as any other failure.
 
 ## Solución
 
@@ -234,7 +239,8 @@ cores on one (D-3).
 - `internal/history/steps.go` looks for those runs on each machine, and keeps in `fits` what went better with fewer cores.
 - `profile.Class.Most` says how many workers a command can use up, from the flag it already carries.
 - A test that fails keeps a digest of the names of the files of its project (`files`): a file that is deleted leaves no
-  trace in the dates of the others.
+  trace in the dates of the others. And the journey of a job that was repeated here says with how many cores the same
+  code failed there (`failed_with`).
 - The job takes its steps with it (`plan.Job.Steps`), and the machine that is asked for room only receives its own one
   (`step_cores`). An earlier version does not say `test_cores_max`, and nobody gets more than 2 there.
 - `internal/client/steps.go`: the notice of R-7, what is learnt from a run that passes with fewer cores, and `tooMany`,
@@ -269,3 +275,7 @@ at 73 % on average on the Ubuntu and at 79 % on the Mac.
 | 2026-12-29 | ronda 3 | 1 serious, 3 important and 4 minor, all accepted: the gain had been worked out as if everything was already known. Worked out again with these very rules, it is 22 % and not 44 |
 | 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
 | 2026-12-29 | desarrollo | The 10 rules. CA-9 is changed: the day as it was does not meet it, because of one coincidence, and played 100 times it does (D-12) |
+| 2026-12-29 | puerta | On the Ubuntu, 16 of 16, and the whole suite on the Mac |
+| 2026-12-29 | revisión, vuelta 1 | `reviewer`, `spec-checker`, `docs-sync`, `ux-reviewer` and `ui-reviewer`: 1 serious, a repeat with other cores taught nothing and was repeated for ever. Fixed with 8 important and 10 minor: what such a repeat teaches and where (R-7, R-8, D-14 to D-16), deleted files (R-7), why it does not go up (R-10), and 57 lines that are broken on purpose, 56 of them caught by a test; the other one changes nothing that can be seen |
+| 2026-12-29 | pruebas | By hand, CA-10 on the Ubuntu and CA-13 on both. On a Mac too it is up to 8 (R-9, D-17) |
+| 2026-12-29 | revisión, vuelta 2 | `reviewer`, `spec-checker` and `docs-sync`: no serious ones, 8 important and 12 minor. Fixed: a clash that could not be checked, a test that did not load, a file deleted in two more ways and a machine where it had passed were put down to the cores (R-7, D-18); a failure with 4 kept the notice from coming with 8; a new command that got the cores left lost the step of its runner; two false reasons in `--dry-run`; and 0003, 0006 and `docs/SPEC.md` said what was done before. With the new tests one more came out: what failed there with 2 too was put down to the machine and to the cores. Left as it is: after 60 days, one that used few of 8 may get them once more, and two runs put it right |

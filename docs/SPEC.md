@@ -469,7 +469,7 @@ local_fallback = "forbid"
 | failures | JSON | List of `{file, line, message}` with local paths. |
 | local_fallback | boolean + reason |  |
 | network | text | `local Wi-Fi` or `Tailscale`; empty if it did not leave the machine. |
-| relaunched_from, repeated_from | text | Machine where it was cut off, or where it failed the first time (RF-93). |
+| relaunched_from, repeated_from | text | Machine where it was cut off, or where it ran the first time (RF-93). |
 | snapshot | text | Hash of the git object sent. |
 | log | path | File with the full output. |
 | journey, turn, needs, cancelled_from | JSON and text | Where it went, its turn to bring the others up to date, what it needs and where it was cancelled from. |

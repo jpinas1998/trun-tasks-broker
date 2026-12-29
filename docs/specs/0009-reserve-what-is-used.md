@@ -76,7 +76,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
   it with the job; the machine that takes it uses that number.
 - **R-8** `trun status`, `trun top` and the panel show the cores taken from the budget with a decimal, and in each job
   what it was granted and, if it is less, what it is expected to use: "4 cores, about 1.2". The panel also says it of
-  each machine: "5.7 of 12 cores". The bars and the free cores are of what is taken: a bar may be shared by several
+  each machine: "5.7 of 12 cores", and on its page by project: "1.2 with web". The bars and the free cores are of what is taken: a bar may be shared by several
   jobs, with a line where each one ends. `trun --dry-run` says the number and where it comes from: "its last runs",
   "pytest in this project" or "not known yet", and then `cores_expected` is null; with the cores of a step (0011), "the
   last runs with 4 cores". In `--json` and between machines, `cores_in_use` is still a whole number, rounded up, and the
@@ -276,3 +276,5 @@ CA-10, by hand on both machines, in `docs/results/0011-long-suites.md`: with twi
 | 2026-12-29 | desarrollo | The 9 rules. The figures, with the rules of 0008 already in, are lower than the ones expected |
 | 2026-12-29 | puerta | On the Ubuntu, 16 of 16. The simulations are played once and at the same time: with the race detector they took 85 s and now 32 |
 | 2026-12-29 | revisión, vuelta 1 | `reviewer`, `spec-checker`, `docs-sync`, `ux-reviewer` and `ui-reviewer`: no serious one in the code, 3 texts that misled, 15 important and 30 minor. Fixed: 13 lines could be broken without any test failing, and each one has its test now; bringing the files back counted as running, and what it used came out low (`ran_ms`); `scripts/reserve-week.py` told the days apart by their jobs, and now each one keeps its setting (`by_use`); `--waiting` did not reach twice the budget; a machine that takes no jobs painted grey what was left of a bar; the jobs that share a bar were only told apart by the colour; the reasons said "no free cores" with 0.3 free; "in use" was said of what is only expected; and the summary did not say since when it is counted this way until there were two whole weeks. Left as they are: two quick failures teach little, and the next run corrects it; and `python` or `make` are one runner, whatever they run |
+| 2026-12-29 | pruebas | CA-10 by hand, with twice the budget granted: 53 % of CPU on average on the Ubuntu and 62 % on the Mac |
+| 2026-12-29 | revisión, vuelta 2 | With 0011, `reviewer`, `spec-checker` and `docs-sync`: nothing in its code. Fixed: how many suites CA-10 asks for, and that the page of a machine splits what is taken by project (R-8) |
