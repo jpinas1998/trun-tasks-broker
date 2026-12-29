@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -43,5 +44,27 @@ func TestWhoListens(t *testing.T) {
 	p := l.Addr().(*net.TCPAddr).Port
 	if q := WhoListens(p); !strings.Contains(q, fmt.Sprintf("(PID %d)", os.Getpid())) {
 		t.Errorf("%q", q)
+	}
+}
+
+// Deleting a file that has another name outside the folder frees nothing: uv and pnpm do that on Linux.
+func TestSizeWithLinks(t *testing.T) {
+	d, cache := t.TempDir(), t.TempDir()
+	for _, f := range []string{filepath.Join(d, "own"), filepath.Join(cache, "x"), filepath.Join(d, "twice")} {
+		if err := os.WriteFile(f, make([]byte, 1<<20), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for from, to := range map[string]string{filepath.Join(cache, "x"): filepath.Join(d, "x"), filepath.Join(d, "twice"): filepath.Join(d, "again")} {
+		if err := os.Link(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, own := Written(d, time.Now().Add(-time.Hour))
+	if n := Size(d); n != all || all < 2<<20 || all > 2<<20+64<<10 || own != 2<<20 {
+		t.Errorf("%d and %d, of which %d are its own", n, all, own)
+	}
+	if _, own = Written(d, time.Now().Add(time.Hour)); own != 0 {
+		t.Errorf("%d written afterwards", own)
 	}
 }

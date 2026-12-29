@@ -143,15 +143,19 @@ func Why(output string) string {
 	return cmp.Or(strings.TrimSpace(line), "it says nothing")
 }
 
-// censored leaves no secret in what is going to be stored on this machine (RNF-14).
-func (e *executor) censored() {
-	vars := slices.Concat(e.a.Environ, e.o.Environ, e.o.Values, e.o.Vars)
+// censor hides the secrets of a job in what is going to be stored on this machine (RNF-14).
+func (e *executor) censor() *text.Censor {
+	vars := slices.Concat(e.a.Environ, e.o.Environ, e.o.Values, e.o.Vars, e.o.Install)
 	if e.o.Trial != nil {
 		for _, x := range e.o.Trial.Checks {
 			vars = append(vars, x.Vars...)
 		}
 	}
-	c := text.NewCensor(vars)
+	return text.NewCensor(vars)
+}
+
+func (e *executor) censored() {
+	c := e.censor()
 	e.end.Detail, e.end.Output = c.Redact(e.end.Detail), []byte(c.Redact(string(e.end.Output)))
 	for i := range e.end.Tried {
 		t := &e.end.Tried[i]

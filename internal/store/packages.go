@@ -200,7 +200,8 @@ func Swap(copy string, ps []Package) (now []Package, waiting []string) {
 		}
 		from := filepath.Join(folderOf(e.Key), files, filepath.FromSlash(at[p.Digest].Path))
 		if old := change(from, filepath.Join(copy, filepath.FromSlash(p.Path)), at[p.Digest].Files); old != "" {
-			now[i].Same, waiting = at[p.Digest].Same, append(waiting, old)
+			x := at[p.Digest] // with what Python compiles, which is not compared
+			now[i].Same, now[i].Files, now[i].Bytes, waiting = x.Same, x.Files, x.Bytes, append(waiting, old)
 		}
 	}
 	return now, waiting
@@ -208,7 +209,7 @@ func Swap(copy string, ps []Package) (now []Package, waiting []string) {
 
 // change puts a clone in the place of a folder; old is where the one there was waits to be deleted.
 func change(from, to string, files int) (old string) {
-	half, was := to+halfway, to+".trun-old" // next to it: from there it can come back
+	half, was := to+Halfway, to+".trun-old" // next to it: from there it can come back
 	if system.Clone(from, half) != nil || count(half) != files || os.Rename(to, was) != nil {
 		_ = os.RemoveAll(half)
 		return ""

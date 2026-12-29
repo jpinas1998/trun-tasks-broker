@@ -76,10 +76,32 @@ func ShareOf(root string, files []string, r recipe.Recipe, project string, share
 			s.generate = append(s.generate, gs...)
 		}
 	}
+	if n, by := ownGenerator(root, files); len(s.generate) > 0 && n != "" {
+		if !said {
+			return Sharing{Why: fmt.Sprintf("%s generates with a program of its own (%s)", n, by), Line: line}
+		}
+		declared = true
+	}
 	if declared {
 		s.generate = nil
 	}
 	return s
+}
+
+var reGenerator = regexp.MustCompile(`(?ms)^\s*generator\s+\w+\s*\{[^}]*?^\s*provider\s*=\s*"([^"]*[\s/][^"]*)"`)
+
+// ownGenerator is a Prisma file that names a command or a path instead of a published generator: what
+// that generates depends on more than the Prisma files.
+func ownGenerator(root string, files []string) (name, provider string) {
+	for _, f := range files {
+		if strings.HasSuffix(f, ".prisma") {
+			b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+			if m := reGenerator.FindSubmatch(b); m != nil {
+				return f, string(m[1])
+			}
+		}
+	}
+	return "", ""
 }
 
 // npmLock is what matters here of a package-lock.json: its keys are the folders of what it installs.
@@ -105,7 +127,8 @@ var local = map[string]*regexp.Regexp{
 	"uv.lock":      regexp.MustCompile(`(?m)source = \{ ((?:editable|directory|path) = "[^"]*")`),
 	"poetry.lock":  regexp.MustCompile(`(?m)^(type = "(?:directory|file)")`),
 	"Pipfile.lock": regexp.MustCompile(`("(?:path|file)": "[^"]*")`),
-	"yarn.lock":    regexp.MustCompile(`(?m)^"?(\S+@file:[^",:#]*)`), // it copies them; the ones with link: or portal: are links
+	"yarn.lock":    regexp.MustCompile(`(?m)^"?(\S+@file:[^",:#]*)`),   // it copies them; the ones with link: or portal: are links
+	"package.json": regexp.MustCompile(`"[^"]+"\s*:\s*"(file:[^"]*)"`), // with no lockfile
 	".txt":         regexp.MustCompile(`(?m)^\s*((?:-e|--editable)[ =].*|\.{0,2}/.*|\.|\S+\s*@\s*file:.*|file:.*)$`),
 }
 
@@ -134,8 +157,10 @@ func localIn(dir, name string) string {
 	if re == nil {
 		return ""
 	}
-	if m := re.FindSubmatch(b); m != nil {
-		return strings.TrimSpace(string(m[1]))
+	for _, m := range re.FindAllSubmatch(b, -1) {
+		if x := strings.TrimSpace(string(m[1])); !strings.Contains(x, "://") || strings.Contains(x, "file:") { // `-e git+https://…` is not of the project
+			return x
+		}
 	}
 	return ""
 }
@@ -177,7 +202,7 @@ func packagesOf(root string, files []string, s recipe.Step) (r []string) {
 }
 
 // onInstalling are the scripts of its own that a package runs when it is installed (R-8).
-var onInstalling = []string{"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"}
+var onInstalling = []string{"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare", "predependencies", "dependencies", "postdependencies"}
 
 // scriptsOf says why the scripts of a package of the project may read its code, or what they
 // generate if they are known.
@@ -214,7 +239,7 @@ func scriptsOf(root, dir string) (why string, generate []step) {
 
 // harmless are the options that do not name a path.
 var harmless = map[string][]string{
-	"prisma":        {"--no-hints", "--no-engine", "--allow-no-models", "--require-models", "--sql", "--data-proxy", "--accelerate"},
+	"prisma":        {"--no-hints", "--no-engine", "--allow-no-models", "--require-models", "--data-proxy", "--accelerate"},
 	"patch-package": {"--error-on-fail", "--error-on-warn", "--use-yarn"},
 }
 

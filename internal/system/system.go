@@ -247,6 +247,9 @@ func Python(version, path string) string {
 	return ""
 }
 
+// VersionOf a Python: that of the program, and not that of its name.
+func VersionOf(python string) string { return ask(python, "--version", os.Getenv("PATH")) }
+
 // ask runs a program that says its version right away.
 func ask(program, option, path string) string {
 	ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
@@ -268,9 +271,13 @@ func FreeDisk(path string) int64 {
 
 // Size is what a folder takes up on the disk, in bytes. A file with other names outside it does not
 // count: deleting it here frees nothing.
-func Size(dir string) (n int64) {
+func Size(dir string) int64 { n, _ := Written(dir, time.Time{}); return n }
+
+// Written is that, and how much of it has been written after a clone was made. It goes by when the
+// system noted the change: uv and tar bring old dates with them.
+func Written(name string, since time.Time) (all, own int64) {
 	names := map[[2]uint64]uint64{} // how many of each file have been seen here
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(name, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -280,7 +287,7 @@ func Size(dir string) (n int64) {
 		}
 		s, ok := i.Sys().(*syscall.Stat_t)
 		if !ok {
-			n += i.Size()
+			all += i.Size()
 			return nil
 		}
 		if links := uint64(s.Nlink); links > 1 && !d.IsDir() {
@@ -289,10 +296,13 @@ func Size(dir string) (n int64) {
 				return nil
 			}
 		}
-		n += int64(s.Blocks) * 512
+		n := int64(s.Blocks) * 512
+		if all += n; !d.IsDir() && changedAt(s).After(since) {
+			own += n
+		}
 		return nil
 	})
-	return n
+	return all, own
 }
 
 // WhoListens says which program has a TCP port open. Empty if unknown: another user's cannot

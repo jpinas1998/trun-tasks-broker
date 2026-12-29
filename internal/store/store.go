@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -25,7 +24,7 @@ import (
 const (
 	cardName = "card.json"
 	files    = "files"     // the same paths as in the copy
-	halfway  = ".trun-new" // what is being put in place: it only takes its name when it is whole (R-12)
+	Halfway  = ".trun-new" // what is being put in place: it only takes its name when it is whole (R-12)
 )
 
 // Path is something an installation left: a dependency folder, or what it generated outside them.
@@ -98,7 +97,7 @@ func Touch(key string) {
 // old is where it waits to be deleted. Whoever calls has its lock.
 func Keep(e Env, copy string) (kept Env, old string, err error) {
 	to := folderOf(e.Key)
-	half := to + halfway
+	half := to + Halfway
 	if err := mirror.Remove(half); err != nil {
 		return e, "", err
 	}
@@ -162,7 +161,7 @@ func (e Env) giveOne(p Path, copy, to string, fix func(string, Path) error) (err
 	if _, err := os.Lstat(to); err == nil { // git tracks it in this copy (R-4)
 		return fmt.Errorf("%s: %w", p.Name, os.ErrExist)
 	}
-	half := to + halfway
+	half := to + Halfway
 	defer func() {
 		if err != nil {
 			_ = mirror.Remove(half)
@@ -248,7 +247,7 @@ func Tidy() (waiting []string) {
 	for _, x := range es {
 		n := x.Name()
 		key, isLock := strings.CutSuffix(n, lockName)
-		if half, ok := strings.CutSuffix(n, halfway); ok {
+		if half, ok := strings.CutSuffix(n, Halfway); ok {
 			key = half
 		} else if _, there := Get(key); !isLock || there {
 			continue
@@ -282,8 +281,9 @@ const forget = 30 * 24 * time.Hour // what is known of an environment that is no
 // Lock is held by whoever installs, stores, clones or deletes an environment. The system releases
 // it if its process dies.
 type Lock struct {
-	f   *os.File
-	key string
+	f    *os.File
+	key  string
+	only bool // nobody else has it
 }
 
 // Take is the lock of an environment, only for whoever asks; nil if somebody has it. It never waits.
@@ -318,7 +318,7 @@ func take(key string, how int) *Lock {
 		mine, err1 := f.Stat()
 		there, err2 := os.Stat(name)
 		if err1 == nil && err2 == nil && os.SameFile(mine, there) {
-			return &Lock{f, key}
+			return &Lock{f, key, how == syscall.LOCK_EX}
 		}
 		f.Close() // it was deleted in between: the good one is another
 	}
@@ -331,8 +331,17 @@ func (l *Lock) Installing() {
 }
 
 // Apart notes down that this installation is only good for its copy, and why: nobody waits for it
-// again.
-func (l *Lock) Apart(why string) { _ = os.WriteFile(folderOf(l.key)+apartName, []byte(why), 0o600) }
+// again. Without a reason, that it is not so.
+func (l *Lock) Apart(why string) {
+	if l == nil {
+		return
+	}
+	if name := folderOf(l.key) + apartName; why != "" {
+		_ = os.WriteFile(name, []byte(why), 0o600)
+	} else {
+		_ = os.Remove(name)
+	}
+}
 
 // IsApart says why an installation with that name is only good for its copy; empty if not known.
 func IsApart(key string) string {
@@ -343,13 +352,19 @@ func IsApart(key string) string {
 // Failed notes down that it did not end well: whoever waits installs its own instead of trying one
 // after the other (R-11).
 func (l *Lock) Failed() {
-	_ = os.WriteFile(folderOf(l.key)+failedName, nil, 0o600)
+	if l != nil {
+		_ = os.WriteFile(folderOf(l.key)+failedName, nil, 0o600)
+	}
 }
 
 func (l *Lock) Release() {
-	if l != nil {
-		l.f.Close()
+	if l == nil {
+		return
 	}
+	if l.only { // nobody is installing any more: whoever only reads it must not look like it
+		_ = l.f.Truncate(0)
+	}
+	l.f.Close()
 }
 
 // Since is when the installation of whoever has the lock started; zero if it is not installing.
@@ -363,13 +378,4 @@ func Since(key string) (t time.Time) {
 func FailedAfter(key string, since time.Time) bool {
 	st, err := os.Stat(folderOf(key) + failedName)
 	return err == nil && st.ModTime().After(since)
-}
-
-// Names are the paths of an environment.
-func (e Env) Names() (r []string) {
-	for _, p := range e.Left {
-		r = append(r, p.Name)
-	}
-	slices.Sort(r)
-	return r
 }

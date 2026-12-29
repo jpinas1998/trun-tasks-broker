@@ -2,6 +2,7 @@ package remote
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,6 +131,26 @@ func TestSharedEnvironment(t *testing.T) {
 	}
 }
 
+// CA-18: what Yarn leaves outside node_modules, with no folder of dependencies, gets to the second copy too.
+func TestSharedWithPnP(t *testing.T) {
+	b := sharing(t, map[string]string{"yarn.lock": "1", ".yarnrc.yml": "nodeLinker: pnp\n", ".gitignore": ".pnp.*\n.yarn\n"})
+	bin := t.TempDir()
+	writes(t, bin, map[string]string{"yarn": "#!/bin/sh\necho yarn >> \"$LOG\"\nmkdir -p .yarn/cache && echo zip > .yarn/cache/a.zip && echo \"loads .yarn/cache/a.zip\" > .pnp.cjs\n"})
+	b.ent = append(b.ent, "PATH="+bin+":/usr/bin:/bin")
+	r := npm(".")
+	r.Steps[0].ToolName, r.Steps[0].Install, r.Steps[0].Lockfiles, r.Steps[0].Files = "yarn", []string{"yarn", "install", "--immutable"}, []string{"yarn.lock"}, []string{"package.json"}
+	b.o.Recipes = []recipe.Recipe{r}
+	for _, x := range []struct {
+		tree string
+		ran  []string
+	}{{"one", []string{"yarn"}}, {"two", nil}, {"two", nil}} {
+		if out, ran := b.in(x.tree, nil, "/bin/sh", "-c", "cat .pnp.cjs .yarn/cache/a.zip"); out != "loads .yarn/cache/a.zip\nzip" || !slices.Equal(ran, x.ran) {
+			t.Errorf("%s: %q with %q", x.tree, out, ran)
+		}
+	}
+	b.expect("other", map[string]string{".yarnrc.yml": "nodeLinker: node-modules\n"}, "", "yarn") // it installs otherwise
+}
+
 // CA-3: each copy generates its own code from its Prisma files, over the same dependencies.
 func TestSharedWithPrisma(t *testing.T) {
 	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate || true"}}`, "schema.prisma": "s1"})
@@ -199,6 +220,10 @@ func TestInstallationThatChangesTheCode(t *testing.T) {
 	if x := note(b, "two"); !strings.Contains(x.Why, "node_modules.txt") {
 		t.Errorf("%+v", x)
 	}
+	// It says nothing of the copies in which it is not in git: those share.
+	if es, _ := filepath.Glob(filepath.Join(store.Dir(), "*.apart")); len(es) > 0 {
+		t.Errorf("%q", es)
+	}
 }
 
 // CA-8: what reaches the installation, and what makes it another one.
@@ -217,16 +242,34 @@ func TestWhatReachesTheInstallation(t *testing.T) {
 	b.expect("two", map[string]string{"patches/a.patch": "1"}, "with 1", "npm")
 	b.expect("two", map[string]string{".yarnrc.yml": "1"}, "with 1", "npm")
 	b.expect("two", map[string]string{"uv.toml": "1"}, "with 1") // of Python
+	no := false
+	b.o.Share = &no // and also in one that does not share
+	b.expect("alone", nil, "with 1", "npm")
+	b.expect("alone", map[string]string{"patches/a.patch": "2"}, "with 1", "npm")
+	b.o.Share = nil
+
+	// A path of the project is that of each copy, and what counts is what is in it.
+	b.o.Install = []string{"TOKEN=" + b.o.Root + "/npmrc"}
+	if _, ran := b.in("three", map[string]string{"npmrc": "1"}, "/bin/echo"); len(ran) != 1 || ran[0] != "npm  "+target("three").Folder+"/npmrc" {
+		t.Errorf("%q", ran)
+	}
+	b.expect("four", nil, "with 1")
+	b.expect("four", map[string]string{"npmrc": "2"}, "with 1", "npm  "+target("four").Folder+"/npmrc")
+	b.o.Install = nil
 	node := t.TempDir()
-	writes(t, node, map[string]string{"node": "#!/bin/sh\necho v99\n"})
+	writes(t, node, map[string]string{"node": "#!/bin/sh\necho v${NODENV_VERSION:-99}\n"})
 	b.o.Vars = []string{"PATH=" + node + ":" + os.Getenv("PATH")}
 	if _, ran := b.in("two", nil, "/bin/echo"); len(ran) > 1 || len(b.phases) < 2 {
 		t.Errorf("another Node: %q %+v", ran, b.phases)
 	}
+	b.o.Vars = append(b.o.Vars, "NODENV_VERSION=18") // it does not reach the installer: it says nothing of what is installed
+	if _, ran := b.in("two", nil, "/bin/echo"); len(ran) > 0 || len(b.phases) > 1 {
+		t.Errorf("the Node of the command: %q %+v", ran, b.phases)
+	}
 
 	// An order of an earlier version still gets what it used to.
 	b.o.Project, b.o.Vars = "", []string{"NODE_ENV=production"}
-	b.expect("four", nil, "with 1", "npm production")
+	b.expect("of an earlier one", nil, "with 1", "npm production")
 }
 
 // CA-4 and CA-12: what a job does to its own is seen by nobody else.
@@ -245,8 +288,81 @@ func TestEachOneItsOwn(t *testing.T) {
 	b.expect("four", nil, "with 1", "npm")
 	b.o.FromScratch = false
 	b.expect("two", nil, "with 1")
-	if es := store.List(); len(es) != 1 || es[0].ID == before.Store || note(b, "two").Store != before.Store {
+	es := store.List()
+	if len(es) != 1 || es[0].ID == before.Store || note(b, "two").Store != before.Store {
 		t.Errorf("%+v, and the note says %+v", es, before)
+	}
+
+	// Although somebody is cloning the broken one just then, and it was installed long ago.
+	if err := os.WriteFile(filepath.Join(store.Dir(), es[0].Key+".lock"), []byte(time.Now().Add(-time.Hour).Format(time.RFC3339Nano)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := store.Share(es[0].Key)
+	time.AfterFunc(2*time.Second, l.Release)
+	b.o.FromScratch = true
+	b.expect("five", nil, "with 1", "npm")
+	if now := store.List(); len(now) != 1 || now[0].ID == es[0].ID {
+		t.Errorf("the broken one is still there: %+v", now)
+	}
+}
+
+// What was said to be only good for its copy may no longer be: installing from scratch finds out.
+func TestAgainFromScratch(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	key := store.List()[0].Key
+	_ = os.RemoveAll(store.Dir())
+	l := store.Take(key)
+	l.Apart("a reason of yesterday")
+	l.Release()
+	b.expect("two", nil, "with 1", "npm")
+	if len(store.List()) != 0 {
+		t.Fatal("it was only good for its copy")
+	}
+	b.o.FromScratch = true
+	b.expect("two", nil, "with 1", "npm")
+	b.o.FromScratch = false
+	b.expect("three", nil, "with 1")
+}
+
+// R-6: an environment inside a folder in which there is nothing of git arrives whole with its folder, and
+// also has to be made that of its copy.
+func TestSharedPythonInAFolder(t *testing.T) {
+	b := sharing(t, map[string]string{"r.txt": "1", ".gitignore": "envs\n"})
+	b.python("3.12")
+	dir, _, _ := strings.Cut(b.ent[len(b.ent)-1], ":")
+	made := strings.TrimPrefix(dir, "PATH=") + "/python3.12"
+	was, _ := os.ReadFile(made)
+	writes(t, filepath.Dir(made), map[string]string{"python3.12": string(was) + "printf \"#!/bin/sh\\necho $PWD/$3\\n\" > \"$3/bin/where\"; chmod +x \"$3/bin/where\"\n"})
+	b.o.Recipes = []recipe.Recipe{pip(".", "envs/ci/.venv", "3.12", "r.txt")}
+	for _, tree := range []string{"one", "two"} {
+		if out, _ := b.in(tree, nil, "/bin/cat", "envs/ci/.venv/bin/where"); !strings.HasSuffix(out, "echo "+b.o.Root+"/envs/ci/.venv") {
+			t.Errorf("%s: %q", tree, out)
+		}
+	}
+	if !b.said(saysReuses) {
+		t.Errorf("%+v", b.phases)
+	}
+}
+
+// What is written on this machine carries none of the secrets of an installation (RNF-14).
+func TestSecretsOfAnInstallation(t *testing.T) {
+	e := &executor{o: Order{Install: []string{"NPM_TOKEN=t0ps3cret-1"}}}
+	e.end.Output, e.end.Detail = []byte("npm: 401 with t0ps3cret-1"), "t0ps3cret-1"
+	if e.censored(); strings.Contains(string(e.end.Output)+e.end.Detail, "t0ps") {
+		t.Errorf("%s %s", e.end.Output, e.end.Detail)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	e.log("it failed: %s", "with t0ps3cret-1")
+	os.Stderr = old
+	w.Close()
+	if b, _ := io.ReadAll(r); strings.Contains(string(b), "t0ps") || !strings.Contains(string(b), "it failed") {
+		t.Errorf("%s", b)
 	}
 }
 
@@ -328,6 +444,26 @@ func TestNotesOfAnEarlierVersion(t *testing.T) {
 	}
 	b.expect("two", nil, "with 1", "npm")
 	b.expect("one", map[string]string{"package-lock.json": "2"}, "with 2", "npm")
+}
+
+// CA-18, too: if one of two installations of an earlier version has to be done again, so has the other: what
+// it generated is not in its note, and it would be lost.
+func TestTwoNotesOfAnEarlierVersion(t *testing.T) {
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "schema.prisma": "s1", "r.txt": "1"})
+	b.python("3.12")
+	b.ent[len(b.ent)-1] = strings.Replace(b.ent[len(b.ent)-1], ":", ":"+strings.TrimPrefix(b.ent[len(b.ent)-2], "PATH=")+":", 1)
+	b.o.Recipes = append(b.o.Recipes, pip(".", ".venv", "3.12", "r.txt"))
+	b.in("one", nil, "/bin/echo")
+	n := readNotes(target("one"))
+	if err := os.WriteFile(Notes(target("one")), fmt.Appendf(nil, `{"node .":{"fingerprint":%q,"leaves":["node_modules/"]},"python .venv":{"fingerprint":%q,"leaves":[".venv/"]}}`, n["node ."].Fingerprint, n["python .venv"].Fingerprint), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ran := b.in("one", nil, "/bin/echo"); len(ran) != 0 {
+		t.Errorf("nothing has changed: %q", ran)
+	}
+	if out, _ := b.in("one", map[string]string{"r.txt": "2"}, "/bin/cat", "src/generated/client.ts"); out != "s1" {
+		t.Errorf("what Node generated: %q", out)
+	}
 }
 
 // R-15: a command that installs on its own leaves something that is no longer a clone.

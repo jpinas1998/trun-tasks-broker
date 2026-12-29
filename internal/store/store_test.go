@@ -101,7 +101,7 @@ func TestNothingHalfway(t *testing.T) {
 		if err == nil || len(undone) != 1 {
 			t.Fatalf("%v %v", undone, err)
 		}
-		for _, p := range []string{"node_modules", "src/generated", "node_modules" + halfway, "src/generated" + halfway} {
+		for _, p := range []string{"node_modules", "src/generated", "node_modules" + Halfway, "src/generated" + Halfway} {
 			if _, err := os.Lstat(filepath.Join(c, p)); err == nil {
 				t.Errorf("%s was left", p)
 			}
@@ -130,12 +130,12 @@ func TestNothingHalfway(t *testing.T) {
 		if _, ok := Get("other"); err == nil || ok {
 			t.Fatalf("%v %v", err, ok)
 		}
-		if _, err := os.Stat(folderOf("other") + halfway); err == nil {
+		if _, err := os.Stat(folderOf("other") + Halfway); err == nil {
 			t.Error("half of it was left")
 		}
 	})
 	t.Run("it was cut off while storing", func(t *testing.T) {
-		if err := os.MkdirAll(filepath.Join(folderOf("cut")+halfway, files), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Join(folderOf("cut")+Halfway, files), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if gone := Tidy(); len(gone) != 1 {

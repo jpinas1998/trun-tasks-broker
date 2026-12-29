@@ -44,6 +44,7 @@ type doneTask struct {
 	Cloned   time.Time       `json:"cloned,omitzero"`    // what has been written later is only of this copy
 	Bytes    int64           `json:"bytes,omitempty"`    // what that installation takes up
 	Packages []store.Package `json:"packages,omitempty"` // what it may have in common with others (R-22)
+	Cached   bool            `json:"cached,omitempty"`   // uv keeps the same files in its cache
 	Why      string          `json:"why,omitempty"`      // it is not shared
 	Line     string          `json:"line,omitempty"`     // and what changes it
 }
@@ -129,8 +130,11 @@ func (e *executor) install(ctx context.Context) error {
 	if err != nil {
 		return e.noCopy(err)
 	}
+	if err := e.forgetsEarlier(rs, files); err != nil {
+		return e.noCopy(err)
+	}
 	for i, r := range rs {
-		did, err := e.installOne(ctx, i, r, files, !something)
+		did, err := e.installOne(ctx, i, r, files)
 		if something = something || did; something {
 			e.end.DepsMS = time.Since(t0).Milliseconds()
 		}
@@ -148,36 +152,68 @@ func (e *executor) lacks(n string) bool {
 	return err != nil
 }
 
-// installOne puts in place what a recipe needs: it is already there, the store has it, or it is
-// installed. first is that no other recipe of the job has been installed yet.
-func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files []string, first bool) (did bool, err error) {
-	python := ""
-	if r.Python != nil {
-		if python = system.Python(r.Python.Version, e.pathOfHere()); python == "" {
-			v := "python" + r.Python.Version
-			e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, v, 127, "not found: "+v
-			return false, nil
-		}
+// forgetsEarlier removes the notes of an earlier version if something is going to be installed: it is
+// not known what those installations left, and all of them have to be done again (R-4). It goes before
+// the first recipe, or one that was good would lose what it generated when the next one is installed.
+func (e *executor) forgetsEarlier(rs []recipe.Recipe, files []string) error {
+	notes := e.notes()
+	earlier := func(_ string, x doneTask) bool { return x.Left == nil }
+	if !slices.ContainsFunc(sortedKeys(notes), func(n string) bool { return earlier(n, notes[n]) }) {
+		return nil
 	}
-	w, notes, scratch := e.wants(r, python, files), e.notes(), e.o.FromScratch || e.a.FromScratch
+	if !slices.ContainsFunc(rs, func(r recipe.Recipe) bool {
+		python, ok := e.pythonOf(r)
+		w := e.wants(r, python, files)
+		return ok && !e.has(w, notes[w.name])
+	}) {
+		return nil
+	}
+	maps.DeleteFunc(notes, earlier)
+	return e.noteDown(notes)
+}
+
+// pythonOf is the program a recipe needs; ok is false if it is not on this machine.
+func (e *executor) pythonOf(r recipe.Recipe) (python string, ok bool) {
+	if r.Python == nil {
+		return "", true
+	}
+	python = system.Python(r.Python.Version, e.pathOfHere())
+	return python, python != ""
+}
+
+func (e *executor) fromScratch() bool { return e.o.FromScratch || e.a.FromScratch }
+
+// whole says whether what a note names is still there, and has to be used.
+func (e *executor) whole(x doneTask) bool {
+	return !e.fromScratch() && !slices.ContainsFunc(x.Leaves, e.lacks)
+}
+
+func (e *executor) has(w wanted, x doneTask) bool { return e.whole(x) && w.installed(x) }
+
+// installOne puts in place what a recipe needs: it is already there, the store has it, or it is
+// installed.
+func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files []string) (did bool, err error) {
+	python, ok := e.pythonOf(r)
+	if !ok {
+		v := "python" + r.Python.Version
+		e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, v, 127, "not found: "+v
+		return false, nil
+	}
+	w, notes, scratch := e.wants(r, python, files), e.notes(), e.fromScratch()
 	x := notes[w.name]
-	whole := !scratch && !slices.ContainsFunc(x.Leaves, e.lacks)
-	if whole && w.installed(x) {
+	if e.has(w, x) {
 		if x.Key != "" {
 			store.Touch(x.Key)
 		}
 		return false, nil
 	}
-	if whole && w.onlyGenerates(x) {
+	if e.whole(x) && w.onlyGenerates(x) {
 		if done, err := e.regenerates(ctx, i, w, notes); done || err != nil || e.end.Stage != "" {
 			if err != nil {
 				err = e.noCopy(err)
 			}
 			return true, err
 		}
-	}
-	if first { // of what an earlier version installed it is not known what it left: it is installed again (R-4)
-		maps.DeleteFunc(notes, func(_ string, x doneTask) bool { return x.Left == nil })
 	}
 	e.supersede(notes, r, w.name)
 	if err := e.setAside(ctx, r, w.name, notes); err != nil {
@@ -196,6 +232,9 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 		if e.halted() || ctx.Err() != nil {
 			e.halts(saysWaits)
 			return true, ctx.Err()
+		}
+		if scratch {
+			turn.Apart("") // it may no longer be so
 		}
 		w.sharing.Why = store.IsApart(w.key(e.o.Project))
 	}
@@ -217,7 +256,7 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 	if err != nil {
 		return true, e.noCopy(err)
 	}
-	x = doneTask{Fingerprint: w.fingerprint, Leaves: leaves, Inputs: w.inputs, Prisma: w.prisma}
+	x = doneTask{Fingerprint: w.fingerprint, Leaves: leaves, Inputs: w.inputs, Prisma: w.prisma, Cached: w.cached()}
 	if can {
 		x.Packages = e.compares(leaves)
 	}
@@ -226,13 +265,16 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 	}
 	if x = notes[w.name]; can && w.sharing.Why == "" {
 		if turn == nil { // it did not have the turn: it keeps it if nobody else has done it
-			if turn = store.Take(w.key(e.o.Project)); turn != nil {
+			if turn = e.takes(w.key(e.o.Project), replace); turn != nil {
 				defer turn.Release()
 			}
 		}
-		w.sharing.Why = e.onlyHere(ctx, r, x.Left, altered)
-		if w.sharing.Why != "" && turn != nil {
-			turn.Apart(w.sharing.Why)
+		w.sharing.Why, err = e.changes(ctx, altered)
+		if w.sharing.Why == "" && err == nil {
+			w.sharing.Why = tied(e.folder, r, x.Left)
+			turn.Apart(w.sharing.Why) // it is so for any copy, and nobody has to wait to find out
+		} else if turn.Failed(); err != nil { // whoever waits installs its own
+			return true, e.noCopy(err)
 		}
 		if _, there := store.Get(w.key(e.o.Project)); w.sharing.Why == "" && turn != nil && (replace || !there) {
 			if err := e.keeps(w, notes, turn, x.Packages); err != nil {
@@ -241,7 +283,7 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 		}
 	}
 	if x = notes[w.name]; w.sharing.Why != "" {
-		x.Why, x.Line = w.sharing.Why, w.sharing.Line
+		x.Why, x.Line = e.censor().Redact(w.sharing.Why), w.sharing.Line
 		notes[w.name] = x
 		if err := e.noteDown(notes); err != nil {
 			return true, e.noCopy(err)
@@ -250,18 +292,25 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 	return true, nil
 }
 
-// onlyHere says why what has just been installed is no good for the other copies.
-func (e *executor) onlyHere(ctx context.Context, r recipe.Recipe, left, before []string) string {
+// changes says whether installing has changed something of the code, which is of this copy.
+func (e *executor) changes(ctx context.Context, before []string) (why string, err error) {
 	now, err := e.d.Altered(ctx)
-	if err != nil {
-		return err.Error()
-	}
 	for _, n := range now {
 		if !slices.Contains(before, n) {
-			return "installing it changes " + n + ", which is in git"
+			return "installing it changes " + n + ", which is in git", err
 		}
 	}
-	return tied(e.folder, r, left)
+	return "", err
+}
+
+// takes is the lock of an environment, if it is free. To replace one that is no good it waits a little
+// for whoever is reading it.
+func (e *executor) takes(key string, insists bool) *store.Lock {
+	for limit := time.Now().Add(5 * time.Second); ; time.Sleep(askTurn) {
+		if l := store.Take(key); l != nil || !insists || e.halted() || time.Now().After(limit) {
+			return l
+		}
+	}
 }
 
 // runsSteps runs the installer. done is false if there is nothing left to do.
@@ -275,14 +324,14 @@ func (e *executor) runsSteps(ctx context.Context, i int, w wanted) (done bool, e
 			env = append(env, "UV_PYTHON="+python)
 		}
 		if in, _ := filepath.Rel(filepath.FromSlash(r.Dir), filepath.FromSlash(r.Python.Path)); r.Steps[0].ToolName != "uv" { // uv makes its own
-			done, err := e.step(ctx, fmt.Sprintf("-venv%d", i), r.Dir, []string{python, "-m", "venv", in}, "python"+r.Python.Version+" -m venv "+in, env)
+			done, err := e.installs(ctx, fmt.Sprintf("-venv%d", i), r.Dir, []string{python, "-m", "venv", in}, "python"+r.Python.Version+" -m venv "+in, env)
 			// Debian and Ubuntu leave what makes them in a package of its own. uv makes the same one.
 			if !done && err == nil && needsPackage.Match(e.end.Output) && process.Find("uv", e.folder, env) != "" {
 				if err := os.RemoveAll(environ); err != nil {
 					return false, err
 				}
 				e.end.Stage, e.end.Code, e.end.Detail, e.end.Output = "", 0, "", nil
-				done, err = e.step(ctx, fmt.Sprintf("-uv%d", i), r.Dir, []string{"uv", "venv", "--seed", "--python", python, in}, "uv venv --seed "+in, env)
+				done, err = e.installs(ctx, fmt.Sprintf("-uv%d", i), r.Dir, []string{"uv", "venv", "--seed", "--python", python, in}, "uv venv --seed "+in, env)
 			}
 			if !done {
 				return false, err
@@ -290,7 +339,7 @@ func (e *executor) runsSteps(ctx context.Context, i int, w wanted) (done bool, e
 		}
 	}
 	for j, s := range r.Steps {
-		if done, err := e.step(ctx, fmt.Sprintf("-deps%d-%d", i, j), s.Dir, s.Install, strings.Join(s.Install, " "), env); !done {
+		if done, err := e.installs(ctx, fmt.Sprintf("-deps%d-%d", i, j), s.Dir, s.Install, strings.Join(s.Install, " "), env); !done {
 			return false, err
 		}
 		if _, err := e.d.Installed(ctx); err != nil { // after each one: the next one may fail
@@ -321,9 +370,14 @@ func (e *executor) pathOfHere() string {
 	}), string(filepath.ListSeparator))
 }
 
+// installs is a step of what the machine installs, which it says.
+func (e *executor) installs(ctx context.Context, unit, dir string, argv []string, line string, env []string) (done bool, err error) {
+	_ = e.t.SendJSON(TPhase, Phase{Phase: PhaseInstalling, TextLine: line, SyncMS: e.end.SyncMS})
+	return e.step(ctx, unit, dir, argv, line, env)
+}
+
 // step runs one command of an installation. done is false if there is nothing left to do.
 func (e *executor) step(ctx context.Context, unit, dir string, argv []string, line string, env []string) (done bool, err error) {
-	_ = e.t.SendJSON(TPhase, Phase{Phase: PhaseInstalling, TextLine: line, SyncMS: e.end.SyncMS})
 	in := filepath.Join(e.folder, filepath.FromSlash(dir))
 	if process.Find(argv[0], in, env) == "" {
 		return false, e.missing(argv[0])
@@ -372,15 +426,17 @@ func (e *executor) addFile(h hash.Hash, f string) {
 	fmt.Fprintf(h, "%s %t %d %s", f, err == nil, len(b), b)
 }
 
+// versionOfNode is that of the one that installs, which may not be the one the command uses.
 func (e *executor) versionOfNode(dir string) string {
-	n := process.Find("node", dir, e.env)
+	env := e.forInstalling()
+	n := process.Find("node", dir, env)
 	if n == "" {
 		return ""
 	}
 	ctx, end := context.WithTimeout(context.Background(), 5*time.Second)
 	defer end()
 	c := exec.CommandContext(ctx, n, "--version")
-	c.Dir, c.Env = dir, e.env
+	c.Dir, c.Env = dir, env
 	b, _ := c.Output()
 	return strings.TrimSpace(string(b))
 }
@@ -497,6 +553,7 @@ type Part struct {
 	Own      int64 // what has been written there since it was cloned
 	Base     int64 // what that installation takes up
 	Packages []store.Package
+	Cached   bool   // deleting it may free less: uv keeps part of it
 	Why      string // it is not shared
 	Line     string // and what changes it
 }
@@ -506,7 +563,7 @@ func PartsOf(d mirror.Target) (r []Part) {
 	notes := readNotes(d)
 	for _, n := range sortedKeys(notes) {
 		x := notes[n]
-		p := Part{Name: n, Store: x.Store, Cloned: x.Cloned, Base: x.Bytes, Packages: x.Packages, Why: x.Why, Line: x.Line}
+		p := Part{Name: n, Store: x.Store, Cloned: x.Cloned, Base: x.Bytes, Packages: x.Packages, Cached: x.Cached, Why: x.Why, Line: x.Line}
 		for _, l := range slices.Concat(x.Leaves, x.Left) {
 			if filepath.IsLocal(l) && !slices.ContainsFunc(p.Paths, func(y string) bool { return nested(l, y) }) {
 				p.Paths = append(p.Paths, l)
@@ -532,6 +589,12 @@ func Installed(ctx context.Context, d mirror.Target) ([]Part, error) {
 	}
 	r = slices.DeleteFunc(append(r, loose), func(p Part) bool { return len(p.Paths) == 0 })
 	for i := range r {
+		if r[i].Store == "" { // a job may have deleted some
+			r[i].Packages = slices.DeleteFunc(r[i].Packages, func(p store.Package) bool {
+				_, err := os.Lstat(filepath.Join(d.Folder, filepath.FromSlash(p.Path)))
+				return err != nil
+			})
+		}
 		for _, f := range r[i].Paths {
 			all, own := system.Written(filepath.Join(d.Folder, filepath.FromSlash(f)), r[i].Cloned)
 			r[i].Bytes, r[i].Own = r[i].Bytes+all, r[i].Own+own

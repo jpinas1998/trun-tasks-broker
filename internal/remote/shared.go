@@ -18,6 +18,7 @@ import (
 	"trun/internal/process"
 	"trun/internal/recipe"
 	"trun/internal/store"
+	"trun/internal/system"
 )
 
 // This file puts in a copy what another one has already installed (0008).
@@ -41,6 +42,12 @@ type wanted struct {
 	inputs      string // everything it depends on, except the Prisma files (R-2)
 	prisma      string // those files, apart (R-9)
 	sharing     Sharing
+	earlier     bool // whoever asks has a version that only says the first fingerprint
+}
+
+// cached says whether what is installed is also in the cache of the tool, on the same disk (R-15).
+func (w wanted) cached() bool {
+	return slices.ContainsFunc(w.recipe.Steps, func(s recipe.Step) bool { return s.ToolName == "uv" })
 }
 
 // The variables that reach an installation from whoever sends the job, without being named (R-2).
@@ -57,7 +64,7 @@ func (e *executor) forInstalling() []string {
 				r = append(r, n+"="+v)
 			}
 		}
-		r = append(r, e.o.Install...)
+		r = append(r, translate(e.o.Install, e.o.Root, e.folder)...)
 	}
 	return append(slices.Clone(r), "CI=1", "HUSKY=0")
 }
@@ -68,7 +75,7 @@ func ofLanguage(l, file string) bool {
 	switch b := path.Base(file); b {
 	case ".yarnrc.yml", ".yarnrc":
 		return l != recipe.Python3
-	case "uv.toml", "poetry.toml", "pip.conf":
+	case "uv.toml", "poetry.toml", "pip.conf", ".python-version":
 		return l != recipe.Node
 	}
 	return l != recipe.Python3 && strings.HasPrefix("/"+path.Dir(file)+"/", "/patches/") || l != recipe.Python3 && strings.Contains("/"+file, "/patches/")
@@ -81,7 +88,7 @@ func isPrisma(file string) bool {
 
 // wants works out what a recipe needs here.
 func (e *executor) wants(r recipe.Recipe, python string, files []string) wanted {
-	w := wanted{recipe: r, name: which(r), python: python, fingerprint: e.fingerprint(r, python)}
+	w := wanted{recipe: r, name: which(r), python: python, fingerprint: e.fingerprint(r, python), earlier: e.o.Project == ""}
 	w.sharing = ShareOf(e.folder, files, r, e.o.Project, e.o.Share)
 	h, p := sha256.New(), sha256.New()
 	fmt.Fprintf(h, "%q %q", w.name, python)
@@ -101,12 +108,21 @@ func (e *executor) wants(r recipe.Recipe, python string, files []string) wanted 
 		}
 	}
 	if r.Python != nil {
-		fmt.Fprintf(h, "%q %s", r.Python.Path, r.Python.Version)
+		v := r.Python.Version
+		if v == "" { // whichever there is, and behind the same path there may be another one tomorrow
+			v = system.VersionOf(python)
+		}
+		fmt.Fprintf(h, "%q %s", r.Python.Path, v)
 	}
 	if r.Language == recipe.Node {
 		fmt.Fprintf(h, "node %s", e.versionOfNode(filepath.Join(e.folder, filepath.FromSlash(r.Dir))))
 	}
-	fmt.Fprintf(h, "%q", e.o.Install)
+	for _, v := range translate(e.o.Install, e.o.Root, ".") { // the folder of each copy does not tell them apart
+		fmt.Fprintf(h, "%q", v)
+		if _, x, _ := strings.Cut(v, "="); strings.HasPrefix(x, "./") { // but what is in a file of theirs does
+			e.addFile(h, path.Clean(x))
+		}
+	}
 	w.inputs, w.prisma = hex.EncodeToString(h.Sum(nil)[:12]), hex.EncodeToString(p.Sum(nil)[:12])
 	return w
 }
@@ -124,7 +140,7 @@ func (w wanted) key(project string) string {
 // installed says whether that is what a note says there is.
 func (w wanted) installed(x doneTask) bool {
 	switch {
-	case x.Inputs == "" || w.sharing.Why != "" && w.sharing.apart: // of an earlier version, here or there (R-18)
+	case x.Inputs == "" || w.earlier: // of an earlier version, here or there (R-18)
 		return x.Fingerprint == w.fingerprint
 	case x.Inputs != w.inputs:
 		return false
@@ -209,14 +225,14 @@ func (e *executor) turn(ctx context.Context, key string, scratch bool, give func
 			return l, false, scratch
 		}
 		if e.halted() || ctx.Err() != nil {
-			return nil, false, false
+			return nil, false, scratch
 		}
 		since := store.Since(key)
 		if since.IsZero() {
 			since = t0
 		}
 		if store.FailedAfter(key, t0) || time.Since(since) > tooLong {
-			return nil, false, false
+			return nil, false, scratch
 		}
 		if !waits && time.Since(t0) > askTurn {
 			waits = true
@@ -227,7 +243,7 @@ func (e *executor) turn(ctx context.Context, key string, scratch bool, give func
 }
 
 func (e *executor) log(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "#%d, dependencies of %s: %s\n", e.o.ID, e.o.Copy, fmt.Sprintf(format, args...))
+	fmt.Fprintf(os.Stderr, "#%d, dependencies of %s: %s\n", e.o.ID, e.o.Copy, e.censor().Redact(fmt.Sprintf(format, args...)))
 }
 
 var errGenerate = errors.New("its code could not be generated")
@@ -241,8 +257,9 @@ func (e *executor) clones(ctx context.Context, i int, w wanted, notes map[string
 	}
 	whole := len(w.sharing.generate) == 0 || env.Prisma == w.prisma
 	undone, err := env.Give(e.folder, func(p store.Path) bool { return whole || p.Deps }, func(folder string, p store.Path) error {
-		if py := w.recipe.Python; py != nil && path.Clean(p.Name) == path.Clean(py.Path) {
-			return rehome(folder, env.Folder, e.folder)
+		if py := w.recipe.Python; py != nil && inside(path.Clean(p.Name), path.Clean(py.Path)) { // or in a folder with nothing in git
+			rel, _ := filepath.Rel(path.Clean(p.Name), path.Clean(py.Path))
+			return rehome(filepath.Join(folder, rel), env.Folder, e.folder)
 		}
 		return nil
 	})
@@ -250,7 +267,7 @@ func (e *executor) clones(ctx context.Context, i int, w wanted, notes map[string
 	if err != nil {
 		return err
 	}
-	x := doneTask{Fingerprint: w.fingerprint, Inputs: w.inputs, Prisma: w.prisma, Store: env.ID, Key: env.Key, Cloned: time.Now(), Bytes: env.Bytes, Packages: env.Packages}
+	x := doneTask{Fingerprint: w.fingerprint, Inputs: w.inputs, Prisma: w.prisma, Store: env.ID, Key: env.Key, Cloned: time.Now(), Bytes: env.Bytes, Packages: env.Packages, Cached: env.Cached}
 	if !whole && !e.generates(ctx, i, w) {
 		for _, p := range env.Left {
 			if p.Deps {
@@ -293,6 +310,7 @@ func (e *executor) notesWhat(ctx context.Context, name string, notes map[string]
 func (e *executor) generates(ctx context.Context, i int, w wanted) bool {
 	env := e.forInstalling()
 	for j, g := range w.sharing.generate {
+		e.says(saysReuses+" · "+strings.Join(g.argv, " "), false)
 		bin := filepath.Join(e.folder, filepath.FromSlash(g.dir), "node_modules", ".bin")
 		x := append(slices.Clone(env), "PATH="+bin+":"+process.ValueOf(env, "PATH"))
 		done, err := e.step(ctx, fmt.Sprintf("-generate%d-%d", i, j), g.dir, g.argv, strings.Join(g.argv, " "), x)
@@ -344,11 +362,13 @@ func (e *executor) compares(leaves []string) []store.Package {
 // stop the job.
 func (e *executor) keeps(w wanted, notes map[string]doneTask, l *store.Lock, ps []store.Package) error {
 	x := notes[w.name]
+	if len(x.Left) == 0 {
+		return nil // nothing to give: each copy finds out as fast
+	}
 	env := store.Env{Key: w.key(e.o.Project), ID: store.NewID(), Project: e.o.Project, Language: w.recipe.Language, Dir: w.recipe.Dir,
-		Folder: e.folder, Prisma: w.prisma, Packages: ps,
-		Cached: slices.ContainsFunc(w.recipe.Steps, func(s recipe.Step) bool { return s.ToolName == "uv" })}
+		Folder: e.folder, Prisma: w.prisma, Packages: ps, Cached: x.Cached}
 	for _, n := range x.Left {
-		env.Left = append(env.Left, store.Path{Name: n, Deps: slices.Contains(x.Leaves, n)})
+		env.Left = append(env.Left, store.Path{Name: n, Deps: slices.ContainsFunc(x.Leaves, func(l string) bool { return nested(l, n) })})
 	}
 	env, old, err := store.Keep(env, e.folder)
 	if old != "" {
