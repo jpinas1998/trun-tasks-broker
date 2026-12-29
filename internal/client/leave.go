@@ -186,8 +186,12 @@ func (e *execution) staysHere(stays string) staying {
 // it is, or if neither the command nor what installs its dependencies goes through fvm (0008, R-3).
 func (e *execution) noPin(ctx context.Context) string {
 	from := profile.Fvm(e.argv, e.cwd)
-	if p := e.projConfig; p != nil && p.Dependencies.Install != "" { // it would be installed there with it
-		from = append(from, profile.Fvm([]string{"sh", "-c", p.Dependencies.Install}, resolvedDir(p.Root))...)
+	if p := e.projConfig; p != nil && (p.Dependencies.Install != "" || len(p.Dependencies.Steps) > 0) {
+		for _, r := range e.recipesOf() {
+			for _, s := range r.Steps {
+				from = append(from, profile.Fvm(s.Install, filepath.Join(e.root, filepath.FromSlash(s.Dir)))...)
+			}
+		}
 	}
 	for _, d := range from {
 		p := profile.Pinned(d, e.root)
@@ -239,6 +243,9 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 				e.outputs = append(e.outputs, filepath.ToSlash(rel))
 			}
 		}
+	}
+	if f := profile.Written(e.argv, e.cwd, e.root); f != "" && !declaredOnes {
+		return staying{why: "what it writes to " + f + " would not come back", how: e.declare(e.toToml([]string{f}))}
 	}
 	if e.class.Name == profile.Test {
 		return staying{}

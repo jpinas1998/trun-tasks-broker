@@ -30,26 +30,31 @@ func TestPinned(t *testing.T) {
 
 // 0008, R-1, R-3 and R-5: where fvm starts, which tests need a device and what node reads.
 func TestThrough(t *testing.T) {
-	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"app":"cd app && fvm flutter test","mod":"node --env-file=.env node_modules/.bin/vitest run"}}`})
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"app":"cd app && fvm flutter test","mod":"node --env-file=.env node_modules/.bin/vitest run"}}`, "here.env": ""})
 	for cmd, q := range map[string]string{
 		"fvm flutter test": "fvm .",
 		"npm run app":      "fvm app",
-		"fvm exec sh -c 'cd app && flutter test'":               "fvm .",
-		"sh -c 'cd app && fvm dart run x && flutter test'":      "fvm app",
-		"fvm exec melos run x":                                  "fvm .",
-		"fvm install":                                           "",
-		"flutter test":                                          "",
-		"flutter test integration_test":                         "device",
-		"fvm flutter test -d linux":                             "fvm . device",
-		"fvm flutter build -d x":                                "fvm .",
-		"npm run mod":                                           "reads .env",
-		"node --env-file web/.env node_modules/.bin/vitest run": "reads web/.env",
-		"node --env-file=.env x.js":                             "",
-		"node --env-file-if-exists=.env node_modules/.bin/jest": "reads .env",
-		"flutter test app/integration_test/a_test.dart":         "device",
-		"flutter test test/integration_test_helper_test.dart":   "",
-		"flutter test --plain-name integration_test":            "",
-		"dart test test/integration_test.dart":                  "",
+		"fvm exec sh -c 'cd app && flutter test'":                   "fvm .",
+		"sh -c 'cd app && fvm dart run x && flutter test'":          "fvm app",
+		"fvm exec melos run x":                                      "fvm .",
+		"fvm install":                                               "",
+		"flutter test":                                              "",
+		"flutter test integration_test":                             "device",
+		"fvm flutter test -d linux":                                 "fvm . device",
+		"fvm flutter build -d x":                                    "fvm .",
+		"npm run mod":                                               "reads .env",
+		"node --env-file web/.env node_modules/.bin/vitest run":     "reads web/.env",
+		"node --env-file=.env x.js":                                 "",
+		"node --env-file-if-exists=here.env node_modules/.bin/jest": "reads here.env",
+		"node --env-file-if-exists=.env node_modules/.bin/jest":     "",
+		"uv run --env-file .env pytest":                             "reads .env",
+		"fvm flutter test -dlinux":                                  "fvm . device",
+		"flutter test -x integration_test":                          "",
+		"flutter test --tags integration_test":                      "",
+		"flutter test app/integration_test/a_test.dart":             "device",
+		"flutter test test/integration_test_helper_test.dart":       "",
+		"flutter test --plain-name integration_test":                "",
+		"dart test test/integration_test.dart":                      "",
 	} {
 		argv := shell.Segments(cmd)[0].Words
 		var got []string

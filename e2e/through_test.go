@@ -138,6 +138,16 @@ func TestRemoteThroughFvm(t *testing.T) {
 
 	// What does not say which version it is stays, and says why.
 	a.write(filepath.Join(d, ".fvmrc"), `{"flutter": "stable"}`)
+	a.program("flutter", "exec sh ./flutter.sh")
+	for _, x := range []string{"install = \"fvm flutter pub get\"\n", "steps = [{for = \"dart\", in = \"app\", install = \"fvm flutter pub get\"}]\n"} {
+		a.write(filepath.Join(d, ".trun.toml"), "[dependencies]\n"+x)
+		a.launches("mobile/app", "--dry-run", "flutter", "test").es(t, "what installs it goes through fvm", 0, `.fvmrc does not pin an exact version of Flutter: it says "stable"`)
+	}
+	for _, f := range []string{filepath.Join(d, ".trun.toml"), filepath.Join(a.ts, "bin/flutter")} {
+		if err := os.Remove(f); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a.launches("mobile/app", test...).es(t, "a channel", 0, "runs on a", `.fvmrc does not pin an exact version of Flutter: it says "stable"`)
 	a.launches("mobile/app", append([]string{"--host", "b"}, test...)...).es(t, "a channel, with --host", 2, "it cannot go to another machine", "!runs on")
 	if err := os.Remove(filepath.Join(d, ".fvmrc")); err != nil {
@@ -187,9 +197,18 @@ func TestRemoteChecks(t *testing.T) {
 	quiet("fvm", "flutter", "analyze").es(t, "it fails there and passes here", 0, "runs on a", "it is repeated here", "stops taking this command")
 	quiet("fvm", "flutter", "analyze").es(t, "that command stays", 0, "runs on a", "!it is repeated")
 	quiet("fvm", "flutter", "test").es(t, "the tests still go", 0, "runs on b")
-	quiet("sh", "-c", "fvm flutter analyze > report.txt").es(t, "with its output in a file", 0, "trun does not know which files it leaves")
-	contains(t, reads(filepath.Join(d, "report.txt")), "runs on a")
+	for _, x := range []string{"analyze", "test"} {
+		quiet("sh", "-c", "fvm flutter "+x+" > report.txt").es(t, x+" with its output in a file", 0, "what it writes to report.txt would not come back")
+		contains(t, reads(filepath.Join(d, "report.txt")), "runs on a")
+	}
 	out := filepath.Join(a.dir, "out.txt")
 	quiet("sh", "-c", "fvm flutter test > "+out).es(t, "with its output out of the project", 0)
 	contains(t, reads(out), "runs on a")
+
+	// The order says here first, and there is no room here.
+	a.order("a", "b")
+	quiet("fvm", "flutter", "analyze", "--no-pub").es(t, "here there is room", 0, "runs on a")
+	free := a.holds("other", "--local", "--cores", "3")
+	quiet("fvm", "flutter", "analyze", "--no-pub").es(t, "this machine is full", 0, "runs on b with 2 cores")
+	free()
 }

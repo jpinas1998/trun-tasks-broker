@@ -102,8 +102,13 @@ func environOf(prog string) string {
 }
 
 func ofLine(line, dir string, prof int) (ps []part) {
-	var plain []string // set without exporting them: X=1; export X
+	var plain []string     // set without exporting them: X=1; export X
+	var loose []shell.File // of what is not a part: (a; cd b) > x
 	for _, s := range shell.Segments(line) {
+		for _, f := range s.Files {
+			f.Name = place(strings.NewReplacer("${HOME}/", "~/", "$HOME/", "~/").Replace(f.Name), dir)
+			loose = append(loose, f)
+		}
 		if vars, rest := Assignments(s.Words); len(rest) == 0 {
 			plain = append(plain, vars...)
 			continue
@@ -126,14 +131,15 @@ func ofLine(line, dir string, prof int) (ps []part) {
 		}
 		now := parts(s.Words, dir, prof+1)
 		for i := range now {
-			for _, f := range s.Files {
-				if !filepath.IsAbs(f.Name) && !strings.HasPrefix(f.Name, "~/") {
-					f.Name = filepath.Join(dir, f.Name)
-				}
-				now[i].files = append(now[i].files, f)
-			}
+			now[i].files = append(now[i].files, loose...)
+		}
+		if len(now) > 0 {
+			loose = nil
 		}
 		ps = append(ps, now...)
+	}
+	if n := len(ps); n > 0 {
+		ps[n-1].files = append(ps[n-1].files, loose...)
 	}
 	return ps
 }
@@ -173,8 +179,8 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 			}
 		}
 		for _, x := range o.files {
-			if f := fromOutside(x.Name, o.dir, root); f != "" {
-				return "it names a path outside the project: " + f
+			if !inside(x.Name, root) || perConn(x.Name, root) {
+				return "it names a path outside the project: " + x.Name
 			}
 		}
 	}
@@ -183,6 +189,22 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 
 // Paths that are the same on every machine.
 var shared = []string{"/bin/sh", "/bin/bash", "/usr/bin/env", "/dev/null", "/dev/stdout", "/dev/stderr"}
+
+// Written is the first file of the project that a redirection of the command writes, relative to the
+// root: nothing brings it back from another machine (0008, R-8).
+func Written(argv []string, cwd, root string) string {
+	for _, o := range parts(argv, cwd, 0) {
+		for _, f := range o.files {
+			if f.Writes && inside(f.Name, root) {
+				if rel, err := filepath.Rel(root, f.Name); err == nil && filepath.IsLocal(rel) {
+					return filepath.ToSlash(rel)
+				}
+				return f.Name
+			}
+		}
+	}
+	return ""
+}
 
 // paths are the pieces of a word that may be paths: --config=x, -I/x, a:b.
 func paths(x string) []string {
@@ -200,13 +222,8 @@ func paths(x string) []string {
 // first folder does not exist.
 func fromOutside(x, cwd, root string) string {
 	for _, p := range paths(x) {
-		r := filepath.Join(cwd, p)
-		switch {
-		case strings.HasPrefix(p, "~/"):
-			h, _ := os.UserHomeDir()
-			r = filepath.Join(h, p[2:])
-		case strings.HasPrefix(p, "/"):
-			r = filepath.Clean(p)
+		r := place(p, cwd)
+		if strings.HasPrefix(p, "/") {
 			firstOne, _, _ := strings.Cut(r[1:], "/")
 			if _, err := os.Stat("/" + firstOne); err != nil || firstOne == "" || slices.Contains(shared, r) {
 				continue
@@ -217,6 +234,17 @@ func fromOutside(x, cwd, root string) string {
 		}
 	}
 	return ""
+}
+
+// place is where a path is, from a folder.
+func place(p, cwd string) string {
+	if in, ok := strings.CutPrefix(p, "~/"); ok {
+		h, _ := os.UserHomeDir()
+		return filepath.Join(h, in)
+	} else if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	return filepath.Join(cwd, p)
 }
 
 // perConn: it is in the project, but it is a link to somewhere else, which would not exist
@@ -233,8 +261,8 @@ func perConn(path, root string) bool {
 // link or /tmp on a Mac, with the real path of each one.
 func Alias(argv, vars []string, cwd, root string) map[string]string {
 	r := map[string]string{}
-	ve := func(x string) {
-		for _, p := range paths(x) {
+	ve := func(ps ...string) {
+		for _, p := range ps {
 			if !strings.HasPrefix(p, "/") || p == root || strings.HasPrefix(p, root+"/") {
 				continue
 			}
@@ -250,11 +278,14 @@ func Alias(argv, vars []string, cwd, root string) map[string]string {
 		}
 	}
 	for _, x := range slices.Concat(vars, argv) {
-		ve(x)
+		ve(paths(x)...)
 	}
 	for _, o := range parts(argv, cwd, 0) {
 		for _, x := range o.word {
-			ve(x)
+			ve(paths(x)...)
+		}
+		for _, f := range o.files {
+			ve(f.Name)
 		}
 	}
 	return r
@@ -455,9 +486,6 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 	for _, o := range ps {
 		w := normalize(o.word)
 		stdout := ""
-		if slices.ContainsFunc(o.files, func(f shell.File) bool { return f.Writes }) { // next build > build.log
-			return nil, false, false
-		}
 		switch {
 		case w[0] == "echo" || w[0] == "true":
 			continue

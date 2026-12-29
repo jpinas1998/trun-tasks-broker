@@ -40,7 +40,8 @@ func TestDoesNotLeave(t *testing.T) {
 		{"pytest -c../x.ini", "outside the project"}, {"pytest web/../web/a.py", ""}, {"go test ./...", ""}, {"bash -c 'cd .. && pytest'", "outside the project"}, {"bash -c 'cat ~/x'", "outside the project"},
 		{"pytest data/a.csv", "outside the project"}, {"pytest " + d + "/data/a.csv", "outside the project"}, {"pytest inside/a.test.ts", ""}, {".venv/bin/python -m pytest", ""},
 		{"venv/bin/python manage.py test --noinput", ""}, {"/usr/x/venv/bin/python manage.py test", "outside the project"},
-		{"sh -c 'pytest > /tmp/x.txt'", "outside the project"}, {"sh -c 'cd web && jest &> ../../x'", "outside the project"}, {"sh -c 'pytest < ~/x'", "outside the project"},
+		{"sh -c 'pytest > /tmp/x.txt'", "outside the project"}, {"sh -c 'pytest > /tmp/x=1.txt'", "outside the project: /tmp/x=1.txt"}, {"sh -c 'pytest $(< /tmp/list)'", "outside the project"},
+		{"sh -c '> /tmp/log; pytest'", "outside the project"}, {"sh -c 'pytest > $HOME/res.txt'", "outside the project"}, {"sh -c 'pytest > a,b:c.txt'", ""}, {"sh -c 'pytest > /dev/shm/x'", "outside the project"}, {"sh -c 'cd web && jest &> ../../x'", "outside the project"}, {"sh -c 'pytest < ~/x'", "outside the project"},
 		{"sh -c 'pytest > x.txt 2>&1'", ""}, {"sh -c 'cd web && jest > ../x 2> /dev/null'", ""},
 		{"CONF=/etc/x pytest", "outside the project"}, {"URL=http://localhost:3000/a pytest", ""},
 	}
@@ -74,8 +75,10 @@ func TestAlias(t *testing.T) {
 	if r := Alias([]string{"pytest", e + "/web/a.py", "--rootdir=" + e, d + "/web"}, []string{"X=" + e + "/web/not-there"}, d, d); len(r) != 1 || r[e] != d {
 		t.Errorf("%v", r)
 	}
-	if r := Alias([]string{"bash", "-c", "pytest " + e + "/web"}, nil, d, d); r[e] != d {
-		t.Errorf("inside a sh -c: %v", r)
+	for _, x := range []string{"pytest " + e + "/web", "pytest < " + e + "/web/a.py"} {
+		if r := Alias([]string{"bash", "-c", x}, nil, d, d); r[e] != d {
+			t.Errorf("inside a sh -c, %s: %v", x, r)
+		}
 	}
 	sub := filepath.Join(filepath.Dir(e), "sub")
 	_ = os.Symlink(d+"/web", sub)
@@ -119,13 +122,28 @@ func TestLeaves(t *testing.T) {
 		{"rm -rf dist", "", false, false}, {"npm run clean", "", false, false}, {"npm run build:clean", "dist", true, false}, {"npm run build:wipe", "", false, false},
 		{"eslint src", "", true, true}, {"fvm flutter analyze", "", true, true}, {"eslint --cache src", "", false, false}, {"fvm flutter test", "", false, false},
 		{"make", "", false, false}, {"flutter build apk", "", false, false}, {"python x.py", "", false, false},
-		{"sh -c 'eslint . > r.json'", "", false, false}, {"sh -c 'eslint . 2>&1 >/dev/null'", "", true, true}, {"sh -c 'next build < in'", ".next", true, false},
-		{"sh -c 'next build &> build.log'", "", false, false},
+		{"sh -c 'eslint . 2>&1 >/dev/null'", "", true, true}, {"sh -c 'next build < in'", ".next", true, false},
 	}
 	for _, c := range cases {
 		s, knowledge, kinds := Leaves(shell.Segments(c.cmd)[0].Words, d, d)
 		if strings.Join(s, " ") != c.leaves || knowledge != c.knowledge || kinds != c.kinds {
 			t.Errorf("%s: leaves %q, known %v, types %v", c.cmd, s, knowledge, kinds)
+		}
+	}
+}
+
+// 0008, R-8: what a redirection writes in the project, whatever launches it.
+func TestWritten(t *testing.T) {
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"lint":"eslint . > r.json","test":"cd web && vitest run > ../out/t.txt"}}`, "web/a.ts": ""})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(d, link); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, q := range map[string]string{"npm run lint": "r.json", "npm test": "out/t.txt", "sh -c 'pytest > run.log 2>&1'": "run.log", "sh -c 'next build &> web/build.log'": "web/build.log",
+		"sh -c '> a.txt; pytest'": "a.txt", "sh -c '(eslint .; cd web) >> r.txt'": "r.txt", "sh -c 'pytest > " + link + "/x'": link + "/x",
+		"sh -c 'pytest < in'": "", "sh -c 'pytest > /dev/null 2>&1'": "", "sh -c 'pytest > /tmp/x'": "", "sh -c 'pytest > ~/x'": "", "pytest": ""} {
+		if f := Written(shell.Segments(cmd)[0].Words, d, d); f != q {
+			t.Errorf("%s: %q", cmd, f)
 		}
 	}
 }

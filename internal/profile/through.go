@@ -42,7 +42,7 @@ func ofNode(options []string) bool {
 	})
 }
 
-// EnvFiles are the files a command asks node to read variables from (R-5).
+// EnvFiles are the files a command asks node, or uv, to read variables from (R-5).
 func EnvFiles(argv []string, cwd string) (r []string) {
 	for _, o := range parts(argv, cwd, 0) {
 		for i, x := range o.before {
@@ -53,8 +53,9 @@ func EnvFiles(argv []string, cwd string) (r []string) {
 			if !together && i+1 < len(o.before) {
 				v = o.before[i+1]
 			}
-			if !filepath.IsAbs(v) {
-				v = filepath.Join(o.dir, v)
+			v = place(v, o.dir)
+			if _, err := os.Stat(v); err != nil && n != "--env-file" {
+				continue // with -if-exists, neither here nor there
 			}
 			r = append(r, v)
 		}
@@ -88,10 +89,10 @@ func Fvm(argv []string, cwd string) (r []string) {
 // onDevice says whether a test of Flutter names a device, or the folder of the ones that need it.
 func onDevice(word []string) bool {
 	for i, x := range word {
-		if x = option(x); x == "-d" || x == "--device-id" {
+		if x = option(x); strings.HasPrefix(x, "-d") || x == "--device-id" { // -d linux and -dlinux
 			return true
 		}
-		named := i > 0 && slices.Contains([]string{"--name", "-n", "--plain-name", "-N"}, word[i-1])
+		named := i > 0 && slices.Contains([]string{"--name", "-n", "--plain-name", "-N", "--tags", "-t", "--exclude-tags", "-x"}, word[i-1])
 		if !named && slices.Contains(strings.Split(filepath.ToSlash(x), "/"), "integration_test") {
 			return true
 		}
@@ -103,7 +104,7 @@ func onDevice(word []string) bool {
 func OnDevice(argv []string, cwd string) bool {
 	return slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
 		_, kind, alone := what(o, normalize(o.word))
-		return (base(o.word[0]) == "flutter" || base(o.word[0]) == "dart") && kind == Test && !alone
+		return base(o.word[0]) == "flutter" && kind == Test && !alone
 	})
 }
 

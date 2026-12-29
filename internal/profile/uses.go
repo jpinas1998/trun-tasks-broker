@@ -19,7 +19,7 @@ type Usage struct {
 	From       string   // where that comes from, for --dry-run
 	Open       bool     // a variable of the machine where it runs could make it use what is common
 	Writes     bool     // in its folder: it does not overlap with anything else there (R-4)
-	Repeatable bool     // all of it is tests and builds that trun knows (R-11)
+	Repeatable bool     // all of it is tests, builds and checks that trun knows (R-11)
 	Types      bool     // it only checks types, or the code: it reads its folder and nothing else (R-7)
 	Checks     bool     // it only reads, and some part is a check of the code (0008, R-6)
 }

@@ -41,7 +41,9 @@ func TestFiles(t *testing.T) {
 		`(a; b) > x && c`:                  "a:|b: >x|c:",
 		"a <<X >y\nc > d\nX\nb <<< \"$z\"": "a: >y|b:",
 		`a <(b >c)`:                        "b: >c|a:",
-		`> x; a`:                           "a:",
+		`> x; a`:                           "a: >x",
+		`a $(<x) >y; b`:                    "a: <x >y|b:",
+		`a >/dev/shm/x 2>/dev/tty`:         "a: >/dev/shm/x",
 	} {
 		var got []string
 		for _, s := range Segments(src) {

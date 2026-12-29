@@ -24,9 +24,10 @@ type heredoc struct {
 }
 
 type lexer struct {
-	src  string
-	i    int
-	segs []Segment
+	src   string
+	i     int
+	segs  []Segment
+	loose []File // named before any command, as in `> x; a` or in `a $(<x)`: they go with the next one
 }
 
 // Segments returns the simple commands of the line, including those in subshells and command
@@ -110,7 +111,7 @@ func (a *lexer) list(end byte) {
 			return
 		}
 		if skip {
-			if skip = false; target != nil && !strings.HasPrefix(p, "/dev/") {
+			if skip = false; target != nil && (!strings.HasPrefix(p, "/dev/") || strings.HasPrefix(p, "/dev/shm/")) {
 				target.Name = p
 				seg.Files = append(seg.Files, *target)
 			}
@@ -128,10 +129,13 @@ func (a *lexer) list(end byte) {
 	cut := func() {
 		shut()
 		skip, target = false, nil
-		if len(seg.Words) > 0 {
+		if n := len(a.segs); len(seg.Words) > 0 {
+			seg.Files, a.loose = append(a.loose, seg.Files...), nil
 			a.segs = append(a.segs, seg)
-		} else if n := len(a.segs); n > 0 { // (…) > file
+		} else if n > 0 { // (…) > file
 			a.segs[n-1].Files = append(a.segs[n-1].Files, seg.Files...)
+		} else {
+			a.loose = append(a.loose, seg.Files...)
 		}
 		seg = Segment{StartedAt: -1}
 	}

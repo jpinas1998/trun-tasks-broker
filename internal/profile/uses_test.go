@@ -63,6 +63,9 @@ func TestUses(t *testing.T) {
 		{cmd: "node -r dotenv/config node_modules/@playwright/test/cli.js test", want: "common|playwright|repeatable"},
 		{cmd: "eslint src", want: "|eslint|repeatable types checks"},
 		{cmd: "eslint src", env: "DATABASE_URL=postgres://x", want: "|eslint|repeatable types checks"},
+		{cmd: "eslint src", d: Declares{Runners: map[string][]string{"script": {"db"}}}, want: "|eslint|repeatable types checks"}, // 0008, D-14
+		{cmd: "eslint src", d: Declares{Runners: map[string][]string{"eslint": {"cache"}}}, want: "cache|eslint|repeatable types checks"},
+		{cmd: "sh -c 'eslint src > report.txt'", want: "|eslint|repeatable types checks"},
 		{cmd: "fvm flutter analyze --no-pub", want: "|flutter|repeatable types checks"},
 		{cmd: "dart analyze", want: "|dart|repeatable types checks"},
 		{cmd: "sh -c 'tsc --noEmit && pnpm eslint src'", want: "|eslint+tsc|repeatable types checks"},
