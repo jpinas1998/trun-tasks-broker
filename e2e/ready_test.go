@@ -284,3 +284,46 @@ func TestReadyEnv(t *testing.T) {
 	a.project("p", map[string]string{"pytest.sh": "echo CI is $CI; echo 'FAILED t.py::t_x - no'; echo '1 failed in 0.01s'; exit 1\n"})
 	a.launches("p", "env", "CI=1", "pytest").es(t, "env", 1, "CI is 1", "1 failed")
 }
+
+// CA-15 and CA-17: what cuts a trial off does not leave the job waiting for ever, and nothing is tried
+// where it should not be.
+func TestReadyCutOff(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	b := c.eq["b"]
+	b.program("flutter", "true")
+	a.learns(b, "flutter")
+	q := t.TempDir()
+	files := needy(q, lists, passes)
+	files[".trun.toml"] = "[project]\nrequires = [\"flutter\"]\n" + files[".trun.toml"]
+	d := a.project("p", files)
+
+	// trund is restarted there halfway: the job asks for it again and runs.
+	x := a.starts(a.en("p", "pytest"))
+	a.runs("it installs", filepath.Join(q, "installing"))
+	b.kills()
+	a.write(filepath.Join(q, "go"), "")
+	b.until("trund of b again", 20*time.Second, func() bool { return b.trun("status").code == 0 })
+	x.ends(t).es(t, "after the restart", 0, "runs on b")
+
+	// It can never start: with "Use" switched off nothing is tried there.
+	a.trun("config", "set", "admission.machine_wait_s", "2")
+	a.trun("drain", "b")
+	a.until("b takes no jobs", 5*time.Second, func() bool { return !a.relaunched("b").Use })
+	a.write(filepath.Join(d, "x.lock"), "2")
+	n := len(strings.Fields(reads(filepath.Join(q, "installing"))))
+	a.launches("p", "pytest").es(t, "it cannot start", 75, "PEER_UNREACHABLE")
+	if m := len(strings.Fields(reads(filepath.Join(q, "installing")))); m != n {
+		t.Error("it has been tried with \"Use\" switched off")
+	}
+	a.trun("undrain", "b")
+
+	// A script is installed for, but only what the agent launches runs.
+	files[".trun.toml"] += "[profile.script]\noutputs = []\nremote = true\n"
+	files["s.sh"] = "echo x >> " + q + "/scripts; echo runs on $MACHINE\n"
+	a.project("s", files)
+	a.launches("s", "sh", "s.sh").es(t, "a script", 0, "runs on b")
+	if r := reads(filepath.Join(q, "scripts")); r != "x\n" {
+		t.Errorf("it ran %d times", strings.Count(r, "x"))
+	}
+}
