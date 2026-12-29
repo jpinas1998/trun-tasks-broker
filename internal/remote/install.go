@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash"
 	"maps"
@@ -21,6 +20,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/mirror"
 	"trun/internal/process"
+	"trun/internal/profile"
 	"trun/internal/recipe"
 	"trun/internal/system"
 )
@@ -123,7 +123,7 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 	name, notes := which(r), e.notes()
 	python := ""
 	if r.Python != nil {
-		if python = system.Python(r.Python.Version, process.ValueOf(e.env, "PATH")); python == "" {
+		if python = system.Python(r.Python.Version, e.pathOfHere()); python == "" {
 			v := "python" + r.Python.Version
 			e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, v, 127, "not found: "+v
 			return false, nil
@@ -175,6 +175,15 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 		return true, e.noCopy(err)
 	}
 	return true, nil
+}
+
+// pathOfHere is the PATH without the folders of the copy: an environment is not made with the Python
+// of the one that is there, which is taken out of the way first.
+func (e *executor) pathOfHere() string {
+	ds := filepath.SplitList(process.ValueOf(e.env, "PATH"))
+	return strings.Join(slices.DeleteFunc(ds, func(d string) bool {
+		return slices.ContainsFunc([]string{e.folder, e.d.Folder}, func(f string) bool { rel, err := filepath.Rel(f, d); return err == nil && filepath.IsLocal(rel) })
+	}), string(filepath.ListSeparator))
 }
 
 // step runs one command of an installation. done is false if there is nothing left to do.
@@ -249,7 +258,7 @@ func (e *executor) supersede(notes map[string]doneTask, r recipe.Recipe, name st
 	d := path.Clean(filepath.ToSlash(r.Dir))
 	maps.DeleteFunc(notes, func(k string, x doneTask) bool {
 		language, _, _ := strings.Cut(k, " ")
-		loose := !slices.Contains([]string{recipe.Python3, recipe.Node, recipe.Dart}, language)
+		loose := isLoose(language)
 		switch {
 		case k == name || loose && len(e.o.Recipes) == 0:
 			return false
@@ -258,6 +267,31 @@ func (e *executor) supersede(notes map[string]doneTask, r recipe.Recipe, name st
 		}
 		return d == "." || slices.ContainsFunc(x.Leaves, func(l string) bool { return strings.HasPrefix(l, d+"/") })
 	})
+}
+
+// installsItself removes the notes of what a command is going to install: what it leaves may be
+// halfway, or something else (R-12). They are the ones there were, and whole says whether they hold
+// again if it ends well.
+func (e *executor) installsItself(argv []string, dir string) (notes map[string]doneTask, whole bool) {
+	ls, whole := profile.Installs(argv, dir)
+	notes = e.notes()
+	left := maps.Clone(notes)
+	maps.DeleteFunc(left, func(k string, _ doneTask) bool {
+		l, _, _ := strings.Cut(k, " ")
+		return len(ls) > 0 && (slices.Contains(ls, l) || isLoose(l))
+	})
+	if len(left) == len(notes) {
+		return nil, false
+	}
+	if e.noteDown(left) != nil {
+		_ = os.Remove(e.notesFile())
+	}
+	return notes, whole
+}
+
+// isLoose says whether a note is not of one language.
+func isLoose(l string) bool {
+	return !slices.Contains([]string{recipe.Python3, recipe.Node, recipe.Dart}, l)
 }
 
 // setAside removes the note and takes out of the way what that installation left, so that nobody
@@ -303,11 +337,14 @@ func TakeOut(folder string) (to string, err error) {
 	if os.IsNotExist(err) {
 		return "", nil
 	}
-	mine, err2 := filepath.EvalSymlinks(config.Dir())
-	if err := errors.Join(err, err2); err != nil {
+	if err != nil {
 		return "", err
 	}
-	if rel, err := filepath.Rel(mine, parent); err != nil || !filepath.IsLocal(rel) {
+	if !slices.ContainsFunc([]string{"work", "mirrors", "objects"}, func(n string) bool {
+		d, err := filepath.EvalSymlinks(config.Path(n)) // it may be a link itself, to another disk
+		rel, err2 := filepath.Rel(d, parent)
+		return err == nil && err2 == nil && filepath.IsLocal(rel)
+	}) {
 		return "", fmt.Errorf("%s is outside the copy, through a link", filepath.Base(folder))
 	}
 	if err := os.MkdirAll(Aside(), 0o700); err != nil {

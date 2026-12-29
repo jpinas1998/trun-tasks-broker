@@ -27,7 +27,7 @@ type part struct {
 // post. The arguments of `npm test -- -u` reach the last command.
 func parts(argv []string, cwd string, prof int) (ps []part) {
 	vars, argv := Assignments(argv)
-	if len(argv) == 0 || prof > 5 {
+	if len(argv) == 0 {
 		return nil
 	}
 	n := unwrap(argv)
@@ -53,12 +53,13 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 	if len(a) > 1 && (a[0] == "." || a[0] == "source") {
 		environ = environOf(a[1])
 	}
-	if t, ok := shellText(a); ok {
+	const deep = 5 // one that calls itself, or that goes where trun does not see
+	if t, ok := shellText(a); ok && prof < deep {
 		return ofLine(t, cwd, prof)
 	}
 	dir, name, k := script(a, cwd)
 	line := ""
-	if k > 0 {
+	if k > 0 && prof < deep {
 		line = scriptOf(dir, name)
 	}
 	if line == "" {
@@ -71,7 +72,7 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 		}
 		return []part{{word: a, before: before, dir: cwd, environ: environ}}
 	}
-	extra := slices.DeleteFunc(slices.Clone(a[k+1:]), func(x string) bool { return x == "--" })
+	extra := slices.DeleteFunc(withoutWorkspace(a, k)[k+1:], func(x string) bool { return x == "--" })
 	ps = append(ofLine(scriptOf(dir, "pre"+name), dir, prof), ofLine(line, dir, prof)...)
 	if len(ps) > 0 && len(extra) > 0 {
 		u := &ps[len(ps)-1]
@@ -289,18 +290,19 @@ func Parts(argv []string, cwd string) (r []Part) {
 }
 
 // Works leaves out the parts that only put things in place for the ones after them: activating the
-// environment, `export`, `cd` or `echo`.
+// environment, `export`, `cd`, `echo` or `set -e`.
 func Works(ps []Part) []Part {
 	return slices.DeleteFunc(slices.Clone(ps), func(p Part) bool {
 		n := p.Word[0]
-		return n == "export" || (n == "." || n == "source") && p.Environ != "" || slices.Contains(noCount, n)
+		return n == "export" || (n == "." || n == "source") && p.Environ != "" || slices.Contains(noCount, n) || slices.Contains(ofShell, n)
 	})
 }
 
 // InstallsItself says whether a command puts in place what it needs before using it, such as
 // `uv run`, `npx` or `npm ci && …` (0007, R-9).
 func InstallsItself(argv []string, cwd string) bool {
-	return Installs(argv, cwd) || slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
+	ls, _ := Installs(argv, cwd)
+	return len(ls) > 0 || slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
 		if len(o.before) > 0 {
 			switch base(o.before[0]) {
 			case "npx", "bunx", "uv": // `uv run`
@@ -315,20 +317,53 @@ func InstallsItself(argv []string, cwd string) bool {
 	})
 }
 
-// Installs says whether one of the parts of a command is an installation: `npm ci && …`.
-func Installs(argv []string, cwd string) bool {
-	return slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
-		w := append(normalize(o.word), "")
-		switch w[0] {
-		case "npm", "pnpm", "yarn":
-			return slices.Contains([]string{"ci", "install", "i", "add"}, w[1])
-		case "uv", "poetry", "pipenv":
-			return w[1] == "sync" || w[1] == "install"
-		case "pip", "pip3": // also `python -m pip`
-			return w[1] == "install"
+// Installer is the language of what a part of a command installs; empty if it installs nothing.
+func Installer(word []string) string {
+	w := append(normalize(word), "")
+	switch sub := w[1]; w[0] {
+	case "npm", "pnpm", "yarn":
+		if slices.Contains([]string{"ci", "clean-install", "install", "i", "add"}, sub) || w[0] == "yarn" && sub == "" {
+			return "node"
 		}
-		return false
-	})
+	case "uv", "poetry", "pipenv":
+		if slices.Contains([]string{"sync", "install", "add", "pip"}, sub) {
+			return "python"
+		}
+	case "pip", "pip3": // also `python -m pip`
+		if sub == "install" {
+			return "python"
+		}
+	case "flutter", "dart":
+		if sub == "pub" {
+			return "dart"
+		}
+	}
+	return ""
+}
+
+// saysNothing are the options of an installation that do not change what it leaves.
+var saysNothing = []string{"--no-audit", "--no-fund", "--silent", "-s", "--quiet", "-q", "--frozen-lockfile", "--immutable", "--prefer-offline"}
+
+// Installs are the languages whose dependencies a command puts in place itself, as in `npm ci && …`.
+// whole says that, if the command ends well, they are the ones of the lockfile: it could not have
+// ended well with an installation that failed, and it does not ask for others.
+func Installs(argv []string, cwd string) (ls []string, whole bool) {
+	text := strings.Join(argv, " ")
+	whole = !strings.ContainsAny(strings.ReplaceAll(text, "&&", ""), ";|&\n")
+	for _, o := range parts(argv, cwd, 0) {
+		l := Installer(o.word)
+		if l == "" {
+			continue
+		}
+		if !slices.Contains(ls, l) {
+			ls = append(ls, l)
+		}
+		w := normalize(o.word)
+		rest := w[min(2, len(w)):]
+		whole = whole && l == "node" && !slices.Contains(w, "add") && strings.Contains(text, strings.Join(o.word, " ")) && // and not hidden in a script
+			!slices.ContainsFunc(rest, func(x string) bool { return !slices.Contains(saysNothing, x) })
+	}
+	return ls, whole && len(ls) > 0
 }
 
 // Inside says whether a path is in a folder, through links too.

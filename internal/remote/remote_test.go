@@ -3,6 +3,7 @@ package remote
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -404,7 +405,7 @@ func (b *bench) python(versions ...string) {
 	dir := b.TempDir()
 	for _, v := range versions {
 		writes(b.T, dir, map[string]string{"python" + v: "#!/bin/sh\nmkdir -p \"$3/bin\"; echo 'version = " + v + ".1' > \"$3/pyvenv.cfg\"\n" +
-			"printf '#!/bin/sh\\necho " + v + " \"$@\" >> \"$VIRTUAL_ENV/log\"\\n' > \"$3/bin/python\"; cp \"$3/bin/python\" \"$3/bin/pytest\"; chmod +x \"$3/bin/\"*\n"})
+			"printf '#!/bin/sh\\necho " + v + " \"$@\" >> \"$VIRTUAL_ENV/log\"\\n' > \"$3/bin/python\"; for n in pytest python3 python" + v + "; do cp \"$3/bin/python\" \"$3/bin/$n\"; done; chmod +x \"$3/bin/\"*\n"})
 	}
 	b.ent = append(b.ent, "PATH="+dir+":/usr/bin:/bin")
 }
@@ -533,18 +534,22 @@ func TestNotesOfOthers(t *testing.T) {
 	if len(notes) != 2 || !slices.Contains(notes["python env"].Leaves, "env/") || !slices.Contains(notes["node ."].Leaves, "node_modules/") {
 		t.Errorf("%+v", notes)
 	}
-	// `npm ci` in the command itself, and it fails halfway.
+	// `npm ci` in the command itself: only if it ends well, and could not otherwise, it is still good.
 	writes(t, b.o.Root, map[string]string{"npm": "#!/bin/sh\nrm -rf node_modules; mkdir node_modules; touch node_modules/half\n"})
-	if end, _, err := b.runs("/bin/sh", "-c", "PATH=$PWD:$PATH; npm ci"); err != nil || end.Code != 0 {
-		t.Errorf("%+v %v", end, err)
+	for cmd, stays := range map[string]bool{"./npm ci && true": true, "./npm ci && exit 4": false, "./npm ci; true": false, "./npm install x && true": false} {
+		run("first of all", "", "true")
+		if end, _, err := b.runs("/bin/sh", "-c", cmd); err != nil || end.Stage != "" {
+			t.Errorf("%s: %+v %v", cmd, end, err)
+		}
+		notes := readNotes(mirror.Target{Store: storeOfTest(t)})
+		if _, ok := notes["node ."]; ok != stays || notes["python env"].Fingerprint == "" {
+			t.Errorf("%s: %+v", cmd, notes)
+		}
 	}
-	if _, err := os.Stat(Notes(mirror.Target{Store: storeOfTest(t)})); err != nil {
-		t.Error("one that ends well leaves them as they were")
+	if _, _, err := b.runs("/bin/sh", "-c", "./npm ci; true"); err != nil {
+		t.Error(err)
 	}
-	if end, _, err := b.runs("/bin/sh", "-c", "PATH=$PWD:$PATH; npm ci && exit 4; exit 4"); err != nil || end.Code != 4 {
-		t.Errorf("%+v %v", end, err)
-	}
-	run("after one that did not end well", "new\n1\n", look...)
+	run("after one that did not end well", "new\n1\n", "/bin/sh", "-c", "ls node_modules; ls env | grep -c log")
 	// Nothing is taken out through a link to somewhere else.
 	theirs := t.TempDir()
 	writes(t, theirs, map[string]string{"node_modules/theirs": ""})
@@ -559,6 +564,14 @@ func TestNotesOfOthers(t *testing.T) {
 		t.Error(err)
 	}
 	if to, err := TakeOut(filepath.Join(in, "not/there")); err != nil || to != "" {
+		t.Errorf("%q %v", to, err)
+	}
+	// The folder of the copies may be a link itself.
+	home := os.Getenv("TRUN_HOME")
+	if err := errors.Join(os.Rename(filepath.Join(home, "work"), filepath.Join(home, "moved")), os.Symlink(filepath.Join(home, "moved"), filepath.Join(home, "work"))); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := TakeOut(filepath.Join(in, "node_modules")); err != nil || to == "" {
 		t.Errorf("%q %v", to, err)
 	}
 }

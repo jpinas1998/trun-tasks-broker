@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -153,6 +154,60 @@ func TestInstallsItself(t *testing.T) {
 		"npm test": false, "pytest": false, "poetry run pytest": false, ".venv/bin/pytest": false, "npm exec vitest": true} {
 		if InstallsItself([]string{"bash", "-c", cmd}, d) != q {
 			t.Errorf("%s", cmd)
+		}
+	}
+	// What is installed is known afterwards only if the command could not end well without it.
+	for cmd, q := range map[string]string{"npm ci && npm test": "node true", "npm ci --no-audit && vitest run": "node true", "yarn": "node true", "npm ci; vitest run": "node false", "npm ci || true": "node false",
+		"npm ci | tee log": "node false", "npm install x && vitest run": "node false", "npm ci --omit=dev": "node false", "npm run all": "node false", "npm clean-install": "node true", "uv pip install x": "python false",
+		"uv sync && pytest": "python false", "npm ci && pip install -r x": "node python false", "flutter pub get && flutter test": "dart false", "vitest run": " false", "uv run pytest": " false"} {
+		ls, whole := Installs([]string{"bash", "-c", cmd}, d)
+		if got := fmt.Sprintf("%s %v", strings.Join(ls, " "), whole); got != q {
+			t.Errorf("%s: %s", cmd, got)
+		}
+	}
+	for cmd, q := range map[string]int{"set -e; . .venv/bin/activate && cd x && pytest": 1, "test -f a && pytest && sleep 1": 1, "python x.py && pytest": 2} {
+		if ps := Works(Parts([]string{"bash", "-c", cmd}, d)); len(ps) != q {
+			t.Errorf("%s: %+v", cmd, ps)
+		}
+	}
+}
+
+// 0007, R-1: in a monorepo, a script of the root that goes into one of its packages is followed; one
+// that goes where trun does not see is still a command of Node, and not nothing at all.
+func TestWorkspaces(t *testing.T) {
+	npm := homeWith(t, map[string]string{"package.json": `{"workspaces":["apps/*"],"scripts":{"test":"npm test -w web","all":"npm test --workspaces","loop":"npm run loop"}}`,
+		"apps/web/package.json": `{"name":"web","scripts":{"test":"vitest run"}}`, "apps/api/package.json": `{"name":"api","scripts":{"test":"jest"}}`})
+	pnpm := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"pnpm --filter @app/web test","rec":"pnpm -r test","up":"playwright test"}}`, "pnpm-workspace.yaml": "packages:\n  - \"apps/*\" # these\n  - 'libs/**'\n",
+		"apps/web/package.json": `{"name":"@app/web","scripts":{"test":"vitest run"}}`, "libs/ui/package.json": `{"name":"@lib/ui","scripts":{"test":"jest"}}`})
+	yarn := homeWith(t, map[string]string{"package.json": `{"workspaces":{"packages":["apps/*"]}}`, "apps/web/package.json": `{"name":"web","scripts":{"test":"vitest run"}}`})
+	for _, c := range []struct{ root, in, cmd, says string }{
+		{npm, "", "npm test", "vitest in apps/web: vitest run"},
+		{npm, "", "npm test -w web -- a.test.js", "vitest in apps/web: vitest run a.test.js"},
+		{npm, "", "npm test --workspace=apps/api", "jest in apps/api: jest"},
+		{npm, "", "npm -w api run test --silent", "jest in apps/api: jest --silent"},
+		{npm, "apps/web", "npm test", "vitest in apps/web: vitest run"},
+		{npm, "", "npm run all", "npm in .: npm test --workspaces"},
+		{npm, "", "npm test -w not-there", "npm in .: npm test -w not-there"},
+		{npm, "", "npm run loop", "npm in .: npm run loop"},
+		{pnpm, "", "pnpm test", "vitest in apps/web: vitest run"},
+		{pnpm, "", "pnpm -F ./apps/web test a", "vitest in apps/web: vitest run a"},
+		{pnpm, "", "pnpm --filter=ui test", "jest in libs/ui: jest"},
+		{pnpm, "", "pnpm rec", "pnpm in .: pnpm -r test"},
+		{pnpm, "", "pnpm --filter 'web...' test", "pnpm in .: pnpm --filter web... test"},
+		{pnpm, "apps/web", "pnpm -w up", "playwright in .: playwright test"},
+		{yarn, "", "yarn workspace web test", "vitest in apps/web: vitest run"},
+		{yarn, "", "yarn workspace web run test --x", "vitest in apps/web: vitest run --x"},
+	} {
+		var got []string
+		for _, p := range Parts([]string{"bash", "-c", c.cmd}, filepath.Join(c.root, c.in)) {
+			in, _ := filepath.Rel(c.root, p.Dir)
+			got = append(got, p.Runner+" in "+in+": "+strings.Join(p.Word, " "))
+			if p.Language != "node" {
+				t.Errorf("%s: %+v", c.cmd, p)
+			}
+		}
+		if s := strings.Join(got, " | "); s != c.says {
+			t.Errorf("%s: %s", c.cmd, s)
 		}
 	}
 }

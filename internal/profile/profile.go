@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -299,7 +300,7 @@ func unwrap(a []string) []int {
 		case "npx", "bunx":
 			j = skipOptions(a, i+1, "-p", "--package")
 		case "npm", "pnpm", "yarn":
-			k := skipOptions(a, i+1, npmValue...)
+			k := skipOptions(a, i+1, valuesOf(base(a[i]))...)
 			if k < len(a) && (a[k] == "exec" || a[k] == "dlx" || a[k] == "x") {
 				j = skipOptions(a, k+1, "-p", "--package", "-c")
 			} else if k < len(a) && base(a[i]) != "npm" && slices.Contains(binaries, a[k]) {
@@ -356,11 +357,11 @@ func normalize(a []string) []string {
 	w := append([]string{base(a[0])}, a[1:]...)
 	switch w[0] {
 	case "npm", "pnpm", "yarn":
-		k := skipOptions(w, 1, npmValue...)
+		k := skipOptions(w, 1, valuesOf(w[0])...)
 		w = append(w[:1], w[k:]...)
 		if len(w) > 2 && (w[1] == "run" || w[1] == "run-script") {
 			w[1] = "run"
-			k = skipOptions(w, 2, npmValue...)
+			k = skipOptions(w, 2, valuesOf(w[0])...)
 			w = append(w[:2], w[k:]...)
 		}
 	case "flutter", "dart":
@@ -445,12 +446,13 @@ func onlyReports(a []string) bool {
 }
 
 // script says which package.json script an npm, pnpm or yarn command launches, and from which
-// folder. k is the position of its name; 0 if it launches none.
+// folder. k is the position of its name; 0 if it launches none, or it is not known from where.
 func script(a []string, cwd string) (dir, name string, k int) {
-	if g := base(a[0]); g != "npm" && g != "pnpm" && g != "yarn" {
+	g := base(a[0])
+	if g != "npm" && g != "pnpm" && g != "yarn" {
 		return cwd, "", 0
 	}
-	k = skipOptions(a, 1, npmValue...)
+	k = skipOptions(a, 1, valuesOf(g)...)
 	dir = cwd
 	for i := 1; i+1 < k; i++ {
 		if slices.Contains([]string{"--prefix", "-C", "--dir", "--cwd"}, a[i]) {
@@ -460,8 +462,12 @@ func script(a []string, cwd string) (dir, name string, k int) {
 			}
 		}
 	}
+	in, some := inWorkspace(g, a[1:min(k, len(a))])
+	if g == "yarn" && k+2 < len(a) && a[k] == "workspace" {
+		in, some, k = a[k+1], true, k+2
+	}
 	if k < len(a) && (a[k] == "run" || a[k] == "run-script") {
-		k = skipOptions(a, k+1, npmValue...)
+		k = skipOptions(a, k+1, valuesOf(g)...)
 	}
 	if k >= len(a) {
 		return dir, "", 0
@@ -469,7 +475,136 @@ func script(a []string, cwd string) (dir, name string, k int) {
 	if name = a[k]; name == "t" {
 		name = "test"
 	}
+	if g == "npm" && !some { // npm also takes its own options after the name, up to --
+		in, some = inWorkspace(g, ownOnes(a[k+1:]))
+	}
+	if some {
+		if dir = workspace(dir, in); dir == "" {
+			return cwd, "", 0
+		}
+	}
 	return dir, name, k
+}
+
+// valuesOf are the options of a package manager that take their value in the next word.
+func valuesOf(manager string) []string {
+	if manager == "pnpm" { // its -w is the root of the workspace
+		return slices.DeleteFunc(slices.Clone(npmValue), func(x string) bool { return x == "-w" })
+	}
+	return npmValue
+}
+
+func ownOnes(a []string) []string {
+	if i := slices.Index(a, "--"); i >= 0 {
+		return a[:i]
+	}
+	return a
+}
+
+// inWorkspace says whether some options choose a package of a monorepo, and which one: empty if
+// there are several.
+func inWorkspace(manager string, options []string) (which string, some bool) {
+	for i, x := range options {
+		n, v, together := strings.Cut(x, "=")
+		switch {
+		case slices.Contains([]string{"-r", "--recursive", "--workspaces", "-ws"}, n):
+			return "", true
+		case n == "--workspace" || n == "--filter" || n == "-F" || n == "-w" && manager == "npm":
+			if some {
+				return "", true
+			}
+			if some = true; together {
+				which = v
+			} else if i+1 < len(options) {
+				which = options[i+1]
+			}
+		case n == "-w" && manager == "pnpm", n == "--workspace-root":
+			return ".", true
+		}
+	}
+	return which, some
+}
+
+// withoutWorkspace takes out of an `npm test -w web` what npm keeps for itself.
+func withoutWorkspace(a []string, k int) []string {
+	r := slices.Clone(a[:k+1])
+	if base(a[0]) != "npm" {
+		return append(r, a[k+1:]...)
+	}
+	own := ownOnes(a[k+1:])
+	for i := 0; i < len(own); i++ {
+		switch n, _, together := strings.Cut(own[i], "="); n {
+		case "-w", "--workspace":
+			if !together {
+				i++
+			}
+		case "--workspaces", "-ws":
+		default:
+			r = append(r, own[i])
+		}
+	}
+	return append(r, a[k+1+len(own):]...)
+}
+
+var ofYAML = regexp.MustCompile(`(?m)^\s*-\s*["']?([^"'#\n]+?)["']?\s*(?:#.*)?$`)
+
+// workspace is the folder of a package of a monorepo, by its name or its path; empty if it is not
+// known, or there are several.
+func workspace(cwd, which string) string {
+	for d := cwd; which != ""; d = filepath.Dir(d) {
+		var pj struct {
+			Workspaces json.RawMessage `json:"workspaces"`
+		}
+		b, _ := os.ReadFile(filepath.Join(d, "package.json"))
+		_ = json.Unmarshal(b, &pj)
+		var globs []string
+		if json.Unmarshal(pj.Workspaces, &globs) != nil {
+			var x struct {
+				Packages []string `json:"packages"`
+			}
+			_ = json.Unmarshal(pj.Workspaces, &x)
+			globs = x.Packages
+		}
+		if y, err := os.ReadFile(filepath.Join(d, "pnpm-workspace.yaml")); err == nil {
+			_, list, _ := strings.Cut(string(y), "packages:")
+			for _, m := range ofYAML.FindAllStringSubmatch(list, -1) {
+				globs = append(globs, m[1])
+			}
+		}
+		if len(globs) > 0 {
+			return packageIn(d, which, globs)
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	return ""
+}
+
+func packageIn(root, which string, globs []string) (found string) {
+	has := func(d string) bool { _, err := os.Stat(filepath.Join(d, "package.json")); return err == nil }
+	if f := filepath.Join(root, strings.Trim(which, "{}")); has(f) {
+		return f
+	}
+	for _, g := range globs {
+		ms, _ := filepath.Glob(filepath.Join(root, strings.ReplaceAll(g, "**", "*")))
+		for _, m := range ms {
+			var pj struct {
+				Name string `json:"name"`
+			}
+			b, _ := os.ReadFile(filepath.Join(m, "package.json"))
+			if _ = json.Unmarshal(b, &pj); pj.Name == which {
+				return m
+			}
+			if _, short, _ := strings.Cut(pj.Name, "/"); short == which { // pnpm lets one leave out its scope
+				if found != "" {
+					return ""
+				}
+				found = m
+			}
+		}
+	}
+	return found
 }
 
 // resolveNPM finds out which runner is behind `npm test` by reading package.json.

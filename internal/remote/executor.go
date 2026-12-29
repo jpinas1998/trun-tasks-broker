@@ -25,7 +25,6 @@ import (
 	"trun/internal/mirror"
 	"trun/internal/proc"
 	"trun/internal/process"
-	"trun/internal/profile"
 	"trun/internal/text"
 )
 
@@ -473,11 +472,7 @@ func (e *executor) runCmd(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	notes := e.notes()
-	installs := len(notes) > 0 && profile.Installs(argv, dir)
-	if installs { // if it is cut off, what it leaves is no good (0007, R-12)
-		_ = os.Remove(e.notesFile())
-	}
+	notes, whole := e.installsItself(argv, dir)
 	code, err := e.launch(ctx, process.Options{Argv: append(e.limit(""), argv...), Dir: dir, Env: slices.Concat(e.env, e.o.Values), Inherited: enters, Output: stdout, Error: bad, Terminal: e.o.Terminal})
 	if e.closeInput(); enters != nil {
 		enters.Close()
@@ -487,7 +482,7 @@ func (e *executor) runCmd(ctx context.Context) error {
 	}
 	stdout.Drain()
 	bad.Drain()
-	if installs && code == 0 {
+	if whole && code == 0 {
 		_ = e.noteDown(notes)
 	}
 	e.end.Code, e.end.MS, e.end.Used = code, time.Since(t0).Milliseconds(), e.used
