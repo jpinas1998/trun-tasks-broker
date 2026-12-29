@@ -99,6 +99,8 @@ func collecting(args []string) (r []string) {
 			if !together {
 				i++
 			}
+		case a == "--cov" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-"): // its value may come apart
+			i++
 		case slices.Contains(quietOnes, n):
 		case strings.HasPrefix(a, "-n") && !strings.HasPrefix(a, "--"), strings.HasPrefix(a, "-r") && !strings.HasPrefix(a, "--"): // -n4, -rA
 		case len(a) > 1 && a[0] == '-' && strings.Trim(a[1:], "qvxsl") == "":
@@ -144,7 +146,11 @@ func NamesFiles(argv []string, cwd string) bool {
 		if p.Kind != profile.Test {
 			return false
 		}
-		return slices.ContainsFunc(p.Word[1:], func(a string) bool {
+		args := p.Word[1:]
+		if p.Runner == "pytest" {
+			args = collecting(args) // `--cov src` chooses nothing
+		}
+		return slices.ContainsFunc(args, func(a string) bool {
 			return !strings.HasPrefix(a, "-") && (strings.ContainsAny(a, "/") || strings.Contains(a, "::") || strings.Contains(a, "."))
 		})
 	})
@@ -170,8 +176,10 @@ func Bare(rs []Recipe, argv []string, cwd, root string, find func(name, dir stri
 			}
 		case p.Language == Node:
 			for d := p.Dir; ; d = filepath.Dir(d) {
-				if _, err := os.Stat(filepath.Join(d, "node_modules")); err == nil {
-					return
+				for _, n := range []string{"node_modules", ".pnp.cjs", ".pnp.js"} { // yarn may keep them zipped
+					if _, err := os.Stat(filepath.Join(d, n)); err == nil {
+						return
+					}
 				}
 				if d == root || d == filepath.Dir(d) {
 					break

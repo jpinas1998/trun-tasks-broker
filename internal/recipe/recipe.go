@@ -123,7 +123,7 @@ func Of(a Asked) (rs []Recipe) {
 			dir = filepath.Dir(named) // with backend/venv/bin/python, its requirements are in backend
 		}
 		r := a.detect(l, dir, named)
-		if d := a.declared(l, dir, r); d != nil {
+		if d := a.declared(l, dir, named, r); d != nil {
 			r = d
 		}
 		if r == nil {
@@ -179,8 +179,8 @@ func (a Asked) installs() *Recipe {
 }
 
 // declared are the steps of the configuration for a language: they replace what was detected in
-// their folder (R-2). Of the ones in other folders, those of the closest one above the command.
-func (a Asked) declared(l, dir string, found *Recipe) *Recipe {
+// their folder (R-2). They are those of the closest folder from that of the command upwards.
+func (a Asked) declared(l, dir, named string, found *Recipe) *Recipe {
 	if a.Config == nil {
 		return nil
 	}
@@ -193,16 +193,16 @@ func (a Asked) declared(l, dir string, found *Recipe) *Recipe {
 		}
 	}
 	where, ok := "", false
-	if found != nil && len(in[found.Dir]) > 0 {
-		where, ok = found.Dir, true
-	}
 	for d := a.rel(dir); !ok; d = path.Dir(d) {
 		if len(in[d]) > 0 {
 			where, ok = d, true
 		}
-		if d == "." || d == "/" || strings.HasPrefix(d, "..") {
-			break
+		if d == "." || d == "/" || strings.HasPrefix(d, "..") || found != nil && d == found.Dir {
+			break // above what was detected, a step is about something else
 		}
+	}
+	if !ok && found != nil && len(in[found.Dir]) > 0 {
+		where, ok = found.Dir, true
 	}
 	if !ok && found == nil && len(in) == 1 {
 		for where = range in {
@@ -216,8 +216,10 @@ func (a Asked) declared(l, dir string, found *Recipe) *Recipe {
 	if found != nil {
 		r.Python, r.ByHand = found.Python, found.ByHand
 	}
-	if l == Python3 && (r.Python == nil || path.Dir(r.Python.Path) != where) {
-		r.Python = a.environ(where, "")
+	if here := cmpOr(named, closest(dir, a.Root)); l == Python3 && r.Python == nil {
+		if r.Python = a.environ(where, ""); here != "" {
+			r.Python = &Python{Version: versionOf(here), Path: a.rel(here)} // the one of here, wherever it is (R-5)
+		}
 	}
 	for _, s := range in[where] {
 		x := Step{Dir: where, Install: []string{"/bin/sh", "-c", s.Install}}

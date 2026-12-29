@@ -288,10 +288,19 @@ func Parts(argv []string, cwd string) (r []Part) {
 	return r
 }
 
+// Works leaves out the parts that only put things in place for the ones after them: activating the
+// environment, `export`, `cd` or `echo`.
+func Works(ps []Part) []Part {
+	return slices.DeleteFunc(slices.Clone(ps), func(p Part) bool {
+		n := p.Word[0]
+		return n == "export" || (n == "." || n == "source") && p.Environ != "" || slices.Contains(noCount, n)
+	})
+}
+
 // InstallsItself says whether a command puts in place what it needs before using it, such as
 // `uv run`, `npx` or `npm ci && …` (0007, R-9).
 func InstallsItself(argv []string, cwd string) bool {
-	return slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
+	return Installs(argv, cwd) || slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
 		if len(o.before) > 0 {
 			switch base(o.before[0]) {
 			case "npx", "bunx", "uv": // `uv run`
@@ -302,6 +311,13 @@ func InstallsItself(argv []string, cwd string) bool {
 				}
 			}
 		}
+		return false
+	})
+}
+
+// Installs says whether one of the parts of a command is an installation: `npm ci && …`.
+func Installs(argv []string, cwd string) bool {
+	return slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
 		w := append(normalize(o.word), "")
 		switch w[0] {
 		case "npm", "pnpm", "yarn":

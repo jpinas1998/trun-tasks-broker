@@ -314,6 +314,14 @@ func TestDeclared(t *testing.T) {
 	if s := rs[0].Steps[0]; !slices.Equal(s.Lockfiles, []string{"docker/requirements.txt", "docker/more.txt"}) || !slices.Equal(s.Files, []string{"../codegen.yml"}) {
 		t.Errorf("%+v", s)
 	}
+	// It is worth for the folders inside, and there they are the ones of the nearest one.
+	inner := project(t, map[string]string{"app/requirements.txt": "", "app/api/x.py": "", "app/tools/x.py": ""})
+	b := asked(inner, "app/api", "pytest")
+	b.Config = &config.Project{Root: inner}
+	b.Config.Dependencies.Steps = []config.Step{{For: "python", In: ".", Install: "outer"}, {For: "python", In: "app", Install: "near"}, {For: "python", In: "app/tools", Install: "beside"}}
+	if rs := Of(b); installs(rs) != "app$ /bin/sh -c near" {
+		t.Errorf("%+v", rs)
+	}
 	// The only one there is, from a folder that has nothing.
 	a.Config.Dependencies.Steps = a.Config.Dependencies.Steps[2:]
 	a.Cwd, a.Argv = d, []string{"pytest"}

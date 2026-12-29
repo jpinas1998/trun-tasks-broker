@@ -16,6 +16,7 @@ func TestChecks(t *testing.T) {
 		".venv/bin/python -m pytest -vv":  "pytest: .venv/bin/python -m pytest --collect-only -q",
 		"uv run pytest -k 'a -x' -n auto": "pytest: uv run pytest -k 'a -x' --collect-only -q",
 		"pytest -n4 --dist loadfile --cov=app --cov-report xml --junitxml=r.xml -m slow -c a.ini --tb short --durations=5 -rA -p no:cacheprovider": "pytest: pytest -m slow -c a.ini -p no:cacheprovider --collect-only -q",
+		"pytest --cov app":  "pytest: pytest --collect-only -q",
 		"timeout 60 pytest": "pytest: pytest --collect-only -q",
 		"python manage.py test apps.web --parallel 4 --settings=config.tests --pythonpath src": "django: python manage.py check --settings=config.tests --pythonpath src",
 		"python manage.py migrate":      "",
@@ -73,6 +74,15 @@ func TestBare(t *testing.T) {
 		}
 		if Bare(of(bare, "", argv...), argv, bare, bare, func(string, string) bool { return true }) {
 			t.Errorf("%s: the runner is somewhere else", cmd)
+		}
+	}
+	zipped := project(t, map[string]string{"package.json": "{}", "yarn.lock": "", ".pnp.cjs": ""})
+	if argv := []string{"vitest", "run"}; Bare(of(zipped, "", argv...), argv, zipped, zipped, nowhere) {
+		t.Error("yarn keeps them without node_modules")
+	}
+	for cmd, q := range map[string]bool{"pytest --cov src/app": false, "pytest -k x": false, "pytest tests/a.py": true, "pytest --cov src tests/a.py::t": true, "vitest run": false, "vitest run src/a": true} {
+		if got := NamesFiles(strings.Fields(cmd), bare); got != q {
+			t.Errorf("%s names files: %v", cmd, got)
 		}
 	}
 	f := filepath.Join(project(t, map[string]string{".env": "# x\nA=1\nexport B_2 = 'x=y'\n\nnot this\n  C=\n"}), ".env")
