@@ -67,14 +67,14 @@ cores on one (D-3).
   the summary says how to check whether that is why: `trun --cores 2 …`; not if the same code has just failed with fewer
   too (D-15). If the same code then passes with fewer, its step, and that of its runner for the new commands, goes back
   to the highest one that is not above that number, for 30 days, on each machine where it failed, and the summary says
-  so and how to give it more. Only git says whether the code is the same: without it, nothing is learnt.
+  so and how to give it more. Only git says whether the code is the same, a deleted file included: without it, nothing is learnt.
 - **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If the first one
   had more than it asks for and than the repeat, with which it has never passed, and the repeat goes better, neither the
   machine nor the pair is marked: where it went worse its step goes down as in R-7, and that of its runner only if one
   failed and the other passed (D-16). So the next time both have the same cores, and it is known. It is not so if the
   first one had a sign of a clash that goes away when alone (0006, R-9). In any other case nothing changes.
-- **R-9** `[admission] test_cores_max` is 8 by default on Linux, and 2 on macOS until CA-13 is met there. It can be 2, 4
-  or 8. The one that counts is that of the machine where it runs. With 2, everything is as before this spec.
+- **R-9** `[admission] test_cores_max` is 8 by default (D-17). It can be 2, 4 or 8. The one that counts is that of the
+  machine where it runs. With 2, everything is as before this spec.
 - **R-10** `trun --dry-run` says the step and why: "up to 4 cores: it used up 2 the last time"; also why it does not go
   up, and until when, and why it would get fewer now: "Now 2: its CPU is at 75 %".
 
@@ -102,7 +102,8 @@ cores on one (D-3).
   0.57) and the step worked out only from the jobs before each one, played many times, in each one with every folder up to
   half an hour sooner or later, then, on average, the wait plus the running time of the suites of more than a minute goes
   down at least 20 %, and the wait of the rest does not go up by more than 5 % (D-12).
-- **CA-10** Given a real suite of Vitest and one of pytest launched three times in a row on an idle machine, then the
+- **CA-10** Given a real suite of Vitest and one of pytest launched three times in a row on an idle machine, in a `TRUN_HOME`
+  with no history, then the
   third one takes, at most, 60 % and 75 % of what the first one did, with the same tests passed, failed and skipped.
 - **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
   gives the command; if the same code passes with it, the next one gets 2, and so does a new command
@@ -158,7 +159,6 @@ cores on one (D-3).
   step), and CA-11 (only runs with the same cores granted are compared). 0003 R-20 and 0006 R-9 point to R-8.
 - A suite with more workers takes more memory, and a test that depends on the order or on time may fail with 8 and not
   with 2: R-7.
-- On the Mac there is nothing measured yet: it stays at 2 until CA-13 is met there.
 - The projects that launch pytest without `-n` gain nothing here: they run on a single core. It is each one that has to
   change it. Measured with 4 workers, in a branch of each one: the backend of Eco goes from 290 to 103 s, and that of
   Atlantic from 516 to between 200 and 216, with the same tests passed.
@@ -207,7 +207,7 @@ cores on one (D-3).
   - Otras opciones: B) up to 8; C) only what each command has done.
 
 - **D-12** (al programar) On which day is it checked that it is worth it? → On the 29th, played many times (CA-9).
-  - Por qué: played once, as it was, it does not pass: the rest wait 64 % more. All of it comes from one suite that ended sooner and left 8 cores, instead of 6, to a gate that kept them for half an hour. Moving the folders some minutes, that happens as often in one direction as in the other.
+  - Por qué: played once, as it was, it does not pass: the rest wait 64 % more. All of it comes from one suite that ended sooner and left 8 cores, instead of 6, to a gate that kept them for half an hour. With "one per worktree", 85 % more. Moving the folders some minutes, that happens as often in one direction as in the other.
   - Otras opciones: B) keep the criterion with the day as it was, and not deliver this.
 - **D-13** (al programar) For how long are the runs looked at? → 60 days (R-2).
   - Por qué: the two runs that made a command go down have to be there during the 30 days in which it does not go up.
@@ -221,6 +221,9 @@ cores on one (D-3).
 - **D-16** (al programar) What does a repeat with fewer cores teach if it goes better but does not pass? → That there it gets, at most, the ones of the repeat, and nothing of its runner (R-8).
   - Por qué: with nothing learnt, the next one would be the same, and it would be repeated for ever. With the same cores on both, the next repeat says whether it was the machine.
   - Otras opciones: B) mark the machine, as before.
+- **D-17** (al programar) How many on a Mac? → Up to 8, as on Linux: CA-13 is met there (R-9).
+  - Por qué: with two long suites at once, on a Mac of 8 cores, the CPU was at 79 % on average, with 80 as the limit, and 2 s in a row above 90 %, with 5 as the limit.
+  - Otras opciones: B) leave it at 2 there, and let each person raise it.
 
 ## Solución
 
@@ -229,6 +232,8 @@ cores on one (D-3).
   and `climbs` is what a job gets when its turn comes, once its machine is chosen with the 2 cores it asks for.
 - `internal/history/steps.go` looks for those runs on each machine, and keeps in `fits` what passed with fewer cores.
 - `profile.Class.Most` says how many workers a command can use up, from the flag it already carries.
+- A test that fails keeps a digest of the names of the files of its project (`files`): a file that is deleted leaves no
+  trace in the dates of the others.
 - The job takes its steps with it (`plan.Job.Steps`), and the machine that is asked for room only receives its own one
   (`step_cores`). An earlier version does not say `test_cores_max`, and nobody gets more than 2 there.
 - `internal/client/steps.go`: the notice of R-7, what is learnt from a run that passes with fewer cores, and `tooMany`,
@@ -242,7 +247,7 @@ hours, on average:
 | Setting | The long suites wait and run | The rest wait |
 |---|---|---|
 | By what each one uses | 1.85 → 1.42, 24 % less | 10.08 → 10.28, 2 % more (between 0.5 and 3.5) |
-| One per worktree | 2.05 → 1.60, 22 % less | 12.74 → 12.71, the same |
+| One per worktree | 2.05 → 1.58, 23 % less | 12.74 → 12.68, the same |
 
 RNF-25: in the whole history, played once, the total wait goes from 76.4 to 79.8 h, and its 95th percentile from 398 to
 431 s, 8 % more. The new figure is stored. It is not a loss that is expected in use: only the last day of that history is

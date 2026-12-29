@@ -111,8 +111,8 @@ The average is the CPU time of the run that counted between what that run lasted
   job, 2 minutes more. The figure of that same history with the earlier rule is stored first.
 - **CA-9** Given 50 jobs at once of commands known to use 0.5 cores and that ask for 1, then all of them end, more run at
   once than the cores of the budget and never more than twice as many.
-- **CA-10** Given `e2e/ca02.py` with as many suites as reach the ceiling of R-4, 12 on the Ubuntu and 6 on the Mac, that
-  wait half of the time, then RNF-01 is still met. If it is not, the "twice" of R-4 is lowered before installing.
+- **CA-10** Given `e2e/ca02.py` with as many suites as reach the ceiling of R-4, 14 on the Ubuntu and 6 on the Mac, that
+  wait more than half of the time, then RNF-01 is still met. If it is not, the "twice" of R-4 is lowered before installing.
 - **CA-11** Given a week of use with days of `"used"` and days of `"asked"`, then what each second of CPU lasts, by
   project, runner and cores granted, is not more than 10 % higher with `"used"`. If it is, the person is told, with the
   figures.

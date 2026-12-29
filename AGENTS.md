@@ -32,7 +32,7 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 - `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run 'TestOldVersion|TestStatsEarlier'`: an earlier version, with its program.
 - `TRUN_REAL=1 go test -count=1 ./e2e -run TestReal`: preparing environments with the real pip, uv, npm, pytest, Django
   and vitest, from the internet. Whoever touches `internal/remote` or `internal/recipe` runs it.
-- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), with `--waiting N` that wait half of the time (0009,
+- `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), with `--waiting N` that wait more than half of the time (0009,
   CA-10) or with `--long N` that have all the cores a machine gives (0011, CA-13); the formal criterion is 30 minutes.
 - `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux, installing nothing.
 - Never test against `~/.trun` or `~/.claude/settings.json`: use `TRUN_HOME`, `CLAUDE_CONFIG_DIR` and

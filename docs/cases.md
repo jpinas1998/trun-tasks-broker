@@ -69,8 +69,8 @@ of the same project that use "what is common" go one after the other, and the re
   5 of its runner in the project, it takes all it is granted. To go back to that for
   all of them: `trun config set admission.reserve asked`, on each machine (`docs/specs/0009-reserve-what-is-used.md`).
 - A pytest with `-n`, a Vitest or a Jest that takes more than a minute and uses up its 2 cores gets 4 the next time, and
-  then 8, if they are free: `trun --dry-run` says how many and why. Not on a Mac, where the most is
-  2 until it is measured, nor if its profile or its task says `cores`. `-n 4` or `--cores 2` are the most it gets, and
+  then 8, if they are free: `trun --dry-run` says how many and why. Not if its profile or its task
+  says `cores`. `-n 4` or `--cores 2` are the most it gets, and
   `trun config set admission.test_cores_max 2` turns it off on that machine. If it only fails with more, trun says how to
   check it (`docs/specs/0011-more-cores-for-long-suites.md`).
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
