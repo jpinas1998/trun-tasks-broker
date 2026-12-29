@@ -509,6 +509,87 @@ func TestHalfwayInstallation(t *testing.T) {
 	whole("without room on the disk")
 }
 
+// 0007, R-12: what an earlier version of trun noted down does not claim what is installed now, an
+// environment may have any name, and an installation that is cut off in a job is not taken for good.
+func TestNotesOfOthers(t *testing.T) {
+	b := newOne(t, map[string]string{"r.txt": "1", "p.lock": "1", ".gitignore": "node_modules\nenv\ndone\n", "i.sh": "#!/bin/sh\nls node_modules 2>/dev/null >> done; mkdir -p node_modules; touch node_modules/new\n"})
+	b.python("3.12")
+	b.o.Deps = []recipe.Step{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"/bin/sh", "-c", "mkdir -p node_modules && touch node_modules/old"}}}
+	if end, _, err := b.runs("/bin/ls", "node_modules"); err != nil || b.stdout.String() != "old\n" {
+		t.Fatalf("%+v %v", end, err)
+	}
+	b.o.Deps = nil
+	js := recipe.Recipe{Language: recipe.Node, Dir: ".", Steps: []recipe.Step{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"./i.sh"}}}}
+	b.o.Recipes = []recipe.Recipe{pip(".", "env", "3.12", "r.txt"), js}
+	run := func(what, wanted string, argv ...string) {
+		t.Helper()
+		if end, _, err := b.runs(argv...); err != nil || end.Stage != "" || b.stdout.String() != wanted {
+			t.Errorf("%s: %q, not %q %+v %v", what, b.stdout.String(), wanted, end, err)
+		}
+	}
+	look := []string{"/bin/sh", "-c", "cat done 2>/dev/null; ls node_modules; ls env | grep -c log; rm -f done"}
+	run("over what an earlier version left", "new\n1\n", look...)
+	notes := readNotes(mirror.Target{Folder: filepath.Join(os.Getenv("TRUN_HOME"), "work/mac-1a/web@main-1a"), Store: storeOfTest(t)})
+	if len(notes) != 2 || !slices.Contains(notes["python env"].Leaves, "env/") || !slices.Contains(notes["node ."].Leaves, "node_modules/") {
+		t.Errorf("%+v", notes)
+	}
+	// `npm ci` in the command itself, and it fails halfway.
+	writes(t, b.o.Root, map[string]string{"npm": "#!/bin/sh\nrm -rf node_modules; mkdir node_modules; touch node_modules/half\n"})
+	if end, _, err := b.runs("/bin/sh", "-c", "PATH=$PWD:$PATH; npm ci"); err != nil || end.Code != 0 {
+		t.Errorf("%+v %v", end, err)
+	}
+	if _, err := os.Stat(Notes(mirror.Target{Store: storeOfTest(t)})); err != nil {
+		t.Error("one that ends well leaves them as they were")
+	}
+	if end, _, err := b.runs("/bin/sh", "-c", "PATH=$PWD:$PATH; npm ci && exit 4; exit 4"); err != nil || end.Code != 4 {
+		t.Errorf("%+v %v", end, err)
+	}
+	run("after one that did not end well", "new\n1\n", look...)
+	// Nothing is taken out through a link to somewhere else.
+	theirs := t.TempDir()
+	writes(t, theirs, map[string]string{"node_modules/theirs": ""})
+	in := filepath.Join(os.Getenv("TRUN_HOME"), "work/mac-1a/web@main-1a")
+	if err := os.Symlink(theirs, filepath.Join(in, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := TakeOut(filepath.Join(in, "linked/node_modules")); err == nil || to != "" {
+		t.Errorf("%q %v", to, err)
+	}
+	if _, err := os.Stat(filepath.Join(theirs, "node_modules/theirs")); err != nil {
+		t.Error(err)
+	}
+	if to, err := TakeOut(filepath.Join(in, "not/there")); err != nil || to != "" {
+		t.Errorf("%q %v", to, err)
+	}
+}
+
+// storeOfTest is the store of the only copy there is.
+func storeOfTest(t *testing.T) string {
+	t.Helper()
+	m, _ := filepath.Glob(filepath.Join(os.Getenv("TRUN_HOME"), "mirrors/*/*.git"))
+	if len(m) != 1 {
+		t.Fatalf("%q", m)
+	}
+	return m[0]
+}
+
+// 0007, R-7 and R-13: the values of the tests reach the checks and the command, never what is
+// installed; and in a workspace the runner may be in its own folder.
+func TestValuesOfTests(t *testing.T) {
+	b := newOne(t, map[string]string{".gitignore": "node_modules\n", "p.lock": "1", "ws/x": "",
+		"i.sh": "#!/bin/sh\nmkdir -p node_modules ws/node_modules/.bin; echo \"[$A_VALUE]\" > node_modules/saw\nprintf '#!/bin/sh\\necho \"$A_VALUE $ITS_KEY\"; exit 1\\n' > ws/node_modules/.bin/runs; chmod +x ws/node_modules/.bin/runs\n"})
+	b.o.Values = []string{"A_VALUE=of-the-tests", "ITS_TOKEN=a-secret-of-tests"}
+	b.o.Recipes = []recipe.Recipe{{ID: "r1", Language: recipe.Node, Dir: ".", Steps: []recipe.Step{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"./i.sh"}}}}}
+	if end, _, err := b.runs("/bin/sh", "-c", "cat node_modules/saw; echo $A_VALUE"); err != nil || b.stdout.String() != "[]\nof-the-tests\n" {
+		t.Errorf("%q %+v %v", b.stdout.String(), end, err)
+	}
+	b.o.Trial = &Trial{Checks: []recipe.Check{{Need: plan.Need{Recipe: "r1", Runner: "runs"}, Argv: []string{"runs"}, Dir: "ws", Vars: []string{"ITS_KEY=a-secret-of-the-command"}}}}
+	end, _, err := b.runs("true")
+	if err != nil || len(end.Tried) != 1 || end.Tried[0].Missing != "" || end.Tried[0].Cause != "of-the-tests ***" {
+		t.Errorf("%+v %v", end, err)
+	}
+}
+
 // 0007, R-13: what a trial says of each runner, and that the command is never run.
 func TestTrial(t *testing.T) {
 	b := newOne(t, map[string]string{".gitignore": "node_modules\n", "p.lock": "1", "i.sh": "#!/bin/sh\nmkdir -p node_modules; echo installed\n",

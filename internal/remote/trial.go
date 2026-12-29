@@ -67,7 +67,7 @@ func (e *executor) checkOne(ctx context.Context, unit string, c recipe.Check, le
 	r := Tried{Need: c.Need, Loads: LoadsNone}
 	dir := filepath.Join(e.folder, filepath.FromSlash(c.Dir))
 	argv := translate(c.Argv, e.o.Root, e.folder)
-	env := append(slices.Clone(e.env), translate(c.Vars, e.o.Root, e.folder)...)
+	env := slices.Concat(e.env, e.o.Values, []string{"PATH=" + e.toolsOf(dir)}, translate(c.Vars, e.o.Root, e.folder))
 	if process.Find(argv[0], dir, env) == "" {
 		r.Missing, r.Code = argv[0], 127
 		r.Cause = plan.Lacks(argv[0])
@@ -106,6 +106,16 @@ func (e *executor) checkOne(ctx context.Context, unit string, c recipe.Check, le
 	return r, nil
 }
 
+// toolsOf is the PATH of a folder of the project: a workspace may have the runner in its own
+// node_modules, and pnpm puts it in front by itself.
+func (e *executor) toolsOf(dir string) string {
+	var r []string
+	for d := dir; len(d) >= len(e.folder); d = filepath.Dir(d) {
+		r = append(r, filepath.Join(d, "node_modules/.bin"))
+	}
+	return strings.Join(append(r, process.ValueOf(e.env, "PATH")), ":")
+}
+
 var (
 	// The tests pytest lists: `a/test_b.py::test_c` or, with -qq, `a/test_b.py: 3`.
 	reListed = regexp.MustCompile(`(?m)^[^\s:][^:\n]*(?:::\S.*|: \d+)$`)
@@ -132,7 +142,13 @@ func Why(output string) string {
 
 // censored leaves no secret in what is going to be stored on this machine (RNF-14).
 func (e *executor) censored() {
-	c := text.NewCensor(slices.Concat(e.a.Environ, e.o.Environ, e.o.Vars))
+	vars := slices.Concat(e.a.Environ, e.o.Environ, e.o.Values, e.o.Vars)
+	if e.o.Trial != nil {
+		for _, x := range e.o.Trial.Checks {
+			vars = append(vars, x.Vars...)
+		}
+	}
+	c := text.NewCensor(vars)
 	e.end.Detail, e.end.Output = c.Redact(e.end.Detail), []byte(c.Redact(string(e.end.Output)))
 	for i := range e.end.Tried {
 		t := &e.end.Tried[i]

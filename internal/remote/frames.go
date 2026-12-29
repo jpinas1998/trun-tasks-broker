@@ -121,8 +121,9 @@ type Order struct {
 	Copy        string           `json:"copy"` // name of the folder at the target
 	Cwd         string           `json:"cwd"`  // inside the project
 	Argv        []string         `json:"argv"`
-	Vars        []string         `json:"vars"`    // written before the command
-	Environ     []string         `json:"environ"` // the ones that do travel (R-13)
+	Vars        []string         `json:"vars"`             // written before the command
+	Environ     []string         `json:"environ"`          // the ones that do travel (R-13)
+	Values      []string         `json:"values,omitempty"` // of the tests: the command and the checks get them, and the installation does not (0007, R-7)
 	Umask       int              `json:"umask"`
 	Cores       int              `json:"cores"`
 	Terminal    process.Terminal `json:"terminal"`

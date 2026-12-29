@@ -25,6 +25,7 @@ import (
 	"trun/internal/mirror"
 	"trun/internal/proc"
 	"trun/internal/process"
+	"trun/internal/profile"
 	"trun/internal/text"
 )
 
@@ -472,7 +473,12 @@ func (e *executor) runCmd(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	code, err := e.launch(ctx, process.Options{Argv: append(e.limit(""), argv...), Dir: dir, Env: e.env, Inherited: enters, Output: stdout, Error: bad, Terminal: e.o.Terminal})
+	notes := e.notes()
+	installs := len(notes) > 0 && profile.Installs(argv, dir)
+	if installs { // if it is cut off, what it leaves is no good (0007, R-12)
+		_ = os.Remove(e.notesFile())
+	}
+	code, err := e.launch(ctx, process.Options{Argv: append(e.limit(""), argv...), Dir: dir, Env: slices.Concat(e.env, e.o.Values), Inherited: enters, Output: stdout, Error: bad, Terminal: e.o.Terminal})
 	if e.closeInput(); enters != nil {
 		enters.Close()
 	}
@@ -481,6 +487,9 @@ func (e *executor) runCmd(ctx context.Context) error {
 	}
 	stdout.Drain()
 	bad.Drain()
+	if installs && code == 0 {
+		_ = e.noteDown(notes)
+	}
 	e.end.Code, e.end.MS, e.end.Used = code, time.Since(t0).Milliseconds(), e.used
 	if code == 127 && e.o.Repeats { // a script may have done things before: its code counts (R-25)
 		e.end.Stage, e.end.Missing, e.end.Detail = StageMissing, whoIsMissing(final.final()), "the command ended with 127"

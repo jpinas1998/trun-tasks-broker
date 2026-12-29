@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -135,6 +137,7 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 	if x := notes[name]; x.Fingerprint == fingerprint && !e.o.FromScratch && !e.a.FromScratch && !slices.ContainsFunc(x.Leaves, missing) {
 		return false, nil
 	}
+	e.supersede(notes, r, name)
 	if err := e.setAside(ctx, r, name, notes); err != nil {
 		return true, e.noCopy(err)
 	}
@@ -163,6 +166,9 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 	leaves, err := e.d.Dependencies(ctx)
 	if err != nil {
 		return true, e.noCopy(err)
+	}
+	if r.Python != nil && !missing(r.Python.Path) && !slices.Contains(leaves, path.Clean(r.Python.Path)+"/") {
+		leaves = append(leaves, path.Clean(r.Python.Path)+"/") // it may have any name
 	}
 	notes[name] = doneTask{fingerprint, slices.DeleteFunc(leaves, func(n string) bool { return !ofRecipe(r, n) || claimed(notes, name, n) })}
 	if err := e.noteDown(notes); err != nil {
@@ -235,6 +241,25 @@ func (e *executor) versionOfNode(dir string) string {
 	return strings.TrimSpace(string(b))
 }
 
+// supersede removes the notes that no longer say what is there. An `install` of the configuration,
+// and the installations of an earlier version of trun, put everything in their folder: it is not
+// known what belongs to each language, so none of those notes holds next to one by language. The
+// ones an earlier version asks for one by one do hold next to each other.
+func (e *executor) supersede(notes map[string]doneTask, r recipe.Recipe, name string) {
+	d := path.Clean(filepath.ToSlash(r.Dir))
+	maps.DeleteFunc(notes, func(k string, x doneTask) bool {
+		language, _, _ := strings.Cut(k, " ")
+		loose := !slices.Contains([]string{recipe.Python3, recipe.Node, recipe.Dart}, language)
+		switch {
+		case k == name || loose && len(e.o.Recipes) == 0:
+			return false
+		case r.Language != "":
+			return loose
+		}
+		return d == "." || slices.ContainsFunc(x.Leaves, func(l string) bool { return strings.HasPrefix(l, d+"/") })
+	})
+}
+
 // setAside removes the note and takes out of the way what that installation left, so that nobody
 // takes it for good. Renaming is immediate; deleting it goes on while the new one is installed.
 func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, notes map[string]doneTask) error {
@@ -271,8 +296,20 @@ func SetAside(folder string) error {
 }
 
 // TakeOut renames a folder out of its copy and says where it waits to be deleted. That it is not
-// there is not an error.
+// there is not an error. One that is reached through a link out of the folder of trun belongs to
+// the person (R-21).
 func TakeOut(folder string) (to string, err error) {
+	parent, err := filepath.EvalSymlinks(filepath.Dir(folder))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	mine, err2 := filepath.EvalSymlinks(config.Dir())
+	if err := errors.Join(err, err2); err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(mine, parent); err != nil || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%s is outside the copy, through a link", filepath.Base(folder))
+	}
 	if err := os.MkdirAll(Aside(), 0o700); err != nil {
 		return "", err
 	}
@@ -321,15 +358,13 @@ func TakeOutDependencies(d mirror.Target, folders []string) (to []string, err er
 	return to, nil
 }
 
-// DropAside deletes what an earlier trund set aside and did not get to delete. What is set aside from
-// now on is not touched.
+// DropAside deletes what was set aside and whoever did it did not get to delete: nobody uses any of
+// it again.
 func DropAside() {
 	es, _ := os.ReadDir(Aside())
-	go func() {
-		for _, x := range es {
-			_ = mirror.Remove(filepath.Join(Aside(), x.Name()))
-		}
-	}()
+	for _, x := range es {
+		_ = mirror.Remove(filepath.Join(Aside(), x.Name()))
+	}
 }
 
 // ofRecipe says whether a dependency folder is one of those a recipe installs.
