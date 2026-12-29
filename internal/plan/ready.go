@@ -285,14 +285,28 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 	return Grant{Cores: n}
 }
 
-// IsPython says whether what is missing is a version of Python: machines tell each other which
-// ones they have.
+// IsPython says whether what is missing is a version of Python.
 func IsPython(missing string) bool { return strings.HasPrefix(missing, "python3.") }
+
+// IsVersion says whether what is missing is a specific version of Python or of Flutter: machines tell
+// each other which ones they have.
+func IsVersion(missing string) bool { return IsPython(missing) || flutter(missing) != "" }
+
+// flutter is the version in flutter3.47.9; empty if it is something else.
+func flutter(missing string) string {
+	if v, ok := strings.CutPrefix(missing, "flutter"); ok && v != "" && v[0] >= '0' && v[0] <= '9' {
+		return v
+	}
+	return ""
+}
 
 // Lacks says in a few words what a machine does not have.
 func Lacks(missing string) string {
 	if IsPython(missing) {
 		return "it lacks Python " + strings.TrimPrefix(missing, "python")
+	}
+	if v := flutter(missing); v != "" {
+		return "it lacks Flutter " + v + " in fvm"
 	}
 	return "it does not have " + cmp.Or(missing, "some program")
 }

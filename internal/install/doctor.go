@@ -15,7 +15,6 @@ import (
 	"trun/internal/daemon"
 	"trun/internal/environ"
 	"trun/internal/network"
-	"trun/internal/process"
 	"trun/internal/system"
 	"trun/internal/text"
 	"trun/internal/version"
@@ -66,14 +65,14 @@ func Doctor([]string, bool) int {
 	} else {
 		fine("git", "%s", p)
 	}
-	fine("Capabilities", "%s", strings.Join(system.Capabilities(os.Getenv("PATH")), ", "))
+	fine("Capabilities", "%s", strings.Join(system.Capabilities(os.Environ()), ", "))
 	exe, _ := os.Executable()
 	if env, err := environ.Load(context.Background(), exe); err != nil {
 		notice("Environment", "%v. Jobs from other machines will not find your tools here", err)
 	} else {
 		var stillMissing []string // what you see in this terminal and a job from another machine would not
-		present := system.PresentOnes(process.ValueOf(env, "PATH"))
-		for _, c := range system.PresentOnes(os.Getenv("PATH")) {
+		present := system.PresentOnes(env)
+		for _, c := range system.PresentOnes(os.Environ()) {
 			if !slices.Contains(present, c) {
 				stillMissing = append(stillMissing, c)
 			}

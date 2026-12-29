@@ -537,10 +537,11 @@ func (t *Job) Missing(m *Machine) string {
 }
 
 // lacksTool says which program of the job a machine lacks. The version of Python is that of the
-// environment there is where it is launched, which works even if nobody announces it (0007, R-5).
+// environment there is where it is launched, which works even if nobody announces it (0007, R-5); that of
+// Flutter, fvm sees to it there (0008, R-3).
 func (t *Job) lacksTool(m *Machine) string {
 	if m.Self {
-		return lacks(m, slices.DeleteFunc(slices.Clone(t.Tools), IsPython))
+		return lacks(m, slices.DeleteFunc(slices.Clone(t.Tools), IsVersion))
 	}
 	return lacks(m, t.Tools)
 }

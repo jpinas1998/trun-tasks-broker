@@ -22,7 +22,6 @@ import (
 	"trun/internal/mirror"
 	"trun/internal/plan"
 	"trun/internal/proc"
-	"trun/internal/process"
 	"trun/internal/profile"
 	"trun/internal/remote"
 	"trun/internal/system"
@@ -271,7 +270,7 @@ func (d *Daemon) readingEnviron(ctx context.Context) {
 			}
 		}
 		d.mu.Unlock()
-		caps := system.Capabilities(process.ValueOf(env, "PATH"))
+		caps := system.Capabilities(env)
 		d.mu.Lock()
 		d.environ = env
 		d.setCapabilities(caps)

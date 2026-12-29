@@ -187,7 +187,7 @@ func ServeAll() error {
 		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), overlaps: readOverlaps(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
 		reg: &logFile{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
 	d.local = &plan.Machine{Name: system.Name(), Self: true}
-	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // until the terminal's environment is read
+	d.setCapabilities(system.PresentOnes(os.Environ())) // until the terminal's environment is read
 	d.plan.Add(d.local)
 	d.noteDisk(freeDisk(config.Dir()))
 	d.reload()

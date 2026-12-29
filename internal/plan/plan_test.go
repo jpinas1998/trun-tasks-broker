@@ -734,3 +734,27 @@ func TestWhyAvoided(t *testing.T) {
 		t.Errorf("%s: %q", x.Machine, x.Before)
 	}
 }
+
+// 0008, R-3: a version of Flutter is asked for as one of Python; where the job is launched, only fvm is
+// looked at.
+func TestFlutterVersion(t *testing.T) {
+	x := &Job{Tools: []string{"fvm", "flutter3.47.9"}}
+	for _, c := range []struct {
+		self  bool
+		has   string
+		lacks string
+	}{{false, "fvm flutter3.47.9", ""}, {false, "fvm flutter3.40.0 flutter", "flutter3.47.9"}, {false, "flutter", "fvm"}, {true, "fvm", ""}, {true, "flutter3.47.9", "fvm"}} {
+		m := &Machine{Self: c.self, Capabilities: map[string]string{}}
+		for _, h := range strings.Fields(c.has) {
+			m.Capabilities[h] = ""
+		}
+		if f := x.Missing(m); f != c.lacks {
+			t.Errorf("%+v: it lacks %q", c, f)
+		}
+	}
+	for what, q := range map[string]string{"flutter3.47.9": "it lacks Flutter 3.47.9 in fvm", "flutter": "it does not have flutter", "python3.12": "it lacks Python 3.12"} {
+		if Lacks(what) != q || IsVersion(what) == (what == "flutter") {
+			t.Errorf("%s: %s", what, Lacks(what))
+		}
+	}
+}
