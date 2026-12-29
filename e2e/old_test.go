@@ -87,3 +87,32 @@ func TestOldVersion(t *testing.T) {
 	a.trun("drain", "a")
 	a.launches("p", "sh", "x.sh").es(t, "a job", 0, "it runs", "b over local Wi-Fi", "!it is repeated")
 }
+
+// With the program already changed and the trund of before still running, as in the middle of an
+// update: they understand each other, and the job waits its turn like any other.
+func TestOldService(t *testing.T) {
+	old := os.Getenv("TRUN_OLD_BIN")
+	if old == "" {
+		t.Skip("TRUN_OLD_BIN is not set")
+	}
+	t.Parallel()
+	a := freshHome(t, "a").eq["a"]
+	a.write(filepath.Join(a.home, "config.toml"), fmt.Sprintf("[admision]\ncpu_high = 100\ncpu_low = 100\nadmit_spacing_s = 0\n[red]\npuerto = %d\n[panel]\npuerto = %d\n", a.port, freePort(t)))
+	a.env = append(a.env, "TRUN_SIN_SERVICIO=1")
+	newer := a.bin
+	a.bin = old
+	if s := a.trun("status").out; !strings.Contains(s, "EN COLA") {
+		t.Fatalf("the earlier one does not start: %s", s)
+	}
+	a.bin = newer
+	r := a.trun("--cores", "1", "sh", "-c", "echo it runs; exit 4")
+	if r.code != 4 || !strings.Contains(r.out, "it runs") || strings.Contains(r.err, "DAEMON_UNAVAILABLE") {
+		t.Errorf("%+v", r)
+	}
+	if s := a.trun("status").out; !strings.Contains(s, "RECENT") || !strings.Contains(s, "exit 4") {
+		t.Errorf("status: %s", s)
+	}
+	if s := a.trun("doctor").out; !strings.Contains(s, "trund 0.") {
+		t.Errorf("doctor: %s", s)
+	}
+}

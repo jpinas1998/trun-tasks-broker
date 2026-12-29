@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"trun/internal/config"
 	"trun/internal/daemon"
+	"trun/internal/legacy"
 )
 
 const patience = 3 * time.Second // RF-11
@@ -23,13 +25,19 @@ type Connection struct {
 	net.Conn
 	s     *bufio.Scanner
 	noted chan bool // trund has stored the end of the job; false if it left before
+	old   bool      // the trund that is running is from before RNF-18: it has not been updated yet
 }
 
 func (c *Connection) Send(m daemon.Msg) error {
-	m.V = daemon.Words
+	if m.V = daemon.Words; c.old {
+		m.V = 0
+	}
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
+	}
+	if c.old {
+		b = legacy.Old(b)
 	}
 	_, err = c.Write(append(b, '\n'))
 	return err
@@ -44,7 +52,11 @@ func (c *Connection) Receive() (daemon.Msg, error) {
 		}
 		return m, errors.New("trund closed the connection")
 	}
-	err := json.Unmarshal(c.s.Bytes(), &m)
+	b := c.s.Bytes()
+	if c.old {
+		b = legacy.Modern(b)
+	}
+	err := json.Unmarshal(b, &m)
 	if m.T == "noted" {
 		c.sayNoted(m.Error == "")
 	}
@@ -81,16 +93,27 @@ func dial() (*Connection, error) {
 	}
 	s := bufio.NewScanner(n)
 	s.Buffer(make([]byte, 64<<10), 32<<20)
-	return &Connection{n, s, make(chan bool, 1)}, nil
+	return &Connection{Conn: n, s: s, noted: make(chan bool, 1)}, nil
 }
 
 // query sends the first message and demands an answer in 3 s: a hung daemon accepts connections
 // but does not answer.
+// The one of an earlier version, still running when this one is installed, is asked again with its names.
 func query(m daemon.Msg) (*Connection, daemon.Msg, error) {
+	c, r, err := ask(m, false)
+	if err == nil && (strings.HasPrefix(r.Error, legacy.Unknown) || m.T == "status" && r.All == nil) { // "status" was already called that
+		c.Close()
+		return ask(m, true)
+	}
+	return c, r, err
+}
+
+func ask(m daemon.Msg, old bool) (*Connection, daemon.Msg, error) {
 	c, err := dial()
 	if err != nil {
 		return nil, m, err
 	}
+	c.old = old
 	_ = c.SetDeadline(time.Now().Add(patience))
 	if err = c.Send(m); err == nil {
 		var r daemon.Msg

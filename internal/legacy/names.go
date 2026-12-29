@@ -3,6 +3,9 @@ package legacy
 // The tables of names. The Spanish words in this file are the only ones left in the code, and
 // they have to stay as they are: they are what earlier versions wrote.
 
+// Unknown is how an earlier trund answers a message with the new names.
+const Unknown = "petición desconocida"
+
 // keys are the JSON ones: of the messages between machines, of the local socket and of what is
 // stored on disk. No two have the same new name: that way they can be read in both directions.
 var keys = map[string]string{

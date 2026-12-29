@@ -126,7 +126,7 @@ func service(exe string) (string, error) {
 	}
 	// The one there was is stopped so that the newly installed version starts.
 	_, _ = client.Ask(daemon.Msg{T: "stop"})
-	content, orders := systemdUnit(exe), [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "trund"}}
+	content, orders := systemdUnit(exe), [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "trund"}, {"systemctl", "--user", "restart", "trund"}}
 	if runtime.GOOS == "darwin" {
 		domain := "gui/" + strconv.Itoa(os.Getuid())
 		content = plist(exe)
@@ -142,13 +142,13 @@ func service(exe string) (string, error) {
 			return "", fmt.Errorf("%s: %s", strings.Join(o, " "), strings.TrimSpace(string(s)))
 		}
 	}
-	for range 50 {
-		if r, err := client.Ask(daemon.Msg{T: "status"}); err == nil {
+	for range 50 { // the one there was may take a moment to leave
+		if r, err := client.Ask(daemon.Msg{T: "status"}); err == nil && r.All != nil && r.All.Version == version.Full() {
 			return fmt.Sprintf("trund %s running (PID %d); it starts on its own", version.Short(r.All.Version), r.All.PID), nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return "", errors.New("it was registered, but trund does not answer")
+	return "", errors.New("it was registered, but the new trund does not answer")
 }
 
 func escapeXML(s string) string {
