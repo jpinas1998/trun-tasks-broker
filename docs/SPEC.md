@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.5.1 · 29/12/2026 · Joaquín
+Version 1.6 · 29/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -196,7 +196,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-40 | The directories of two different origins (machine, path or worktree) must never coincide or mix. | v1 |
 | RF-41 | The output of the remote job must arrive over the channel, with stdout and stderr separate and live, except for what RF-01 says, and the exit code must be the command's. | v1 |
 | RF-42 | In the output, the absolute paths of the remote directory must be rewritten to the equivalent local ones; in the command, those of the project, to the remote ones. | v1 |
-| RF-43 | `trun prune` and a clean-up every `every_days` days (1) must delete the copies of worktrees that were deleted or not used in `work_ttl_days` (30) and, above `deps_max_gb` (10), the least used dependencies. Never what is in use. | v1 |
+| RF-43 | `trun prune` and a clean-up every `every_days` days (1) must delete the copies of worktrees that were deleted or not used in `work_ttl_days` (30) and, above `deps_max_gb` (10), the least used dependencies. Never what is in use. What several copies share counts once (0008). | v1 |
 | RF-44 | A folder that is not a git repo must be copied with the same mechanism, with its index outside it and default exclusions (`node_modules`, `.venv`, caches and the `.env*` files except `.env.example`). The home folder and those over 500 MB are not copied. | v1 |
 | RF-45 | At the end, pass or fail, the files in `outputs` and the ones the command names (`--junitxml`, coverage) must come back, without overwriting what git tracks or what changes here in the meantime; the others that change are named. Of what is declared, what was created or changed comes back, without deleting anything; what is known replaces the whole folder. A build or a script without known outputs, or a build with an ignored and undeclared `.env`, must not go to another machine. | v1 |
 
@@ -281,7 +281,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-98 | The panel must be able to put the hook on the connected machines, in each Claude Code folder they use, and remove it, when a person asks for it. | v1 |
 | RF-100 | trun must store how long and why each job waits, even if it never starts, and the CPU and memory it uses, and say whether the targets are met. Detail in `docs/specs/0005-measure-the-split.md`. | v1 |
 | RF-101 | If what a test or a build gave may have come from coinciding with another of its project, trun must repeat it alone and, if they clash, keep them apart. With less than 15 % of memory available, a machine with something running admits no more (0006). | v1 |
-| RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). | v1 |
+| RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). What is installed is reused by the other copies, each with its own clone, if the disk can clone (0008). | v1 |
 
 ### 4.12 Compound jobs
 
@@ -417,6 +417,8 @@ requires = ["python>=3.12", "uv"]
 [dependencies]
 lockfiles = ["uv.lock"]
 install = "uv sync --frozen"
+share = true                  # it reads no code
+variables = ["NPM_TOKEN"]     # for installing
 
 [copy]
 include = [".env.test"]       # ignored by git but copied
@@ -734,18 +736,19 @@ Any change of scope, requirement or screen is added to this table before it is i
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
-| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower, in the median of 9 commands. | RF-24 |
-| 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
-| 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
-| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes for tests that did not start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
-| 25/12/2026 | 1.4.6 | Tests that ask git for the list of files failed there: the copy did not carry git. | RF-37 |
-| 25/12/2026 | 1.4.5 | A temporary test with a path of its machine vetoed the project's tests for a day. | RF-93 |
-| 25/12/2026 | 1.4.4 | The hook, the help and a notice tell agents that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and download with a single-use code. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
-| 25/12/2026 | 1.4.2 | What comes back from another machine neither deletes nor overwrites the person's files, and its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
-| 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection, and the minimum disk can be changed. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. Approved by Joaquín on 25/12/2026. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
-| 25/12/2026 | 1.3 | Link with the Tailscale account, local network before Tailscale, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
+| 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-102, 6.4 |
+| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores: six times slower. | RF-24 |
+| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments and clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 26/12/2026 | 1.4.8 | Django tests did not leave, and one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
+| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another npm and one-day vetoes. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
+| 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there. | RF-37 |
+| 25/12/2026 | 1.4.5 | A temporary test vetoed the project's for a day. | RF-93 |
+| 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
+| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
+| 25/12/2026 | 1.4.2 | What comes back neither deletes nor overwrites the person's files; its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
+| 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection; configurable minimum disk. | RF-51, RF-56, 6.2 |
+| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of its own instead of SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
+| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
 | 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |
