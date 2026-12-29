@@ -111,12 +111,17 @@ func (b *bench) waits(dir string, args ...string) (c *exec.Cmd, end func()) {
 // tests makes pytest be a script of the folder: several of the same one can run at once.
 func (b *bench) tests(dir, script string) {
 	b.t.Helper()
+	b.onPath("pytest", "exec sh ./pytest.sh")
+	b.write(filepath.Join(b.dir, dir, "pytest.sh"), script)
+}
+
+func (b *bench) onPath(name, script string) {
+	b.t.Helper()
 	bin := filepath.Join(b.dir, "bin")
-	b.write(filepath.Join(bin, "pytest"), "#!/bin/sh\nexec sh ./pytest.sh\n")
+	b.write(filepath.Join(bin, name), "#!/bin/sh\n"+script+"\n")
 	if p := "PATH=" + bin + ":" + os.Getenv("PATH"); !slices.Contains(b.env, p) {
 		b.env = append(b.env, p)
 	}
-	b.write(filepath.Join(b.dir, dir, "pytest.sh"), script)
 }
 
 // known leaves two runs of that same test, which last a second and use hardly anything.

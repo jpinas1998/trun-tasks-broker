@@ -2,11 +2,14 @@
 
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --vitest <project with vitest> --minutes 30
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --waiting 12 --minutes 5
+    python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --long 3 --minutes 5
 
 It launches two repos with `pytest -n auto` and two with `vitest run` in a loop, with trun's default configuration and a
 TRUN_HOME of its own, and measures the total CPU every second: with iostat on macOS, and from /proc/stat on Linux. The formal
 criterion is 30 minutes. With --waiting, they are that many `pytest` with 2 workers that wait a bit more than half of the
-time: enough of them reach the most a machine grants, twice its budget (0009, CA-10). If they do not, it is not met. The other programs of the machine count too: close them.
+time: enough of them reach the most a machine grants, twice its budget (0009, CA-10). If they do not, it is not met. With --long, they are that many copies of a suite of 100 s of CPU, which before
+measuring runs alone until it gets as many cores as a machine gives, 8 at the most (0011, CA-13). The other programs of the machine count
+too: close them.
 """
 
 import argparse
@@ -32,6 +35,10 @@ def test_heavy(i):
 BURN_TS = """import { it, expect } from 'vitest'
 it('heavy', () => { const f = Date.now() + 3000; let x = 0; while (Date.now() < f) x += Math.sqrt(x + 1); expect(x).toBeGreaterThan(0) })
 """
+
+
+def git(d, *args):
+    subprocess.run(['git', '-c', 'user.name=ca02', '-c', 'user.email=ca02@example.com', *args], cwd=d, check=True, capture_output=True)
 
 
 def ticks():
@@ -61,16 +68,35 @@ def main():
     p.add_argument('--pytest', required=True)
     p.add_argument('--vitest')
     p.add_argument('--waiting', type=int, default=0)
+    p.add_argument('--long', type=int, default=0)
     p.add_argument('--minutes', type=float, default=30)
     a = p.parse_args()
-    if not a.waiting and not a.vitest:
-        p.error('it needs --vitest, or --waiting')
+    if not a.waiting and not a.long and not a.vitest:
+        p.error('it needs --vitest, --waiting or --long')
     trun, seconds = os.path.abspath(a.trun), int(a.minutes * 60)
     base = Path(tempfile.mkdtemp(prefix='ca02'))
     home = tempfile.mkdtemp(prefix='trun', dir='/tmp')
     env = {k: v for k, v in os.environ.items() if not k.startswith('TRUN_')} | {'TRUN_HOME': home}
-    suites = []
-    for i in range(a.waiting or 2):
+    suites, had = [], 0
+    if a.long:  # the same project in several worktrees: what is learnt in one holds for the others
+        first = base / 'py0'
+        first.mkdir()
+        (first / 'test_q.py').write_text(BURN_PY.replace('range(16)', 'range(100)').replace('+ 0.8', '+ 1').replace('WAIT', '0'))
+        git(first, 'init', '-q')
+        git(first, 'add', '.')
+        git(first, 'commit', '-qm', 'test: a long suite')
+        for i in range(1, a.long):
+            git(first, 'worktree', 'add', '-q', '--detach', str(base / f'py{i}'))
+        suites = [(base / f'py{i}', [trun, '--quiet', os.path.abspath(a.pytest), '-q', '-n', 'auto', '-p', 'no:cacheprovider']) for i in range(a.long)]
+        for _ in range(4):  # 2, 4 and 8, and once more to see that it stays
+            r = subprocess.run(suites[0][1], cwd=first, env=env, capture_output=True, text=True)
+            if r.returncode:
+                p.error(f'the suite does not pass:\n{r.stdout[-800:]}{r.stderr[-800:]}')
+            before, had = had, json.loads(subprocess.run([trun, 'status', '--json'], env=env, capture_output=True, text=True).stdout)['recent'][0]['cores_granted']
+            print(f'the suite alone: {had} cores')
+            if had == before:
+                break
+    for i in range(0 if a.long else a.waiting or 2):
         d = base / f'py{i}'
         d.mkdir()
         (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '1.0' if a.waiting else '0'))
@@ -96,20 +122,21 @@ def main():
     threads = [threading.Thread(target=loop, args=s) for s in suites]
     for t in threads:
         t.start()
-    granted = budget = 0
+    granted = budget = most = 0
 
     def look():
-        nonlocal granted, budget
+        nonlocal granted, budget, most
         while time.time() < end:
             try:
                 s = json.loads(subprocess.run([trun, 'status', '--json'], env=env, capture_output=True, text=True).stdout)
             except ValueError:
                 s = {}
-            granted = max(granted, sum(x.get('cores_granted', 0) for x in s.get('running') or []))
+            each = [x.get('cores_granted', 0) for x in s.get('running') or []]
+            granted, most = max(granted, sum(each)), max([most] + each)
             budget = max([budget] + [m['budget'] for m in s.get('machines') or []])
             time.sleep(2)
 
-    if a.waiting:
+    if a.waiting or a.long:
         threads.append(threading.Thread(target=look))
         threads[-1].start()
     cpu = measure(seconds)
@@ -123,7 +150,9 @@ def main():
     print(subprocess.run([trun, 'stats'], env=env, capture_output=True, text=True).stdout)
     print(f'{len(cpu)} s measured · average CPU {mean:.0f} % · maximum {max(cpu)} % · longest streak over 90 %: {worst} s')
     print(f'{len(codes)} jobs, {sum(1 for c in codes if c)} with an exit other than 0')
-    full = not a.waiting or granted >= 2 * budget > 0
+    full = most >= had > 2 if a.long else not a.waiting or granted >= 2 * budget > 0
+    if a.long:
+        print(f'one of them had {most} cores{"" if full else f": none got the {had} it can have, launch fewer"}')
     if a.waiting:
         print(f'{granted} cores granted at once, of a budget of {budget}{"" if full else ": the ceiling was not reached, launch more"}')
     subprocess.run([trun, 'pause'], env=env, capture_output=True)
