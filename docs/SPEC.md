@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.5 · 28/12/2026 · Joaquín
+Version 1.5.1 · 29/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -167,7 +167,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 
 | ID | Requirement | Version |
 | --- | --- | --- |
-| RF-24 | On macOS, every local job must be launched with `nice -n 10`, or with `taskpolicy -b` (E-cores only) when the CPU goes over `mac_background_above` (60 %). The policy must be configurable: auto, background, nice or none. | v1 |
+| RF-24 | On macOS, every local job must be launched with `nice -n 10`. If it starts with the CPU over `mac_background_above` (60 %), it stays on the E-cores until the CPU goes down; then it gets all the cores back, one job at a time. The policy must be configurable: auto, background (always on the E-cores), nice or none. | v1 |
 | RF-25 | On Linux, every job must be launched inside `systemd-run --user --scope` with `CPUQuota = cores × 100 %` and `CPUWeight = 20`. If systemd is not available, with nice. | v1 |
 | RF-26 | trun must adjust the workers to the number of cores granted: pytest `-n N` and Django `--parallel N` (if they already use them), Jest `--maxWorkers=N`, Vitest `--maxWorkers=N`, Playwright `--workers=N`, Flutter and Dart `--concurrency=N`. | v1 |
 | RF-27 | trun must export `TRUN_CORES=N`, `PYTEST_XDIST_AUTO_NUM_WORKERS=N`, `DJANGO_TEST_PROCESSES=N` and, unless it is turned off, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS` and `VECLIB_MAXIMUM_THREADS` set to 1. | v1 |
@@ -459,7 +459,7 @@ local_fallback = "forbid"
 | cmd\_original, cmd\_final | text | The one the agent asked for and the one that ran. |
 | machine | text | Name of the machine that ran it. |
 | cores\_requested, cores\_granted | integer |  |
-| os\_limit | text | For example `nice 10`, `taskpolicy -b`, `CPUQuota=400%`. |
+| os\_limit | text | For example `nice 10`, `CPUQuota=400%`. |
 | state | enum | `queued`, `copying`, `installing`, `running`, `ok`, `failed`, `cancelled`, `timeout`, `cut_off`, `abandoned`. |
 | t\_queued, t\_start, t\_end | timestamp | For the wait, the synchronisation and the duration. |
 | t\_sync\_ms, t\_deps\_ms, cpu\_ms, cpu\_invalid\_ms, ram\_mb | integer |  |
@@ -705,7 +705,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | Tests that modify files (`jest -u`, generators) | The changes stay on the other machine. | Those commands stay where they are launched (RF-94); `outputs` (RF-45). |
 | The service does not find the tools of your terminal | `command not found` on the other machine. | The PATH of its interactive shell is read (RF-49); `trun doctor` detects it. |
 | A malicious program on a machine of your account | It could link itself with another that has trun. | Only over Tailscale and from your account; outside the one that installed it, it has to be accepted there; a notice with "It wasn't me" (RF-87). |
-| `taskpolicy -b` makes jobs much slower | More waiting for the agents. | `auto` policy: E-cores only with the CPU above 60 %. |
+| The E-cores make jobs six times slower | More waiting for the agents. | Only while the CPU is above 60 % (RF-24). |
 | The CPU measurement arrives late | Too many jobs are admitted in a peak. | Spacing between admissions (RF-16) and a fixed core budget as a ceiling. |
 | Slow first synchronisation and installation in large repos | The first remote job takes minutes. | It is prepared beforehand (RF-102) and the progress is shown. |
 
@@ -734,17 +734,18 @@ Any change of scope, requirement or screen is added to this table before it is i
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
+| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower, in the median of 9 commands. | RF-24 |
 | 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
-| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes because of a test that did not even start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
-| 25/12/2026 | 1.4.6 | A test that asks git for the list of files failed on the other machines, because the copy did not carry git. | RF-37 |
-| 25/12/2026 | 1.4.5 | A temporary test with a path of its machine left another one without the project's tests for a day. | RF-93 |
+| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes for tests that did not start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
+| 25/12/2026 | 1.4.6 | Tests that ask git for the list of files failed there: the copy did not carry git. | RF-37 |
+| 25/12/2026 | 1.4.5 | A temporary test with a path of its machine vetoed the project's tests for a day. | RF-93 |
 | 25/12/2026 | 1.4.4 | The hook, the help and a notice tell agents that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | While programming the panel: API routes, live output and download with a single-use code. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
-| 25/12/2026 | 1.4.2 | What comes back from another machine neither deletes nor overwrites anything of the person's, and that machine's secrets are covered up in the history. | RF-45, RF-94, RNF-14, 7.5 |
+| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and download with a single-use code. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
+| 25/12/2026 | 1.4.2 | What comes back from another machine neither deletes nor overwrites the person's files, and its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection, and the minimum disk can be changed. | RF-51, RF-56, 6.2 |
 | 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. Approved by Joaquín on 25/12/2026. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
-| 25/12/2026 | 1.3 | Link machines with the Tailscale account, local network before Tailscale, menu in the console, and the panel moves from H3 to H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
-| 15/11/2026 | 1.2 | It is decided to implement trun in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
-| 15/11/2026 | 1.1 | The default concurrency goes from "per worktree" to "per repo" on each machine, because repos share the database and ports between worktrees. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
+| 25/12/2026 | 1.3 | Link with the Tailscale account, local network before Tailscale, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
+| 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
+| 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |

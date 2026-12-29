@@ -219,7 +219,7 @@ func (d *Daemon) again(t *job, p *Request) {
 		}
 	}
 	t.release()
-	t.request, t.pid = p, 0
+	t.request, t.pid, t.aside = p, 0, nil
 	p.putInto(t.plan)
 	d.cap(t.plan)
 	t.plan.Usual = d.usual(p)

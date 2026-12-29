@@ -46,7 +46,7 @@ func Doctor([]string, bool) int {
 		if _, err := exec.LookPath(lim.Prefix[0]); err != nil {
 			bad("OS limit", "%s is missing", lim.Prefix[0])
 		} else {
-			fine("OS limit", "%s with high CPU", lim.TextLine)
+			fine("OS limit", "%s", lim.TextLine)
 		}
 	} else {
 		notice("OS limit", "disabled")

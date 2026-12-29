@@ -33,6 +33,8 @@ type guest struct {
 	runs RunningJob
 	e    *channel.Conn
 
+	aside *aside
+
 	// Only if it is a trial (trials.go)
 	trying  []plan.Ready
 	stop    chan struct{} // closed to cancel it
@@ -53,6 +55,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	looked := false // at what the variables of this machine make it use
 	var r givesRoom
 	var a remote.HostInfo
+	var g *guest
 	var held []plan.Wait
 	var cause plan.Wait
 	last := time.Now()
@@ -87,8 +90,8 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 				r.Reason, r.Waits, r.Cause = "it is finishing the previous job", true, *w
 				break
 			}
-			g := d.plan.Cede(p, time.Now())
-			r.Cores, r.Reason, r.Waits, r.Cause = g.Cores, g.Reason, g.Retry, g.Cause
+			y := d.plan.Cede(p, time.Now())
+			r.Cores, r.Reason, r.Waits, r.Cause = y.Cores, y.Reason, y.Retry, y.Cause
 		}
 		if r.Cores > 0 {
 			d.serial++ // the name of the systemd unit must not clash with that of one of our own
@@ -96,7 +99,8 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 			r.Uses, x.RunningJob.Uses = p.Uses, p.Uses
 			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
 			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
-			d.guests[k] = &guest{runs: x.RunningJob, e: e}
+			g = &guest{runs: x.RunningJob, e: e, aside: asideFor(lim, fmt.Sprintf("#%d from %s", k.ID, x.RunningJob.Since), true)}
+			d.guests[k] = g
 			d.getsIn(p, false)
 			a = remote.HostInfo{Peer: folderOf(x.RunningJob.Since, e.Key), Key: e.Key, Limit: lim, Threads: d.cfg.OS.OneBlasThread, Environ: d.environ}
 			d.reg.Printf("#%d from %s: %d of %d cores, %s: %s [%s@%s %s]", k.ID, x.RunningJob.Since, r.Cores, p.Requested, lim.TextLine, x.RunningJob.CommandLine,
@@ -118,7 +122,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	t0 := time.Now()
 	err := e.Send(r)
 	if err == nil {
-		err = d.execute(e, a)
+		err = d.execute(e, a, g)
 	}
 	d.mu.Lock()
 	delete(d.guests, k)
@@ -157,7 +161,7 @@ func ifErr(err error) string {
 }
 
 // executor starts `trun executor` and passes it what only this machine knows.
-func (d *Daemon) executor(a remote.HostInfo) (c *exec.Cmd, enters io.WriteCloser, leaves io.ReadCloser, err error) {
+func (d *Daemon) executor(a remote.HostInfo, g *guest) (c *exec.Cmd, enters io.WriteCloser, leaves io.ReadCloser, err error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, nil, nil, err
@@ -179,6 +183,11 @@ func (d *Daemon) executor(a remote.HostInfo) (c *exec.Cmd, enters io.WriteCloser
 	if err := c.Start(); err != nil {
 		return nil, nil, nil, err
 	}
+	d.mu.Lock()
+	if g.aside != nil {
+		g.aside.pid = c.Process.Pid
+	}
+	d.mu.Unlock()
 	if err := remote.NewPipe(nil, enters).SendJSON(remote.THost, a); err != nil {
 		enters.Close()
 	}
@@ -188,8 +197,8 @@ func (d *Daemon) executor(a remote.HostInfo) (c *exec.Cmd, enters io.WriteCloser
 // execute runs `trun executor` with the connection as input and output (0003, Design). If it is
 // cut off, the executor terminates what it launched; if it does not do so in 8 s, it is
 // terminated itself.
-func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo) error {
-	c, enters, leavesTo, err := d.executor(a)
+func (d *Daemon) execute(e *channel.Conn, a remote.HostInfo, g *guest) error {
+	c, enters, leavesTo, err := d.executor(a, g)
 	if err != nil {
 		return err
 	}

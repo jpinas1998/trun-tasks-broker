@@ -393,7 +393,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 		for _, n := range p.Needs {
 			g.trying = append(g.trying, plan.Ready{Project: p.Project, Recipe: n.Recipe, Runner: n.Runner, State: plan.Trying, When: now})
 		}
-		d.guests[k] = g
+		d.guests[k], g.aside = g, asideFor(lim, fmt.Sprintf("the trial for #%d from %s", x.RunningJob.ID, g.runs.Since), true)
 		a = remote.HostInfo{Peer: folderOf(g.runs.Since, e.Key), Key: e.Key, Limit: lim, Threads: d.cfg.OS.OneBlasThread, Environ: d.environ, FromScratch: d.knowledge.fromScratch(p)}
 		d.reg.Printf("trial of %s for #%d from %s: %d cores, %s", p.Project, x.RunningJob.ID, g.runs.Since, r.Cores, lim.TextLine)
 		d.tellOthers()
@@ -407,7 +407,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 	var how string
 	err := e.Send(r)
 	if err == nil {
-		end, how, err = d.try(e, a, g.stop)
+		end, how, err = d.try(e, a, g)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -429,8 +429,8 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 
 // try runs `trun executor` for a trial. Once the copy has arrived it goes on even if whoever asked
 // for it goes away (R-11).
-func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, stop <-chan struct{}) (end *remote.End, how string, err error) {
-	c, enters, leaves, err := d.executor(a)
+func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, g *guest) (end *remote.End, how string, err error) {
+	c, enters, leaves, err := d.executor(a, g)
 	if err != nil {
 		return nil, "", err
 	}
@@ -479,7 +479,7 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, stop <-chan struct{}) (
 				continue
 			}
 			going, err = false, remote.ErrLost
-		case <-stop:
+		case <-g.stop:
 			going, how = false, trialCancelled
 		case <-late.C:
 			going, how = false, trialLate

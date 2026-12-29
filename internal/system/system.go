@@ -72,22 +72,30 @@ func (c *CPU) Measure() float64 {
 type Limit struct {
 	TextLine string   `json:"text"`
 	Prefix   []string `json:"prefix,omitempty"`
+	ECores   bool     `json:"-"` // trund keeps it on the efficiency cores while the CPU is high
+}
+
+// WhileBusy is what the text of such a limit says until the job leaves them.
+const WhileBusy = "E-cores while busy"
+
+// Busy says whether, by itself, a job goes to the efficiency cores with that CPU (RF-24).
+func Busy(rules config.OS, cpuNow float64) bool {
+	return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && rules.MacPolicy == "auto" && cpuNow > rules.MacBackgroundAbove
 }
 
 func Limiting(rules config.OS, cpuNow float64, cores, id int) Limit {
-	low := Limit{fmt.Sprintf("nice %d", rules.Nice), []string{"nice", "-n", fmt.Sprint(rules.Nice)}}
+	low := Limit{TextLine: fmt.Sprintf("nice %d", rules.Nice), Prefix: []string{"nice", "-n", fmt.Sprint(rules.Nice)}}
 	if runtime.GOOS == "darwin" {
-		background := Limit{"taskpolicy -b", []string{"/usr/sbin/taskpolicy", "-b"}}
 		switch rules.MacPolicy {
 		case "none":
 			return Limit{TextLine: "no limit"}
 		case "nice":
 			return low
 		case "background":
-			return background
+			return Limit{TextLine: "taskpolicy -b", Prefix: []string{"/usr/sbin/taskpolicy", "-b"}} // for good
 		}
-		if cpuNow > rules.MacBackgroundAbove && runtime.GOARCH == "arm64" {
-			return background
+		if Busy(rules, cpuNow) {
+			low.TextLine, low.ECores = low.TextLine+", "+WhileBusy, true
 		}
 		return low
 	}
@@ -107,7 +115,7 @@ func Limiting(rules config.OS, cpuNow float64, cores, id int) Limit {
 	if expands() {
 		p = append(p, "--expand-environment=no")
 	}
-	return Limit{q, append(p, "-p", q, "-p", "CPUWeight=20", "--")}
+	return Limit{TextLine: q, Prefix: append(p, "-p", q, "-p", "CPUWeight=20", "--")}
 }
 
 // expands: recent versions of systemd replace the $ of the command on their own, and trun cannot

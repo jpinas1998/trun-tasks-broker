@@ -49,6 +49,7 @@ type job struct {
 	alive     *channel.Live // the reservation on the machine that runs it, if it is not this one
 	pid       int
 	startMark int64 // start mark of pid, in case the system reuses it
+	aside     *aside
 
 	position int // the last one that was said; -1, none
 	warnedAt time.Time
@@ -121,7 +122,8 @@ type Daemon struct {
 	updating       map[string]bool   // which ones are being updated
 	guests         map[plan.Key]*guest
 	serial         int
-	prepared       int // trials somebody has asked for with trun recipe prepare
+	letGoAt        time.Time // the last job that left the efficiency cores
+	prepared       int       // trials somebody has asked for with trun recipe prepare
 	knowledge      *knowledge
 	said           map[string]time.Time // when it was last said that a recipe is broken on a machine
 	loaded         []loadedOne          // what has loaded here, for the machines where the same code does not
@@ -273,6 +275,7 @@ func ServeAll() error {
 		case <-ticker.C:
 			d.mu.Lock()
 			d.measure()
+			d.eCores(time.Now())
 			d.evaluate()
 			d.noteUsage(time.Now())
 			edited := n%4 == 0 && markOf(config.Path("config.toml")) != d.configMark
@@ -431,7 +434,9 @@ func (d *Daemon) evaluate() {
 			go d.reserve(t, p.Machine)
 		default:
 			d.getsIn(p, false)
-			d.admit(t, d.local, system.Limiting(d.cfg.OS, d.local.CPU, p.Granted, p.ID), "", nil)
+			lim := system.Limiting(d.cfg.OS, d.local.CPU, p.Granted, p.ID)
+			t.aside = asideFor(lim, fmt.Sprintf("#%d", p.ID), false)
+			d.admit(t, d.local, lim, "", nil)
 			d.trials(t, now)
 		}
 	}
@@ -521,6 +526,10 @@ func (d *Daemon) serve(c *connection) {
 		case m.T == "phase" && myOne != nil:
 			if myOne.reg.State = m.Phase; m.PID > 0 {
 				myOne.pid, myOne.startMark = m.PID, proc.StartedAt(m.PID)
+				if myOne.aside != nil {
+					myOne.aside.pid = m.PID
+					d.eCores(time.Now())
+				}
 			}
 			if m.CmdFinal != "" {
 				myOne.reg.CmdFinal, myOne.reg.Log = m.CmdFinal, m.Log
@@ -706,6 +715,9 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		if t.reg.Key == "" || t.reg.Key == d.local.Key {
 			t.plan.Started = t.reg.StartedAt
 			d.getsIn(t.plan, true)
+			if strings.HasSuffix(t.reg.OSLimit, system.WhileBusy) {
+				t.aside = &aside{since: t.reg.StartedAt, pid: t.pid, what: fmt.Sprintf("#%d", t.reg.ID), free: true}
+			}
 		}
 		d.reg.Printf("#%d taken back after restarting trund", t.reg.ID)
 		d.stillMissing = slices.DeleteFunc(d.stillMissing, func(id int) bool { return id == t.reg.ID })
@@ -796,6 +808,7 @@ func (d *Daemon) shut(t *job, state string) error {
 	if t.reg.StartedAt.IsZero() && len(t.reg.Journey) == 0 && t.reason != "" {
 		t.reg.Journey = []history.Stage{{Phase: "wait", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
 	}
+	t.leftECores(t.reg.End)
 	t.release()
 	for _, x := range t.trials {
 		if x.alive != nil { // once its copy has arrived, it goes on there
