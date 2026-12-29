@@ -125,15 +125,16 @@ const (
 
 // Run plays the whole history, with a planner on each machine that asks the others for room, as
 // trund does. The CPU holds nothing back: how busy it was is not in the history.
-func Run(h History) Result { r, _ := run(h, "resource"); return r }
+func Run(h History) Result { r, _ := run(h, "resource", true); return r }
 
-func run(h History, mode string) (Result, []float64) {
+// run also takes the setting of 0006, R-15, and whether a job takes what it is expected to use (0009, R-6).
+func run(h History, mode string, byUse bool) (Result, []float64) {
 	key := func(m int) string { return strconv.Itoa(m) }
 	plans := make([]*plan.Plan, len(h.Cores))
 	for i := range plans {
 		plans[i] = &plan.Plan{U: plan.Thresholds{High: 85, Low: 70, Spacing: spacing}, Waits: maxWait}
 		for m, n := range h.Cores {
-			plans[i].Add(&plan.Machine{Key: key(m), Name: key(m), Self: m == i, Budget: n})
+			plans[i].Add(&plan.Machine{Key: key(m), Name: key(m), Self: m == i, Budget: n, ByUse: byUse})
 		}
 	}
 	jobs := make([]*plan.Job, len(h.Jobs))
@@ -168,6 +169,7 @@ func run(h History, mode string) (Result, []float64) {
 			p.DropTurn(plan.Key{Origin: key(i), ID: id})
 		}
 	}
+	past := runs{}
 	var next int64 = -1 // when to look again
 	for es.Len() > 0 {
 		e := heap.Pop(es).(event)
@@ -180,6 +182,7 @@ func run(h History, mode string) (Result, []float64) {
 			if x.Shares {
 				t.Uses, t.UsesHere = []string{plan.Common}, []string{plan.Common}
 			}
+			t.Expected = past.expect(x, h.Cores[x.From])
 			if !x.Leaves {
 				t.Here = "it cannot leave"
 			}
@@ -198,6 +201,7 @@ func run(h History, mode string) (Result, []float64) {
 		case ends:
 			t, x := jobs[e.job], h.Jobs[e.job]
 			free(e.job)
+			past.add(x, t.Granted)
 			if t.Machine != key(x.From) && !t.Recheck && !slices.Contains(x.Estimated, true) { // it ran on both: it was repeated here
 				t.Recheck = true
 				plans[x.From].Requeue(t)
@@ -218,14 +222,14 @@ func run(h History, mode string) (Result, []float64) {
 				if t.Reserving {
 					m, _ := strconv.Atoi(t.Machine)
 					g := *t
-					g.Origin, g.Reserving, g.Granted, g.Machine = key(i), false, 0, ""
+					g.Origin, g.Reserving, g.Granted, g.Takes, g.Machine = key(i), false, 0, 0, ""
 					a := plans[m].Cede(&g, now)
 					if a.Cores == 0 {
 						p.Refuse(t, plan.Refusal{Reason: a.Reason, Cause: a.Cause, Until: now.Add(askAgain)}, now)
 						continue
 					}
 					guests[n] = &g
-					p.Confirm(t, a.Cores, nil, now)
+					p.Confirm(t, a.Cores, a.Takes, nil, now)
 				}
 				gone(i, t.ID)
 				m, _ := strconv.Atoi(t.Machine)
@@ -253,6 +257,43 @@ func run(h History, mode string) (Result, []float64) {
 		r.P95S = s[(95*len(s)+99)/100-1]
 	}
 	return r, waits
+}
+
+// runs are the ones that have ended so far, by the machine that launched them: what is known of a
+// job when it is queued (0009, R-2).
+type runs map[[3]int][]ran
+
+type ran struct {
+	runner string
+	cores  int
+	used   float64
+}
+
+const anyCommand = -1
+
+func (r runs) add(x Job, cores int) {
+	if x.Used == 0 || cores < x.Cores {
+		return
+	}
+	for _, c := range []int{x.Command, anyCommand} {
+		k := [3]int{x.From, x.Project, c}
+		r[k] = append(r[k], ran{x.Runner, cores, x.Used})
+	}
+}
+
+func (r runs) expect(x Job, budget int) plan.Tenths {
+	last := func(command int) (us []float64) {
+		for _, o := range slices.Backward(r[[3]int{x.From, x.Project, command}]) {
+			if o.cores >= min(x.Cores, budget) && (command != anyCommand || o.runner == x.Runner) {
+				if us = append(us, o.used); len(us) == plan.LastRuns {
+					break
+				}
+			}
+		}
+		return us
+	}
+	uses, _ := plan.Expect(last(x.Command), last(anyCommand))
+	return uses
 }
 
 func (j Job) takes(m int) int64 {

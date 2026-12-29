@@ -807,7 +807,7 @@ func (e *execution) doneCh(p *round) *history.Job {
 	for _, n := range e.remarks {
 		e.stage("note", daemon.Msg{}, 0, n)
 	}
-	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores,
+	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores, Taken: m.Takes,
 		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.ended.SyncMS, DepsMS: p.ended.DepsMS, SnapshotID: p.commit, LocalFallback: e.fallback,
 		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey,
 		Measures: e.measures(p.used)}

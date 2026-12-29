@@ -56,6 +56,8 @@ type Msg struct {
 	Away     bool          `json:"away,omitempty"` // it runs on another machine: the tunnel has to be opened
 	Network  string        `json:"network,omitempty"`
 	Cores    int           `json:"cores,omitempty"`
+	Takes    plan.Tenths   `json:"cores_taken,omitempty"` // of them, from the budget (0009); in dry, what it is expected to use
+	From     string        `json:"from,omitempty"`        // dry: where that comes from
 	Limit    *system.Limit `json:"limit,omitempty"`
 	Notice   string        `json:"notice,omitempty"`
 	Last     bool          `json:"last,omitempty"`   // here, because no other one could (R-26)
@@ -119,6 +121,8 @@ type Request struct {
 	Use     *Use  `json:"use,omitempty"`      // nil: it comes from an earlier version
 	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; trund fills it in for the others
 
+	Expected plan.Tenths `json:"cores_expected,omitempty"` // what it is expected to use: that too (0009, R-7)
+
 	Needs   []plan.Need `json:"needs,omitempty"`    // its recipes, and the runner that uses each one (0007)
 	Setting string      `json:"setting,omitempty"`  // fingerprint of its test values and its checks
 	Around  string      `json:"around,omitempty"`   // and of the rest of what its project says
@@ -139,6 +143,14 @@ type Use struct {
 	Types  bool     `json:"types,omitempty"`  // it only checks types: it reads its folder and nothing else
 }
 
+// kind are the runners of all its parts (0006, R-7).
+func (p *Request) kind() string {
+	if p.Use != nil {
+		return p.Use.Kind
+	}
+	return p.Runner
+}
+
 func (p *Request) plan(id int) *plan.Job {
 	t := &plan.Job{ID: id, Requested: max(1, p.Cores), Runner: p.Runner, QueuedAt: time.Now()}
 	p.putInto(t)
@@ -152,6 +164,7 @@ func (p *Request) putInto(t *plan.Job) {
 	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
 	t.Needs, t.Setting, t.Around, t.Bare, t.NoTrial = p.Needs, p.Setting, p.Around, p.Bare, p.NoTrial
 	t.OwnMode, t.Alone, t.Says, t.Usual = p.OwnMode, p.Alone, false, time.Duration(p.UsualMS)*time.Millisecond
+	t.Expected = p.Expected
 	if u := p.Use; u != nil {
 		t.UsesHere, t.Uses, t.Says, t.Writes, t.Kind, t.Types = u.Here, u.Away, u.Says, u.Writes, u.Kind, u.Types
 	} else { // whoever does not say it could use anything
@@ -212,6 +225,8 @@ type RunningJob struct {
 	Cores       int       `json:"cores"`
 	StartedAt   time.Time `json:"started_at"`
 
+	Takes plan.Tenths `json:"cores_taken,omitempty"` // from the budget (0009); 0 in an earlier version: all of them
+
 	Uses   []string `json:"uses,omitempty"` // what it shares there with others of its project (0006)
 	Writes bool     `json:"writes,omitempty"`
 	Kind   string   `json:"kind,omitempty"` // the runners of all its parts; empty in an earlier version
@@ -224,7 +239,7 @@ type RunningJob struct {
 
 // job is how the planner sees it.
 func (c RunningJob) job() *plan.Job {
-	t := &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores, Runner: c.Runner, Uses: c.Uses, UsesHere: c.Uses, Writes: c.Writes, Kind: c.Kind,
+	t := &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores, Takes: c.Takes, Runner: c.Runner, Uses: c.Uses, UsesHere: c.Uses, Writes: c.Writes, Kind: c.Kind,
 		Trial: c.Trial, Toml: c.Toml, Usual: time.Duration(c.UsualMS) * time.Millisecond, Started: c.StartedAt}
 	if c.Kind == "" {
 		t.Uses, t.UsesHere, t.Writes, t.Kind = []string{plan.Common}, []string{plan.Common}, true, c.Runner
@@ -283,7 +298,7 @@ type MachineState struct {
 	Self         bool     `json:"self,omitempty"`
 	System       string   `json:"system"`
 	CPU          float64  `json:"cpu"`
-	InUse        int      `json:"cores_in_use"`
+	InUse        int      `json:"cores_in_use"` // Taken, rounded up
 	Budget       int      `json:"budget"`
 	Logical      int      `json:"logical_cores"`
 	State        string   `json:"state"`
@@ -319,28 +334,32 @@ type MachineState struct {
 	ByResource   bool       `json:"by_resource,omitempty"` // it understands concurrency = "resource" (0006, R-16)
 	ByRecipe     bool       `json:"by_recipe,omitempty"`   // it tries recipes before taking jobs (0007, R-8)
 
+	Taken plan.Tenths `json:"cores_taken"`      // from its budget, by its jobs (0009, R-8)
+	ByUse bool        `json:"by_use,omitempty"` // reserve = "used": a job takes there what it is expected to use
+
 	Updating bool `json:"updating,omitempty"` // it was asked for from here and has not been applied yet
 }
 
 // Launched is a job queued or running, as told by the machine that launched it. It is named by
 // machine and number (0004, R-3).
 type Launched struct {
-	From        string    `json:"from"`
-	ID          int       `json:"id"`
-	Project     string    `json:"project"`
-	Loose       bool      `json:"loose,omitempty"`
-	Repo        string    `json:"repo"`
-	Worktree    string    `json:"worktree"`
-	Runner      string    `json:"runner"`
-	CommandLine string    `json:"command_line"`
-	Origin      string    `json:"origin"`
-	State       string    `json:"state"`          // queued, copying, installing or running
-	Peer        string    `json:"peer,omitempty"` // where it runs
-	Cores       int       `json:"cores,omitempty"`
-	Position    int       `json:"position,omitempty"`
-	Reason      string    `json:"reason,omitempty"` // why it waits
-	QueuedAt    time.Time `json:"queued_at"`
-	StartedAt   time.Time `json:"started_at,omitzero"`
+	From        string      `json:"from"`
+	ID          int         `json:"id"`
+	Project     string      `json:"project"`
+	Loose       bool        `json:"loose,omitempty"`
+	Repo        string      `json:"repo"`
+	Worktree    string      `json:"worktree"`
+	Runner      string      `json:"runner"`
+	CommandLine string      `json:"command_line"`
+	Origin      string      `json:"origin"`
+	State       string      `json:"state"`          // queued, copying, installing or running
+	Peer        string      `json:"peer,omitempty"` // where it runs
+	Cores       int         `json:"cores,omitempty"`
+	Takes       plan.Tenths `json:"cores_taken,omitempty"`
+	Position    int         `json:"position,omitempty"`
+	Reason      string      `json:"reason,omitempty"` // why it waits
+	QueuedAt    time.Time   `json:"queued_at"`
+	StartedAt   time.Time   `json:"started_at,omitzero"`
 
 	Measures *history.Measures `json:"measures,omitempty"` // what it has waited, while it is in the queue (0005)
 }

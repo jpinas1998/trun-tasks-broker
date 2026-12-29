@@ -437,6 +437,10 @@ func (e *execution) dryRun() int {
 		limit = r.Limit.TextLine
 	}
 	cmd := shell.Join(append(slices.Clone(e.vars), e.final(r.Cores)...))
+	expected := ""
+	if r.From != "" { // with reserve = "asked", what is expected does not matter there
+		expected = fmt.Sprintf(", about %s in use: %s", r.Takes, r.From)
+	}
 	extra := ""
 	if e.others > 0 && e.ped.Here != "" {
 		if e.ped.Here != r.Reason {
@@ -446,10 +450,10 @@ func (e *execution) dryRun() int {
 			extra += "\n       declare   " + e.staying.how
 		}
 	}
-	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores,
+	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": r.Takes, "expected_from": r.From,
 		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
-		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
-		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
+		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
+		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
 	return 0
 }
 
@@ -583,7 +587,7 @@ func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, wa
 func (e *execution) reRegister(p *round, path string, waits time.Duration) *daemon.Msg {
 	request, m := e.petitionMsg("run"), p.admission
 	t := request.Job
-	t.ID, t.CoresGranted, t.Machine, t.Key, t.Network, t.OSLimit = m.ID, m.Cores, m.Machine, m.Key, m.Network, m.Limit.TextLine
+	t.ID, t.CoresGranted, t.Taken, t.Machine, t.Key, t.Network, t.OSLimit = m.ID, m.Cores, m.Takes, m.Machine, m.Key, m.Network, m.Limit.TextLine
 	t.CmdFinal, t.Log, t.State = p.cmd, path, "running"
 	t.QueuedAt, t.StartedAt = p.began.Add(-waits), p.began
 	return &request

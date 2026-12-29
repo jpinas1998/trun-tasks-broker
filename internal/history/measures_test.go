@@ -220,6 +220,20 @@ func TestSummary(t *testing.T) {
 	if m := s.Machines[0]; m.OnH != 7 || m.UsedPct != 50 || *m.BeforePct != 50 || m.MissingDays != nil {
 		t.Errorf("%+v", m)
 	}
+	// Some days are counted by what was granted and others by what was taken: the wait is compared, and
+	// what is reserved is not (0009, CA-13).
+	for i := range 3 {
+		x.Usage["a"][i].ByTaken = true
+	}
+	if s := Summarise(x); s.Before == nil || s.Machines[0].BeforePct != nil || s.ReservedSince != "2026-12-26" {
+		t.Errorf("%+v since %q", s.Machines, s.ReservedSince)
+	}
+	for i := range x.Usage["a"] { // all of them alike again
+		x.Usage["a"][i].ByTaken = true
+	}
+	if s := Summarise(x); s.Machines[0].BeforePct == nil || s.ReservedSince != "" {
+		t.Errorf("%+v since %q", s.Machines, s.ReservedSince)
+	}
 	// Off for a day: it is known, with zeros, and compared.
 	x.Usage["a"][3] = Usage{Day: x.Usage["a"][3].Day}
 	if s := Summarise(x); s.Before == nil || s.Machines[0].OnH != 6 || s.Machines[0].BeforePct == nil {
@@ -379,12 +393,12 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("%+v", us)
 	}
 	for range 2 {
-		if err := d.AddUsage([]Usage{{now.AddDate(0, 0, -4).Format(Day), 10, 20, 5}}); err != nil {
+		if err := d.AddUsage([]Usage{{Day: now.AddDate(0, 0, -4).Format(Day), OnMS: 10, BudgetMS: 20, ReservedMS: 5}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	us := fill(now)
-	if len(us) != 5 || us[0].OnMS != 20 || us[0].BudgetMS != 40 || us[0].ReservedMS != 10 || us[4].Day != "2026-03-30" || us[2] != (Usage{Day: "2026-03-28"}) {
+	if len(us) != 5 || us[0].OnMS != 20 || us[0].BudgetMS != 40 || us[0].ReservedMS != 10 || us[4].Day != "2026-03-30" || us[2] != (Usage{Day: "2026-03-28", ByTaken: true}) {
 		t.Errorf("%+v", us)
 	}
 	if us := fill(now); len(us) != 5 {

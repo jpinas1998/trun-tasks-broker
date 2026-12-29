@@ -190,9 +190,9 @@ func TestCedeTrial(t *testing.T) {
 		}
 		x := needs(9, "r")
 		x.Folder = "copy"
-		before := m.InUse()
-		if g := p.CedeTrial(x, t0); g.Cores != c.cores || g.Reason != c.reason || m.InUse() != before+c.cores || m.InUse() > m.Budget {
-			t.Errorf("%s: %+v, %d in use", name, g, m.InUse())
+		before := m.granted()
+		if g := p.CedeTrial(x, t0); g.Cores != c.cores || g.Reason != c.reason || m.granted() != before+c.cores || m.granted() > m.Budget {
+			t.Errorf("%s: %+v, %d in use", name, g, m.granted())
 		}
 	}
 }

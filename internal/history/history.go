@@ -14,6 +14,7 @@ import (
 
 	"trun/internal/config"
 	"trun/internal/outcome"
+	"trun/internal/plan"
 )
 
 // Job is the row of the `jobs` table and also what travels through the API.
@@ -30,6 +31,7 @@ type Job struct {
 	Machine        string          `json:"machine,omitempty"`
 	CoresRequested int             `json:"cores_requested"`
 	CoresGranted   int             `json:"cores_granted,omitempty"`
+	Taken          plan.Tenths     `json:"cores_taken,omitempty"` // from the budget (0009, R-1); 0 in the earlier ones: what they were granted
 	OSLimit        string          `json:"os_limit,omitempty"`
 	State          string          `json:"state"`
 	QueuedAt       time.Time       `json:"t_queued"`
@@ -46,6 +48,7 @@ type Job struct {
 	// Several machines (0003)
 	Project        string  `json:"project,omitempty"`     // identity (R-28)
 	Fingerprint    string  `json:"fingerprint,omitempty"` // of the command and its folder: it is "the same one" again
+	Kind           string  `json:"kind,omitempty"`        // the runners of all its parts (0006, R-7); empty in the earlier ones
 	Key            string  `json:"machine_key,omitempty"`
 	Network        string  `json:"network,omitempty"`         // empty if it did not leave the machine
 	RelaunchedFrom string  `json:"relaunched_from,omitempty"` // machine where it was cut off
@@ -93,7 +96,7 @@ CREATE INDEX IF NOT EXISTS jobs_end ON jobs(t_end);`
 
 // Columns the table has been gaining: an earlier history gets them empty.
 var columns = []string{"project TEXT", "fingerprint TEXT", "machine_key TEXT", "network TEXT", "relaunched_from TEXT", "repeated_from TEXT", "journey TEXT",
-	"turn INTEGER", "needs TEXT", "cancelled_from TEXT", "repeatable INTEGER", "relaunch TEXT", "loose INTEGER"}
+	"turn INTEGER", "needs TEXT", "cancelled_from TEXT", "repeatable INTEGER", "relaunch TEXT", "loose INTEGER", "kind TEXT", "cores_taken REAL"}
 
 // What other machines tell about their finished jobs: the same columns, but each one is named by
 // machine and number (0004, R-3).
@@ -129,7 +132,13 @@ func (d *DB) extend() error {
 			}
 		}
 	}
-	_, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);` + peersSchema + measuresSchema)
+	if _, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint); CREATE INDEX IF NOT EXISTS jobs_kind ON jobs(project, kind);` + peersSchema + measuresSchema); err != nil {
+		return err
+	}
+	var n int
+	if err = d.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('usage') WHERE name='by_taken'`).Scan(&n); err == nil && n == 0 {
+		_, err = d.db.Exec(`ALTER TABLE usage ADD COLUMN by_taken INTEGER`)
+	}
 	return err
 }
 
@@ -193,9 +202,9 @@ func (d *DB) Create(t *Job) error {
 			reason = *t.Measures.LocalReason
 		}
 	}
-	r, err := d.db.Exec(`INSERT INTO jobs (origin, repo, worktree, cwd, profile, runner, cmd_original, cores_requested, state, t_queued, project, fingerprint, needs, repeatable, relaunch, loose,
-		wait_causes, local_reason, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
-		toJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, toJSON(t.Relaunch, t.Relaunch != nil), t.Loose, waited, reason, ms(t.QueuedAt))
+	r, err := d.db.Exec(`INSERT INTO jobs (origin, repo, worktree, cwd, profile, runner, cmd_original, cores_requested, state, t_queued, project, fingerprint, needs, repeatable, relaunch, loose, kind,
+		wait_causes, local_reason, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.Origin, t.Repo, t.Worktree, t.Cwd, t.Profile, t.Runner, t.CmdOriginal, t.CoresRequested, t.State, ms(t.QueuedAt), t.Project, t.Fingerprint,
+		toJSON(t.Needs, len(t.Needs) > 0), t.Repeatable, toJSON(t.Relaunch, t.Relaunch != nil), t.Loose, t.Kind, waited, reason, ms(t.QueuedAt))
 	if err != nil {
 		return err
 	}
@@ -220,12 +229,12 @@ func (d *DB) Save(t *Job) error {
 	if t.Measures != nil {
 		set, args = saveMeasures+", ", t.Measures.values()
 	}
-	err := d.db.QueryRow(`UPDATE jobs SET `+set+`runner=?, cmd_final=?, machine=?, cores_granted=?, os_limit=?, state=?, t_start=?, t_end=?,
+	err := d.db.QueryRow(`UPDATE jobs SET `+set+`runner=?, cmd_final=?, machine=?, cores_granted=?, cores_taken=?, os_limit=?, state=?, t_start=?, t_end=?,
 		t_sync_ms=?, t_deps_ms=?, exit_code=?, tests_ok=?, tests_failed=?, tests_skipped=?, failures=?, local_fallback=?, fallback_reason=?,
 		snapshot=?, log=?, machine_key=?, network=?, relaunched_from=?, repeated_from=?, journey=?, cancelled_from=?,
 		turn=CASE WHEN (t_end IS NOT NULL)=? AND (t_end IS NULL OR state=?) THEN turn ELSE MAX(?, (SELECT COALESCE(MAX(turn),0)+1 FROM jobs)) END
 		WHERE id=? RETURNING COALESCE(turn,0)`,
-		append(args, t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
+		append(args, t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.Taken.Cores(), t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
 			output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
 			t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, !t.End.IsZero(), t.State, time.Now().UnixMilli(), t.ID)...).Scan(&t.Turn)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -305,7 +314,7 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		exit_code, tests_ok, tests_failed, tests_skipped, COALESCE(failures,''), COALESCE(fallback_reason,''), COALESCE(log,''),
 		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(project,''), COALESCE(fingerprint,''), COALESCE(machine_key,''), COALESCE(network,''),
 		COALESCE(relaunched_from,''), COALESCE(repeated_from,''), COALESCE(journey,''), COALESCE(turn,t_end,0), COALESCE(needs,''), COALESCE(cancelled_from,''),
-		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0),
+		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0), COALESCE(kind,''), COALESCE(cores_taken,0),
 		`+selectMeasures+` FROM jobs `+where, args...)
 	if err != nil {
 		return nil, err
@@ -317,17 +326,18 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		var encoded, first, end int64
 		var output, ok, bad, om sql.NullInt64
 		var failures, journey, needs, relaunchJob string
+		var taken float64
 		var m readMeasures
 		if err := f.Scan(append([]any{&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Profile, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
 			&t.CoresRequested, &t.CoresGranted, &t.OSLimit, &t.State, &encoded, &first, &end, &output, &ok, &bad, &om, &failures, &t.LocalFallback, &t.Log,
 			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Network, &t.RelaunchedFrom, &t.RepeatedFrom, &journey,
-			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose}, m.targets()...)...); err != nil {
+			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose, &t.Kind, &taken}, m.targets()...)...); err != nil {
 			return nil, err
 		}
 		if t.Measures = m.measures(); m.seen.Valid {
 			t.seen = time.UnixMilli(m.seen.Int64)
 		}
-		t.QueuedAt = time.UnixMilli(encoded)
+		t.Taken, t.QueuedAt = plan.TenthsOf(taken), time.UnixMilli(encoded)
 		if first > 0 {
 			t.StartedAt = time.UnixMilli(first)
 		}
@@ -376,4 +386,43 @@ func (d *DB) Usual(project, fingerprint string) (lasts time.Duration, ok bool) {
 	}
 	slices.Sort(ds)
 	return time.Duration(ds[len(ds)/2]) * time.Millisecond, true
+}
+
+// Expected is what a job that asks for some cores is expected to use, by the last runs of the same
+// command or of the same runners in its project; 0, it is not known. Only the ones launched here
+// that ended by themselves with at least those cores count, and of each one, the run that counted,
+// without the copy or the installation (0009, R-2).
+func (d *DB) Expected(project, fingerprint, kind string, cores int, now time.Time) (uses plan.Tenths, ofCommand bool) {
+	averages := func(column, value string) (r []float64) {
+		if value == "" {
+			return nil
+		}
+		f, err := d.db.Query(`SELECT 1.0*cpu/lasts FROM (SELECT id, cpu_ms-COALESCE(cpu_invalid_ms,0) cpu, t_end-t_start-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) lasts FROM jobs
+			WHERE `+column+`=? AND project=? AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted>=? AND t_end>=?)
+			WHERE cpu>0 AND lasts>0 ORDER BY id DESC LIMIT ?`, value, project, cores, now.AddDate(0, 0, -MeasuredDays).UnixMilli(), plan.LastRuns)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		for f.Next() {
+			var x float64
+			if f.Scan(&x) == nil {
+				r = append(r, x)
+			}
+		}
+		return r
+	}
+	same := averages("fingerprint", fingerprint)
+	if uses, ofCommand = plan.Expect(same, nil); uses > 0 {
+		return uses, true
+	}
+	return plan.Expect(nil, averages("kind", kind))
+}
+
+// Reserved is what a job took from the budget; the ones from before 0009, what they were granted.
+func (t *Job) Reserved() plan.Tenths {
+	if t.Taken > 0 {
+		return t.Taken
+	}
+	return plan.Cores(t.CoresGranted)
 }

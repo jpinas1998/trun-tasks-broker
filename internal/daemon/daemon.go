@@ -414,7 +414,7 @@ func (d *Daemon) measure() bool {
 // use puts a configuration to work. With d.mu held, or before serving.
 func (d *Daemon) use(g config.Global) {
 	d.cfg = g
-	d.local.Budget = g.CoresBudget(config.Logical())
+	d.local.Budget, d.local.ByUse = g.CoresBudget(config.Logical()), g.Admission.Reserve != "asked"
 	d.plan.U = plan.Thresholds{High: g.Admission.CPUHigh, Low: g.Admission.CPULow,
 		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second)), FreeRAM: g.Admission.FreeRAMPct}
 	d.plan.EachJob(d.cap) // also for the ones already in the queue
@@ -610,7 +610,10 @@ func (m Msg) Record(r *history.Job) {
 	}
 	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
 	if x.Key != "" && x.Key != r.Key { // what the other machine says counts, not the last execution
-		r.Key, r.Machine, r.Network, r.CoresGranted, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.CoresGranted, x.OSLimit, x.CmdFinal
+		r.Key, r.Machine, r.Network, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.OSLimit, x.CmdFinal
+	}
+	if x.CoresGranted > 0 {
+		r.CoresGranted, r.Taken = x.CoresGranted, x.Taken
 	}
 }
 
@@ -691,33 +694,43 @@ func (c *connection) reply(v any, err error) {
 	c.send(r)
 }
 
-// planFor passes a request to the planner, with how long it usually takes (R-4).
+// planFor passes a request to the planner, with how long it usually takes (R-4) and what it is
+// expected to use (0009).
 func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 	t := p.plan(id)
 	d.cap(t)
-	t.Usual = d.usual(p)
+	t.Usual, t.Expected, _ = d.expects(p)
 	t.Short = t.Usual > 0 && len(d.plan.Machines) > 1 && t.Usual.Seconds() < d.cfg.Admission.LocalPreference
 	return t
 }
 
-// usual is how long a command usually takes; 0, it is not known.
-func (d *Daemon) usual(p *Request) time.Duration {
-	if d.hist == nil {
-		return 0
+// expects is how long a job usually takes and the cores it is expected to use, with where that
+// comes from; 0, it is not known.
+func (d *Daemon) expects(p *Request) (lasts time.Duration, uses plan.Tenths, from string) {
+	if from = "not known yet"; d.hist == nil {
+		return 0, 0, from
 	}
-	n, _ := d.hist.Usual(p.Project, p.Fingerprint)
-	return n
+	lasts, _ = d.hist.Usual(p.Project, p.Fingerprint)
+	kind := p.kind()
+	uses, ofCommand := d.hist.Expected(p.Project, p.Fingerprint, kind, min(max(1, p.Cores), d.local.Budget), time.Now())
+	switch {
+	case ofCommand:
+		from = "its last runs"
+	case uses > 0:
+		from = kind + " in this project"
+	}
+	return lasts, uses, from
 }
 
 func (d *Daemon) enqueue(c *connection, m Msg) *job {
 	t := &job{reg: *m.Job, request: m.Request, cx: c, position: -1}
-	t.reg.Relaunch = m.Relaunch
+	t.reg.Relaunch, t.reg.Kind = m.Relaunch, m.Request.kind()
 	if m.Adopt {
 		if t.reg.ID == 0 || d.jobs[t.reg.ID] != nil {
 			return nil
 		}
 		t.plan = d.planFor(t.reg.ID, m.Request)
-		t.plan.Granted = t.reg.CoresGranted
+		t.plan.Granted, t.plan.Takes = t.reg.CoresGranted, t.reg.Reserved()
 		t.pid, t.startMark = m.PID, proc.StartedAt(m.PID)
 		d.jobs[t.reg.ID] = t
 		d.plan.Adopt(t.plan, d.local)
@@ -851,6 +864,12 @@ func (d *Daemon) reply(m Msg) Msg {
 		r := Msg{T: "ok", Reason: reason, CPU: d.local.CPU, Cores: min(p.Requested, d.local.Budget)}
 		if mach != nil {
 			r.Machine, r.Cores, r.Key, r.CPU, r.Away = mach.Name, n, mach.Key, mach.CPU, !mach.Self
+		} else {
+			mach = d.local
+		}
+		if mach.ByUse {
+			_, _, r.From = d.expects(m.Request)
+			r.Takes = mach.Reserves(p, r.Cores)
 		}
 		if !r.Away {
 			l := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 0)

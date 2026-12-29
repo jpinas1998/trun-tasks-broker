@@ -268,11 +268,13 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 			return Grant{Reason: "another job uses its copy", Cause: waitFor(CauseFolder, o)}
 		}
 	}
-	n := min(trialCores, here.Budget-here.InUse())
+	x := *t
+	x.Requested, x.Expected = trialCores, 0 // what an installation uses is not known
+	n := here.gives(&x, share{}).cores
 	short := here.FreeRAM >= 0 && here.FreeRAM < p.U.FreeRAM
 	switch {
 	case n < 1:
-		return Grant{Reason: "it has no free cores", Cause: waitFor(CauseCores, here.busiest())}
+		return Grant{Reason: "it has no free cores", Cause: waitFor(CauseCores, here.busiest((*Job).Taken))}
 	case len(present) > 0 && here.HeldBack:
 		return no(CauseCPU, fmt.Sprintf("its CPU is at %.0f %%", here.CPU))
 	case len(present) > 0 && short:
@@ -280,7 +282,7 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 	case here.HeldBack || short:
 		n = 1
 	}
-	t.Trial, t.Granted, t.Machine, t.Started = true, n, here.Key, now
+	t.Trial, t.Granted, t.Takes, t.Machine, t.Started = true, n, Cores(n), here.Key, now
 	here.jobs[t.key()] = t
 	return Grant{Cores: n}
 }

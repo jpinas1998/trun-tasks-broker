@@ -47,10 +47,10 @@ func TestNoteUsage(t *testing.T) {
 	if err != nil || len(us) != 3 {
 		t.Fatalf("%v %+v", err, us)
 	}
-	if us[0] != (history.Usage{Day: "2026-12-20", OnMS: 120_000, BudgetMS: 480_000, ReservedMS: 240_000}) {
+	if us[0] != (history.Usage{Day: "2026-12-20", OnMS: 120_000, BudgetMS: 480_000, ReservedMS: 240_000, ByTaken: true}) {
 		t.Errorf("%+v", us[0])
 	}
-	if us[1] != (history.Usage{Day: "2026-12-21"}) || us[2] != (history.Usage{Day: "2026-12-22"}) {
+	if us[1] != (history.Usage{Day: "2026-12-21", ByTaken: true}) || us[2] != (history.Usage{Day: "2026-12-22", ByTaken: true}) {
 		t.Errorf("%+v", us[1:])
 	}
 }

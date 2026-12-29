@@ -90,14 +90,14 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 				break
 			}
 			y := d.plan.Cede(p, time.Now())
-			r.Cores, r.Reason, r.Waits, r.Cause = y.Cores, y.Reason, y.Retry, y.Cause
+			r.Cores, r.Takes, r.Reason, r.Waits, r.Cause = y.Cores, y.Takes, y.Reason, y.Retry, y.Cause
 		}
 		if r.Cores > 0 {
 			d.serial++ // the name of the systemd unit must not clash with that of one of our own
 			lim := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 1_000_000+d.serial)
 			r.Uses, x.RunningJob.Uses = p.Uses, p.Uses
 			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
-			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
+			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.Takes, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, r.Takes, time.Now()
 			g = &guest{runs: x.RunningJob, e: e, aside: asideFor(lim, fmt.Sprintf("#%d from %s", k.ID, x.RunningJob.Since), true)}
 			d.guests[k] = g
 			d.getsIn(p, false)
@@ -145,7 +145,7 @@ func (d *Daemon) finishing(k plan.Key, p *plan.Job, x asksRoom) *plan.Wait {
 		if d.local.InTheWay(p, o) {
 			return w
 		}
-		if d.local.Budget-d.local.InUse() < min(x.Request.Cores, d.local.Budget) {
+		if !d.local.GivesAll(p) {
 			w.Cause = plan.CauseCores
 			return w
 		}

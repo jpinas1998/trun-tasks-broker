@@ -27,6 +27,7 @@ type Admission struct {
 	CPULow          float64 `toml:"cpu_low"`
 	AdmitSpacingS   float64 `toml:"admit_spacing_s"`
 	Concurrency     any     `toml:"concurrency"`  // "resource" | "repo" | "worktree" | N
+	Reserve         string  `toml:"reserve"`      // what a job takes from the budget: "used", what it is expected to use | "asked"
 	FreeRAMPct      float64 `toml:"free_ram_pct"` // with less available, no other job gets in; 0, it is not looked at
 	LocalPreference float64 `toml:"local_preference_s"`
 	MachineWaitS    float64 `toml:"machine_wait_s"` // for a machine that is not taking jobs and is the only one that can
@@ -180,7 +181,7 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Dir()},
 
 func Default() Global {
 	return Global{
-		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
+		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
 		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
 		Cleanup:   Cleanup{EveryDays: 1, WorkTTLDays: 30, DepsMaxGB: 10, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
@@ -293,6 +294,8 @@ func (g Global) validate() error {
 		return fmt.Errorf("admission: waiting times cannot be negative")
 	case a.FreeRAMPct < 0 || a.FreeRAMPct > 90:
 		return fmt.Errorf("admission.free_ram_pct goes from 0 to 90")
+	case !one(a.Reserve, "used", "asked"):
+		return fmt.Errorf("admission.reserve: %q is not used or asked", a.Reserve)
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case g.Cleanup.DepsMaxGB <= 0:
@@ -532,6 +535,7 @@ cpu_high = 85                 # total CPU %: stops admitting
 cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"      # resource | repo | worktree | N
+reserve = "used"              # what a job takes from the budget: what it is expected to use, or asked: all it asks for
 free_ram_pct = 15             # with less memory available, no other job gets in
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now

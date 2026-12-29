@@ -81,7 +81,7 @@ var measureColumns = []string{"wait_causes TEXT", "wait_with_room TEXT", "wait_e
 // usage has no owner.
 const measuresSchema = `CREATE TABLE IF NOT EXISTS measures (owner TEXT, id INTEGER, t_end INTEGER, turn INTEGER, job TEXT, PRIMARY KEY (owner, id));
 CREATE INDEX IF NOT EXISTS measures_end ON measures(t_end);
-CREATE TABLE IF NOT EXISTS usage (owner TEXT, day TEXT, on_ms INTEGER, budget_ms INTEGER, reserved_ms INTEGER, PRIMARY KEY (owner, day));`
+CREATE TABLE IF NOT EXISTS usage (owner TEXT, day TEXT, on_ms INTEGER, budget_ms INTEGER, reserved_ms INTEGER, by_taken INTEGER, PRIMARY KEY (owner, day));`
 
 const saveMeasures = `wait_causes=COALESCE(?, wait_causes, '[]'), wait_with_room=COALESCE(?, wait_with_room), wait_exhausted=?, cpu_ms=COALESCE(?, cpu_ms),
 	cpu_invalid_ms=COALESCE(?, cpu_invalid_ms), ram_mb=COALESCE(?, ram_mb), local_reason=COALESCE(?, local_reason), repeated_for=?, alone=?`
@@ -177,8 +177,9 @@ func (d *DB) MeasuredTurnOf(from string) (n int64) {
 type Usage struct {
 	Day        string `json:"day"`
 	OnMS       int64  `json:"on_ms"`
-	BudgetMS   int64  `json:"budget_ms"`   // its cores for trun, by the time it was on
-	ReservedMS int64  `json:"reserved_ms"` // the ones given to jobs, by the time they had them
+	BudgetMS   int64  `json:"budget_ms"`          // its cores for trun, by the time it was on
+	ReservedMS int64  `json:"reserved_ms"`        // the ones jobs took, by the time they had them
+	ByTaken    bool   `json:"by_taken,omitempty"` // the whole day counted that way; before 0009, by the ones they were granted
 }
 
 const Day = "2006-01-02"
@@ -191,8 +192,8 @@ func (d *DB) AddUsage(us []Usage) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, u := range us {
-		if _, err := tx.Exec(`INSERT INTO usage (owner, day, on_ms, budget_ms, reserved_ms) VALUES ('',?,?,?,?) ON CONFLICT (owner, day)
-			DO UPDATE SET on_ms=on_ms+excluded.on_ms, budget_ms=budget_ms+excluded.budget_ms, reserved_ms=reserved_ms+excluded.reserved_ms`, u.Day, u.OnMS, u.BudgetMS, u.ReservedMS); err != nil {
+		if _, err := tx.Exec(`INSERT INTO usage (owner, day, on_ms, budget_ms, reserved_ms, by_taken) VALUES ('',?,?,?,?,?) ON CONFLICT (owner, day)
+			DO UPDATE SET on_ms=on_ms+excluded.on_ms, budget_ms=budget_ms+excluded.budget_ms, reserved_ms=reserved_ms+excluded.reserved_ms`, u.Day, u.OnMS, u.BudgetMS, u.ReservedMS, u.ByTaken); err != nil {
 			return err
 		}
 	}
@@ -214,21 +215,21 @@ func (d *DB) FillUsage(now time.Time) error {
 	}
 	var us []Usage
 	for ; day.Format(Day) <= now.Format(Day); day = day.AddDate(0, 0, 1) {
-		us = append(us, Usage{Day: day.Format(Day)})
+		us = append(us, Usage{Day: day.Format(Day), ByTaken: true})
 	}
 	return d.AddUsage(us)
 }
 
 // UsageOf the days of a machine from one on; this one has no owner.
 func (d *DB) UsageOf(owner, since string) (us []Usage, err error) {
-	f, err := d.reads.Query(`SELECT day, on_ms, budget_ms, reserved_ms FROM usage WHERE owner=? AND day>=? ORDER BY day`, owner, since)
+	f, err := d.reads.Query(`SELECT day, on_ms, budget_ms, reserved_ms, COALESCE(by_taken,0) FROM usage WHERE owner=? AND day>=? ORDER BY day`, owner, since)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	for f.Next() {
 		var u Usage
-		if err := f.Scan(&u.Day, &u.OnMS, &u.BudgetMS, &u.ReservedMS); err != nil {
+		if err := f.Scan(&u.Day, &u.OnMS, &u.BudgetMS, &u.ReservedMS, &u.ByTaken); err != nil {
 			return nil, err
 		}
 		us = append(us, u)
@@ -261,7 +262,7 @@ func (d *DB) ReceiveMeasures(from string, ts []Job, us []Usage) error {
 		}
 	}
 	for _, u := range us {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO usage (owner, day, on_ms, budget_ms, reserved_ms) VALUES (?,?,?,?,?)`, from, u.Day, u.OnMS, u.BudgetMS, u.ReservedMS); err != nil {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO usage (owner, day, on_ms, budget_ms, reserved_ms, by_taken) VALUES (?,?,?,?,?,?)`, from, u.Day, u.OnMS, u.BudgetMS, u.ReservedMS, u.ByTaken); err != nil {
 			return err
 		}
 	}

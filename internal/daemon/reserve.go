@@ -32,11 +32,12 @@ type asksRoom struct {
 }
 
 type givesRoom struct {
-	Cores    int       `json:"cores"`
-	Reason   string    `json:"reason,omitempty"`
-	Waits    bool      `json:"waits,omitempty"` // only the pause between two jobs is missing
-	Limit    string    `json:"limit,omitempty"`
-	FirstRun *FirstRun `json:"first_run,omitempty"`
+	Cores    int         `json:"cores"`
+	Takes    plan.Tenths `json:"cores_taken,omitempty"`
+	Reason   string      `json:"reason,omitempty"`
+	Waits    bool        `json:"waits,omitempty"` // only the pause between two jobs is missing
+	Limit    string      `json:"limit,omitempty"`
+	FirstRun *FirstRun   `json:"first_run,omitempty"`
 
 	Cause plan.Wait   `json:"cause,omitzero"` // why not (0005, R-4)
 	Held  []plan.Wait `json:"held,omitempty"` // how long the request was held, by cause
@@ -72,7 +73,7 @@ func (d *Daemon) reserve(t *job, key string) {
 	d.mu.Lock()
 	p, id := *t.request, t.reg.ID
 	p.Folder = d.network.Self() + ":" + p.Folder // the same path on two machines is two folders
-	p.UsualMS = t.plan.Usual.Milliseconds()
+	p.UsualMS, p.Expected = t.plan.Usual.Milliseconds(), t.plan.Expected
 	p.Mode, p.Max = t.plan.Mode, t.plan.Max // the setting may have changed while it waited
 	x := asksRoom{Request: &p, RunningJob: RunningJob{ID: id, Project: p.Project, Folder: p.Folder, Repo: t.reg.Repo, Worktree: t.reg.Worktree,
 		Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Writes: t.plan.Writes, Kind: t.plan.Kind,
@@ -124,7 +125,7 @@ func (d *Daemon) reserve(t *job, key string) {
 		d.evaluate()
 		return
 	}
-	d.plan.Confirm(t.plan, r.Cores, r.Held, now)
+	d.plan.Confirm(t.plan, r.Cores, r.Takes, r.Held, now)
 	t.plan.Uses = r.Uses
 	t.alive = e.Live()
 	d.admit(t, m, system.Limit{TextLine: r.Limit}, e.Network, r.FirstRun)
@@ -138,12 +139,12 @@ const NoGap = "NO_GAP"
 // admit tells whoever launched it. With d.mu held.
 func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string, firstRun *FirstRun) {
 	p, now := t.plan, time.Now()
-	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, lim.TextLine
+	t.reg.Machine, t.reg.Key, t.reg.Network, t.reg.CoresGranted, t.reg.Taken, t.reg.OSLimit = m.Name, m.Key, network, p.Granted, p.Taken(), lim.TextLine
 	t.reg.State, t.reg.StartedAt = "running", now
 	d.save(t) // before telling it: if trund stops now, the others still know how it ends (0005, R-2)
-	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested,
+	d.reg.Printf("#%d admitted on %s with %d of %d requested cores, %s of its budget, %s, after %s: %s [%s@%s %s]", p.ID, m.Name, p.Granted, p.Requested, p.Taken(),
 		lim.TextLine, now.Sub(p.QueuedAt).Round(time.Millisecond), p.Assigned, t.reg.Repo, t.reg.Worktree, t.reg.Runner)
-	t.cx.send(Msg{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Away: !m.Self, Network: network, Cores: p.Granted, Reason: p.Assigned,
+	t.cx.send(Msg{T: "admit", ID: p.ID, Machine: m.Name, Key: m.Key, Away: !m.Self, Network: network, Cores: p.Granted, Takes: p.Taken(), Reason: p.Assigned,
 		CPU: m.CPU, Limit: &lim, Notice: p.Notice, Last: p.Last, Before: p.Before, FirstRun: firstRun, Notices: d.notices(), NotHere: p.Missing(d.local), Broken: d.saysBroken(p, now)})
 	d.tellOthers()
 }
@@ -222,7 +223,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	t.request, t.pid, t.aside = p, 0, nil
 	p.putInto(t.plan)
 	d.cap(t.plan)
-	t.plan.Usual = d.usual(p)
+	t.plan.Usual, t.plan.Expected, _ = d.expects(p)
 	t.reg.State, t.position, t.ranUntil = "queued", -1, time.Now()
 	d.plan.Requeue(t.plan)
 	d.save(t)
@@ -252,7 +253,7 @@ func (d *Daemon) setMachines() {
 			continue
 		}
 		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities, m.Apart = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capabilities(e.Capabilities), apartOnes(e.Apart)
-		m.ByRecipe, m.Recipes = e.ByRecipe, e.Recipes
+		m.ByRecipe, m.Recipes, m.ByUse = e.ByRecipe, e.Recipes, e.ByUse
 		m.Offline = false
 		switch e.State {
 		case Down:
