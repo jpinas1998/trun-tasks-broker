@@ -89,8 +89,9 @@ The store:
   they send their jobs from different machines. With another lockfile, or another version of Python or Node, it is another
   one, and both live together.
 - **R-2** What the installation depends on is what 0007 (R-12) says and, besides: `.yarnrc.yml`, `.yarnrc`, `uv.toml`,
-  `poetry.toml` and `pip.conf`; the files in `patches/`; and the variables the project names in `[dependencies] variables`, also if
-  they come written before the command, such as the token of a private registry. If one of these changes, the copy installs
+  `poetry.toml`, `pip.conf` and `.python-version`; the files in `patches/`; and the variables the project names in `[dependencies]
+  variables`, also if they come written before the command, such as the token of a private registry (one with a path of the
+  project is given that of each copy, and what counts is the content of that file). If one of these changes, the copy installs
   again too. No other variable of whoever launches or of the command reaches the installation, not even those of `[copy]
   variables`: `NODE_ENV=production npm run build` would leave everyone without their test tools. The exceptions are `LANG`,
   `LC_ALL`, `TZ` and `PATH`; this last one counts through the Python and the Node it finds. Those of the machine that installs
@@ -117,9 +118,11 @@ What is not shared, because a copy could end up testing the code of another. It 
 - **R-7** One whose lockfile, `package.json` or requirements name a package by a path of the project (`file:`) that is not
   installed as a link.
 - **R-8** One in which some `package.json` that is installed, workspaces included, has installation scripts of its own
-  (`preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare` or `postprepare`) or a `binding.gyp`, or that is
+  (`preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare` or `postprepare`; `dependencies`, with its `pre` and
+  its `post`, which npm runs too) or a `binding.gyp`, or that is
   installed with a command of the configuration: they may read any file of the branch. The ones made only of `husky`,
   `git config`, or `prisma generate` and `patch-package` without options that name a path, do not count, also with `|| true`.
+  `prisma generate` does if it is told `--sql`, which reads other files, or if a `.prisma` names a generator by a command or a path.
   For the rest, if what they do does not depend on the code of the branch, the project says it in `.trun.toml` or in its section
   of `config.toml`: `[dependencies] share = true`. With `share = false` nothing of that project is shared.
 - **R-9** In a project that is shared and whose only script that generates something is `prisma generate`, the files of
@@ -133,11 +136,13 @@ When it is used:
 
 - **R-11** If several jobs or trials of a machine need the same environment at once and it is not there, one installs it and
   the others wait and clone it, saying so: "waiting for another job to install the same dependencies". If that one is
-  cancelled or cut off, the next one takes over; if it fails, the ones waiting install at once, each in its copy. When that
+  cancelled or cut off, the next one takes over; if it fails, or what it installs is only good for its copy, the ones waiting
+  install at once, each in its copy. When that
   installation has been going for 10 minutes, they install in their copy too. One that waits can be cancelled as if it were installing.
 - **R-12** Nothing halfway is ever used: an environment enters the store, or a copy, under another name, and takes its own only
   when it is whole. If storing or cloning fails, or what was cloned does not have as many files as what was stored, the job
-  goes on by installing in its copy, and `daemon.log` says why.
+  goes on by installing in its copy, and `daemon.log` says why. What a job sets aside is deleted by `trund`, without the job
+  waiting for it, and what a cut-off clone left in a copy, on starting.
 - **R-13** Installing from scratch (0007, R-15) does not use the one in the store, and replaces it if it ends well. The
   copies that already had a clone keep theirs, and those clones go on counting once, apart, as one environment more until they
   are deleted.
@@ -165,7 +170,8 @@ Cleaning up:
 What is seen:
 
 - **R-19** `trun recipe` says, for each recipe, whether it is shared and with how many copies, or why not and the line that
-  changes it. `trun prune --dry-run` and a machine's page name each environment once, with how many copies use it and what
+  changes it; or, if it could already be and the copy has its own from before, that it will be the next time it is installed.
+  `trun prune --dry-run` and a machine's page name each environment once, with how many copies use it and what
   deleting it would really free. While cloning, the job says "reusing dependencies".
 
 Packages in common, between any projects:
@@ -295,11 +301,13 @@ the real clone (CA-4, CA-14, CA-15, CA-20 and CA-23) is also run on the Mac befo
 |---|---|
 | CA-1, CA-2, CA-3, CA-8, CA-9, CA-10 | `e2e/shared_test.go` |
 | CA-4, CA-11, CA-12, CA-13 | `internal/store/store_test.go` and `internal/remote/shared_test.go` |
-| CA-5 | `internal/remote/shared_test.go` and, with the real pip and uv, `e2e/real_test.go` |
+| CA-5, CA-18 | `internal/remote/shared_test.go` and, with the real pip and uv, `e2e/real_test.go` |
 | CA-6, CA-7 | `internal/remote/shareable_test.go` and `e2e/shared_test.go`; the workspace, with the real npm, `e2e/real_test.go` |
-| CA-14, CA-15, CA-16, CA-17, CA-18 | `internal/daemon/cleanup_test.go` |
-| CA-21, CA-22, CA-23 | `internal/store/packages_test.go`, `e2e/shared_test.go` and `internal/daemon/cleanup_test.go` |
-| CA-19 | `internal/client/recipe_test.go` and `internal/panel/panel_test.go` |
+| CA-14, CA-15, CA-16, CA-17 | `internal/daemon/environments_test.go` |
+| CA-18, after `trun prune` | `e2e/shared_test.go` |
+| CA-21, CA-22, CA-23 | `internal/store/packages_test.go` and `internal/daemon/environments_test.go` |
+| CA-10, a trial that waits | `internal/daemon/environments_test.go` |
+| CA-19 | `internal/cli/recipe_test.go`, `e2e/shared_test.go` and, with the page of CA-13, `e2e/browser_ready_test.go` |
 | CA-20 | manual: the real caefy on the Mac, with `du`, `df` and the times of `trun stats`, stored in `docs/results/` |
 
 ## Impacto
@@ -361,10 +369,25 @@ None.
 - **D-12** (al escribirla) When is one package the same as another? → When their files are identical, not when they have the same name and version (R-20).
   - Por qué: a patch or an installation script may have changed one, and an app would run with that of another.
   - Otras opciones: B) by name and version, without comparing: it saves from 4 to 5 s in caefy each time a new environment is installed.
+- **D-13** (al programar) How long may `trun prune` take to answer? → Up to 3 minutes, saying what it is doing, and what it has measured is not lost if it is cut off.
+  - Por qué: with ten copies of caefy it did not answer in the 20 s it had, and each time it began again.
+  - Otras opciones: B) answering with what was known at the last look, which may be 10 minutes old.
 
 ## Solución
 
-_Pendiente: written while developing._
+- **The store.** `internal/store/store.go`: `Keep` clones a copy's installation into the store, `Env.Give` puts it in another
+  copy and says what it could not undo, `Lock` gives the turn, and `Tidy` deletes what was left halfway. Beside each
+  environment there may be `<key>.failed` (R-11: whoever waited installs its own at once) and `<key>.apart` (why it is only good
+  for its own copy, so that the next one does not wait for nothing; it is forgotten after 30 days).
+- **By package.** `packages.go`: the fingerprint of each one and `Swap`. A package that was swapped keeps, in `Same`, the
+  identity of the one it comes from: two with the same `Same` are the same bytes of the disk, and count once (R-22).
+- **What can be shared.** `internal/remote/shareable.go`, with no network, over the files git tracks. `trun recipe` uses it
+  too, here, to say why not.
+- **The job.** `internal/remote/shared.go` decides between what the copy has, cloning, waiting and installing;
+  `install.go` keeps installing as before, and its note says what each recipe left.
+- **The clean-up.** `internal/daemon/environments.go` puts together the notes of the copies and the store, with no disk of
+  its own, and `cleanup.go` deletes by environment.
+- **What is seen.** The query `shared` answers `trun recipe`; `installed.js`, the machine's page.
 
 ## Resultado
 
