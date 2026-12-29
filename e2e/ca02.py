@@ -1,14 +1,16 @@
 """CA-02 and RNF-01: with 4 suites at once, the CPU does not go over 90 % for more than 5 s in a row and its average stays under 80 %.
 
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --vitest <project with vitest> --minutes 30
-    python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --waiting 14 --minutes 5
+    python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --waiting 16 --minutes 5
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --long 3 --minutes 5
 
-It launches two repos with `pytest -n auto` and two with `vitest run` in a loop, with trun's default configuration and a TRUN_HOME of its own, and measures the total CPU every second: with iostat on macOS, and from /proc/stat on Linux. The formal
-criterion is 30 minutes. With --waiting, they are that many `pytest` with 2 workers that wait more than half of the
-time: enough of them reach the most a machine grants, twice its budget (0009, CA-10). If they do not, it is not met. With --long, they are that many copies of a suite of 100 s of CPU, which before
-measuring runs alone until it gets as many cores as a machine gives, 8 at the most (0011, CA-13). The other programs of the machine count
-too: close them.
+It launches two repos with `pytest -n auto` and two with `vitest run` in a loop, with trun's default
+configuration and a TRUN_HOME of its own, and measures the total CPU every second: with iostat on macOS, and
+from /proc/stat on Linux. The formal criterion is 30 minutes. With --waiting, they are that many `pytest` with
+2 workers that wait more than half of the time: enough of them reach the most a machine grants, twice its
+budget (0009, CA-10). If they do not, it is not met. With --long, they are that many copies of a suite of 100
+s of CPU, which before measuring runs alone until it gets as many cores as a machine gives, 8 at the most
+(0011, CA-13). The other programs of the machine count too: close them.
 """
 
 import argparse
@@ -98,7 +100,7 @@ def main():
     for i in range(0 if a.long else a.waiting or 2):
         d = base / f'py{i}'
         d.mkdir()
-        (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '1.3' if a.waiting else '0'))
+        (d / 'test_q.py').write_text(BURN_PY.replace('WAIT', '1.6' if a.waiting else '0'))
         suites.append((d, [trun, '--quiet', os.path.abspath(a.pytest), '-q', '-n', 'auto', '-p', 'no:cacheprovider']))
         if a.waiting:
             continue
@@ -151,7 +153,7 @@ def main():
     print(f'{len(codes)} jobs, {sum(1 for c in codes if c)} with an exit other than 0')
     full = most >= had > 2 if a.long else not a.waiting or granted >= 2 * budget > 0
     if a.long:
-        print(f'one of them had {most} cores{"" if full else f": none got the {had} it can have, launch fewer"}')
+        print(f'one of them had {most} cores{"" if full else f": none got the {had} it can have, launch fewer" if had > 2 else ": alone it never got more than 2, so this measures nothing"}')
     if a.waiting:
         print(f'{granted} cores granted at once, of a budget of {budget}{"" if full else ": the ceiling was not reached, launch more"}')
     subprocess.run([trun, 'pause'], env=env, capture_output=True)
