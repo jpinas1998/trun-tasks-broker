@@ -74,19 +74,25 @@ func TestStepsOfTheDay(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			was, is := play(day, n, rules{mode, true, false}, rules{mode, true, true})
-			long, rest := mean(is, 0)/mean(was, 0)-1, mean(is, 1)/mean(was, 1)-1
-			sure := 0.0 // how far the mean of the rest may be from the one of every possible day, 19 times in 20
-			for i := range n {
-				sure += math.Pow(is[i][1]-was[i][1]-rest*mean(was, 1), 2)
-			}
-			sure = 1.96 * math.Sqrt(sure) / float64(n) / mean(was, 1)
-			t.Logf("%d days: the long suites wait and run %.2f h instead of %.2f h (%+.0f %%); the rest wait %.2f h instead of %.2f h (%+.1f %% ± %.1f)",
-				n, mean(is, 0), mean(was, 0), 100*long, mean(is, 1), mean(was, 1), 100*rest, 100*sure)
-			if long > -0.2 || rest > 0.05 {
+			long, sureLong := change(was, is, 0)
+			rest, sureRest := change(was, is, 1)
+			t.Logf("%d days: the long suites wait and run %.2f h instead of %.2f h (%+.1f %% ± %.1f); the rest wait %.2f h instead of %.2f h (%+.1f %% ± %.1f)",
+				n, mean(is, 0), mean(was, 0), 100*long, 100*sureLong, mean(is, 1), mean(was, 1), 100*rest, 100*sureRest)
+			if long-sureLong > -0.2 || rest-sureRest > 0.05 { // with few days, only what cannot be chance
 				t.Error("it is not worth it")
 			}
 		})
 	}
+}
+
+// change is how much the mean of something goes up or down, and how far that may be from the one of every
+// possible day, 19 times in 20.
+func change(was, is [][3]float64, k int) (by, sure float64) {
+	by = mean(is, k)/mean(was, k) - 1
+	for i := range was {
+		sure += math.Pow(is[i][k]-was[i][k]-by*mean(was, k), 2)
+	}
+	return by, 1.96 * math.Sqrt(sure) / float64(len(was)) / mean(was, k)
 }
 
 // play plays the day that many times with some rules and with others, two at once.

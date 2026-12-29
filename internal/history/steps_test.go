@@ -11,9 +11,10 @@ import (
 func TestRan(t *testing.T) {
 	t.Setenv("TRUN_HOME", t.TempDir())
 	d, now := open(t), time.Now()
+	project, runs := "acme/web", "vitest"
 	add := func(command, key string, granted int, lasts time.Duration, used float64, change func(*Job)) *Job {
 		t.Helper()
-		x := &Job{Project: "acme/web", Fingerprint: command, Runner: "vitest", Kind: "vitest", CoresRequested: 2, QueuedAt: now.Add(-time.Hour), Measures: &Measures{}}
+		x := &Job{Project: project, Fingerprint: command, Runner: runs, Kind: "vitest", CoresRequested: 2, QueuedAt: now.Add(-time.Hour), Measures: &Measures{}}
 		if err := d.Create(x); err != nil {
 			t.Fatal(err)
 		}
@@ -53,6 +54,29 @@ func TestRan(t *testing.T) {
 		t.Errorf("of nothing: %+v", got)
 	}
 
+	// The same command in another project, what other jobs used and one from 45 days ago.
+	project = "acme/shop"
+	add("a", "", 8, 5*time.Minute, 7, nil)
+	add("b", "", 8, 5*time.Minute, 7, nil)
+	add("b", "", 3, 5*time.Minute, 3, nil)
+	if err := d.Fits(Of{Project: project, Fingerprint: "a", Runner: "vitest"}, "", 2, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	project, runs = "acme/web", "jest"
+	add("old", "", 2, 5*time.Minute, 2, func(x *Job) {
+		x.StartedAt, x.End, x.Measures.InvalidMS = x.StartedAt.AddDate(0, 0, -45), x.End.AddDate(0, 0, -45), 300_000
+	})
+	runs = "vitest"
+	if n := len(d.Ran(a, 2, now)[""]); n != 2 {
+		t.Errorf("%d runs, with the ones of another project", n)
+	}
+	if n := len(d.Ran(runner, 2, now)[""]); n != 2 {
+		t.Errorf("%d runs of its runner, with the ones of another project", n)
+	}
+	if r := d.Ran(Of{Project: "acme/web", Fingerprint: "old"}, 2, now)[""]; len(r) != 1 || r[0].Used != 1 {
+		t.Errorf("from 45 days ago, and without what did not count: %+v", r)
+	}
+
 	b := Of{Project: "acme/web", Fingerprint: "b", Runner: "vitest"}
 	if n, err := d.Passed(a); n < 4 || err != nil {
 		t.Errorf("it passed with 4: %v %v", n, err)
@@ -77,6 +101,34 @@ func TestRan(t *testing.T) {
 	}
 	if x, err := d.FailedWithMore(a, 2); err != nil || x != nil {
 		t.Errorf("the last one with more passed, or it was asked for with --cores: %+v %v", x, err)
+	}
+	c := Of{Project: "acme/web", Fingerprint: "c", Runner: "vitest"}
+	add("c", "", 8, 5*time.Minute, 7, func(x *Job) { x.State = "failed" })
+	if _, err := d.db.Exec(`UPDATE jobs SET cores_requested=8 WHERE fingerprint='c'`); err != nil {
+		t.Fatal(err)
+	}
+	if x, err := d.FailedWithMore(c, 2); err != nil || x != nil {
+		t.Errorf("nobody gave it those 8 on top: %+v %v", x, err)
+	}
+	add("d", "", 8, time.Second, 0, func(x *Job) { x.State, x.Measures = "failed", nil }) // its program was not there
+	if x, err := d.FailedWithMore(Of{Project: "acme/web", Fingerprint: "d"}, 2); err != nil || x != nil {
+		t.Errorf("it did not get to run: %+v %v", x, err)
+	}
+	if x, err := d.FailedWithFewer(Of{Project: "acme/web", Fingerprint: "d"}, 9); err != nil || x != nil {
+		t.Errorf("nor with fewer: %+v %v", x, err)
+	}
+	if err := d.Fits(b, "", 3, now); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := d.FailedWithMore(b, 2); x == nil {
+		t.Error("that it passed with 3 says nothing of with 2")
+	}
+	last := now.Add(-time.Hour).Add(3 * time.Minute) // when the one that failed ended
+	if err := d.Fits(b, "", 2, last); err != nil {
+		t.Fatal(err)
+	}
+	if r := d.Ran(Of{Project: "acme/web", Fingerprint: "b"}, 2, now)[""]; len(r) != 3 || r[0].Fits || !r[1].Fits {
+		t.Errorf("what is learnt comes after the run: %+v", r)
 	}
 	if err := d.Fits(b, "", 2, now); err != nil {
 		t.Fatal(err)

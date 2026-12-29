@@ -45,6 +45,10 @@ func TestStepOf(t *testing.T) {
 		"nor twice in four":                        {ran(2, 2, 4, 3.9, 8, 5.2, 8, 7.9, 8, 7.9, 8, 5.2), every, 8, 5, 8},
 		"it does not go up again":                  {ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2, 4, 3.9, 4, 3.9), every, 8, 20, 4},
 		"until 30 days later":                      {append(ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2), Ran{Cores: 4, Used: 3.9, Long: true, Ended: t0.AddDate(0, 0, 34)}), every, 8, 34, 8},
+		"29 days later, not yet":                   {append(ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2), Ran{Cores: 4, Used: 3.9, Long: true, Ended: t0.AddDate(0, 0, 32)}), every, 8, 32, 4},
+		"nor with one that had 8 all the same":     {ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2, 8, 7.9), every, 8, 4, 4},
+		"83 % is using it up":                      {ran(2, 2, 4, 3.3), every, 8, 1, 8},
+		"and 75 % is not few":                      {ran(2, 2, 4, 3.9, 8, 6, 8, 6), every, 8, 3, 8},
 		"broken twice after a second":              {short(ran(2, 2, 4, 3.9, 8, 7.9, 8, 0.5, 8, 0.5)), every, 8, 4, 8},
 		"all of them short":                        {short(ran(2, 2, 4, 3.9)), every, 8, 1, 2},
 		"with fewer than its step it says nothing": {ran(2, 2, 4, 3.9, 2, 1, 2, 1, 3, 1), every, 8, 4, 8},
@@ -218,11 +222,36 @@ func TestClimbsWithinTheLimit(t *testing.T) {
 	p, _ = roomy(12, 3)
 	x, y := climbing(1, 8, 0), using(2, 2, 0)
 	y.Project, y.Folder, y.Waited = x.Project, "copy", []Wait{{Cause: CauseCores, MS: 900}}
-	x.UsesHere, y.UsesHere = []string{"db"}, []string{"db"}
+	x.Mode, y.Mode, x.UsesHere, y.UsesHere = "", "", []string{"db"}, []string{"db"}
 	p.Enqueue(x)
 	p.Enqueue(y)
 	if p.Evaluate(t0); x.Granted != 8 {
 		t.Errorf("%d cores: the one behind would wait for it all the same", x.Granted)
+	}
+
+	p, m = roomy(12, 0)
+	m.Guests = []*Job{{ID: 7, Origin: "x", Granted: 14, Takes: 10}}
+	x, y = climbing(1, 8, 1), using(2, 4, 0.5)
+	y.Waited = []Wait{{Cause: CauseCores, MS: 900}}
+	p.Enqueue(x)
+	p.Enqueue(y)
+	p.U.Spacing = time.Second
+	if p.Evaluate(t0); x.Granted != 6 {
+		t.Errorf("%d cores: of the 10 there are up to 24, 4 are for the one behind", x.Granted)
+	}
+}
+
+// 0011, R-4: the ones that wait for room on this machine do not matter to a job that goes to another one.
+func TestClimbsElsewhere(t *testing.T) {
+	p, n, c, m := group(12, 1, 1)
+	c.NotTaking, n.TestCores, n.FreeRAM, m.FreeRAM = "busy", 8, 60, 60
+	other := using(9, 8, 0)
+	other.Origin = "x"
+	p.turn(other, t0.Add(time.Second)).held = true
+	x := climbing(1, 8, 0)
+	x.QueuedAt = t0
+	if on := goes(t, p, x); on != "nuc" || x.Granted != 8 {
+		t.Errorf("%s with %d cores", on, x.Granted)
 	}
 }
 
@@ -232,7 +261,12 @@ func TestClimbsAndThoseBehind(t *testing.T) {
 		behind  func(x *Job)
 		granted int
 	}{
-		"it waits for cores":               {func(x *Job) { x.Waited = []Wait{{Cause: CauseCores, MS: 900}} }, 6},
+		"it waits for cores":         {func(x *Job) { x.Waited = []Wait{{Cause: CauseCores, MS: 900}} }, 6},
+		"it is waiting for them now": {func(x *Job) { x.Cause = Wait{Cause: CauseCores} }, 6},
+		"and for the pause now":      {func(x *Job) { x.Cause = Wait{Cause: CausePause} }, 8},
+		"it is asking another machine for room": {func(x *Job) {
+			x.Waited, x.Reserving = []Wait{{Cause: CauseCores, MS: 900}}, true
+		}, 8},
 		"it is expected to use 1.5":        {func(x *Job) { x.Waited, x.Expected = []Wait{{Cause: CauseTurn, MS: 900}}, 15 }, 8},
 		"it has only waited for the pause": {func(x *Job) { x.Waited = []Wait{{Cause: CausePause, MS: 900}} }, 8},
 		"it has just arrived":              {func(x *Job) {}, 8},
@@ -278,6 +312,37 @@ func TestCedeClimbs(t *testing.T) {
 	p.Enqueue(x)
 	if g := p.Cede(guest(1), t0); g.Cores != 8 { // it uses 5.5, and 6 are left to it
 		t.Errorf("%+v", g)
+	}
+	// The ones ahead are not behind: they get what is theirs, and it is not taken twice.
+	p, m = roomy(12, 2)
+	m.TestCores = 8
+	ahead := using(4, 2, 0)
+	ahead.Origin = "nuc"
+	p.turn(ahead, t0).held = true
+	all := func() *Job { // it uses all it is given
+		x := guest(1)
+		x.Steps = map[string]Step{AnyMachine: {Cores: 8}}
+		return x
+	}
+	if g := p.Cede(all(), t0.Add(time.Second)); g.Cores != 8 {
+		t.Errorf("with one ahead: %+v", g)
+	}
+	// What keeps it out is noted, and then it does not lose its room to one that climbs.
+	for what, keep := range map[string]func(p *Plan, m *Machine){
+		"no cores": func(p *Plan, m *Machine) { m.Guests = []*Job{{ID: 9, Origin: "x", Granted: 12, Takes: Cores(12)}} },
+		"another ahead": func(p *Plan, m *Machine) {
+			p.turn(ahead, t0).held = true
+			m.Guests = []*Job{{ID: 9, Origin: "x", Granted: 10, Takes: Cores(10)}}
+		},
+	} {
+		p, m = roomy(12, 0)
+		m.Guests = nil
+		x := using(5, 4, 0)
+		x.Origin = "nuc"
+		keep(p, m)
+		if g := p.Cede(x, t0.Add(time.Second)); g.Cores != 0 || !p.turn(x, t0.Add(time.Second)).held {
+			t.Errorf("%s: %+v, and it is not noted", what, g)
+		}
 	}
 	// A turn that has only waited for the pause does not count; one that found no cores does.
 	for _, held := range []bool{false, true} {
