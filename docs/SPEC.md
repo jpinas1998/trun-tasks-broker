@@ -167,7 +167,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 
 | ID | Requirement | Version |
 | --- | --- | --- |
-| RF-24 | On macOS, every local job must be launched with `nice -n 10`. If it starts with the CPU over `mac_background_above` (60 %), it stays on the E-cores until the CPU goes down; then it gets all the cores back, one job at a time. The policy must be configurable: auto, background (always on the E-cores), nice or none. | v1 |
+| RF-24 | On macOS, every local job must be launched with `nice -n 10`. If it starts with the CPU over `mac_background_above` (60 %), it stays on the E-cores until the CPU, without what it uses, goes down; then it gets all the cores back, one job at a time. Configurable policy: auto, background (always on the E-cores), nice or none. | v1 |
 | RF-25 | On Linux, every job must be launched inside `systemd-run --user --scope` with `CPUQuota = cores × 100 %` and `CPUWeight = 20`. If systemd is not available, with nice. | v1 |
 | RF-26 | trun must adjust the workers to the number of cores granted: pytest `-n N` and Django `--parallel N` (if they already use them), Jest `--maxWorkers=N`, Vitest `--maxWorkers=N`, Playwright `--workers=N`, Flutter and Dart `--concurrency=N`. | v1 |
 | RF-27 | trun must export `TRUN_CORES=N`, `PYTEST_XDIST_AUTO_NUM_WORKERS=N`, `DJANGO_TEST_PROCESSES=N` and, unless it is turned off, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS` and `VECLIB_MAXIMUM_THREADS` set to 1. | v1 |
@@ -705,7 +705,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | Tests that modify files (`jest -u`, generators) | The changes stay on the other machine. | Those commands stay where they are launched (RF-94); `outputs` (RF-45). |
 | The service does not find the tools of your terminal | `command not found` on the other machine. | The PATH of its interactive shell is read (RF-49); `trun doctor` detects it. |
 | A malicious program on a machine of your account | It could link itself with another that has trun. | Only over Tailscale and from your account; outside the one that installed it, it has to be accepted there; a notice with "It wasn't me" (RF-87). |
-| The E-cores make jobs six times slower | More waiting for the agents. | Only while the CPU is above 60 % (RF-24). |
+| The E-cores make jobs six times slower | More waiting. | Only while the CPU is above 60 % (RF-24). |
 | The CPU measurement arrives late | Too many jobs are admitted in a peak. | Spacing between admissions (RF-16) and a fixed core budget as a ceiling. |
 | Slow first synchronisation and installation in large repos | The first remote job takes minutes. | It is prepared beforehand (RF-102) and the progress is shown. |
 

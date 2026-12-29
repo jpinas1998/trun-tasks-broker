@@ -9,10 +9,9 @@ It is the third of three, after [0005](0005-measure-the-split.md) (measuring) an
 ## Análisis
 
 What was asked for, in their words: "the machine that asks for the work to be shared out has to define which
-requirements are needed to then prepare an environment in the place where the tests are going to run. An environment
-not with Docker, but preparing the environment so that the job can be completed"; and "that […] it has a sort of task
-that runs every day, 2 days or every so often, as set in the configuration, that does the clean-up of those work
-environments".
+requirements are needed to then prepare an environment in the place where the tests are going to run", "not with
+Docker"; and "a sort of task that runs every day, 2 days or every so often, as set in the configuration, that does the
+clean-up of those work environments".
 
 **What there already is.** The machine that launches looks for the lockfiles and sends the command to install
 (`internal/profile/leave.go`, `Dependencies`). The other one runs it inside the job itself, in the copy of each folder
@@ -31,14 +30,12 @@ copies unused for 30 days (`internal/daemon/cleanup.go`).
 There are two underlying faults: trun does not compare what it installs with what works here, and it discovers the
 same lack once per command (there are 91 marks, almost all with two causes).
 
-**What is gained.** In the simulation, on its own, it takes away some 16 h of waiting out of 83 and 4 h of running.
-After 0006 it takes away hardly any more waiting: what it removes is repetitions, 284 of the 532 jobs that left. And
-it is what is needed to send the Mac more work than it gets today.
+**What is gained.** After 0006 it takes away hardly any more waiting: what it removes is repetitions, 284 of the 532
+jobs that left. And it is what is needed to send the Mac more work than it gets today.
 
-**Sharing an environment between branches**, which I proposed in the analysis, saves disk but not time. Measured on
-the Mac with caefy: cloning its `node_modules` (69,386 files) takes 16 s the way Apple recommends and 4 s the way it
-advises against; installing it from scratch, a median of 6 s. And two branches with the same lockfile may need
-different things, such as the client Prisma generates. It is left out (D-7).
+**Sharing an environment between branches** saves disk but not time: on the Mac, cloning caefy's `node_modules` takes
+from 4 to 16 s, and installing it, 6. And two branches with the same lockfile may need different things. It is left
+out (D-7).
 
 ## Alcance
 
@@ -317,19 +314,17 @@ no internet.
 | CA-11 | `internal/outcome`, its tests, and `e2e/ready_test.go` |
 | CA-14, CA-18, CA-19 | `internal/daemon/cleanup_test.go` |
 | CA-15, CA-16, CA-17 | `internal/plan/ready_test.go` and `e2e/ready_test.go` |
-| CA-20 | `internal/daemon/cleanup_test.go`, `e2e/cases_test.go` and, the panel, `e2e/browser_test.go` |
+| CA-20 | `internal/daemon/cleanup_test.go`, `e2e/cases_test.go` and, the panel, `e2e/browser_ready_test.go` |
 | CA-21 | `e2e/cases_test.go` |
 | CA-24 | manual: a week of use, with `trun stats --days 7` stored in `docs/results/` |
-| CA-25 | `internal/config/config_test.go` and `e2e/browser_test.go` |
+| CA-25 | `internal/config/config_test.go`, `internal/panel/panel_test.go` and `e2e/browser_ready_test.go` |
 
 ## Impacto
 
 - **Disk:** it goes down on the Mac, which today has 20 GB free and 19 in copies: the ceiling is 10.
-- **Code of the project is installed in the background** on your other machines, as your user: the same as today, but
-  before a job needs it.
+- **Code of the project is installed in the background** on your other machines, as your user, before a job needs it.
 - **Network:** the packages are downloaded from the internet on the machine being prepared, as today.
 - **It changes 0003** (R-14, R-15, R-20 and R-21, shortened and pointing here) and **0004** (R-13, R-15 and R-25).
-  What is new in the panel needs its mock-up, and your approval, before it is programmed.
 - **Documentation:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1, 8.2) and `docs/cases.md`.
 
 ## Preguntas abiertas
@@ -349,7 +344,7 @@ None.
   - Otras opciones: B) always declaring it: more exact, and nobody maintains it.
 - **D-4** (al escribirla, delicada) Where does `SECRET_KEY` come from? → From a test value that you set; trun never copies the one in the `.env` (R-7).
   - Por qué: it may be the production one. It keeps what was already decided in 0003 (D-5).
-  - Otras opciones: B) copying the `.env` between your machines if you declare it, which can already be done with `include`; C) having trun make up a value.
+  - Otras opciones: B) copying the `.env` if you declare it, which `include` already does; C) having trun make up a value.
 - **D-5** (al escribirla) Does the job wait for the environment to be tried? → No, unless it can only go there (R-8, R-9).
   - Por qué: it may take minutes, and the job can already start somewhere else.
   - Otras opciones: B) waiting if there is a long queue here.
@@ -357,14 +352,14 @@ None.
   - Por qué: it changes the machine outside `~/.trun`, and that was left for v2 (RF-81). Your Mac already has Python 3.12 and 3.14.
   - Otras opciones: B) installing them inside `~/.trun` if `uv` is there.
 - **D-7** (ronda 1, delicada) Do branches with the same dependencies share an environment, as I proposed to you? → No, for now: each one installs its own.
-  - Por qué: it takes as long as installing or longer, and two mixed branches can give a false green. The maximum of R-20 solves the disk.
-  - Otras opciones: B) sharing them: some 1.5 GB less for each branch of caefy, with more cases to test.
+  - Por qué: it takes as long as installing, and two mixed branches can give a false green. The maximum of R-20 solves the disk.
+  - Otras opciones: B) sharing them: some 1.5 GB less for each branch of caefy.
 - **D-8** (ronda 2, delicada) How much can the dependencies take up? → 10 GB per machine; the first time it asks before deleting (R-20, R-22).
-  - Por qué: your Mac has 20 GB free. What is deleted is installed again by itself, but the first clean-up would take away some 9 GB.
-  - Otras opciones: B) also deleting those unused for 14 days, as the first version said: it is one more setting and it only acts when there is no lack of room; C) no maximum.
+  - Por qué: your Mac has 20 GB free. What is deleted is installed again by itself.
+  - Otras opciones: B) also deleting those unused for 14 days; C) no maximum.
 - **D-9** (ronda 3) A test that only fails there, does it set aside the whole runner? → No, only that command (R-18).
-  - Por qué: one voltia test left the Mac a day without any Vitest. It is what you already asked for with Playwright, and it costs one repetition for each different command that includes that test.
-  - Otras opciones: B) setting aside the ones that include that test, looking at their paths, as the earlier versions said: fewer repetitions and more cases in which to get it wrong.
+  - Por qué: one voltia test left the Mac a day without any Vitest. It costs one repetition for each different command that includes that test.
+  - Otras opciones: B) setting aside the ones that include that test, by their paths: more cases in which to get it wrong.
 - **D-10** (ronda 1, delicada) Is a package that was put here by hand and is in no file installed there? → No: it says which one it is (R-4).
   - Por qué: the name does not tell where it came from, and a private one would be asked of a public index. Besides, the project should declare it.
   - Otras opciones: B) installing it with the version here.
@@ -372,16 +367,16 @@ None.
   - Por qué: that way they are ready when they are needed. With "Use" switched off, no.
   - Otras opciones: B) only on the first of your list.
 - **D-12** (idea) Prepare the machine where it is launched too, in a new worktree? → Left out.
-  - Por qué: there trun does not write in your folders. It is noted down in `docs/cases.md`.
+  - Por qué: there trun does not write in your folders (`docs/cases.md`).
   - Otras opciones: B) offering it with `trun recipe prepare` when a person asks for it.
 - **D-13** (idea) Send the quality gate to the other machine? → Left out: it is the next step.
-  - Por qué: it needs the git history. In the simulation, with the rest of the improvements, waiting goes down from 18 h to 10.
+  - Por qué: it needs the git history. In the simulation, waiting would go down from 18 h to 10.
   - Otras opciones: B) putting it in here.
 - **D-14** (ronda 2) If only one machine can do something and it fails on installing, when is it tried again? → With the next job, after 10 minutes (R-16).
   - Por qué: it may have been a two-minute internet cut, and today it is always tried again.
   - Otras opciones: B) on every job, which takes longer to fail; C) only after 24 hours.
 - **D-15** (ronda 2) When is a runner taken as broken if the check passed? → When two different commands in a row do not load there and do here (R-17).
-  - Por qué: just one may be down to that command. Checking again would mean storing on disk commands that may carry secrets.
+  - Por qué: just one may be down to that command.
   - Otras opciones: B) at the first one.
 - **D-16** (ronda 3) In a new worktree, without dependencies, is this machine any good for checking what left for another? → No: the result there counts, "unchecked" (R-9).
   - Por qué: here it would always fail, and the agent would get a red for something that passed.
@@ -417,6 +412,12 @@ None.
 - **D-26** (al programar) How is it known that this works with the real tools? → With `e2e/real_test.go`, on purpose: it needs the internet.
   - Por qué: a pretend Python hid that every second job of a project would have failed.
   - Otras opciones: B) in every gate, which would depend on the network.
+- **D-27** (al programar) Where is the maximum changed? → On each machine's page, "At most", and with `trun config set` (R-22, R-25).
+  - Por qué: each one has its own disk, and the question of the first time needs a way to say "more".
+  - Otras opciones: B) in Settings, the same for all.
+- **D-28** (al programar) What does the page say of a failure that no longer holds? → That it did not work, and that it will be tried with the next job (R-15).
+  - Por qué: "Ready", ten minutes after not installing, was not true.
+  - Otras opciones: B) saying nothing until it is tried.
 
 ## Solución
 
@@ -428,22 +429,30 @@ None.
 - **Who gets what.** `internal/plan/ready.go`, with no clock and no I/O. In `internal/daemon`, `trials.go` starts them,
   `recipes.go` answers `trun recipe` and `cleanup.go` cleans.
 - **What fails there.** `internal/client/rounds.go` decides what is repeated here and what is learned.
+- **The panel.** `internal/panel/web/machine.js` says how each project is, `installed.js` what is installed and its
+  question, and `now.js` what is being prepared.
 
 ## Resultado
 
-_Pendiente: written on closing._
+Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
+
+- **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac: `e2e/real_test.go` passes.
+- **Not checked:** CA-24, which needs a week of use on both machines.
+- **Known and left:** a project nobody has tried on a machine is shown as "Ready", as before.
 
 ## Registro del ciclo
 
 | Fecha | Fase | Resultado |
 |---|---|---|
-| 2026-12-28 | análisis | The failures of caefy and voltia reproduced in throwaway copies, and that of eco seen. It was not caefy's `.env`, as trun said, but a requirements file that was not being installed |
+| 2026-12-28 | análisis | The failures of caefy and voltia reproduced in throwaway copies, and that of eco seen. |
 | 2026-12-28 | especificación | 25 rules and 21 criteria |
-| 2026-12-28 | ronda 1 | 4 serious, 5 important and 1 minor, accepted: a fault in the code left the machine broken, a half-deleted environment could be used and a test value could end up inside a build. Sharing environments is taken out (D-7) |
-| 2026-12-28 | ronda 2 | 6 serious and 4 important, accepted: `trun env` hid the program `env` and gave a false green, the check could run a real script and there were endless waits. The 14-day limit is taken out |
+| 2026-12-28 | ronda 1 | 4 serious, 5 important and 1 minor, accepted. A half-deleted environment could be used and a test value could end up inside a build. Sharing environments is taken out (D-7) |
+| 2026-12-28 | ronda 2 | 6 serious and 4 important, accepted: the check could run a real script and there were endless waits. The 14-day limit is taken out |
 | 2026-12-28 | ronda 3 | 4 serious and 3 important, accepted: caefy would never have been installed, and a worktree without dependencies gave false reds. The comparison of paths is taken out (D-9) |
-| 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, accepted: a job could wait for ever for a trial, and with little disk a machine was set aside for ever. 25 rules and 25 criteria remain |
-| 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting; nothing is pushed or installed, and the panel (R-25) waits for its mock-up |
+| 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, accepted: a job could wait for ever for a trial. 25 rules and 25 criteria remain |
+| 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting |
 | 2026-12-29 | programación | In 16 commits, with a test for each criterion that does not need the panel or a week of use |
-| 2026-12-29 | revisión 1 | Two reviewers, 22 findings, 5 of them serious, all accepted: a copy that could not be made, or a program with another name, repeated the trial for ever; what an earlier version had installed was taken for new; and with `source .venv/bin/activate && pytest` nothing was tried. Corrected, with tests |
+| 2026-12-29 | revisión 1 | Two reviewers, 22 findings, 5 of them serious, all corrected with tests: a copy that could not be made repeated the trial for ever, and with `source .venv/bin/activate && pytest` nothing was tried |
 | 2026-12-29 | revisión 2 | Another reviewer: nothing serious, 5 important and 6 minor, all corrected. One of its tests, and a trial with the real tools, found two serious faults nobody had seen: Python was taken from the environment about to be replaced, and `npm test -w web` installed nothing |
+| 2026-12-29 | aprobación | The mock-up of the panel, by Joaquín: "si dale" |
+| 2026-12-29 | revisión 3 | The last one, of the panel and of RF-24, by two reviewers: nothing serious, 9 important and 7 minor, all corrected with tests. The question before deleting could announce less than what would go, and a job on the E-cores could stay there because of what it used itself |
