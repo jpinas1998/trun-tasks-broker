@@ -438,6 +438,26 @@ func TestVersionOfPython(t *testing.T) {
 	}
 }
 
+// In Debian and Ubuntu, what makes environments comes in a package of its own (R-5). With uv it is not
+// needed; without it, what is told is what has to be installed.
+func TestPythonWithoutVenv(t *testing.T) {
+	b := newOne(t, map[string]string{"r.txt": "1", ".gitignore": ".venv\n"})
+	b.python("3.14")
+	dir, _, _ := strings.Cut(process.ValueOf(b.ent, "PATH"), ":")
+	if err := os.Rename(filepath.Join(dir, "python3.14"), filepath.Join(dir, "real")); err != nil {
+		t.Fatal(err)
+	}
+	writes(t, dir, map[string]string{"python3.14": "#!/bin/sh\nmkdir -p \"$3/bin\"; touch \"$3/halfway\"; cat <<'E'\nThe virtual environment was not created successfully because ensurepip is not\navailable.  On Debian/Ubuntu systems, you need to install the python3-venv\npackage using the following command.\n\n    apt install python3.14-venv\n\nFailing command: x/python3.14\nE\nexit 1\n"})
+	b.o.Recipes = []recipe.Recipe{pip(".", ".venv", "3.14", "r.txt")}
+	if end, _, _ := b.runs("/bin/echo"); end.Stage != StageDeps || end.Code != 1 || Why(string(end.Output)) != "Python cannot make environments there: `sudo apt install python3.14-venv`" {
+		t.Errorf("%+v: %s", end, Why(string(end.Output)))
+	}
+	writes(t, dir, map[string]string{"uv": "#!/bin/sh\n[ \"$1 $2 $3\" = 'venv --seed --python' ] && [ ! -e \"$5\" ] && exec " + dir + "/real -m venv \"$5\"\n"})
+	if end, _, err := b.runs("/bin/cat", ".venv/log"); err != nil || end.Code != 0 || end.Stage != "" || b.stdout.String() != "3.14 -m pip install -r r.txt\n" {
+		t.Errorf("%q %q %+v %v", b.stdout.String(), b.bad.String(), end, err)
+	}
+}
+
 // 0007, CA-8: what makes it install again, and what does not.
 func TestInstallsAgain(t *testing.T) {
 	b := newOne(t, map[string]string{"r.txt": "-r base.txt", "base.txt": "1", "package-lock.json": "1", "package.json": "1", "db/schema.prisma": "1", ".gitignore": "node_modules\n.venv\ndone\nnode\n",

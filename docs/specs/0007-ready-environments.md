@@ -340,8 +340,8 @@ None.
   - Por qué: "every day, 2 days or every so often, as set in the configuration".
   - Otras opciones: B) only when disk is short.
 - **D-3** (al escribirla) Does a recipe have to be written in each project? → No: trun works it out by comparing with the environment here, and only what it cannot know is written (R-2, R-3).
-  - Por qué: none of your projects has a `.trun.toml`. That way eco and caefy are fixed without touching anything; voltia needs one line.
-  - Otras opciones: B) always declaring it: more exact, and nobody maintains it.
+  - Por qué: that way eco and caefy are fixed without touching anything; voltia needs one line.
+  - Otras opciones: B) always declaring it: nobody maintains it.
 - **D-4** (al escribirla, delicada) Where does `SECRET_KEY` come from? → From a test value that you set; trun never copies the one in the `.env` (R-7).
   - Por qué: it may be the production one. It keeps what was already decided in 0003 (D-5).
   - Otras opciones: B) copying the `.env` if you declare it, which `include` already does; C) having trun make up a value.
@@ -349,7 +349,7 @@ None.
   - Por qué: it may take minutes, and the job can already start somewhere else.
   - Otras opciones: B) waiting if there is a long queue here.
 - **D-6** (al escribirla) Does trun install Python, Node or the browsers? → No: it says what is missing and the command to install it (R-5).
-  - Por qué: it changes the machine outside `~/.trun`, and that was left for v2 (RF-81). Your Mac already has Python 3.12 and 3.14.
+  - Por qué: it changes the machine outside `~/.trun`, and that was left for v2 (RF-81).
   - Otras opciones: B) installing them inside `~/.trun` if `uv` is there.
 - **D-7** (ronda 1, delicada) Do branches with the same dependencies share an environment, as I proposed to you? → No, for now: each one installs its own.
   - Por qué: it takes as long as installing, and two mixed branches can give a false green. The maximum of R-20 solves the disk.
@@ -361,10 +361,10 @@ None.
   - Por qué: one voltia test left the Mac a day without any Vitest. It costs one repetition for each different command that includes that test.
   - Otras opciones: B) setting aside the ones that include that test, by their paths: more cases in which to get it wrong.
 - **D-10** (ronda 1, delicada) Is a package that was put here by hand and is in no file installed there? → No: it says which one it is (R-4).
-  - Por qué: the name does not tell where it came from, and a private one would be asked of a public index. Besides, the project should declare it.
+  - Por qué: a private one would be asked of a public index. Besides, the project should declare it.
   - Otras opciones: B) installing it with the version here.
 - **D-11** (ronda 1) Where is a new recipe tried? → On all the machines that could take that job, one by one (R-8, R-10).
-  - Por qué: that way they are ready when they are needed. With "Use" switched off, no.
+  - Por qué: they are ready when needed. With "Use" off, no.
   - Otras opciones: B) only on the first of your list.
 - **D-12** (idea) Prepare the machine where it is launched too, in a new worktree? → Left out.
   - Por qué: there trun does not write in your folders (`docs/cases.md`).
@@ -373,13 +373,13 @@ None.
   - Por qué: it needs the git history. In the simulation, waiting would go down from 18 h to 10.
   - Otras opciones: B) putting it in here.
 - **D-14** (ronda 2) If only one machine can do something and it fails on installing, when is it tried again? → With the next job, after 10 minutes (R-16).
-  - Por qué: it may have been a two-minute internet cut, and today it is always tried again.
+  - Por qué: it may have been a two-minute internet cut.
   - Otras opciones: B) on every job, which takes longer to fail; C) only after 24 hours.
 - **D-15** (ronda 2) When is a runner taken as broken if the check passed? → When two different commands in a row do not load there and do here (R-17).
   - Por qué: just one may be down to that command.
-  - Otras opciones: B) at the first one.
+  - Otras opciones: B) at once.
 - **D-16** (ronda 3) In a new worktree, without dependencies, is this machine any good for checking what left for another? → No: the result there counts, "unchecked" (R-9).
-  - Por qué: here it would always fail, and the agent would get a red for something that passed.
+  - Por qué: here it would always fail: a red for something that passed.
   - Otras opciones: B) not sending out the jobs of a worktree without dependencies.
 - **D-17** (ronda 4) And if the command installs them itself, like `uv run pytest`? → Then this machine does count, as today (R-9).
   - Por qué: it would not fail here, so the reason of D-16 does not hold.
@@ -402,10 +402,10 @@ None.
   - Otras opciones: B) before the job, which delays it.
 - **D-23** (al programar) What counts as confirming the first clean-up? → The panel, `trun prune`, or that nothing goes over the maximum (R-22).
   - Por qué: with nothing to delete there is nothing to ask.
-  - Otras opciones: B) always asking.
+  - Otras opciones: B) always.
 - **D-24** (al programar) What if what is missing there is a program that machine does have, under another name? → It counts as one more failure on installing or checking (R-15).
   - Por qué: "as soon as it appears" would try it again at once, and for ever.
-  - Otras opciones: B) waiting for another name to appear, which trun cannot know.
+  - Otras opciones: B) waiting for another name to appear.
 - **D-25** (al programar) And what a command installs itself, as in `npm ci && npm test`? → It only counts as installed if it ends well and could not have ended well otherwise; if not, the next job installs again (R-12).
   - Por qué: cut off, or with other packages, what it leaves is not what the lockfile says.
   - Otras opciones: B) never, and then each job of those installs twice.
@@ -418,6 +418,9 @@ None.
 - **D-28** (al programar) What does the page say of a failure that no longer holds? → That it did not work, and that it will be tried with the next job (R-15).
   - Por qué: "Ready", ten minutes after not installing, was not true.
   - Otras opciones: B) saying nothing until it is tried.
+- **D-29** (al programar) And if the Python of there cannot make environments, as in an Ubuntu without `python3-venv`? → uv makes it, if it is there; if not, it says what to install (R-5).
+  - Por qué: Joaquín's is like that, and it needs sudo.
+  - Otras opciones: B) only saying it.
 
 ## Solución
 

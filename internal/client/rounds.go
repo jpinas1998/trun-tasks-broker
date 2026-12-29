@@ -518,6 +518,9 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
 		}
+		for _, n := range e.remarks { // why it could not be somewhere else
+			e.s.phase("notice", fields{"detail": n}, "⚠ %s", n)
+		}
 		e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
 		return ExitNotFound, true
 	}

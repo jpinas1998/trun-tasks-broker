@@ -125,6 +125,9 @@ var (
 // Why gets from the output of something that did not work the line that says it best.
 func Why(output string) string {
 	line := ""
+	if m := needsPackage.FindStringSubmatch(output); m != nil {
+		return "Python cannot make environments there: `sudo " + m[1] + "`"
+	}
 	if ms := reError.FindAllStringSubmatch(output, -1); ms != nil {
 		line = ms[len(ms)-1][1]
 	} else {

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -150,7 +151,16 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 			env = append(env, "UV_PYTHON="+python)
 		}
 		if in, _ := filepath.Rel(filepath.FromSlash(r.Dir), filepath.FromSlash(r.Python.Path)); r.Steps[0].ToolName != "uv" { // uv makes its own
-			if done, err := e.step(ctx, fmt.Sprintf("-venv%d", i), r.Dir, []string{python, "-m", "venv", in}, "python"+r.Python.Version+" -m venv "+in, env); !done {
+			done, err := e.step(ctx, fmt.Sprintf("-venv%d", i), r.Dir, []string{python, "-m", "venv", in}, "python"+r.Python.Version+" -m venv "+in, env)
+			// Debian and Ubuntu leave what makes them in a package of its own. uv makes the same one.
+			if !done && err == nil && needsPackage.Match(e.end.Output) && process.Find("uv", e.folder, env) != "" {
+				if err := os.RemoveAll(environ); err != nil {
+					return true, err
+				}
+				e.end.Stage, e.end.Code, e.end.Detail, e.end.Output = "", 0, "", nil
+				done, err = e.step(ctx, fmt.Sprintf("-uv%d", i), r.Dir, []string{"uv", "venv", "--seed", "--python", python, in}, "uv venv --seed "+in, env)
+			}
+			if !done {
 				return true, err
 			}
 		}
@@ -176,6 +186,9 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 	}
 	return true, nil
 }
+
+// needsPackage is what Python says in Debian and Ubuntu when it cannot make an environment.
+var needsPackage = regexp.MustCompile(`(?m)ensurepip is not\s[\s\S]*^\s+(apt(?:-get)? install \S+)`)
 
 // pathOfHere is the PATH without the folders of the copy: an environment is not made with the Python
 // of the one that is there, which is taken out of the way first.

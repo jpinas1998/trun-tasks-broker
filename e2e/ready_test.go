@@ -208,8 +208,15 @@ PATH="$PWD/node_modules/.bin:$PATH"; exec vitest run`)
 	// The environment is named by its path, and it is not here either (CA-9).
 	a.project("api", map[string]string{".gitignore": ".venv\n", "requirements.txt": "", "manage.py": "import os, sys\nprint('runs on', os.environ['MACHINE'], os.path.basename(sys.prefix))\nprint('Ran 1 test in 0.001s\\n\\nOK', file=sys.stderr)\n"})
 	for _, x := range []string{"its environment is not here", "nor is it installed again"} {
+		if exec.Command("/usr/bin/python3", "-c", "import ensurepip").Run() != nil {
+			t.Log("this Python cannot make environments: it is not tried")
+			break
+		}
 		a.launches("api", ".venv/bin/python", "manage.py", "test", "apps.web").es(t, x, 0, "runs on b .venv")
 	}
+	// If it cannot be there either, it says why.
+	a.project("bad", map[string]string{".gitignore": ".venv\n", "requirements.txt": "./nothing-here\n", "manage.py": ""})
+	a.launches("bad", ".venv/bin/python", "manage.py", "test").es(t, "it cannot be prepared", 127, "b takes no", "`trun recipe` says how to fix it", "command not found: .venv/bin/python")
 	// A script of the root that goes into one of its packages needs the same as the package (R-1).
 	a.project("mono", map[string]string{".gitignore": "node_modules\n", "package.json": `{"workspaces":["apps/*"],"scripts":{"test":"npm test -w web"}}`, "package-lock.json": "{}",
 		"apps/web/package.json": `{"name":"web","scripts":{"test":"vitest run"}}`})
