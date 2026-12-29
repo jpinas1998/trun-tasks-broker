@@ -205,6 +205,15 @@ PATH="$PWD/node_modules/.bin:$PATH"; exec vitest run`)
 	a.project("web", map[string]string{".gitignore": "node_modules\n", "package.json": `{"scripts":{"test":"vitest run"}}`, "package-lock.json": "{}"})
 	a.launches("web", "npm", "test").es(t, "nothing installed here", 0, "runs on b", "!marked")
 	a.launches("web", "npm", "test").es(t, "with it ready", 0, "runs on b")
+	// The environment is named by its path, and it is not here either (CA-9).
+	a.project("api", map[string]string{".gitignore": ".venv\n", "requirements.txt": "", "manage.py": "import os, sys\nprint('runs on', os.environ['MACHINE'], os.path.basename(sys.prefix))\nprint('Ran 1 test in 0.001s\\n\\nOK', file=sys.stderr)\n"})
+	for _, x := range []string{"its environment is not here", "nor is it installed again"} {
+		a.launches("api", ".venv/bin/python", "manage.py", "test", "apps.web").es(t, x, 0, "runs on b .venv")
+	}
+	// A script of the root that goes into one of its packages needs the same as the package (R-1).
+	a.project("mono", map[string]string{".gitignore": "node_modules\n", "package.json": `{"workspaces":["apps/*"],"scripts":{"test":"npm test -w web"}}`, "package-lock.json": "{}",
+		"apps/web/package.json": `{"name":"web","scripts":{"test":"vitest run"}}`})
+	a.launches("mono", "npm", "test").es(t, "a monorepo", 0, "runs on b")
 }
 
 // R-10: when no copy of the project can be made there is no trial, and the job goes and says why
