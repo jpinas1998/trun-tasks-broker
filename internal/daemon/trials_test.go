@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"trun/internal/config"
 	"trun/internal/plan"
 	"trun/internal/remote"
 )
@@ -50,10 +51,13 @@ func TestTried(t *testing.T) {
 		"it takes too long":              {nil, trialLate, "", plan.Broken, installAgain},
 		"somebody cancelled it":          {nil, trialCancelled, "", plan.Cancelled, installAgain},
 		"cut off: nothing is known":      {nil, "", "", "", 0},
-		"the copy failed: nothing known": {&remote.End{Stage: remote.StageCopy}, "", "", "", 0},
+		"the copy failed: the job goes":  {&remote.End{Stage: remote.StageCopy}, "", "", plan.Unchecked, installAgain},
+		"it does not find what there is": {&remote.End{Stage: remote.StageDeps, Recipe: "r", Code: 127, Missing: "python", Output: []byte("sh: python: not found\n")}, "", "", plan.Broken, installAgain},
+		"nor does the check":             {check(remote.LoadsNone, "python"), "", "pytest", plan.Broken, checkAgain},
 	} {
 		s := &knowledge{}
 		s.tried(asksFor("pytest"), c.end, c.how, now)
+		s.notMissing(map[string]string{"python": "3.12"}, now)
 		k := s.says(c.runner)
 		if k.State != c.state || c.state != "" && (k.Project != "p" || k.Setting != "s") {
 			t.Errorf("%s: %+v", name, k)
@@ -61,6 +65,26 @@ func TestTried(t *testing.T) {
 		if c.expires == 0 && !k.Expires.IsZero() || c.expires > 0 && !k.Expires.Equal(now.Add(c.expires)) {
 			t.Errorf("%s: it expires %s", name, k.Expires)
 		}
+	}
+}
+
+// 0007, R-11: a trial is stopped once, and what is not a trial is left alone.
+func TestStopTrial(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	trial, job := plan.Key{Origin: "a", ID: 1}, plan.Key{Origin: "a", ID: 2}
+	d := &Daemon{reg: &logFile{path: config.Path("daemon.log")}, guests: map[plan.Key]*guest{trial: {stop: make(chan struct{})}, job: {}}}
+	for range 2 {
+		if !d.cancelTrial("a", 1) {
+			t.Error("it is there")
+		}
+	}
+	select {
+	case <-d.guests[trial].stop:
+	default:
+		t.Error("it goes on")
+	}
+	if d.cancelTrial("a", 2) || d.cancelTrial("b", 1) {
+		t.Error("that is not a trial of that machine")
 	}
 }
 
@@ -79,19 +103,31 @@ func TestLearnsRecipes(t *testing.T) {
 	if k := s.says("pytest"); k.State != plan.Broken || k.Cause != "KeyError" || !k.Expires.Equal(now.Add(checkAgain)) {
 		t.Errorf("%+v", k)
 	}
-	s.learnRecipes(Learned{Project: "p", Good: true, Needs: needs, Setting: "s"}, now)
+	late := &knowledge{}
+	late.tried(asksFor("pytest"), &remote.End{Commit: "c1", Tried: []remote.Tried{{Need: needs[0], Loads: remote.NotKnown}}}, "", now)
+	late.learnRecipes(Learned{Project: "p", Loaded: &Loaded{Needs: needs, Commit: "c1"}}, now)
+	if k := late.says("pytest"); k.State != plan.Unchecked || k.Cause == "" {
+		t.Errorf("without time to check it, it is not known whether it loads there: %+v", k)
+	}
+	s.learnRecipes(Learned{Project: "p", Good: true, Needs: needs, Setting: "s", Around: "a"}, now)
 	if s.says("pytest").State != plan.Prepared || len(s.Recipes) != 1 {
 		t.Errorf("one that passes says more than any check: %+v", s.Recipes)
 	}
 	loads := func(fingerprint string) string {
-		s.learnRecipes(Learned{Project: "p", Fingerprint: fingerprint, Needs: needs, LoadsNothing: "it loads nothing"}, now)
+		s.learnRecipes(Learned{Project: "p", Fingerprint: fingerprint, Needs: needs, Setting: "s", Around: "a", LoadsNothing: "it loads nothing"}, now)
 		return s.says("pytest").State
 	}
-	if loads("one") != plan.Prepared || loads("one") != plan.Prepared {
-		t.Error("the same command twice is about that command")
+	for range 2 {
+		if loads("one") != plan.Prepared {
+			t.Error("the same command twice is about that command")
+		}
 	}
 	if loads("two") != plan.Broken {
 		t.Error("two different ones in a row leave the runner broken")
+	}
+	x := asksFor("pytest")
+	if state, _ := x.Stage(&plan.Machine{ByRecipe: true, Recipes: []plan.Ready{s.says("pytest").Ready}}, now); state != plan.Broken {
+		t.Errorf("and it holds for the next job: %q", state)
 	}
 	s.learnRecipes(Learned{Project: "p", NotInstalled: &NotInstalled{Ready: plan.Ready{Recipe: "r"}, Code: 7, Output: []byte("x\nno network\n")}}, now)
 	if x := s.outputOf("p", needs); x == nil || x.Code != 7 || x.Cause != "no network" || len(s.Recipes) != 1 {

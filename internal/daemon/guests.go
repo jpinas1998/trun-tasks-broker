@@ -356,11 +356,13 @@ func (d *Daemon) deleteCopies() {
 			break
 		}
 	}
-	for _, x := range []string{"work", "mirrors"} {
-		if err := mirror.Remove(config.Path(x)); err != nil {
-			d.reg.Printf("not all the copies could be deleted: %v", err)
-			return
-		}
+	var err error
+	for _, x := range []string{"work", "mirrors", "aside"} { // that one cannot be deleted does not save the others
+		err = errors.Join(err, mirror.Remove(config.Path(x)))
+	}
+	if err != nil {
+		d.reg.Printf("not all the copies could be deleted: %v", err)
+		return
 	}
 	d.reg.Printf("copies of the other machines deleted")
 }
@@ -445,6 +447,7 @@ func (d *Daemon) learn(a Learned) {
 	now := time.Now()
 	d.knowledge.note(a, now)
 	d.knowledge.learnRecipes(a, now)
+	d.knowledge.notMissing(d.local.Capabilities, now)
 	if a.Together != nil {
 		d.together(*a.Together)
 	}

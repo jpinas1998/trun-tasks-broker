@@ -106,7 +106,14 @@ func (s *knowledge) tried(t *plan.Job, end *remote.End, how string, now time.Tim
 			s.put(k)
 		}
 		return
-	case end == nil || end.Stage == remote.StageCopy:
+	case end == nil:
+		return
+	case end.Stage == remote.StageCopy: // the job that goes there will say it, and what comes next is not up to a trial
+		for _, n := range t.Needs {
+			k := line(plan.Need{Recipe: n.Recipe})
+			k.State, k.Cause, k.Expires = plan.Unchecked, "the copy could not be put in place", now.Add(installAgain)
+			s.put(k)
+		}
 		return
 	case end.Stage != "":
 		s.put(notInstalled(line(plan.Need{Recipe: cmp.Or(end.Recipe, t.Needs[0].Recipe)}), end, now))
@@ -124,8 +131,8 @@ func (s *knowledge) tried(t *plan.Job, end *remote.End, how string, now time.Tim
 					k.State = plan.Broken
 					k.Expires = whenBack(x.Missing, now)
 				}
-			case remote.NotKnown:
-				k.State = plan.Unchecked
+			case remote.NotKnown: // that it loads elsewhere does not make it broken
+				k.State, k.Commit, k.Cause = plan.Unchecked, "", cmp.Or(k.Cause, "there was no time left to check it")
 			}
 		}
 		s.put(k)
@@ -141,6 +148,23 @@ func notInstalled(k kept, end *remote.End, now time.Time) kept {
 		k.Cause = remote.Why(string(end.Output))
 	}
 	return k
+}
+
+// notMissing corrects what has just been stored about a program that is not found although this
+// machine has it, such as one called with another name: it is one more failure, and waiting for the
+// program to appear would try it again at once and for ever.
+func (s *knowledge) notMissing(caps map[string]string, now time.Time) {
+	for i := range s.Recipes {
+		if k := &s.Recipes[i]; k.State == plan.Broken && k.Missing != "" && k.When.Equal(now) && plan.Meets(caps, k.Missing) {
+			k.Missing, k.Expires = "", now.Add(checkAgain)
+			if k.Install {
+				k.Expires = now.Add(installAgain)
+			}
+			if len(k.Output) > 0 {
+				k.Cause = remote.Why(string(k.Output))
+			}
+		}
+	}
 }
 
 // whenBack is when something missing is looked for again, if it is not going to be known that it
@@ -166,7 +190,7 @@ func (s *knowledge) learnRecipes(a Learned, now time.Time) (changed bool) {
 	}
 	if a.Good { // it says more than any check, also if it was broken and --host made it run
 		for _, n := range a.Needs {
-			s.put(kept{Ready: plan.Ready{Project: a.Project, Recipe: n.Recipe, Runner: n.Runner, State: plan.Prepared, Setting: a.Setting, When: now}})
+			s.put(kept{Ready: plan.Ready{Project: a.Project, Recipe: n.Recipe, Runner: n.Runner, State: plan.Prepared, Setting: a.Setting, Around: a.Around, When: now}})
 			changed = true
 		}
 	}
@@ -178,7 +202,7 @@ func (s *knowledge) learnRecipes(a Learned, now time.Time) (changed bool) {
 		case a.LoadsNothing != "" && k.State != plan.Broken && needs(*k, a.Needs):
 			// Two in a row that are not the same one: it is not a matter of what they name (R-17).
 			if changed = true; k.Missed != "" && k.Missed != a.Fingerprint {
-				k.State, k.Cause, k.Missed, k.Expires = plan.Broken, a.LoadsNothing, "", now.Add(checkAgain)
+				k.State, k.Cause, k.Missed, k.Expires, k.Around = plan.Broken, a.LoadsNothing, "", now.Add(checkAgain), a.Around
 			} else {
 				k.Missed = a.Fingerprint
 			}
@@ -370,7 +394,12 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 	delete(d.guests, k)
 	d.plan.Remove(k)
 	if !d.stopped {
-		d.knowledge.tried(p, end, how, time.Now())
+		if end == nil && how == "" && err != nil && !errors.Is(err, remote.ErrLost) {
+			end = &remote.End{Stage: remote.StageCopy} // it did not even get to say it
+		}
+		now := time.Now()
+		d.knowledge.tried(p, end, how, now)
+		d.knowledge.notMissing(d.local.Capabilities, now)
 		d.saveKnown()
 	}
 	d.reg.Printf("trial of %s for #%d from %s: finishes after %s%s", p.Project, x.RunningJob.ID, g.runs.Since, time.Since(now).Round(time.Millisecond), ifErr(err))
@@ -454,24 +483,44 @@ func (d *Daemon) try(e *channel.Conn, a remote.HostInfo, stop <-chan struct{}) (
 	return end, "", err
 }
 
-// cancelTrial stops the trial that a machine asked another one for, wherever it is. It is false if
-// there is none. With d.mu held.
+// cancelTrial stops the trials that a machine asked for a job, wherever they are. It is false if
+// there is none. Without d.mu.
 func (d *Daemon) cancelTrial(origin string, id int) bool {
 	k := plan.Key{Origin: origin, ID: id}
-	if g := d.guests[k]; g != nil && g.stop != nil {
-		if !g.stopped {
-			g.stopped = true
-			close(g.stop)
-			d.reg.Printf("trial of %s: cancellation requested", g.runs.Project)
-		}
-		return true
-	}
+	some := d.stopTrial(k)
+	var on []string
+	d.mu.Lock()
 	for key, l := range d.remotePeers {
 		if slices.ContainsFunc(l.state.RunningJobs, func(r RunningJob) bool { return r.Trial && r.Origin == origin && r.ID == id }) {
-			return d.network != nil && d.network.Send(key, "cancel_trial", k) == nil
+			on = append(on, key)
 		}
 	}
-	return false
+	d.mu.Unlock()
+	for _, key := range on {
+		some = d.network != nil && d.network.Send(key, "cancel_trial", k) == nil || some
+	}
+	return some
+}
+
+// stopTrial stops one that is on this machine.
+func (d *Daemon) stopTrial(k plan.Key) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	g := d.guests[k]
+	if g == nil || g.stop == nil {
+		return false
+	}
+	g.ends(d)
+	return true
+}
+
+// ends a trial; one that is not is left alone. With d.mu held.
+func (g *guest) ends(d *Daemon) {
+	if g.stop != nil && !g.stopped {
+		g.stopped = true
+		close(g.stop)
+		d.reg.Printf("trial of %s: cancellation requested", g.runs.Project)
+	}
 }
 
 // saysBroken are the machines that do not take a job because of its recipe, told once a day to

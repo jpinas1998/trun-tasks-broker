@@ -68,8 +68,6 @@ const queryDeadline = 10 * time.Second
 // in the second value and have to be closed.
 func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessage, io.ReadCloser, error) {
 	if c.What == "cancel" && c.ID < 0 { // a trial goes on although whoever asked for it is gone
-		d.mu.Lock()
-		defer d.mu.Unlock()
 		if !d.cancelTrial(key, c.ID) {
 			return nil, nil, errNoTrial
 		}
@@ -233,7 +231,7 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		g.Bytes, g.MaxGB, g.Asks = d.depsBytes(), d.cfg.Cleanup.DepsMaxGB, d.depsAsk()
 		return g, nil, nil
 	case "deps":
-		return nil, nil, d.confirmDeps(c.Yes, c.GB)
+		return nil, nil, d.confirmDeps(c.Yes, c.GB, true)
 	case "notice": // Claude Code's (R-16)
 		if PutNotice == nil {
 			return nil, nil, errors.New("the notice cannot be set")

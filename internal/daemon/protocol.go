@@ -184,6 +184,7 @@ type Learned struct {
 	// Of the recipes (0007)
 	Needs        []plan.Need   `json:"needs,omitempty"`
 	Setting      string        `json:"setting,omitempty"`
+	Around       string        `json:"around,omitempty"`
 	Loaded       *Loaded       `json:"loaded,omitempty"`        // where it was launched
 	Forget       bool          `json:"forget,omitempty"`        // a test fails there: another command may have it too (R-18)
 	LoadsNothing string        `json:"loads_nothing,omitempty"` // there, and it does where it was launched: the cause

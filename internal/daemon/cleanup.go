@@ -127,6 +127,7 @@ func (d *Daemon) cleanCopies(ctx context.Context) []Rubbish {
 	since = since.Add(-time.Hour) // what was in use in the last one was not compacted
 
 	gone, waiting := d.delete(d.rubbish(ctx, nil))
+	remote.DropAside() // before, or it would wait for what is going to be deleted now
 	go discard(waiting)
 
 	for _, c := range copiesHere() {
@@ -157,6 +158,7 @@ func usedSince(store string, since time.Time) bool {
 func (d *Daemon) makeRoom(ctx context.Context) {
 	d.cleaning.Lock()
 	defer d.cleaning.Unlock()
+	remote.DropAside()
 	for {
 		gone, waiting := d.delete(d.rubbish(ctx, nil))
 		discard(waiting)
@@ -371,8 +373,9 @@ func (d *Daemon) wouldDelete(ctx context.Context) []Garbage {
 }
 
 // confirmDeps answers for a person whether to keep only the maximum they have seen. With a "no", the
-// one in use comes back; the first time there is none, and it goes on waiting.
-func (d *Daemon) confirmDeps(yes bool, seen float64) error {
+// one in use comes back; the first time there is none, and it goes on waiting. cleans says whether
+// it is cleaned now, or whoever calls does it.
+func (d *Daemon) confirmDeps(yes bool, seen float64, cleans bool) error {
 	d.settings.Lock()
 	defer d.settings.Unlock()
 	d.mu.Lock()
@@ -388,7 +391,9 @@ func (d *Daemon) confirmDeps(yes bool, seen float64) error {
 	}
 	d.mu.Unlock()
 	if yes {
-		go d.cleanCopies(context.Background())
+		if cleans {
+			go d.cleanCopies(context.Background())
+		}
 		return nil
 	}
 	if uses == 0 {

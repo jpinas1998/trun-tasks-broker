@@ -115,6 +115,11 @@ func (d *Daemon) groupChanges() {
 			delete(d.updating, k)
 		}
 	}
+	for k, g := range d.guests { // nothing of one that is no longer in the group goes on here (0002, R-16)
+		if doc.Member(d.network.Self(), k.Origin) == nil {
+			g.ends(d)
+		}
+	}
 	d.moveAtOnce()
 	d.evaluate()
 	d.mu.Unlock()
@@ -277,9 +282,7 @@ func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 	case "cancel_trial":
 		var k plan.Key
 		if json.Unmarshal(body, &k) == nil {
-			d.mu.Lock()
-			d.cancelTrial(k.Origin, k.ID)
-			d.mu.Unlock()
+			d.stopTrial(k)
 		}
 	case "retry":
 		var project string
@@ -573,7 +576,12 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 			if err != nil {
 				return nil, err
 			}
-			if _, _, err := d.query(ctx, k, Query{What: "deps", Yes: true, GB: p.GB[k]}); err != nil {
+			if k == d.network.Self() {
+				err = d.confirmDeps(true, p.GB[k], false)
+			} else {
+				_, _, err = d.query(ctx, k, Query{What: "deps", Yes: true, GB: p.GB[k]})
+			}
+			if err != nil {
 				return nil, fmt.Errorf("%s: %w", n, err)
 			}
 		}

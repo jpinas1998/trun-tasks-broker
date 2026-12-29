@@ -39,11 +39,15 @@ func TestCleanCopies(t *testing.T) {
 	}
 	oldOne, newer, busyOne := add("/a/old", 31), add("/a/new", 29), add("/a/busy", 40)
 	d.guests[plan.Key{Origin: "k", ID: 1}] = &guest{runs: RunningJob{Origin: "k", Folder: "k:/a/busy"}}
+	_ = os.MkdirAll(config.Path("aside", "left"), 0o755) // whoever set it aside did not get to delete it
 	if g := d.cleanCopies(context.Background()); len(g) != 1 || g[0].Kind != WholeCopy || g[0].Name != "web@main from nuc" {
 		t.Errorf("deleted %+v", g)
 	}
 	if isFolder(oldOne) || isFolder(config.Path("mirrors", peer, filepath.Base(oldOne)+".git")) {
 		t.Error("the old one is still there")
+	}
+	if isFolder(config.Path("aside", "left")) {
+		t.Error("what was set aside stays for ever")
 	}
 	if !isFolder(newer) || !isFolder(busyOne) {
 		t.Error("it deleted one it should not have")
@@ -157,7 +161,7 @@ func TestDependenciesAsk(t *testing.T) {
 	if d.noRoom() == "it is low on disk" {
 		t.Error("it has to say why it takes no jobs")
 	}
-	if err := d.confirmDeps(true, 10); err != errChange {
+	if err := d.confirmDeps(true, 10, true); err != errChange {
 		t.Errorf("one that nobody has seen: %v", err)
 	}
 	// With room, there is nothing to ask.
@@ -174,7 +178,13 @@ func TestDependenciesAsk(t *testing.T) {
 	if d.cleanCopies(context.Background()); !installed(a) {
 		t.Error("nobody has confirmed it")
 	}
-	if err := d.confirmDeps(true, 4.0/1024); err != nil {
+	if err := d.confirmDeps(true, 4.0/1024, false); err != nil {
+		t.Fatal(err)
+	}
+	if rs := d.rubbish(context.Background(), nil); len(rs) != 1 || rs[0].Asks || !installed(a) {
+		t.Errorf("whoever confirms it to clean at once finds it all there: %+v", rs)
+	}
+	if err := d.confirmDeps(true, 4.0/1024, true); err != nil {
 		t.Fatal(err)
 	}
 	for limit := time.Now().Add(5 * time.Second); installed(a) && time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {

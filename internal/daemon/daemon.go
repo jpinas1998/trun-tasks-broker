@@ -225,7 +225,7 @@ func ServeAll() error {
 		d.mu.Unlock()
 	}
 	go d.readingEnviron(ctx)
-	remote.DropAside()
+	go remote.DropAside()
 	go d.cleaningUp(ctx)
 	go func() {
 		if err := programs.SaveOwn(); err != nil {
@@ -616,6 +616,14 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 		if m.Learned != nil {
 			d.note(*m.Learned)
 		}
+		c.send(Msg{T: "ok"})
+	case "untried": // no copy of its project can be made here: the job itself will say why
+		d.mu.Lock()
+		if t := d.jobs[m.ID]; t != nil {
+			t.plan.NoTrial = true
+			d.evaluate()
+		}
+		d.mu.Unlock()
 		c.send(Msg{T: "ok"})
 	case "stats":
 		r := Msg{T: "ok"}
