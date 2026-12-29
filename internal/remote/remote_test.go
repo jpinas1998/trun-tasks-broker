@@ -423,8 +423,8 @@ func TestVersionOfPython(t *testing.T) {
 	if end, _, err := b.runs("/bin/sh", "-c", "pytest a; cat api/venv/log"); err != nil || end.Code != 0 || b.stdout.String() != "3.14 -m pip install -r r.txt\n" {
 		t.Errorf("%q %q %+v %v", b.stdout.String(), b.bad.String(), end, err)
 	}
-	b.o.Recipes = []recipe.Recipe{pip("api", "api/venv", "3.13", "r.txt")}
-	if end, _, _ := b.runs("/bin/echo"); end.Stage != StageMissing || end.Missing != "python3.13" || end.Code != 127 || end.Recipe != "x" {
+	b.o.Recipes = []recipe.Recipe{pip("api", "api/venv", "3.99", "r.txt")} // none has it
+	if end, _, _ := b.runs("/bin/echo"); end.Stage != StageMissing || end.Missing != "python3.99" || end.Code != 127 || end.Recipe != "x" {
 		t.Errorf("%+v", end)
 	}
 	// uv makes its own, with that version and without downloading any.
