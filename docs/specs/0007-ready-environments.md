@@ -439,7 +439,8 @@ None.
 
 Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
 
-- **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac: `e2e/real_test.go` passes.
+- **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac and on Ubuntu, where uv makes the
+  environments because Python cannot (D-29): `e2e/real_test.go` passes.
 - **Not checked:** CA-24, which needs a week of use on both machines.
 - **Known and left:** a project nobody has tried on a machine is shown as "Ready", as before.
 
@@ -453,9 +454,9 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 | 2026-12-28 | ronda 2 | 6 serious and 4 important, accepted: the check could run a real script and there were endless waits. The 14-day limit is taken out |
 | 2026-12-28 | ronda 3 | 4 serious and 3 important, accepted: caefy would never have been installed, and a worktree without dependencies gave false reds. The comparison of paths is taken out (D-9) |
 | 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, accepted: a job could wait for ever for a trial. 25 rules and 25 criteria remain |
-| 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting |
+| 2026-12-29 | aprobación | Joaquín, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown when starting |
 | 2026-12-29 | programación | In 16 commits, with a test for each criterion that does not need the panel or a week of use |
 | 2026-12-29 | revisión 1 | Two reviewers, 22 findings, 5 of them serious, all corrected with tests: a copy that could not be made repeated the trial for ever, and with `source .venv/bin/activate && pytest` nothing was tried |
-| 2026-12-29 | revisión 2 | Another reviewer: nothing serious, 5 important and 6 minor, all corrected. One of its tests, and a trial with the real tools, found two serious faults nobody had seen: Python was taken from the environment about to be replaced, and `npm test -w web` installed nothing |
+| 2026-12-29 | revisión 2 | Another reviewer: nothing serious, 5 important and 6 minor, all corrected. One of its tests, and a trial with the real tools, found two serious faults: Python was taken from the environment about to be replaced, and `npm test -w web` installed nothing |
 | 2026-12-29 | aprobación | The mock-up of the panel, by Joaquín: "si dale" |
 | 2026-12-29 | revisión 3 | The last one, of the panel and of RF-24, by two reviewers: nothing serious, 9 important and 7 minor, all corrected with tests. The question before deleting could announce less than what would go, and a job on the E-cores could stay there because of what it used itself |

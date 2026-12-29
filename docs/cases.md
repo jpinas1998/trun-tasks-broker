@@ -74,6 +74,7 @@ of the same project that use "what is common" go one after the other, and the re
 |---|---|---|
 | A machine has never tried what the project needs | it is prepared in the background, and meanwhile the job goes to a machine that is ready | 0007 R-8, R-9 |
 | A program is missing, the dependencies do not install or no test loads there | that machine gets no more jobs of that runner; `trun recipe` says the cause and how to fix it, and `trun recipe prepare` tries it now | R-21, 0007 R-13 to R-16 |
+| Its Python cannot make environments, as in an Ubuntu without `python3-venv` | uv makes them, if it is there; if not, `trun recipe` says what to install | 0007 R-5, D-29 |
 | Some test file does not load there and does here | it is repeated here and only that command stops going; with two different commands in a row, the runner | 0007 R-17 |
 | A test or a build fails there for the first time | it is repeated here and what comes out here counts | R-20 |
 | A test fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
