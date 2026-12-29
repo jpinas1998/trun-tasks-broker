@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -119,4 +120,73 @@ func TestBrowserSplit(t *testing.T) {
 	if r.Total != 1 || r.S != 1500 || len(r.Jobs) != 1 {
 		t.Errorf("%+v", r)
 	}
+}
+
+// 0009, R-8 and CA-13: 0.5, 1.2 and 1 cores of 3 leave 0.3 free. The bars are shared, a job says what
+// it was granted and what it is expected to use, and what is reserved is not compared with the days
+// in which it was counted in another way.
+func TestBrowserTaken(t *testing.T) {
+	ch := openChrome(t)
+	a := freshHome(t, "a").eq["a"]
+	a.known("busy", "--cores", "2")
+	a.uses(1.15)
+	a.known("light", "--cores", "2")
+	a.shutDown()
+	t.Setenv("TRUN_HOME", a.home)
+	d, err := history.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var us []history.Usage
+	for n := 1; n < 15; n++ {
+		us = append(us, history.Usage{Day: time.Now().AddDate(0, 0, -n).Format(history.Day), OnMS: 36e5, BudgetMS: 3 * 36e5, ReservedMS: 36e5})
+	}
+	err = d.AddUsage(us)
+	if d.Shut(); err != nil {
+		t.Fatal(err)
+	}
+	_, light := a.waits("light", "--cores", "2")
+	a.untilTaken("light", 0.5)
+	_, busy := a.waits("busy", "--cores", "2")
+	a.untilTaken("light and busy", 1.7)
+	fresh := a.holds("new", "--cores", "1")
+	a.untilTaken("the three of them", 2.7)
+	n := a.panel()
+	id := 0
+	for _, x := range n.snapshot().Jobs {
+		if x.Repo == "busy" {
+			id = x.ID
+		}
+	}
+	for _, x := range []struct {
+		width int
+		light bool
+		name  string
+	}{{1280, false, "taken-1280"}, {390, true, "taken-390-light"}} {
+		p := ch.opens(n, "/", x.width, x.light)
+		p.says("3 jobs running.")
+		p.says("0.3 cores free.")
+		var bars struct {
+			Says   string
+			Shared int
+		}
+		p.js(`(() => { const c = document.querySelector('.machines .cores'); return { Says: c.ariaLabel, Shared: [...c.querySelectorAll('i')].filter(i => /gradient/.test(i.style.getPropertyValue('--c'))).length }; })()`, &bars)
+		contains(t, bars.Says, "0.5 with light, 1.2 with busy, 1 with new", "0.3 free")
+		if bars.Shared != 3 {
+			t.Errorf("%d bars are shared: %s", bars.Shared, bars.Says)
+		}
+		p.capture(x.name)
+		p.reviews(x.name)
+		p.ir(fmt.Sprintf("/jobs/%s/%d", n.key("a"), id))
+		p.says("With 2 cores, about 1.2 in use")
+		p.capture("job-" + x.name)
+		p.reviews("job-" + x.name)
+		p.ir("/history")
+		p.says("The cores in use are counted in another way since")
+		p.capture("history-" + x.name)
+		p.reviews("history-" + x.name)
+	}
+	light()
+	busy()
+	fresh()
 }
