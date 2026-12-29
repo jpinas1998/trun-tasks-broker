@@ -45,6 +45,11 @@ func TestThrough(t *testing.T) {
 		"npm run mod":                                           "reads .env",
 		"node --env-file web/.env node_modules/.bin/vitest run": "reads web/.env",
 		"node --env-file=.env x.js":                             "",
+		"node --env-file-if-exists=.env node_modules/.bin/jest": "reads .env",
+		"flutter test app/integration_test/a_test.dart":         "device",
+		"flutter test test/integration_test_helper_test.dart":   "",
+		"flutter test --plain-name integration_test":            "",
+		"dart test test/integration_test.dart":                  "",
 	} {
 		argv := shell.Segments(cmd)[0].Words
 		var got []string
@@ -61,6 +66,12 @@ func TestThrough(t *testing.T) {
 		}
 		if s := strings.Join(got, " "); s != q {
 			t.Errorf("%s: %q, expected %q", cmd, s, q)
+		}
+	}
+	// With these, node is not only the way to launch it.
+	for _, x := range []string{"--watch", "--watch-path=src", "--inspect", "--inspect-brk=0", "--inspect-wait", "--cpu-prof", "--prof", "--heap-prof"} {
+		if u := Uses([]string{"node", x, "node_modules/.bin/jest"}, nil, nil, d, Declares{}); u.Runner() != "node" {
+			t.Errorf("node %s: %s", x, u.Runner())
 		}
 	}
 	// The files a package calls its program, and nothing else of it.

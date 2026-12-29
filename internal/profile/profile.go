@@ -176,7 +176,12 @@ func classify(rs []Rule, argv []string, cwd string, prof int) (c Class) {
 	if onlyReports(internal) {
 		return c
 	}
-	defer func() { c.coresOf(rs, argv, cwd) }()
+	own := false
+	defer func() {
+		if !own {
+			c.coresOf(rs, argv, cwd)
+		}
+	}()
 	matches := func(pats []string) bool {
 		for _, n := range levels {
 			if n < len(argv) {
@@ -194,7 +199,7 @@ func classify(rs []Rule, argv []string, cwd string, prof int) (c Class) {
 	// looked at first so as not to queue servers or watch modes.
 	for _, r := range rs {
 		if matches(r.Patterns) {
-			c.Rule, c.Heavy = r, r.Name != Interactive
+			c.Rule, c.Heavy, own = r, r.Name != Interactive, true
 			return c
 		}
 	}
@@ -215,24 +220,40 @@ func classify(rs []Rule, argv []string, cwd string, prof int) (c Class) {
 }
 
 // coresOf asks for the cores of what is really going to run, if it is a single thing that trun knows
-// (0008, R-2, R-5 and R-6). What the configuration says still rules.
+// (0008, R-2, R-5 and R-6). What the configuration says of its profile still rules.
 func (c *Class) coresOf(rs []Rule, argv []string, cwd string) {
-	if c.Name != Test && c.Name != Build && c.Name != Script {
-		return
+	if w, name := single(argv, cwd); name != "" && !c.ownCores && (c.Name == Test || c.Name == Build || c.Name == Script) {
+		c.Cores = coresFor(rs, w, name)
 	}
+}
+
+// As puts the command under the profile its task names. If it is the one of what it runs, its cores
+// are still the ones of that.
+func (c *Class) As(rs []Rule, r Rule, argv []string, cwd string) {
+	c.Rule = r
+	if _, name := single(argv, cwd); name == r.Name {
+		c.coresOf(rs, argv, cwd)
+	}
+}
+
+// single is the only thing a command does and its profile, if trun knows it.
+func single(argv []string, cwd string) (w []string, name string) {
 	ps := Works(Parts(argv, cwd))
 	if len(ps) != 1 {
-		return
+		return nil, ""
 	}
-	w := normalize(ps[0].Word)
-	name := ps[0].Kind
-	reads, _ := check(w)
-	if reads {
-		name = Script
+	w, name = normalize(ps[0].Word), ps[0].Kind
+	if reads, _ := check(w); reads {
+		return w, Script
 	} else if name == Script {
-		return
+		return nil, ""
 	}
+	return w, name
+}
+
+func coresFor(rs []Rule, w []string, name string) int {
 	r, _ := Find(rs, name)
+	reads, _ := check(w)
 	switch {
 	case r.ownCores:
 	case reads:
@@ -240,7 +261,7 @@ func (c *Class) coresOf(rs []Rule, argv []string, cwd string) {
 	case w[0] == "flutter" && name == Test:
 		r.Cores = 4
 	}
-	c.Cores = r.Cores
+	return r.Cores
 }
 
 func base(s string) string {
@@ -344,12 +365,12 @@ func unwrap(a []string) []int {
 		case "fvm":
 			if k := skipOptions(a, i+1); k < len(a) && (a[k] == "flutter" || a[k] == "dart") {
 				j = k
-			} else if k < len(a) && a[k] == "exec" {
+			} else if k+1 < len(a) && a[k] == "exec" && a[k+1] != "--" {
 				j = k + 1
 			}
 		case "node":
-			k := skipOptions(a, i+1, "-r", "--require", "--import", "--loader", envFile, "-C", "--conditions")
-			if k < len(a) && ofModules(a[k]) != "" && !slices.Contains(a[i+1:k], "--watch") {
+			k := skipOptions(a, i+1, slices.Concat([]string{"-r", "--require", "--import", "--loader", "-C", "--conditions"}, envFiles)...)
+			if k < len(a) && ofModules(a[k]) != "" && !ofNode(a[i+1:k]) {
 				j = k
 			}
 		case "uv", "poetry", "pipenv":
@@ -460,8 +481,8 @@ func glob(p, s string) bool {
 }
 
 func beforeDashes(a []string) []string {
-	if i := slices.Index(a, "--"); i >= 0 {
-		return a[:i]
+	if i := slices.Index(a[1:], "--"); i >= 0 {
+		return a[:i+1]
 	}
 	return a
 }

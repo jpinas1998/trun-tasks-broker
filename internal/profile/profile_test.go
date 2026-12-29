@@ -174,7 +174,7 @@ func TestCores(t *testing.T) {
 	}{
 		{"flutter test", 4, 6}, {"fvm flutter test --no-pub", 4, 6}, {"fvm exec flutter test", 4, 6}, {"dart test", 2, 6}, {"pytest", 2, 6}, {"npm run app", 4, 6},
 		{"eslint src", 2, 6}, {"eslint --fix src", 2, 6}, {"fvm flutter analyze", 2, 6}, {"dart analyze", 2, 6}, {"npm run lint", 2, 6}, {"npm run lint:all", 2, 6}, {"eslint mine.js", 2, 4},
-		{"npm test", 2, 6}, {"npm run e2e", 2, 6}, {"npm run test:build", 4, 4}, {"npm run verify", 4, 6}, {"npm run task", 4, 6}, {"make", 4, 6}, {"tsc --noEmit", 4, 4},
+		{"npm test", 2, 6}, {"npm run e2e", 2, 6}, {"npm run test:build", 4, 6}, {"npm run verify", 4, 6}, {"npm run task", 4, 6}, {"make", 4, 6}, {"tsc --noEmit", 4, 4},
 		{"sh -c 'cd web && eslint src'", 2, 6}, {"sh -c 'flutter pub get && flutter test'", 4, 6}, {"sh -c 'eslint . && node x.js'", 4, 6},
 	} {
 		argv := shell.Segments(c.cmd)[0].Words
@@ -182,6 +182,35 @@ func TestCores(t *testing.T) {
 			if n := Classify(Rules(g, nil), argv, d).Cores; n != []int{c.base, c.own}[i] {
 				t.Errorf("%s asks for %d cores, with own settings: %v", c.cmd, n, i == 1)
 			}
+		}
+	}
+
+	// A profile the person gives the command, by a pattern or in a task, rules over what it launches.
+	eight := 8
+	for _, c := range []struct {
+		profile, pattern, cmd string
+		cores                 *int
+		is, task              int
+	}{
+		{"test", "eslint *", "eslint src", &eight, 8, 8}, {"build", "npm run e2e", "npm run e2e", &eight, 8, 8}, {"script", "npm run e2e", "npm run e2e", &eight, 8, 8},
+		{"build", "npm run e2e", "npm run e2e", nil, 4, 4}, {"test", "flutter test perf*", "flutter test perf", &eight, 8, 8},
+		{"test", "-", "fvm flutter test", nil, 4, 4}, {"script", "-", "eslint src", nil, 2, 2}, {"script", "-", "npm run e2e", nil, 2, 4}, {"test", "-", "eslint src", nil, 2, 2},
+	} {
+		g := config.Default()
+		g.Profiles = map[string]config.Profile{c.profile: {Patterns: []string{c.pattern}, Cores: c.cores}}
+		rs, argv := Rules(g, nil), strings.Fields(c.cmd)
+		k := Classify(rs, argv, d)
+		r, _ := Find(rs, c.profile)
+		if n := k.Cores; n != c.is {
+			t.Errorf("%s in %s by a pattern: %d cores", c.cmd, c.profile, n)
+		}
+		if k.As(rs, r, argv, d); k.Cores != c.task || k.Name != c.profile {
+			t.Errorf("%s in a task of %s: %d cores", c.cmd, k.Name, k.Cores)
+		}
+	}
+	for _, x := range []string{"fvm exec -- flutter test", "fvm exec --", "fvm exec", "env -- -- x"} { // it does not break
+		if k := Classify(rules(), strings.Fields(x), d); k.Heavy {
+			t.Errorf("%s: %+v", x, k)
 		}
 	}
 }

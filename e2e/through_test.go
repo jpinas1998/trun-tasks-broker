@@ -187,4 +187,9 @@ func TestRemoteChecks(t *testing.T) {
 	quiet("fvm", "flutter", "analyze").es(t, "it fails there and passes here", 0, "runs on a", "it is repeated here", "stops taking this command")
 	quiet("fvm", "flutter", "analyze").es(t, "that command stays", 0, "runs on a", "!it is repeated")
 	quiet("fvm", "flutter", "test").es(t, "the tests still go", 0, "runs on b")
+	quiet("sh", "-c", "fvm flutter analyze > report.txt").es(t, "with its output in a file", 0, "trun does not know which files it leaves")
+	contains(t, reads(filepath.Join(d, "report.txt")), "runs on a")
+	out := filepath.Join(a.dir, "out.txt")
+	quiet("sh", "-c", "fvm flutter test > "+out).es(t, "with its output out of the project", 0)
+	contains(t, reads(out), "runs on a")
 }

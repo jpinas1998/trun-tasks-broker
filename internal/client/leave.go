@@ -183,9 +183,13 @@ func (e *execution) staysHere(stays string) staying {
 }
 
 // noPin says why it is not known which version of Flutter fvm would use on another machine; empty if
-// it is, or if the command does not go through fvm (0008, R-3).
+// it is, or if neither the command nor what installs its dependencies goes through fvm (0008, R-3).
 func (e *execution) noPin(ctx context.Context) string {
-	for _, d := range profile.Fvm(e.argv, e.cwd) {
+	from := profile.Fvm(e.argv, e.cwd)
+	if p := e.projConfig; p != nil && p.Dependencies.Install != "" { // it would be installed there with it
+		from = append(from, profile.Fvm([]string{"sh", "-c", p.Dependencies.Install}, resolvedDir(p.Root))...)
+	}
+	for _, d := range from {
 		p := profile.Pinned(d, e.root)
 		rel, _ := filepath.Rel(e.root, p.File)
 		switch rel = filepath.ToSlash(rel); {

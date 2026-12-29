@@ -31,15 +31,23 @@ func ofModules(file string) string {
 	return ofPackages[file]
 }
 
-// envFile is the option of node that reads variables from a file.
-const envFile = "--env-file"
+// envFiles are the options of node, and of uv, that read variables from a file.
+var envFiles = []string{"--env-file", "--env-file-if-exists"}
+
+// ofNode says whether its own options make node wait for something of this machine, a change or a
+// debugger, or leave a profile of its own (R-5).
+func ofNode(options []string) bool {
+	return slices.ContainsFunc(options, func(x string) bool {
+		return slices.ContainsFunc([]string{"--watch", "--inspect", "--prof", "--cpu-prof", "--heap-prof", "--heapsnapshot"}, func(p string) bool { return strings.HasPrefix(x, p) })
+	})
+}
 
 // EnvFiles are the files a command asks node to read variables from (R-5).
 func EnvFiles(argv []string, cwd string) (r []string) {
 	for _, o := range parts(argv, cwd, 0) {
 		for i, x := range o.before {
 			n, v, together := strings.Cut(x, "=")
-			if n != envFile {
+			if !slices.Contains(envFiles, n) {
 				continue
 			}
 			if !together && i+1 < len(o.before) {
@@ -60,7 +68,7 @@ func check(w []string) (is, writes bool) {
 	is = w[0] == "eslint" || (w[0] == "flutter" || w[0] == "dart") && len(w) > 1 && w[1] == "analyze"
 	return is, is && slices.ContainsFunc(w[1:], func(x string) bool {
 		n := option(x)
-		return strings.HasPrefix(n, "--fix") || slices.Contains([]string{"--cache", "--output-file", "-o", "--write", "--suppress-all", "--suppress-rule", "--prune-suppressions"}, n)
+		return strings.HasPrefix(n, "--fix") || slices.Contains([]string{"--cache", "--output-file", "-o", "--write", "--init", "--inspect-config", "--suppress-all", "--suppress-rule", "--prune-suppressions"}, n)
 	})
 }
 
@@ -75,6 +83,20 @@ func Fvm(argv []string, cwd string) (r []string) {
 		}
 	}
 	return r
+}
+
+// onDevice says whether a test of Flutter names a device, or the folder of the ones that need it.
+func onDevice(word []string) bool {
+	for i, x := range word {
+		if x = option(x); x == "-d" || x == "--device-id" {
+			return true
+		}
+		named := i > 0 && slices.Contains([]string{"--name", "-n", "--plain-name", "-N"}, word[i-1])
+		if !named && slices.Contains(strings.Split(filepath.ToSlash(x), "/"), "integration_test") {
+			return true
+		}
+	}
+	return false
 }
 
 // OnDevice says whether a command has a test of Flutter that needs a device of the machine (R-1).

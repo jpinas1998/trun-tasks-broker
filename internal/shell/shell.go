@@ -9,6 +9,13 @@ import "strings"
 type Segment struct {
 	StartedAt int      // position in bytes of the first word in the original line
 	Words     []string // words without quotes; redirections are not included
+	Files     []File   // the ones its redirections name, without those of /dev
+}
+
+// File is one that a redirection reads or writes.
+type File struct {
+	Name   string
+	Writes bool
 }
 
 type heredoc struct {
@@ -78,6 +85,7 @@ func (a *lexer) list(end byte) {
 		wordStart int
 		seg       Segment
 		skip      bool // the next word is the target of a redirection
+		target    *File
 		waitDoc   *heredoc
 		docs      []heredoc
 	)
@@ -102,7 +110,11 @@ func (a *lexer) list(end byte) {
 			return
 		}
 		if skip {
-			skip = false
+			if skip = false; target != nil && !strings.HasPrefix(p, "/dev/") {
+				target.Name = p
+				seg.Files = append(seg.Files, *target)
+			}
+			target = nil
 			return
 		}
 		if len(seg.Words) == 0 && !wasQuoted && reserved[p] {
@@ -115,9 +127,11 @@ func (a *lexer) list(end byte) {
 	}
 	cut := func() {
 		shut()
-		skip = false
+		skip, target = false, nil
 		if len(seg.Words) > 0 {
 			a.segs = append(a.segs, seg)
+		} else if n := len(a.segs); n > 0 { // (…) > file
+			a.segs[n-1].Files = append(a.segs[n-1].Files, seg.Files...)
 		}
 		seg = Segment{StartedAt: -1}
 	}
@@ -189,7 +203,7 @@ func (a *lexer) list(end byte) {
 				if a.i < len(a.src) && a.src[a.i] == '>' {
 					a.i++
 				}
-				skip = true
+				skip, target = true, &File{Writes: true}
 				continue
 			}
 			cut()
@@ -221,10 +235,13 @@ func (a *lexer) list(end byte) {
 				waitDoc = &heredoc{}
 			default:
 				a.i++
+				skip, target = true, &File{Writes: c == '>'}
 				if a.i < len(a.src) && strings.IndexByte("><&|", a.src[a.i]) >= 0 {
+					if a.src[a.i] == '&' && a.i+1 < len(a.src) && strings.IndexByte("0123456789-", a.src[a.i+1]) >= 0 { // 2>&1
+						target = nil
+					}
 					a.i++
 				}
-				skip = true
 			}
 		case c == '(':
 			if present && strings.HasSuffix(word.String(), "=") { // a=(…)

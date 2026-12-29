@@ -19,9 +19,10 @@ type part struct {
 	word    []string // from the real program, without wrappers
 	before  []string // the ones that say which program it is: `python -m`, `uv run`, `npx`
 	dir     string
-	environ string   // the venv or .venv folder it names, relative to dir
-	fvm     string   // the folder fvm starts from to launch it; empty if it does not
-	vars    []string // the NAME=value it is launched with, also through env or a sh -c around it
+	environ string       // the venv or .venv folder it names, relative to dir
+	fvm     string       // the folder fvm starts from to launch it; empty if it does not
+	vars    []string     // the NAME=value it is launched with, also through env or a sh -c around it
+	files   []shell.File // the ones it reads or writes with a redirection, from dir
 }
 
 // parts unfolds a command: what is inside a `sh -c` and inside npm scripts, with their pre and
@@ -123,7 +124,16 @@ func ofLine(line, dir string, prof int) (ps []part) {
 			}
 			continue
 		}
-		ps = append(ps, parts(s.Words, dir, prof+1)...)
+		now := parts(s.Words, dir, prof+1)
+		for i := range now {
+			for _, f := range s.Files {
+				if !filepath.IsAbs(f.Name) && !strings.HasPrefix(f.Name, "~/") {
+					f.Name = filepath.Join(dir, f.Name)
+				}
+				now[i].files = append(now[i].files, f)
+			}
+		}
+		ps = append(ps, now...)
 	}
 	return ps
 }
@@ -159,6 +169,11 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 				return "it looks at the git history (" + x + ")"
 			}
 			if f := fromOutside(x, o.dir, root); f != "" {
+				return "it names a path outside the project: " + f
+			}
+		}
+		for _, x := range o.files {
+			if f := fromOutside(x.Name, o.dir, root); f != "" {
 				return "it names a path outside the project: " + f
 			}
 		}
@@ -313,12 +328,16 @@ func Works(ps []Part) []Part {
 func InstallsItself(argv []string, cwd string) bool {
 	ls, _ := Installs(argv, cwd)
 	return len(ls) > 0 || slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
-		if len(o.before) > 0 {
-			switch base(o.before[0]) {
+		before := o.before
+		for len(before) > 2 && base(before[0]) == "fvm" && before[1] == "exec" {
+			before = before[2:]
+		}
+		if len(before) > 0 {
+			switch base(before[0]) {
 			case "npx", "bunx", "uv": // `uv run`
 				return true
 			case "npm", "pnpm", "yarn": // `pnpm vitest` uses the one installed
-				if slices.ContainsFunc(o.before, func(x string) bool { return x == "exec" || x == "dlx" || x == "x" }) {
+				if slices.ContainsFunc(before, func(x string) bool { return x == "exec" || x == "dlx" || x == "x" }) {
 					return true
 				}
 			}
@@ -436,6 +455,9 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 	for _, o := range ps {
 		w := normalize(o.word)
 		stdout := ""
+		if slices.ContainsFunc(o.files, func(f shell.File) bool { return f.Writes }) { // next build > build.log
+			return nil, false, false
+		}
 		switch {
 		case w[0] == "echo" || w[0] == "true":
 			continue

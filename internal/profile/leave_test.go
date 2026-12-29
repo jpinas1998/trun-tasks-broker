@@ -40,6 +40,8 @@ func TestDoesNotLeave(t *testing.T) {
 		{"pytest -c../x.ini", "outside the project"}, {"pytest web/../web/a.py", ""}, {"go test ./...", ""}, {"bash -c 'cd .. && pytest'", "outside the project"}, {"bash -c 'cat ~/x'", "outside the project"},
 		{"pytest data/a.csv", "outside the project"}, {"pytest " + d + "/data/a.csv", "outside the project"}, {"pytest inside/a.test.ts", ""}, {".venv/bin/python -m pytest", ""},
 		{"venv/bin/python manage.py test --noinput", ""}, {"/usr/x/venv/bin/python manage.py test", "outside the project"},
+		{"sh -c 'pytest > /tmp/x.txt'", "outside the project"}, {"sh -c 'cd web && jest &> ../../x'", "outside the project"}, {"sh -c 'pytest < ~/x'", "outside the project"},
+		{"sh -c 'pytest > x.txt 2>&1'", ""}, {"sh -c 'cd web && jest > ../x 2> /dev/null'", ""},
 		{"CONF=/etc/x pytest", "outside the project"}, {"URL=http://localhost:3000/a pytest", ""},
 	}
 	away := t.TempDir()
@@ -117,9 +119,11 @@ func TestLeaves(t *testing.T) {
 		{"rm -rf dist", "", false, false}, {"npm run clean", "", false, false}, {"npm run build:clean", "dist", true, false}, {"npm run build:wipe", "", false, false},
 		{"eslint src", "", true, true}, {"fvm flutter analyze", "", true, true}, {"eslint --cache src", "", false, false}, {"fvm flutter test", "", false, false},
 		{"make", "", false, false}, {"flutter build apk", "", false, false}, {"python x.py", "", false, false},
+		{"sh -c 'eslint . > r.json'", "", false, false}, {"sh -c 'eslint . 2>&1 >/dev/null'", "", true, true}, {"sh -c 'next build < in'", ".next", true, false},
+		{"sh -c 'next build &> build.log'", "", false, false},
 	}
 	for _, c := range cases {
-		s, knowledge, kinds := Leaves(strings.Fields(c.cmd), d, d)
+		s, knowledge, kinds := Leaves(shell.Segments(c.cmd)[0].Words, d, d)
 		if strings.Join(s, " ") != c.leaves || knowledge != c.knowledge || kinds != c.kinds {
 			t.Errorf("%s: leaves %q, known %v, types %v", c.cmd, s, knowledge, kinds)
 		}
@@ -154,7 +158,7 @@ func TestReports(t *testing.T) {
 func TestInstallsItself(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","all":"npm ci && vitest run"}}`})
 	for cmd, q := range map[string]bool{"uv run pytest": true, "npx vitest run": true, "npm run all": true, "uv sync && pytest": true, "pip install -r x && pytest": true, "python -m pip install x && pytest": true,
-		"npm test": false, "pytest": false, "poetry run pytest": false, ".venv/bin/pytest": false, "npm exec vitest": true} {
+		"npm test": false, "pytest": false, "poetry run pytest": false, ".venv/bin/pytest": false, "npm exec vitest": true, "fvm exec uv run pytest": true, "fvm exec pytest": false} {
 		if InstallsItself([]string{"bash", "-c", cmd}, d) != q {
 			t.Errorf("%s", cmd)
 		}

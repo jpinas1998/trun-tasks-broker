@@ -254,7 +254,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 	e.taskName = name
 	e.class = profile.Classify(rules, e.argv, e.cwd)
 	if r, ok := profile.Find(rules, t.Profile); ok {
-		e.class.Rule = r
+		e.class.As(rules, r, e.argv, e.cwd)
 	}
 	if t.Outputs != nil {
 		e.class.Outputs = t.Outputs

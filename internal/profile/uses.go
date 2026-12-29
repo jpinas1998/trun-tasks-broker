@@ -1,7 +1,6 @@
 package profile
 
 import (
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -143,11 +142,7 @@ func what(o part, w []string) (runner, kind string, alone bool) {
 	case slices.Contains(ownKinds, n):
 		return n, Test, true
 	case (n == "flutter" || n == "dart") && sub("test"):
-		device := slices.ContainsFunc(o.word, func(x string) bool {
-			x = option(x)
-			return x == "-d" || x == "--device-id" || strings.Contains(filepath.ToSlash(x), "integration_test")
-		})
-		return n, Test, !device
+		return n, Test, n != "flutter" || !onDevice(o.word)
 	case n == "django" && slices.Contains(w, "test"), n == "playwright" && sub("test"):
 		return n, Test, false
 	case (n == "next" || n == "vite" || n == "flutter") && sub("build"):
