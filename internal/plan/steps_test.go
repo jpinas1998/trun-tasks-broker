@@ -215,7 +215,7 @@ func TestClimbsWithinTheLimit(t *testing.T) {
 		t.Errorf("%d cores: 24 at once are the most, 14 are granted and 4 are kept", x.Granted)
 	}
 
-	p, m = roomy(12, 3)
+	p, _ = roomy(12, 3)
 	x, y := climbing(1, 8, 0), using(2, 2, 0)
 	y.Project, y.Folder, y.Waited = x.Project, "copy", []Wait{{Cause: CauseCores, MS: 900}}
 	x.UsesHere, y.UsesHere = []string{"db"}, []string{"db"}
