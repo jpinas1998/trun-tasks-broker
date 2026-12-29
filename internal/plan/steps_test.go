@@ -89,6 +89,9 @@ func TestStepOfItsRunner(t *testing.T) {
 		"its own":                      {ran(2, 2, 4, 3.8), ran(2, 1), 8, "it used up 4 the last time"},
 		"few, twice":                   {ran(4, 2, 4, 2), nil, 2, "it used only 2 of 4; it stays there until " + t0.AddDate(0, 0, 31).Format("2 Jan")},
 		"it failed there with more":    {append(ran(4, 4), Ran{Cores: 2, Fits: true, Ended: t0}), nil, 2, "it went worse with more than 2; it stays there until " + t0.AddDate(0, 0, 30).Format("2 Jan")},
+		"it only got the cores left":   {ran(3, 2.9), ran(2, 2), 4, "the last long pytest of this project used up 2"},
+		"and it already had its own":   {ran(2, 1.2, 3, 2.9), ran(2, 2), 2, "it used 1.2 of 2 the last time"},
+		"another one failed with 8":    {nil, append(ran(2, 2, 4, 3.9), Ran{Cores: 4, Fits: true, Ended: t0.AddDate(0, 0, 2)}), 4, "another pytest of this project went worse with more than 4 on " + t0.AddDate(0, 0, 2).Format("2 Jan")},
 		"another one failed with more": {nil, append(ran(2, 2), Ran{Cores: 2, Fits: true, Ended: t0}), 2, "another pytest of this project went worse with more than 2; it stays there until " + t0.AddDate(0, 0, 30).Format("2 Jan")},
 	} {
 		if s := StepOf(c.mine, c.alike, "pytest", every, &Machine{Name: "nuc", Budget: 12, TestCores: 8}, t0.AddDate(0, 0, 3)); s.Cores != c.step || s.Why != c.why {
@@ -108,6 +111,8 @@ func TestWhyNoMore(t *testing.T) {
 		"its setting":             {ran(2, 2), every, Machine{Budget: 12, TestCores: 2}, "it is the most nuc gives a test (admission.test_cores_max)"},
 		"also of a new one":       {nil, every, Machine{Budget: 12, TestCores: 2}, "it is the most nuc gives a test (admission.test_cores_max)"},
 		"its budget":              {ran(2, 2, 4, 3.9), every, Machine{Budget: 6, TestCores: 8}, "it is the most that fits in two thirds of the 6 cores nuc has for trun"},
+		"a budget between two":    {ran(2, 2, 4, 3.9), every, Machine{Budget: 9, TestCores: 8}, "it is the most that fits in two thirds of the 9 cores nuc has for trun"},
+		"it failed long ago":      {[]Ran{{Cores: 2, Fits: true, Ended: t0}}, every, Machine{Budget: 12, TestCores: 8}, "it went worse with more than 2 on " + t0.Format("2 Jan")},
 		"its command":             {ran(2, 2, 4, 3.9), 4, Machine{Budget: 12, TestCores: 8}, "its command says 4 workers"},
 		"it does not use them up": {ran(2, 2, 4, 3.1), every, Machine{Budget: 6, TestCores: 8}, "it used 3.1 of 4 the last time"},
 		"nor would it use more":   {ran(2, 2, 4, 3.9, 8, 7.9), every, Machine{Budget: 12, TestCores: 8}, "it used 7.9 of 8 the last time"},
@@ -272,6 +277,9 @@ func TestClimbsAndThoseBehind(t *testing.T) {
 		"it has just arrived":              {func(x *Job) {}, 8},
 		"it waits for something in use": {func(x *Job) {
 			x.Waited, x.Project, x.Mode, x.Max = []Wait{{Cause: CauseResource, MS: 900}}, "there", "repo", 1
+		}, 8},
+		"this very job fills the limit of its project": {func(x *Job) {
+			x.Waited, x.Project, x.Mode, x.Max = []Wait{{Cause: CauseCores, MS: 900}}, climbing(1, 8, 0).Project, "repo", 1
 		}, 8},
 		"it cannot run here": {func(x *Job) { x.Waited, x.Requires = []Wait{{Cause: CauseCores, MS: 900}}, []string{"docker"} }, 8},
 	} {

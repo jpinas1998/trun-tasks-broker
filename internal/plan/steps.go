@@ -69,9 +69,9 @@ func Down(workers, cores int) int {
 }
 
 // Climb is the step where some runs leave a command, from the first to the last, and the one that
-// says so; nil if none does (R-2). The last one is the one that keeps it from going up now, if any. Of the runs that got the cores of another step it is only known
-// that it had got there: that is how one that already had 8 is still there when the first ones are
-// too old to count.
+// says so; nil if none does (R-2). The last one is the one that keeps it from going up now, if any. Of
+// the runs that got the cores of another step it is only known that it had got there: that is how one
+// that already had 8 is still there when the first ones are too old to count.
 func Climb(runs []Ran, on []int, now time.Time) (cores int, by, kept *Ran) {
 	if len(on) == 0 {
 		return 0, nil, nil
@@ -251,6 +251,10 @@ func (t *Job) hasWaited() bool {
 // StepOf is the step of a command on a machine: from its runs there or, if it has none, from the
 // ones of its runner in the project (R-2 and R-3).
 func StepOf(mine, alike []Ran, runner string, workers int, m *Machine, now time.Time) Step {
+	full := StepsOn(workers, m.Most())
+	mine = slices.DeleteFunc(slices.Clone(mine), func(r Ran) bool { // the ones that got the cores left say nothing
+		return r.Long && !slices.Contains(full, r.Cores) && len(full) > 0 && r.Cores < full[len(full)-1]
+	})
 	runs, most, who, last, other := mine, m.Most(), "it", " the last time", "it"
 	if len(mine) == 0 {
 		runs, most, who, last, other = alike, min(most, runnerSteps), "the last long "+runner+" of this project", "", "another "+runner+" of this project"
@@ -264,8 +268,10 @@ func StepOf(mine, alike []Ran, runner string, workers int, m *Machine, now time.
 		s.Why = fmt.Sprintf("%s went worse with more than %d; %s", other, kept.Cores, kept.until())
 	case kept != nil:
 		s.Why = fmt.Sprintf("%s used only %s of %d; %s", who, TenthsOf(kept.Used), kept.Cores, kept.until())
-	case len(on) == 1 || by != nil && by.Cores == n && by.Used >= usesUp*float64(n) && (n == workers || n == m.Most() && n < steps[len(steps)-1]):
+	case len(on) == 1 || by != nil && by.Cores == n && by.Used >= usesUp*float64(n) && (n == workers || n == full[len(full)-1] && n < steps[len(steps)-1]):
 		s.Why = m.whyMost(n, workers)
+	case by != nil && by.Fits:
+		s.Why = fmt.Sprintf("%s went worse with more than %d on %s", other, by.Cores, by.Ended.Format("2 Jan"))
 	case by == nil:
 		s.Why = "it has had no run of more than a minute yet"
 	case by.Cores < n:
