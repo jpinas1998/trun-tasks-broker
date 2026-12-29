@@ -97,7 +97,7 @@ func Execute(input io.Reader, output io.Writer, around func(key string, id int) 
 	if err := e.job(ctx); err != nil {
 		return err
 	}
-	if e.end.Stage == "" && around != nil {
+	if e.end.Stage == "" && around != nil && e.o.Trial == nil {
 		e.end.Around = around(e.a.Key, e.o.ID)
 	}
 	if err := e.t.SendJSON(TEnd, e.end); err != nil {
@@ -203,8 +203,17 @@ func (e *executor) job(ctx context.Context) error {
 			return err
 		}
 	}
+	if e.o.Trial != nil {
+		defer e.censored()
+		if err := e.t.SendJSON(TPhase, Phase{Phase: PhaseTaken, SyncMS: e.end.SyncMS}); err != nil {
+			return err
+		}
+	}
 	if err := e.install(ctx); err != nil || e.end.Stage != "" {
 		return err
+	}
+	if e.o.Trial != nil {
+		return e.check(ctx)
 	}
 	return e.runCmd(ctx)
 }
@@ -228,6 +237,7 @@ func (e *executor) copyFrom(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		e.end.Commit = c.Commit
 		err := e.receive(ctx, c)
 		if err == nil {
 			err = e.d.Put(ctx, c.Commit, c.Excludes)

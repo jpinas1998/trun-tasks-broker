@@ -131,6 +131,7 @@ type Order struct {
 	ComesBack   []string         `json:"comes_back"`             // outputs
 	WholeOnes   bool             `json:"all_whole,omitempty"`    // that command generates them: they replace the ones here
 	Repeats     bool             `json:"repeats,omitempty"`      // it can be run again on another machine
+	Trial       *Trial           `json:"trial,omitempty"`        // it is not a job: the command is not run (0007, R-8)
 	Reports     []string         `json:"reports"`                // files the command names, with the paths from here
 }
 
@@ -152,6 +153,7 @@ type Has struct {
 
 // Phases of a job on another machine.
 const (
+	PhaseTaken      = "taken" // the copy is there: a trial goes on even if whoever asked for it goes away
 	PhaseInstalling = "installing"
 	PhaseRunning    = "running"
 )
@@ -187,6 +189,9 @@ type End struct {
 	Ignored      []string `json:"ignored,omitempty"`
 	StillMissing []string `json:"still_missing,omitempty"` // outputs that were expected and are not there
 	NoFallback   string   `json:"no_fallback,omitempty"`   // the command ended, but what it leaves could not be sent
+
+	Commit string  `json:"commit,omitempty"` // the code it was tried with
+	Tried  []Tried `json:"tried,omitempty"`
 
 	Used process.Used `json:"used,omitzero"` // by the command, without the installation
 

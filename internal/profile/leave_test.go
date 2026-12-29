@@ -144,3 +144,15 @@ func TestReports(t *testing.T) {
 		}
 	}
 }
+
+// 0007, R-9: the ones that put in place what they need are any good in a folder with nothing
+// installed.
+func TestInstallsItself(t *testing.T) {
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","all":"npm ci && vitest run"}}`})
+	for cmd, q := range map[string]bool{"uv run pytest": true, "npx vitest run": true, "npm run all": true, "uv sync && pytest": true, "pip install -r x && pytest": true, "python -m pip install x && pytest": true,
+		"npm test": false, "pytest": false, "poetry run pytest": false, ".venv/bin/pytest": false, "npm exec vitest": true} {
+		if InstallsItself([]string{"bash", "-c", cmd}, d) != q {
+			t.Errorf("%s", cmd)
+		}
+	}
+}

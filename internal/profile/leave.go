@@ -17,6 +17,7 @@ import (
 // part is one of the commands that are going to be run, with its folder.
 type part struct {
 	word    []string // from the real program, without wrappers
+	before  []string // the ones that say which program it is: `python -m`, `uv run`, `npx`
 	dir     string
 	environ string   // the venv or .venv folder it names, relative to dir
 	vars    []string // the NAME=value it is launched with, also through env or a sh -c around it
@@ -61,7 +62,14 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 		line = scriptOf(dir, name)
 	}
 	if line == "" {
-		return []part{{word: a, dir: cwd, environ: environ}}
+		first := slices.IndexFunc(n, func(k int) bool {
+			return k < last && slices.Contains([]string{"python", "uv", "poetry", "pipenv", "npx", "bunx", "npm", "pnpm", "yarn"}, base(argv[k]))
+		})
+		var before []string
+		if first >= 0 {
+			before = argv[n[first]:last]
+		}
+		return []part{{word: a, before: before, dir: cwd, environ: environ}}
 	}
 	extra := slices.DeleteFunc(slices.Clone(a[k+1:]), func(x string) bool { return x == "--" })
 	ps = append(ofLine(scriptOf(dir, "pre"+name), dir, prof), ofLine(line, dir, prof)...)
@@ -261,8 +269,10 @@ var languages = map[string]string{"pytest": "python", "python": "python", "djang
 // Part is one of the commands that are going to be run, seen from outside.
 type Part struct {
 	Runner   string   // pytest, vitest, node…
+	Kind     string   // Test, Build or Script
 	Language string   // python, node or dart; empty if it is another one
 	Word     []string // from the real program, without wrappers
+	Before   []string // the wrappers that say which program it is: `python -m`, `uv run`
 	Dir      string
 	Environ  string // the Python environment it names, relative to Dir
 	Vars     []string
@@ -272,9 +282,37 @@ type Part struct {
 func Parts(argv []string, cwd string) (r []Part) {
 	for _, o := range parts(argv, cwd, 0) {
 		n := base(o.word[0])
-		r = append(r, Part{Runner: n, Language: languages[n], Word: o.word, Dir: o.dir, Environ: o.environ, Vars: o.vars})
+		_, kind, _ := what(o, normalize(o.word))
+		r = append(r, Part{Runner: n, Kind: kind, Language: languages[n], Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Vars: o.vars})
 	}
 	return r
+}
+
+// InstallsItself says whether a command puts in place what it needs before using it, such as
+// `uv run`, `npx` or `npm ci && …` (0007, R-9).
+func InstallsItself(argv []string, cwd string) bool {
+	return slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
+		if len(o.before) > 0 {
+			switch base(o.before[0]) {
+			case "npx", "bunx", "uv": // `uv run`
+				return true
+			case "npm", "pnpm", "yarn": // `pnpm vitest` uses the one installed
+				if slices.ContainsFunc(o.before, func(x string) bool { return x == "exec" || x == "dlx" || x == "x" }) {
+					return true
+				}
+			}
+		}
+		w := append(normalize(o.word), "")
+		switch w[0] {
+		case "npm", "pnpm", "yarn":
+			return slices.Contains([]string{"ci", "install", "i", "add"}, w[1])
+		case "uv", "poetry", "pipenv":
+			return w[1] == "sync" || w[1] == "install"
+		case "pip", "pip3": // also `python -m pip`
+			return w[1] == "install"
+		}
+		return false
+	})
 }
 
 // Inside says whether a path is in a folder, through links too.

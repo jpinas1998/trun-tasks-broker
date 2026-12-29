@@ -1,0 +1,57 @@
+package recipe
+
+import (
+	"strings"
+	"testing"
+
+	"trun/internal/profile"
+)
+
+// R-13: what is run to know whether a recipe is any good, runner by runner.
+func TestChecks(t *testing.T) {
+	d := project(t, map[string]string{"requirements.txt": "", "package-lock.json": "", "package.json": `{"scripts":{"test":"vitest run --coverage"}}`, "app/pubspec.lock": "", "tsconfig.json": `{"compilerOptions":{"noEmit": true}}`})
+	for cmd, q := range map[string]string{
+		"pytest -q -x tests/a.py":         "pytest: pytest tests/a.py --collect-only -q",
+		".venv/bin/python -m pytest -vv":  "pytest: .venv/bin/python -m pytest --collect-only -q",
+		"uv run pytest -k 'a -x' -n auto": "pytest: uv run pytest -k 'a -x' --collect-only -q",
+		"pytest -n4 --dist loadfile --cov=app --cov-report xml --junitxml=r.xml -m slow -c a.ini --tb short --durations=5 -rA -p no:cacheprovider": "pytest: pytest -m slow -c a.ini -p no:cacheprovider --collect-only -q",
+		"timeout 60 pytest": "pytest: pytest --collect-only -q",
+		"python manage.py test apps.web --parallel 4 --settings=config.tests --pythonpath src": "django: python manage.py check --settings=config.tests --pythonpath src",
+		"python manage.py migrate":      "",
+		"npm test":                      "vitest: vitest --version",
+		"npx playwright test a.spec.ts": "playwright: npx playwright --version",
+		"tsc --noEmit":                  "tsc: tsc --version",
+		"node x.js":                     "",
+		"cd app && flutter test && cd .. && jest": "flutter: app$ flutter --version | jest: jest --version",
+	} {
+		argv := []string{"bash", "-c", cmd}
+		rs := of(d, "", argv...)
+		var got []string
+		for _, c := range Checks(rs, argv, d, d, nil) {
+			x := c.Runner + ": "
+			if c.Dir != "." {
+				x += c.Dir + "$ "
+			}
+			got = append(got, x+strings.ReplaceAll(strings.Join(c.Argv, " "), "a -x", "'a -x'"))
+			if c.Lists != (c.Runner == "pytest") || c.Recipe == "" {
+				t.Errorf("%+v", c)
+			}
+		}
+		if s := strings.Join(got, " | "); s != q {
+			t.Errorf("%s: %s", cmd, s)
+		}
+	}
+	argv := []string{"bash", "-c", "pytest a && node x.js && CI=1 pytest b"}
+	rs := of(d, "", argv...)
+	if ns := Needs(rs, argv, d); len(ns) != 2 || ns[0].Runner != "pytest" || ns[1].Runner != profile.Script || ns[0].Recipe == ns[1].Recipe {
+		t.Errorf("%+v", ns)
+	}
+	if cs := Checks(rs, argv, d, d, map[string]string{"pytest": "make check-tests", "script": "true"}); len(cs) != 2 || cs[0].Argv[2] != "make check-tests" || cs[1].Argv[2] != "true" {
+		t.Errorf("the ones of the project: %+v", cs)
+	}
+	for cmd, q := range map[string]bool{"pytest": false, "pytest -x -k a": false, "pytest tests/a.py": true, "vitest run src/a": true, "vitest run": false, "manage.py test apps.web": true, "node x.js": false} {
+		if NamesFiles(strings.Fields(cmd), d) != q {
+			t.Errorf("%s", cmd)
+		}
+	}
+}

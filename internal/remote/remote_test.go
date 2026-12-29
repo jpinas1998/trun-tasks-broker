@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"trun/internal/mirror"
+	"trun/internal/plan"
 	"trun/internal/process"
 	"trun/internal/recipe"
 	"trun/internal/system"
@@ -506,6 +507,40 @@ func TestHalfwayInstallation(t *testing.T) {
 	}
 	writes(t, b.o.Root, map[string]string{"p.lock": "1"})
 	whole("without room on the disk")
+}
+
+// 0007, R-13: what a trial says of each runner, and that the command is never run.
+func TestTrial(t *testing.T) {
+	b := newOne(t, map[string]string{".gitignore": "node_modules\n", "p.lock": "1", "i.sh": "#!/bin/sh\nmkdir -p node_modules; echo installed\n",
+		"py.sh": "#!/bin/sh\ncase \"$1\" in\nall) echo 'tests/a.py::test_a[x: y]'; echo; echo '1 test collected in 0.1s';;\nsome) echo 'tests/a.py: 3'; echo 'E   ModuleNotFoundError: No module named pydantic'; exit 2;;\n" +
+			"none) printf 'Traceback\\n  File \"x\", line 3\\nKeyError: \"SECRET_KEY\"\\n\\n=== 1 error in 0.1s ===\\n'; exit 2;;\nzero) echo 'no tests collected in 0.1s'; exit 5;;\nprog) exec neither-does-this;;\nsecret) echo \"Error: $API_TOKEN\"; exit 1;; esac\n"})
+	b.o.Environ = []string{"API_TOKEN=only-for-tests"}
+	b.o.Recipes = []recipe.Recipe{{ID: "r1", Language: recipe.Node, Dir: ".", Steps: []recipe.Step{{Dir: ".", Lockfiles: []string{"p.lock"}, Install: []string{"./i.sh"}}}}}
+	b.o.Trial = &Trial{}
+	add := func(argv ...string) {
+		b.o.Trial.Checks = append(b.o.Trial.Checks, recipe.Check{Need: plan.Need{Recipe: "r1", Runner: argv[len(argv)-1]}, Argv: argv, Dir: ".", Lists: true})
+	}
+	for _, x := range []string{"all", "some", "none", "zero", "prog", "secret"} {
+		add("./py.sh", x)
+	}
+	add("not-there")
+	end, _, err := b.runs("/bin/sh", "-c", "echo ran > ../ran")
+	if err != nil || end.Stage != "" || end.Commit == "" || len(end.Tried) != 7 || b.phases[0].Phase != PhaseTaken || b.phases[1].Phase != PhaseInstalling || len(b.phases) != 2 {
+		t.Fatalf("%+v %+v %v", end, b.phases, err)
+	}
+	for i, q := range []Tried{{Loads: LoadsAll}, {Loads: LoadsSome, Cause: "ModuleNotFoundError: No module named pydantic"}, {Loads: LoadsNone, Cause: "KeyError: \"SECRET_KEY\""},
+		{Loads: LoadsNone, Cause: "no tests collected in 0.1s"}, {Loads: LoadsNone, Missing: "neither-does-this"}, {Loads: LoadsNone, Cause: "Error: ***"}, {Loads: LoadsNone, Missing: "not-there", Cause: "it does not have not-there"}} {
+		if x := end.Tried[i]; x.Loads != q.Loads || x.Missing != q.Missing || q.Cause != "" && x.Cause != q.Cause || x.Runner == "" || strings.Contains(string(x.Output), "only-for") {
+			t.Errorf("%s: %+v %s", x.Runner, x, x.Output)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("TRUN_HOME"), "work/mac-1a/ran")); err == nil {
+		t.Error("the command ran")
+	}
+	writes(t, b.o.Root, map[string]string{"p.lock": "2", "i.sh": "#!/bin/sh\necho $API_TOKEN; exit 3\n"})
+	if end, _, _ := b.runs("true"); end.Stage != StageDeps || end.Code != 3 || end.Recipe != "r1" || string(end.Output) != "***\n" || len(end.Tried) > 0 {
+		t.Errorf("%+v %s", end, end.Output)
+	}
 }
 
 // R-18: from a declared output the dependencies installed there do not come back; those the
