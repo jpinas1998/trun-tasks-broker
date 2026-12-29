@@ -78,7 +78,10 @@ func TestStepsOfTheDay(t *testing.T) {
 			rest, sureRest := change(was, is, 1)
 			t.Logf("%d days: the long suites wait and run %.2f h instead of %.2f h (%+.1f %% ± %.1f); the rest wait %.2f h instead of %.2f h (%+.1f %% ± %.1f)",
 				n, mean(is, 0), mean(was, 0), 100*long, 100*sureLong, mean(is, 1), mean(was, 1), 100*rest, 100*sureRest)
-			if long-sureLong > -0.2 || rest-sureRest > 0.05 { // with few days, only what cannot be chance
+			if n >= 100 { // with fewer days, only what cannot be chance
+				sureLong, sureRest = 0, 0
+			}
+			if long-sureLong > -0.2 || rest-sureRest > 0.05 {
 				t.Error("it is not worth it")
 			}
 		})

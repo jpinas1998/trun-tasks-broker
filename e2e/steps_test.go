@@ -140,6 +140,56 @@ func git(d string, args ...string) {
 	}
 }
 
+// 0011, R-7: a file that is gone is other code, even if git was not told, or if it went while the first
+// run was on.
+func TestStepsDeleted(t *testing.T) {
+	needsSix(t)
+	for name, c := range map[string]struct {
+		writes    string // what each run leaves in the folder
+		tracked   bool
+		meanwhile bool
+	}{
+		"git does not know":           {"", true, false},
+		"and the suite writes there":  {": > .coverage.$$; rm .coverage.$$; ", true, false},
+		"while the first one runs":    {"", false, true},
+		"one that git does not track": {"", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := &pc{bench: newOne(t, sixCores)}
+			b.onPath("vitest", c.writes+`echo "$TRUN_CORES cores"; [ ! -e broken.test.js ] || { : > ../runs; while [ ! -e ../go ]; do sleep 0.05; done; echo "it is broken" >&2; exit 1; }`)
+			d := b.repo("web")
+			in := func(args ...string) output { return runCmd(b.en("web", args...)) }
+			in("vitest", "run").es(t, "with 2 it passes", 0, "2 cores")
+			b.wasLong(2)
+			broken, goes := filepath.Join(d, "broken.test.js"), filepath.Join(b.dir, "go")
+			b.write(broken, "x")
+			if c.tracked {
+				git(d, "add", "-A")
+				git(d, "commit", "-qm", "broken")
+			}
+			remove := func() {
+				if err := os.Remove(broken); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+			x := b.starts(b.en("web", "vitest", "run"))
+			b.runs("the first one", filepath.Join(b.dir, "runs"))
+			if c.meanwhile {
+				remove()
+			}
+			b.write(goes, "")
+			x.ends(t).es(t, "with 4 it fails, because of that file", 1, "4 cores", "trun --cores 2 vitest run")
+			time.Sleep(20 * time.Millisecond)
+			if !c.meanwhile {
+				remove()
+			}
+			time.Sleep(20 * time.Millisecond)
+			in("--cores", "2", "vitest", "run").es(t, "it is other code", 0, "2 cores", "!The same code")
+		})
+	}
+}
+
 // 0011, R-7: one that fails with any number of cores is told once how to check it, and not again until
 // the code changes.
 func TestStepsAlwaysFails(t *testing.T) {
@@ -147,9 +197,12 @@ func TestStepsAlwaysFails(t *testing.T) {
 	b := newOne(t, sixCores)
 	b.onPath("vitest", `echo "$TRUN_CORES cores"; [ "$2" != broken ] || { echo "it is broken" >&2; exit 1; }`)
 	d := b.repo("web")
-	if err := os.Chtimes(filepath.Join(d, "a.txt"), time.Now(), time.Now().Add(-time.Hour)); err != nil { // nobody touches it
-		t.Fatal(err)
+	untouched := func() {
+		if err := os.Chtimes(filepath.Join(d, "a.txt"), time.Now(), time.Now().Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
 	}
+	untouched()
 	in := func(args ...string) output { return runCmd(b.en("web", args...)) }
 	in("vitest", "run").es(t, "with 2 it passes", 0, "2 cores")
 	b.wasLong(2)
@@ -162,6 +215,17 @@ func TestStepsAlwaysFails(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	b.write(filepath.Join(d, "a.txt"), "somebody changes the code")
 	in("vitest", "run", "broken").es(t, "it may be that now", 1, "4 cores", notice)
+
+	// That it failed with the 3 that were left is not to have checked it with 2.
+	untouched()
+	e, goes := &pc{bench: b}, filepath.Join(b.dir, "go")
+	x := e.starts(b.en(".", "--cores", "3", "sh", "-c", ": > holds; while [ ! -e go ]; do sleep 0.05; done"))
+	e.runs("another one", filepath.Join(b.dir, "holds"))
+	in("vitest", "run", "broken", "too").es(t, "with the ones left", 1, "3 cores", "trun --cores 2 vitest run broken too")
+	b.write(goes, "")
+	x.ends(t)
+	b.wasLong(2.9)
+	in("vitest", "run", "broken", "too").es(t, "and with 4", 1, "4 cores", "trun --cores 2 vitest run broken too")
 }
 
 // 0011, CA-12: what fails on another machine with more cores and passes here with fewer says nothing
@@ -188,6 +252,9 @@ esac
 	a.agent("web", "pytest", "-n", "auto", "breaks").es(t, "it fails there and passes here", 0, "runs on a with 2", "with 4 cores on b it fails 1 test, and here, with 2 cores, it passes. For 30 days it gets 2 at most there, and so do the new pytest commands of this project.", "!stops taking")
 	a.agent("web", "pytest", "-n", "auto", "breaks").es(t, "the next one", 0, "runs on b with 2", "!it is repeated")
 	a.wasLong(2)
+	a.until("b is back", 15*time.Second, func() bool {
+		return strings.Contains(a.agent("web", "--dry-run", "pytest", "-n", "auto", "red").err, "machine   b")
+	})
 	a.agent("web", "pytest", "-n", "auto", "red").es(t, "another one, that has the step of its runner", 1, "it is repeated here", "as good")
 	a.agent("web", "pytest", "-n", "auto", "red").es(t, "it is not repeated any more", 1, "runs on b", "!it is repeated")
 
@@ -239,8 +306,8 @@ func TestRemoteStepsOnBoth(t *testing.T) {
 	}
 }
 
-// 0011, R-7: what says nothing of the cores: a program that was missing, and one failure of a suite that
-// had already passed with as many.
+// 0011, R-7: what says nothing of the cores: a program that was missing, a test that does not load, and
+// one failure of a suite that had already passed with as many.
 func TestStepsNotTheCores(t *testing.T) {
 	needsSix(t)
 	b := newOne(t, sixCores)
@@ -272,6 +339,67 @@ func TestStepsNotTheCores(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	in("--cores", "2", "vitest", "run").es(t, "and then it passes with 2", 0, "2 cores", "!The same code")
 	in("vitest", "run").es(t, "its step stays", 0, "4 cores")
+
+	b.onPath("pytest", `echo "$TRUN_CORES cores"; [ ! -f ../broken ] || { echo "ERROR tests/b.py - SyntaxError: invalid syntax"; echo "1 error in 0.01s"; exit 2; }; echo "1 passed in 0.01s"`)
+	in("pytest", "-n", "auto").es(t, "another runner", 0, "2 cores")
+	b.wasLong(2)
+	b.write(filepath.Join(b.dir, "broken"), "")
+	in("pytest", "-n", "auto", "new").es(t, "it does not load", 2, "4 cores", "!trun --cores")
+	if err := os.Remove(filepath.Join(b.dir, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	in("--cores", "2", "pytest", "-n", "auto", "new").es(t, "and then it does", 0, "2 cores", "!The same code")
+}
+
+// 0011, R-7: it is not put down to the cores that it failed on another machine if there it passed, or if
+// there a test did not load.
+func TestRemoteStepsNotTheCores(t *testing.T) {
+	needsSix(t)
+	h, a := sharing(t, "a", "b")
+	for _, m := range h.eq {
+		for k, v := range map[string]string{"budget": "6", "test_cores_max": "8", "free_ram_pct": "0"} {
+			m.trun("config", "set", "admission."+k, v).es(t, k, 0)
+		}
+	}
+	a.project("web", map[string]string{"pytest.sh": `echo "runs on $MACHINE with $TRUN_CORES: $*"
+[ "$3" != skips ] || [ $MACHINE = a ] || { echo "40 passed, 2 skipped in 0.01s"; exit; }
+[ "$3" != skips ] || [ $TRUN_CORES -le 2 ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+[ "$3" != loads ] || [ $MACHINE = a ] || { echo "ERROR tests/b.py - ImportError: no module named x"; echo "1 error in 0.01s"; exit 2; }
+[ "$3" != once ] || [ $MACHINE = a ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+[ "$3" != fewer ] || { echo "FAILED t.py::t_y - never"; [ $MACHINE = a ] || { echo "FAILED t.py::t_x - no"; echo "2 failed in 0.01s"; exit 1; }; echo "1 failed in 0.01s"; exit 1; }
+` + passes})
+	for _, where := range []string{"a", "b"} {
+		a.agent("web", "--host", where, "pytest", "-n", "auto").es(t, "a long one on "+where, 0, "with 2: -n 2")
+		a.wasLong(2)
+	}
+	gives := func(test string) {
+		t.Helper()
+		a.until("both can give it 4", 15*time.Second, func() bool {
+			return strings.Contains(a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", test).err, "up to 4 cores") && strings.Contains(a.agent("web", "--dry-run", "--host", "a", "pytest", "-n", "auto", test).err, "up to 4 cores")
+		})
+	}
+	gives("once")
+	a.agent("web", "--host", "a", "pytest", "-n", "auto", "once").es(t, "it passes here with 4", 0, "runs on a with 4")
+	a.trun("config", "set", "admission.test_cores_max", "2").es(t, "here no more than 2", 0)
+	a.until("b can give it 4", 15*time.Second, func() bool {
+		return strings.Contains(a.agent("web", "--dry-run", "pytest", "-n", "auto", "fewer").err, "up to 4 cores")
+	})
+	a.agent("web", "pytest", "-n", "auto", "loads").es(t, "with 4 there and 2 here", 0, "runs on a with 2", "stops taking this command", "!For 30 days")
+	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "nor does this", 0, "up to 4 cores")
+
+	a.agent("web", "pytest", "-n", "auto", "once").es(t, "it has passed with 4, so it is not that", 0, "runs on a with 2", "stops taking this command", "!For 30 days")
+
+	a.agent("web", "pytest", "-n", "auto", "fewer").es(t, "it goes better here, but it does not pass", 1, "runs on a with 2", "For 30 days it gets 2 at most there.", "!stops taking")
+	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "fewer").es(t, "it gets fewer", 0, "up to 2 cores")
+	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "and the new ones do not", 0, "up to 4 cores")
+
+	a.trun("config", "set", "admission.test_cores_max", "8").es(t, "here up to 4 too", 0)
+	gives("skips")
+	a.agent("web", "pytest", "-n", "auto", "skips").es(t, "there it passes, and here it does not", 1, "runs on a with 4", "trun --cores 2 pytest -n auto skips")
+	time.Sleep(20 * time.Millisecond)
+	a.agent("web", "--cores", "2", "pytest", "-n", "auto", "skips").es(t, "with 2 it does", 0, "The same code failed with 4 cores on a. For 30 days it gets 2 at most there")
+	a.agent("web", "--dry-run", "--host", "b", "pytest", "-n", "auto", "another").es(t, "it says nothing of b", 0, "up to 4 cores")
 }
 
 // 0011, R-8: a repeat with other cores still teaches something: if not of the machine, of the cores, and
@@ -345,7 +473,7 @@ func TestRemoteStepsRepeat(t *testing.T) {
 	}
 	leave := filepath.Join(a.dir, "leave")
 	a.project("web", map[string]string{"pytest.sh": `echo "runs on $MACHINE with $TRUN_CORES"
-[ "$3" != fails ] || [ $MACHINE = a ] || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
+case "$3" in fails*) [ $MACHINE = a ];; esac || { echo "FAILED t.py::t_x - no"; echo "1 failed in 0.01s"; exit 1; }
 ` + passes})
 	climbs := func(says string) {
 		t.Helper()
@@ -368,7 +496,30 @@ func TestRemoteStepsRepeat(t *testing.T) {
 	a.write(leave, "")
 	x.ends(t).es(t, "with 4", 0, "runs on b with 4")
 
-	a.agent("web", "pytest", "-n", "auto", "fails").es(t, "a new one that fails there", 0, "runs on a with 4", "it is repeated here", "stops taking this command", "!For 30 days")
+	a.agent("web", "--host", "b", "pytest", "-n", "auto", "fails").es(t, "one thing to check at a time", 1, "runs on b with 4", "trun --cores 2 pytest -n auto fails", "!To check it here")
+	a.agent("web", "pytest", "-n", "auto", "fails").es(t, "with 2 it fails there too, so it is not that", 0, "runs on a with 2", "stops taking this command", "!The same code")
+	a.agent("web", "pytest", "-n", "auto", "fails", "too").es(t, "a new one that fails there", 0, "runs on a with 4", "it is repeated here", "stops taking this command", "!For 30 days")
+}
+
+// 0011, R-7: one that may have clashed and could not be repeated alone is only told that.
+func TestStepsUnchecked(t *testing.T) {
+	needsSix(t)
+	e, q := overlapping(t), t.TempDir()
+	e.trun("config", "set", "admission.free_ram_pct", "0").es(t, "however busy this machine is", 0)
+	e.clones(map[string]string{
+		"pytest.sh": "[ \"$3\" != new ] || [ ! -e " + q + "/busy ] || { echo 'Error: listen EADDRINUSE: address already in use'; echo \"FAILED t.py::t_x - no\"; echo \"1 failed in 0.01s\"; exit 1; }\n" + passes,
+		"vitest.sh": ": > " + q + "/busy\nwhile [ ! -e " + q + "/go ]; do sleep 0.05; done\nrm " + q + "/busy\n" + passes,
+	}, "one", "two")
+	e.launches("two", "pytest", "-n", "auto").es(t, "a long one", 0)
+	e.wasLong(2)
+	v := e.starts(e.en("one", "--cores", "1", "vitest", "run"))
+	e.runs("the one around", q+"/busy")
+	e.launches("two", "--max-wait", "1", "pytest", "-n", "auto", "new").es(t, "it clashes and there is no time to repeat it", 1, "4 cores", "Unchecked", "trun --alone", "!trun --cores")
+	e.write(q+"/go", "")
+	v.ends(t)
+	time.Sleep(50 * time.Millisecond)
+	e.launches("two", "--cores", "2", "pytest", "-n", "auto", "new").es(t, "it was not the cores", 0, "!The same code")
+	e.launches("two", "--dry-run", "pytest", "-n", "auto", "another").es(t, "its runner stays", 0, "up to 4 cores")
 }
 
 // 0011, R-8: one that is repeated alone has at most the cores of the first run; and if it goes better with
