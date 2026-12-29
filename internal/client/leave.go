@@ -96,9 +96,10 @@ func (e *execution) greet() (code int) {
 		e.ped.Here = e.censor.Redact(e.staying.why)
 		return e.missingHere()
 	}
+	e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
 	e.recipes = e.recipesOf()
 	e.ped.Tools = profile.Tools(e.argv, e.cwd, recipe.Tools(e.recipes))
-	if b := filepath.Base(e.argv[0]); !exists(e.argv[0], e.vars) && !slices.Contains(e.ped.Tools, b) {
+	if b := filepath.Base(e.argv[0]); !exists(e.argv[0], e.vars) && (!slices.Contains(e.ped.Tools, b) || plan.IsPython(b)) {
 		if system.Announces(b) {
 			e.ped.Tools = append(e.ped.Tools, b)
 		} else {
@@ -107,7 +108,6 @@ func (e *execution) greet() (code int) {
 	}
 	e.ped.Lock = e.lockfiles()
 	e.needs()
-	e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
 	e.reports = profile.Reports(e.resolved(e.argv), e.cwd, e.root)
 	return 0
 }
@@ -262,7 +262,7 @@ func (e *execution) toToml(fs []string) string {
 // recipesOf is what the command needs there: what the project declares and, for the rest, what
 // trun works out by looking at what is installed here (0007, R-1 to R-6).
 func (e *execution) recipesOf() []recipe.Recipe {
-	return recipe.Of(recipe.Asked{Argv: e.argv, Cwd: e.cwd, Root: e.root, Config: e.projConfig, Last: recipe.Last(e.ped.Project, e.folder()),
+	return recipe.Of(recipe.Asked{Argv: e.resolved(e.argv), Cwd: e.cwd, Root: e.root, Config: e.projConfig, Last: recipe.Last(e.ped.Project, e.folder()),
 		Files: e.origin.Named(context.Background(), recipe.Matters)})
 }
 

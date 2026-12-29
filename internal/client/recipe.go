@@ -114,6 +114,7 @@ func Recipe() (*FolderRecipe, error) {
 			}
 			e := newExecution(cfg, known.Config, p.Dir, append(slices.Clone(vars), p.Vars...), recipe.Plain(p))
 			seen[name] = true
+			e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
 			if e.recipes = e.recipesOf(); len(e.recipes) == 0 {
 				if p.Language != "" && name != profile.Script {
 					r.Unknown = append(r.Unknown, name)
@@ -495,7 +496,7 @@ func (e *execution) sendTrial(ctx context.Context, key string, say func(string))
 	_ = c.SetDeadline(time.Time{})
 	say("sending the copy")
 	o := e.order(a.ID, a.Cores, e.argv)
-	o.Environ, o.Trial, o.WholeOnes = append(e.whatTravels(), e.values()...), &remote.Trial{Checks: e.checks}, true
+	o.Values, o.Trial, o.WholeOnes = e.values(), &remote.Trial{Checks: e.checks}, true
 	taken := false
 	l := &remote.Launch{T: remote.NewPipe(c, c), Peer: key, Origin: e.origin, Order: o, Output: io.Discard, Error: io.Discard}
 	l.OnPhase = func(f remote.Phase) {

@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"trun/internal/daemon"
 	"trun/internal/mirror"
+	"trun/internal/plan"
 	"trun/internal/process"
 	"trun/internal/profile"
 	"trun/internal/recipe"
@@ -40,11 +42,12 @@ func (e *execution) needs() {
 	if e.projConfig != nil {
 		own = e.projConfig.Dependencies.Check
 	}
-	e.checks = recipe.Checks(e.recipes, e.argv, e.cwd, e.root, own)
+	argv := e.resolved(e.argv)
+	e.checks = recipe.Checks(e.recipes, argv, e.cwd, e.root, own)
 	p := &e.ped
-	p.Needs, p.NoTrial, p.Around = recipe.Needs(e.recipes, e.argv, e.cwd), e.staysBehind(), e.around()
+	p.Needs, p.NoTrial, p.Around = recipe.Needs(e.recipes, argv, e.cwd), e.staysBehind(), e.around()
 	p.Setting = e.setting(own)
-	if p.NotHere == "" && recipe.Bare(e.recipes, e.argv, e.cwd, e.root, func(n, dir string) bool {
+	if p.NotHere == "" && recipe.Bare(e.recipes, argv, e.cwd, e.root, func(n, dir string) bool {
 		return process.Find(n, dir, append(os.Environ(), e.vars...)) != ""
 	}) {
 		p.NotHere, p.Bare = "its dependencies", true
@@ -75,7 +78,9 @@ func (e *execution) around() string {
 // it would load nothing, and it would say nothing of the recipe (R-13).
 func (e *execution) staysBehind() bool {
 	var named []string
-	for _, p := range profile.Parts(e.argv, e.cwd) {
+	argv := e.resolved(e.argv)
+	writes := slices.Concat(e.outputs, profile.Reports(argv, e.cwd, e.root))
+	for _, p := range profile.Works(profile.Parts(argv, e.cwd)) {
 		for _, a := range p.Word[1:] {
 			a, _, _ = strings.Cut(a, "::")
 			if strings.HasPrefix(a, "-") || a == "" {
@@ -88,9 +93,12 @@ func (e *execution) staysBehind() bool {
 			if _, err := os.Lstat(f); err != nil {
 				continue
 			}
-			if rel, err := filepath.Rel(e.root, f); err == nil && filepath.IsLocal(rel) && rel != "." {
-				named = append(named, filepath.ToSlash(rel))
+			rel, err := filepath.Rel(e.root, f)
+			if rel = filepath.ToSlash(rel); err != nil || !filepath.IsLocal(rel) || rel == "." || slices.ContainsFunc(strings.Split(rel, "/"), mirror.IsCache) ||
+				slices.ContainsFunc(writes, func(w string) bool { return strings.TrimSuffix(w, "/") == rel }) {
+				continue // what is installed there and what the command itself writes do not count
 			}
+			named = append(named, rel)
 		}
 	}
 	return e.origin.Ignores(context.Background(), named)
@@ -125,21 +133,19 @@ func (e *execution) values() (r []string) {
 	return r
 }
 
-// environAway is what the job finds there besides what that machine has. A build or a script does
-// not get the values of the tests.
-func (e *execution) environAway() []string {
-	r := e.whatTravels()
-	ps := profile.Parts(e.argv, e.cwd)
-	if len(ps) > 0 && !slices.ContainsFunc(ps, func(p profile.Part) bool { return p.Kind != profile.Test }) {
-		r = append(r, e.values()...)
+// valuesAway are the values of the tests a job finds there: a build or a script does not get them.
+func (e *execution) valuesAway() []string {
+	ps := profile.Works(profile.Parts(e.argv, e.cwd))
+	if len(ps) == 0 || slices.ContainsFunc(ps, func(p profile.Part) bool { return p.Kind != profile.Test }) {
+		return nil
 	}
-	return r
+	return e.values()
 }
 
 // order is what the other machine is asked for.
 func (e *execution) order(id, cores int, argv []string) remote.Order {
 	rel, _ := filepath.Rel(e.root, e.cwd)
-	return remote.Order{ID: id, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.environAway(), Umask: e.umask,
+	return remote.Order{ID: id, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.whatTravels(), Values: e.valuesAway(), Umask: e.umask,
 		Cores: cores, Deps: recipe.Steps(e.recipes), Recipes: e.recipes}
 }
 
@@ -157,7 +163,7 @@ func (e *execution) tries(m daemon.Msg) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	o := e.order(m.ID, m.Cores, e.argv)
-	o.Environ, o.Trial, o.WholeOnes = append(e.whatTravels(), e.values()...), &remote.Trial{Checks: e.checks}, true
+	o.Values, o.Trial, o.WholeOnes = e.values(), &remote.Trial{Checks: e.checks}, true
 	pipe, when := remote.NewPipe(c, c), time.Now()
 	l := &remote.Launch{T: pipe, Peer: m.Key, Origin: e.origin, Order: o, Output: io.Discard, Error: io.Discard}
 	l.OnPhase = func(f remote.Phase) {
@@ -168,8 +174,12 @@ func (e *execution) tries(m daemon.Msg) {
 			c.Close()
 		}
 	}
-	if e.origin.Note(ctx, m.Key, o.Copy) == nil {
-		_, _, _ = l.Run(ctx)
+	if e.origin.Note(ctx, m.Key, o.Copy) != nil {
+		return
+	}
+	var here remote.ErrHere
+	if _, _, err := l.Run(ctx); errors.As(err, &here) { // no copy can be made: the job itself will say so
+		_, _ = Ask(daemon.Msg{T: "untried", ID: m.ID})
 	}
 }
 
@@ -197,6 +207,12 @@ func (e *execution) didNotInstall(c *Connection, m daemon.Msg) int {
 	return code
 }
 
+// shown are the needs that the result of a job says something of: if it fails, only the ones of the
+// runner whose summary is read, because the ones after it may not have run (R-14).
+func (e *execution) shown(all bool) []plan.Need {
+	return slices.DeleteFunc(slices.Clone(e.ped.Needs), func(n plan.Need) bool { return !all && n.Runner != e.class.Runner && len(e.checks) > 1 })
+}
+
 // loadedHere tells trund that a job loaded all its tests here with the same code that another
 // machine has tried: if nothing loads there, its recipe is broken (R-14).
 func (e *execution) loadedHere(p *round) {
@@ -212,7 +228,7 @@ func (e *execution) loadedHere(p *round) {
 			q.began = x.when
 		}
 		if ns, err := e.changedSince(&q); err == nil && len(ns) == 0 {
-			_, _ = Ask(daemon.Msg{T: "mark", Learned: &daemon.Learned{Project: e.ped.Project, Loaded: &daemon.Loaded{Needs: e.ped.Needs, Commit: x.commit}}})
+			_, _ = Ask(daemon.Msg{T: "mark", Learned: &daemon.Learned{Project: e.ped.Project, Loaded: &daemon.Loaded{Needs: e.shown(p.state == "ok"), Commit: x.commit}}})
 		}
 	}
 }

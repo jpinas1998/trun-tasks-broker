@@ -741,7 +741,7 @@ func (e *execution) programs() []string {
 func (e *execution) note(a daemon.Learned) {
 	a.Project, a.Fingerprint, a.Runner = e.ped.Project, e.ped.Fingerprint, e.class.Runner
 	if !e.ped.NoTrial {
-		a.Needs, a.Setting = e.ped.Needs, e.ped.Setting
+		a.Needs, a.Setting, a.Around = e.shown(a.LoadsNothing == ""), e.ped.Setting, e.ped.Around
 	}
 	_, _ = Ask(daemon.Msg{T: "mark", Learned: &a})
 }
