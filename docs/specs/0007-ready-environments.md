@@ -88,10 +88,10 @@ The recipe:
   those files are still there. If not, those of the folder, as until now.
 - **R-7** `.env` files still do not travel (0003, R-13). A project can set test values, `[copy] values = { SECRET_KEY
   = "only-for-tests" }`. They are only set on the other machines, in the check and in a command whose parts are all
-  tests, never in a build or a script, and only if that name does not already come in the command, in the variables
-  that travel or in a `.env` declared in `include`. They are not secrets, because they are in a configuration file;
-  `trun recipe` shows the names, not the values. trun never takes a value out of a `.env`: it says which name is
-  missing and in which file here it is.
+  tests, never when installing, in a build or in a script, and only if that name does not already come in the command,
+  in the variables that travel or in a `.env` declared in `include`. They are not secrets, because they are in a
+  configuration file; `trun recipe` shows the names, not the values. trun never takes a value out of a `.env`: it says
+  which name is missing and in which file here it is.
 
 Trying it first:
 
@@ -112,18 +112,18 @@ Trying it first:
   It does not start with the CPU held back or with little memory (0006, R-13), unless nothing is running on that
   machine: then it starts with one core. With less disk than `min_free_gb` it does not start. It is seen in "Now" and
   can be cancelled: the recipe is left untried, it is not tried again for 10 minutes, and a job that could only go there
-  ends with 75 and says so. After 15 minutes it is cut off, and it counts as failed on installing (R-15, R-16).
+  ends with 75 and says so. After 15 minutes it is cut off, and it counts as failed on installing (R-15, R-16). If the
+  copy cannot be made or put in place, the job no longer waits for a trial: it goes, and says why itself.
 - **R-11** Once the copy has arrived, the trial belongs to that machine: it goes on even if the command that asked for
   it ends or the network goes. A cut-off during the copy cancels it, and it is attempted with the next job. Whoever
-  launched is never made to wait for this.
+  launched is never made to wait for this. Unlinking the machine that asked for it stops it.
 - **R-12** Nothing halfway or old is ever used. Before installing or deleting dependencies, the note of what is
-  installed is removed, and all the dependency folders under it, also those of its workspaces, are set aside by
-  renaming them, outside the copy, with the copy reserved as if a job were using it. What was set aside and not
-  deleted is deleted when `trund` starts. The steps of one folder are a single installation: if one changes, it is set
+  installed is removed, and all the dependency folders under it, also those of its workspaces, are set aside by renaming
+  them, outside the copy, with the copy reserved as if a job were using it. What was set aside and not deleted is
+  deleted when `trund` starts or cleans. The steps of one folder are a single installation: if one changes, it is set
   aside once and all of them are repeated in order. The note also depends on the version and path of the Python
   environment; on the version of Node; on the files reached by `-r` and `-c`; on `package.json`, "pyproject.toml" and
-  `.npmrc`; and, if the project uses Prisma, on its `.prisma` files. Other code generators are declared in
-  `depends_on`.
+  `.npmrc`; and, if the project uses Prisma, on its `.prisma` files. Other code generators are declared in `depends_on`.
 
 Checking:
 
@@ -132,12 +132,12 @@ Checking:
     (`-q`, `-v`). What counts is the exit code and the tests it lists, not the summary.
   - Django: `manage.py check`, only with `--settings` and `--pythonpath`.
   - Vitest, Jest, Playwright, Flutter and the known builds: that they start with `--version`.
-  - A script is not checked, because it cannot be run without it doing its work: with its dependencies installed, it
-    is ready.
+  - A script is not checked, because it cannot be run without it doing its work: with its dependencies installed, it is
+    ready.
 
   The project can set another command per runner: `check = { pytest = "…" }`. A command that names a path that does not
-  travel neither tries a recipe nor counts towards leaving one broken (R-17), and what a command that names files does
-  not load only sets that command aside.
+  travel, unless it is what the command writes, neither tries a recipe nor counts towards leaving one broken (R-17), and
+  what a command that names files does not load only sets that command aside.
 - **R-14** The state belongs to each recipe and each runner, on each machine, and holds for all the folders with that
   recipe. Not loading means giving no summary, running no test, or failing to import a test file. It can be:
   - **ready**: the check passed, or only some files do not load. It takes jobs.
@@ -146,10 +146,10 @@ Checking:
     fails on installing breaks all the runners of that recipe; what fails on checking, only its own.
   - **unchecked**: nothing loads there, and nor does it here, or it is not known whether it does; or its time ran out.
     It takes jobs as today (0003, R-20), and it is checked with the next one.
-- **R-15** No command of that runner goes to a machine with the recipe broken, and nothing is repeated because of it.
-  It is said once a day to whoever launches, and always in `trun recipe` and on the machine's page. What failed on
-  installing is tried again with the next job, after 10 minutes; what it lacked, as soon as it appears, as today; the
-  rest, after 24 hours, or when `.trun.toml`, the project's section in `config.toml` or a file declared in `include`
+- **R-15** No command of that runner goes to a machine with the recipe broken, and nothing is repeated because of it. It
+  is said once a day to whoever launches, and always in `trun recipe` and on the machine's page. What failed on
+  installing is tried again with the next job, after 10 minutes; what it lacked, as soon as it appears, as today (D-24);
+  the rest, after 24 hours, or when `.trun.toml`, the project's section in `config.toml` or a file declared in `include`
   changes; and all of it, with "Try again". Trying something broken again installs from scratch. `--host` ignores the
   state: it installs and runs.
 - **R-16** If all the machines that can do a job are broken, it does not wait for them to be fixed. If a program or
@@ -175,7 +175,7 @@ Cleaning up:
   needed. With less than `min_free_gb` free, the ones unused for longest are deleted until it is reached, even under
   the maximum.
 - **R-21** What a job or a trial is using is never deleted, nor the dependencies used in the last hour. What the person
-  has in their folders is never touched.
+  has in their folders is never touched, not even if a copy reaches them through a link.
 - **R-22** `every_days` holds for all the machines, like the other shared settings (0004, R-15), and `deps_max_gb`,
   for each one. Lowering the maximum deletes nothing until a person confirms it, as with the copies (0004, R-25). Nor
   does it the first time, on updating: the panel says how much would be deleted, and, if the disk is short meanwhile,
@@ -407,6 +407,9 @@ None.
 - **D-23** (al programar) What counts as confirming the first clean-up? → The panel, `trun prune`, or that nothing goes over the maximum (R-22).
   - Por qué: with nothing to delete there is nothing to ask.
   - Otras opciones: B) always asking.
+- **D-24** (al programar) What if what is missing there is a program that machine does have, under another name? → It counts as one more failure on installing or checking (R-15).
+  - Por qué: "as soon as it appears" would try it again at once, and for ever.
+  - Otras opciones: B) waiting for another name to appear, which trun cannot know.
 
 ## Solución
 
@@ -434,3 +437,5 @@ _Pendiente: written on closing._
 | 2026-12-28 | ronda 3 | 4 serious and 3 important, accepted: caefy would never have been installed, and a worktree without dependencies gave false reds. The comparison of paths is taken out (D-9) |
 | 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, accepted: a job could wait for ever for a trial, and with little disk a machine was set aside for ever. 25 rules and 25 criteria remain |
 | 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting; nothing is pushed or installed, and the panel (R-25) waits for its mock-up |
+| 2026-12-29 | programación | In 16 commits, with a test for each criterion that does not need the panel or a week of use |
+| 2026-12-29 | revisión 1 | Two reviewers, 22 findings, 5 of them serious, all accepted: a copy that could not be made, or a program with another name, repeated the trial for ever; what an earlier version had installed was taken for new; and with `source .venv/bin/activate && pytest` nothing was tried. Corrected, with tests |
