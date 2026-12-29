@@ -73,7 +73,7 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 		case d.environ == nil:
 			r.Reason, r.Waits, r.Cause = "it is starting", true, plan.Wait{Cause: plan.CauseStopped}
 		case d.lowDisk():
-			r.Reason, r.Cause = "it is low on disk", plan.Wait{Cause: plan.CauseMachine}
+			r.Reason, r.Cause = d.noRoom(), plan.Wait{Cause: plan.CauseMachine}
 		default:
 			d.setMachines()
 			if u := x.Request.Use; !looked && u != nil && u.Open {
@@ -300,22 +300,50 @@ func capabilities(caps []string) map[string]string {
 }
 
 // lowDisk with d.mu held (R-15).
-func (d *Daemon) lowDisk() bool {
-	return d.disk >= 0 && float64(d.disk) < d.cfg.Cleanup.MinFreeGB*(1<<30)
+func (d *Daemon) lowDisk() bool { return d.isLow(d.disk) }
+
+func (d *Daemon) isLow(free int64) bool { return free >= 0 && d.lacks(free) > 0 }
+
+// lacks is how much has to be freed to reach min_free_gb. With d.mu held.
+func (d *Daemon) lacks(free int64) int64 {
+	if free < 0 {
+		return 0
+	}
+	return max(0, int64(d.cfg.Cleanup.MinFreeGB*(1<<30))-free)
 }
 
-func (d *Daemon) lookDisk() {
-	n := system.FreeDisk(config.Dir())
+// lookDisk measures the disk. If it is short, it first tries to make room, and meanwhile the machine
+// still takes jobs (0007, R-19).
+func (d *Daemon) lookDisk(ctx context.Context) {
+	n := freeDisk(config.Dir())
 	total, usedOne := system.Memory()
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.ram = [2]int64{total, usedOne}
+	if d.isLow(n) && !d.makingRoom && time.Since(d.roomAt) >= lookAtDisk {
+		d.makingRoom, d.roomAt = true, time.Now()
+		go d.makeRoom(ctx)
+	}
+	if !d.makingRoom || !d.isLow(n) {
+		d.noteDisk(n)
+	}
+}
+
+// noteDisk with d.mu held.
+func (d *Daemon) noteDisk(n int64) {
 	before := d.lowDisk()
-	d.disk = n
-	if d.lowDisk() != before {
+	if d.disk = n; d.lowDisk() != before {
 		d.reg.Printf("disk: %.1f GB free", float64(n)/(1<<30))
 		d.tellOthers()
 	}
-	d.mu.Unlock()
+}
+
+// noRoom is why a machine with a full disk takes no jobs. With d.mu held.
+func (d *Daemon) noRoom() string {
+	if d.cleaned.DepsMax == 0 && d.lookedDeps && d.depsBytes() > 0 {
+		return "it is low on disk, and a person has to confirm its first clean-up with `trun prune`"
+	}
+	return "it is low on disk"
 }
 
 // deleteCopies removes the other machines' code, once no job uses it any more.

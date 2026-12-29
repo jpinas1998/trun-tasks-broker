@@ -36,11 +36,16 @@ type doneTask struct {
 // Aside is where the dependencies that are no longer any good wait to be deleted.
 func Aside() string { return config.Path("aside") }
 
-func (e *executor) notesFile() string { return filepath.Join(e.d.Store, "dependencies.json") }
+// Notes is the file that says what is installed in a copy.
+func Notes(d mirror.Target) string { return filepath.Join(d.Store, "dependencies.json") }
 
-func (e *executor) notes() map[string]doneTask {
+func (e *executor) notesFile() string { return Notes(e.d) }
+
+func (e *executor) notes() map[string]doneTask { return readNotes(e.d) }
+
+func readNotes(d mirror.Target) map[string]doneTask {
 	r := map[string]doneTask{}
-	if b, err := os.ReadFile(e.notesFile()); err == nil {
+	if b, err := os.ReadFile(Notes(d)); err == nil {
 		_ = json.Unmarshal(b, &r)
 	}
 	return r
@@ -258,18 +263,62 @@ func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, n
 // SetAside renames a folder out of its copy and starts to delete it. That it is not there is not
 // an error.
 func SetAside(folder string) error {
-	if err := os.MkdirAll(Aside(), 0o700); err != nil {
-		return err
+	to, err := TakeOut(folder)
+	if to != "" {
+		go func() { _ = mirror.Remove(to) }()
 	}
-	to := filepath.Join(Aside(), rand.Text())
+	return err
+}
+
+// TakeOut renames a folder out of its copy and says where it waits to be deleted. That it is not
+// there is not an error.
+func TakeOut(folder string) (to string, err error) {
+	if err := os.MkdirAll(Aside(), 0o700); err != nil {
+		return "", err
+	}
+	to = filepath.Join(Aside(), rand.Text())
 	if err := os.Rename(folder, to); err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			err = nil
 		}
-		return err
+		return "", err
 	}
-	go func() { _ = mirror.Remove(to) }()
-	return nil
+	return to, nil
+}
+
+// Dependencies are the folders with what is installed in a copy, also those that only its notes
+// name, such as a Python environment with another name.
+func Dependencies(ctx context.Context, d mirror.Target) ([]string, error) {
+	r, err := d.Dependencies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range readNotes(d) {
+		for _, l := range x.Leaves {
+			if filepath.IsLocal(l) && !slices.Contains(r, l) {
+				r = append(r, l)
+			}
+		}
+	}
+	return r, nil
+}
+
+// TakeOutDependencies takes those folders out of a copy, for them to be deleted. The note goes first:
+// from then on, a job installs them whole (0007, R-12). Nobody may be using the copy.
+func TakeOutDependencies(d mirror.Target, folders []string) (to []string, err error) {
+	if err := os.Remove(Notes(d)); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	for _, f := range folders {
+		x, err := TakeOut(filepath.Join(d.Folder, filepath.FromSlash(f)))
+		if x != "" {
+			to = append(to, x)
+		}
+		if err != nil {
+			return to, err
+		}
+	}
+	return to, nil
 }
 
 // DropAside deletes what an earlier trund set aside and did not get to delete. What is set aside from

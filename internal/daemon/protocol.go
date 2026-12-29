@@ -262,8 +262,9 @@ type Previous = group.Previous
 // Cleaned is the answer to `trun prune`: how many copies have been removed here and who has been
 // asked for the same.
 type Cleaned struct {
-	Here   int      `json:"here"`
-	Others []string `json:"others,omitempty"`
+	Here   int       `json:"here"`
+	Gone   []Rubbish `json:"gone,omitempty"`
+	Others []string  `json:"others,omitempty"`
 }
 
 // States of a machine.

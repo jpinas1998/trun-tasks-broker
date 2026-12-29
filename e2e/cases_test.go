@@ -653,3 +653,72 @@ func TestRemoteDryRunWithData(t *testing.T) {
 	x.Stdin = strings.NewReader("data")
 	runCmd(x).es(t, "with data", 0, "standard input")
 }
+
+// CA-20 and CA-21 of 0007: what would be deleted, with its size; the maximum waits for a person; and
+// `trun prune` deletes exactly that.
+func TestRemotePrune(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b")
+	b := c.eq["b"]
+	files := map[string]string{"x.lock": "1", ".gitignore": "node_modules\n", ".trun.toml": "[dependencies]\ninstall = \"sh ./i.sh\"\nlockfiles = [\"x.lock\"]\n",
+		"i.sh":      "echo installs >> installs.txt; [ $MACHINE = a ] && exit; mkdir -p node_modules; head -c 2097152 /dev/zero > node_modules/big\n",
+		"pytest.sh": "case \"$*\" in *--collect-only*) " + lists + ";; esac\necho \"runs on $MACHINE\"; ls node_modules\n" + passes}
+	folder := func(p string) string {
+		g, _ := filepath.Glob(filepath.Join(b.home, "work", "*", p+"@*"))
+		if len(g) != 1 {
+			t.Fatalf("the copy of %s: %q", p, g)
+		}
+		return g[0]
+	}
+	var gone string
+	for i, p := range []string{"old", "newer", "gone"} {
+		d := a.project(p, files)
+		a.launches(p, "--host", "b", "pytest").es(t, p, 0, "runs on b", "big")
+		at := time.Now().Add(-time.Duration(72-24*i) * time.Hour)
+		if err := os.Chtimes(folder(p), at, at); err != nil {
+			t.Fatal(err)
+		}
+		gone = d
+	}
+	a.trun("prune", "--dry-run").es(t, "under the maximum", 0, "a: nothing to delete", "b: nothing to delete")
+	b.trun("config", "set", "cleanup.deps_max_gb", "0.003").es(t, "an agent lowers it", 0, "until a person confirms it")
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	const asks = "waits for a person"
+	r := a.trun("prune", "--dry-run")
+	r.es(t, "over it", 0, "old@", "from a", "2 MB", asks, "gone@", "!newer@")
+	if x := a.trun("--dry-run", "prune"); x.out != r.out {
+		t.Errorf("wherever the option goes:\n%s", x.out)
+	}
+	a.trun("prune").es(t, "an agent", 2, "only a person")
+	if !strings.Contains(a.trun("prune", "--dry-run", "--json").out, `"asks": true`) {
+		t.Error("in JSON")
+	}
+	there := func(p string) bool {
+		_, err := os.Stat(filepath.Join(folder(p), "node_modules", "big"))
+		return err == nil
+	}
+	if !there("old") || !there("newer") || !there("gone") {
+		t.Fatal("something has been deleted by only looking")
+	}
+	if code, s := a.terminal("prune").waits("Keep to that maximum", "n\n").end(); code != 0 || !strings.Contains(s, "b has been asked") {
+		t.Errorf("%d %s", code, s)
+	}
+	a.until("the one that no longer exists", 10*time.Second, func() bool {
+		g, _ := filepath.Glob(filepath.Join(b.home, "work", "*", "gone@*"))
+		return len(g) == 0
+	})
+	if !there("old") {
+		t.Error("the person has said no")
+	}
+	if code, s := a.terminal("prune").waits("Keep to that maximum", "y\n").end(); code != 0 {
+		t.Errorf("%d %s", code, s)
+	}
+	a.until("what the person has confirmed", 10*time.Second, func() bool { return !there("old") })
+	if !there("newer") || reads(filepath.Join(folder("old"), "pytest.sh")) == "" {
+		t.Error("the other one, or the code")
+	}
+	a.trun("prune", "--dry-run").es(t, "afterwards", 0, "b: nothing to delete", "!"+asks)
+	a.launches("old", "--host", "b", "pytest").es(t, "it is installed again", 0, "runs on b", "big")
+}

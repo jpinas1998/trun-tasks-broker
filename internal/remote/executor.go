@@ -182,9 +182,13 @@ func (e *executor) job(ctx context.Context) error {
 	if err := os.MkdirAll(e.d.Folder, 0o700); err != nil {
 		return e.noCopy(err)
 	}
-	for _, f := range []string{e.d.Folder, e.d.Store} { // for the clean-up of R-15
-		_ = os.Chtimes(f, time.Now(), time.Now())
+	used := func() { // for the clean-up: 0003, R-15, and 0007, R-21
+		for _, f := range []string{e.d.Folder, e.d.Store} {
+			_ = os.Chtimes(f, time.Now(), time.Now())
+		}
 	}
+	used()
+	defer used()
 	var err error
 	if e.folder, err = filepath.EvalSymlinks(e.d.Folder); err != nil {
 		return e.noCopy(err)

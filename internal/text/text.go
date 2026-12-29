@@ -40,6 +40,19 @@ func Plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
+// Bytes in the unit that suits a person: "340 MB", "9.2 GB".
+func Bytes(n int64) string {
+	switch gb := float64(n) / (1 << 30); {
+	case gb >= 100:
+		return fmt.Sprintf("%.0f GB", gb)
+	case gb >= 1:
+		return fmt.Sprintf("%.1f GB", gb)
+	case n >= 1<<20:
+		return fmt.Sprintf("%d MB", n>>20)
+	}
+	return fmt.Sprintf("%d KB", (n+1023)>>10)
+}
+
 const hidden = "***"
 
 var (

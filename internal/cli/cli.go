@@ -65,7 +65,8 @@ Your machines:
   trun order [machine…]  shows or changes where jobs go first; --free, to the most idle one
   trun drain <machine>   stops sending it jobs; undrain sends them again
   trun unlock <machine>  releases reserved cores that got stuck
-  trun prune             deletes now the copies of projects that are not used
+  trun prune [--dry-run] deletes now the copies of projects that are not used and the
+                         dependencies above the maximum; --dry-run only says which
 
 Install:
   trun setup [--no-hook] [--timeouts]   configuration, service and agents' hook
@@ -165,6 +166,9 @@ func Main(args []string) int {
 		return usage("--reason says why --local is used, and --local is missing here")
 	}
 	if !o.CommandLine {
+		if o.DryRun && args[0] == "prune" { // it must not delete because of where the option goes
+			args = append(args, "--dry-run")
+		}
 		if f, ok := commands[args[0]]; ok {
 			return f(args[1:], o.JSON)
 		}
@@ -319,7 +323,10 @@ func configure(a []string, _ bool) int {
 			return failure(fmt.Errorf("saved, but trund does not answer: %w", err))
 		}
 		fmt.Printf("%s = %s, already applied.\n", a[1], a[2])
-		if strings.HasPrefix(legacy.TOMLKey(a[1]), "cleanup.") {
+		switch k := legacy.TOMLKey(a[1]); {
+		case k == "cleanup.deps_max_gb":
+			return afterDeps()
+		case strings.HasPrefix(k, "cleanup."):
 			return afterCleanup()
 		}
 		return 0

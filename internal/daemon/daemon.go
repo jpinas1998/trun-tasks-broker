@@ -138,6 +138,12 @@ type Daemon struct {
 	configError    string
 	seen           map[string]string // the common settings that config.toml says
 
+	cleaned    cleaned
+	withDeps   []withDeps // the copies with something installed, as of the last look
+	lookedDeps bool
+	makingRoom bool
+	roomAt     time.Time
+
 	days         [2]int // the ones used to clean outputs and copies (0004, R-25)
 	cleanup      *Cleanup
 	hour         cpuHour
@@ -179,9 +185,10 @@ func ServeAll() error {
 	d.local = &plan.Machine{Name: system.Name(), Self: true}
 	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // until the terminal's environment is read
 	d.plan.Add(d.local)
-	d.lookDisk()
+	d.noteDisk(freeDisk(config.Dir()))
 	d.reload()
 	d.readDays()
+	d.readCleaned()
 	d.readSeen()
 	d.readDismissed()
 	// Two measures before accepting anything: without them the first job would be admitted
@@ -218,16 +225,7 @@ func ServeAll() error {
 	}
 	go d.readingEnviron(ctx)
 	remote.DropAside()
-	go func() { // on starting there are more urgent things
-		for waits := time.Minute; ; waits = 24 * time.Hour {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(waits):
-				d.cleanCopies(ctx)
-			}
-		}
-	}()
+	go d.cleaningUp(ctx)
 	go func() {
 		if err := programs.SaveOwn(); err != nil {
 			d.reg.Printf("the program for other machines could not be saved: %v", err)
@@ -298,7 +296,7 @@ func ServeAll() error {
 				go d.askAllMeasures()
 			}
 			if n%60 == 0 {
-				d.lookDisk()
+				d.lookDisk(ctx)
 				go d.lookInstallation()
 			}
 		case <-cleanup.C:

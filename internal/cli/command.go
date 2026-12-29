@@ -107,23 +107,6 @@ func unstick(a []string, _ bool) int {
 	return 0
 }
 
-// clean is `trun prune` (R-15). It deletes, so a person asks for it.
-func clean([]string, bool) int {
-	if !client.Person() {
-		return onlyPerson("prune")
-	}
-	var r daemon.Cleaned
-	if err := client.Action("prune", nil, &r); err != nil {
-		return failure(err)
-	}
-	fmt.Printf("%s on this machine.", text.Plural(r.Here, "copy deleted", "copies deleted"))
-	if len(r.Others) > 0 {
-		fmt.Printf(" %s has been asked for the same.", enumerate(r.Others))
-	}
-	fmt.Println()
-	return 0
-}
-
 // cancelJob accepts a job of this machine (12) or of another (NucBox/12).
 func cancelJob(a []string, _ bool) int {
 	if len(a) == 0 {

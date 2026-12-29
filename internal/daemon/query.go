@@ -37,6 +37,11 @@ type Query struct {
 
 	Project string      `json:"project,omitempty"`
 	Needs   []plan.Need `json:"needs,omitempty"`
+
+	Names []string `json:"names,omitempty"` // copies of folders that no longer exist
+	GB    float64  `json:"gb,omitempty"`
+
+	key string // of the machine that asks
 }
 
 type answers struct {
@@ -72,7 +77,7 @@ func (d *Daemon) query(ctx context.Context, key string, c Query) (json.RawMessag
 	}
 	if key == d.local.Key || d.network == nil {
 		d.mu.Lock()
-		c.Who = d.local.Name
+		c.Who, c.key = d.local.Name, d.local.Key
 		d.mu.Unlock()
 		v, f, err := d.answer(ctx, c)
 		if err != nil || f != nil {
@@ -123,7 +128,7 @@ func (d *Daemon) receiveQuery(e *channel.Conn, head link.Header) {
 		return
 	}
 	d.mu.Lock()
-	c.Who = d.name(e.Key)
+	c.Who, c.key = d.name(e.Key), e.Key
 	d.mu.Unlock()
 	ctx, end := context.WithCancel(context.Background())
 	defer end()
@@ -217,6 +222,18 @@ func (d *Daemon) answer(ctx context.Context, c Query) (any, io.ReadCloser, error
 		d.mu.Unlock()
 		s, k := surplusOnes(uses, c.Days)
 		return [2]int{s, k}, nil, nil
+	case "rubbish":
+		var gone []string
+		for _, n := range c.Names {
+			gone = append(gone, d.copyOf(c.key, n))
+		}
+		g := Garbage{Items: d.rubbish(ctx, gone)}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		g.Bytes, g.MaxGB, g.Asks = d.depsBytes(), d.cfg.Cleanup.DepsMaxGB, d.depsAsk()
+		return g, nil, nil
+	case "deps":
+		return nil, nil, d.confirmDeps(c.Yes, c.GB)
 	case "notice": // Claude Code's (R-16)
 		if PutNotice == nil {
 			return nil, nil, errors.New("the notice cannot be set")

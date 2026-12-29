@@ -162,7 +162,7 @@ func (d *Daemon) myState() MachineState {
 		e.DiskGB = float64(d.disk>>20) / 1024
 	}
 	if d.lowDisk() {
-		e.NotTaking = "it is low on disk"
+		e.NotTaking = d.noRoom()
 	}
 	for _, p := range d.local.Running() {
 		if a := d.guests[plan.Key{Origin: p.Origin, ID: p.ID}]; a != nil {
@@ -434,18 +434,19 @@ func (d *Daemon) reload() {
 // ErrPerson: an agent does not do what opens access between machines or deletes data.
 var ErrPerson = errors.New("only a person can do this: run it yourself in a terminal, or do it in the panel")
 
-var onlyPerson = []string{"link", "answer", "undo", "unlink", "update", "close_notice", "prune", "cleanup", "notice", "panel"}
+var onlyPerson = []string{"link", "answer", "undo", "unlink", "update", "close_notice", "prune", "cleanup", "deps", "notice", "panel"}
 
 type petition struct {
-	Peer    string   `json:"peer"`
-	Peers   []string `json:"peers"`
-	ID      string   `json:"id"`
-	IDs     []string `json:"ids"`
-	Name    string   `json:"name"`
-	Project string   `json:"project"`
-	Mode    string   `json:"mode"`
-	Yes     bool     `json:"yes"`
-	Delete  bool     `json:"delete"`
+	Peer    string             `json:"peer"`
+	Peers   []string           `json:"peers"`
+	ID      string             `json:"id"`
+	IDs     []string           `json:"ids"`
+	Name    string             `json:"name"`
+	Project string             `json:"project"`
+	GB      map[string]float64 `json:"gb"` // by machine, the maximum a person has seen
+	Mode    string             `json:"mode"`
+	Yes     bool               `json:"yes"`
+	Delete  bool               `json:"delete"`
 
 	N        int               `json:"n"`
 	Days     [2]int            `json:"days"`
@@ -565,7 +566,16 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 		}
 		return d.unstick(k), nil
 	case "prune":
-		n := d.cleanCopies(ctx)
+		for _, n := range p.Peers { // the ones whose maximum a person has just confirmed
+			k, err := d.peer(n)
+			if err != nil {
+				return nil, err
+			}
+			if _, _, err := d.query(ctx, k, Query{What: "deps", Yes: true, GB: p.GB[k]}); err != nil {
+				return nil, fmt.Errorf("%s: %w", n, err)
+			}
+		}
+		gone := d.cleanCopies(ctx)
 		var a []string
 		for _, m := range d.network.Doc().Members(d.network.Self()) {
 			if m.Key != d.network.Self() && d.network.Send(m.Key, "clean", nil) == nil {
@@ -574,7 +584,16 @@ func (d *Daemon) action(ctx context.Context, name string, body json.RawMessage, 
 				d.mu.Unlock()
 			}
 		}
-		return Cleaned{n, a}, nil
+		return Cleaned{len(gone), gone, a}, nil
+	case "rubbish": // what "prune" would delete
+		return d.wouldDelete(ctx), nil
+	case "deps":
+		k, err := who()
+		if err != nil {
+			return nil, err
+		}
+		_, _, err = d.query(ctx, k, Query{What: "deps", Yes: p.Yes, GB: p.GB[k]})
+		return nil, err
 	case "surplus": // what would be deleted with the days asked for now
 		d.mu.Lock()
 		days := d.asks()

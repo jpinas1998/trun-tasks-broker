@@ -5,6 +5,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -255,6 +256,35 @@ func FreeDisk(path string) int64 {
 		return -1
 	}
 	return int64(s.Bavail) * int64(s.Bsize)
+}
+
+// Size is what a folder takes up on the disk, in bytes. A file with other names outside it does not
+// count: deleting it here frees nothing.
+func Size(dir string) (n int64) {
+	names := map[[2]uint64]uint64{} // how many of each file have been seen here
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		i, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		s, ok := i.Sys().(*syscall.Stat_t)
+		if !ok {
+			n += i.Size()
+			return nil
+		}
+		if links := uint64(s.Nlink); links > 1 && !d.IsDir() {
+			k := [2]uint64{uint64(s.Dev), s.Ino}
+			if names[k]++; names[k] < links {
+				return nil
+			}
+		}
+		n += int64(s.Blocks) * 512
+		return nil
+	})
+	return n
 }
 
 // WhoListens says which program has a TCP port open. Empty if unknown: another user's cannot

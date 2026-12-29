@@ -18,6 +18,18 @@ type Cleanup struct {
 	Asks    *[2]int `json:"asks,omitempty"`
 	Outputs int     `json:"outputs,omitempty"` // the ones that would be deleted
 	Copies  int     `json:"copies,omitempty"`
+
+	Last int64 `json:"last,omitempty"` // when it was cleaned and when it is due, in ms (0007, R-25)
+	Next int64 `json:"next,omitempty"`
+	Deps *Deps `json:"deps,omitempty"`
+}
+
+// Deps is how much what is installed for others takes up on a machine.
+type Deps struct {
+	Bytes int64   `json:"bytes"`
+	MaxGB float64 `json:"max_gb"`          // what is asked for
+	Asks  bool    `json:"asks,omitempty"`  // it waits for a person
+	Frees int64   `json:"frees,omitempty"` // with a "yes", now
 }
 
 var ofCleanup = [2]string{config.SettingOutputs, config.SettingCopies}
@@ -90,7 +102,7 @@ func (d *Daemon) cleanupOf(doc *group.Doc, key string, l *Cleanup) *Cleanup {
 	if l == nil {
 		return nil
 	}
-	r, asks := &Cleanup{Uses: l.Uses}, d.asks()
+	r, asks := &Cleanup{Uses: l.Uses, Last: l.Last, Next: l.Next, Deps: l.Deps}, d.asks()
 	for i, k := range ofCleanup {
 		if asks[i] >= r.Uses[i] || doc.Confirmed(key, k) != "" {
 			r.Uses[i] = asks[i] // it will do it on coming back, without asking
@@ -104,7 +116,11 @@ func (d *Daemon) cleanupOf(doc *group.Doc, key string, l *Cleanup) *Cleanup {
 // countCleanup looks at how much would be deleted with what is asked for.
 func (d *Daemon) countCleanup() {
 	d.mu.Lock()
-	l := &Cleanup{Uses: d.days}
+	d.settleDeps()
+	l := &Cleanup{Uses: d.days, Deps: d.depsNow()}
+	if t := d.cleaned.Last; !t.IsZero() {
+		l.Last, l.Next = t.UnixMilli(), t.AddDate(0, 0, d.cfg.Cleanup.EveryDays).UnixMilli()
+	}
 	asks := d.asks()
 	d.mu.Unlock()
 	if asks[0] < l.Uses[0] || asks[1] < l.Uses[1] {
