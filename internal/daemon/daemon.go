@@ -433,6 +433,7 @@ func (d *Daemon) evaluate() {
 		default:
 			d.getsIn(p, false)
 			d.admit(t, d.local, system.Limiting(d.cfg.OS, d.local.CPU, p.Granted, p.ID), "", nil)
+			d.trials(t, now)
 		}
 	}
 	for i, p := range d.plan.Queue {

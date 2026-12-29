@@ -142,7 +142,11 @@ func TestWants(t *testing.T) {
 	n.SwitchedOff = true
 	want(needs(1, "r"), "pc")
 	prepares(pc, Ready{Recipe: "r", Runner: "pytest", State: Unchecked})
-	want(needs(1, "r"), "pc")
+	want(needs(1, "r"), "")
+	there, here := needs(1, "r"), needs(1, "r")
+	there.Machine, there.Granted, here.Machine, here.Granted = "pc", 1, "mac", 1
+	want(there, "")
+	want(here, "pc")
 	for _, s := range []string{Trying, Prepared, Broken, Cancelled} {
 		prepares(pc, Ready{Recipe: "r", Runner: "pytest", State: s})
 		want(needs(1, "r"), "")

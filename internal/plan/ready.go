@@ -201,7 +201,8 @@ func lasting(d time.Duration) string {
 
 // Wants are the machines where what a job needs has to be tried: the ones that would take it, but
 // for their CPU or for being full (R-8). The ones where it is not known whether it works are tried
-// again with each job (R-14).
+// again with each job, once it has started somewhere else: it may go there itself, which checks it
+// too (R-14).
 func (p *Plan) Wants(t *Job, now time.Time) (ms []*Machine) {
 	if t.Host != "" || t.Here != "" || t.Recheck || t.NoTrial || len(t.Needs) == 0 {
 		return nil
@@ -211,7 +212,7 @@ func (p *Plan) Wants(t *Job, now time.Time) (ms []*Machine) {
 			continue
 		}
 		s, r := t.stage(m, now)
-		if s == pending && (r == nil || r.State != Trying) || s == prepared && r != nil && r.State == Unchecked {
+		if s == pending && (r == nil || r.State != Trying) || s == prepared && r != nil && r.State == Unchecked && t.Granted > 0 && !t.Reserving && t.Machine != m.Key {
 			ms = append(ms, m)
 		}
 	}

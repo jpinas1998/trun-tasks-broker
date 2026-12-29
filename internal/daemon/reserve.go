@@ -127,6 +127,7 @@ func (d *Daemon) reserve(t *job, key string) {
 	t.plan.Uses = r.Uses
 	t.alive = e.Live()
 	d.admit(t, m, system.Limit{TextLine: r.Limit}, e.Network, r.FirstRun)
+	d.trials(t, now)
 	d.evaluate()
 }
 
