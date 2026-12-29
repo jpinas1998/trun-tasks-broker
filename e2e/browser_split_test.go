@@ -128,6 +128,8 @@ func TestBrowserSplit(t *testing.T) {
 func TestBrowserTaken(t *testing.T) {
 	ch := openChrome(t)
 	a := freshHome(t, "a").eq["a"]
+	a.project("busy", map[string]string{"a.txt": ""}) // each one in its colour
+	a.project("light", map[string]string{"a.txt": ""})
 	a.known("busy", "--cores", "2")
 	a.uses(1.15)
 	a.known("light", "--cores", "2")
@@ -167,22 +169,25 @@ func TestBrowserTaken(t *testing.T) {
 		p.says("3 jobs running.")
 		p.says("0.3 cores free.")
 		var bars struct {
-			Says   string
-			Shared int
+			Says    string
+			Shared  int
+			Colours int // the most in one
 		}
-		p.js(`(() => { const c = document.querySelector('.machines .cores'); return { Says: c.ariaLabel, Shared: [...c.querySelectorAll('i')].filter(i => /gradient/.test(i.style.getPropertyValue('--c'))).length }; })()`, &bars)
+		p.js(`(() => { const c = document.querySelector('.machines .cores'); const cs = [...c.querySelectorAll('i')].map(i => i.style.getPropertyValue('--c')); return { Says: c.ariaLabel, Shared: cs.filter(x => /gradient/.test(x)).length, Colours: Math.max(...cs.map(x => new Set(x.match(/--(p\d|grey)/g)).size)) }; })()`, &bars)
 		contains(t, bars.Says, "0.5 with light, 1.2 with busy, 1 with new", "0.3 free")
-		if bars.Shared != 3 {
-			t.Errorf("%d bars are shared: %s", bars.Shared, bars.Says)
+		if bars.Shared != 3 || bars.Colours != 2 {
+			t.Errorf("%d bars are shared, by %d: %s", bars.Shared, bars.Colours, bars.Says)
 		}
+		p.says("This machine. 2.7 of 3 cores")
+		p.says("a. 2 cores, about 1.2")
 		p.capture(x.name)
 		p.reviews(x.name)
 		p.ir(fmt.Sprintf("/jobs/%s/%d", n.key("a"), id))
-		p.says("With 2 cores, about 1.2 in use")
+		p.says("With 2 cores, expected to use about 1.2")
 		p.capture("job-" + x.name)
 		p.reviews("job-" + x.name)
 		p.ir("/history")
-		p.says("The cores in use are counted in another way since")
+		p.says("it is what each job was expected to use; before, all it was granted. The two are not compared.")
 		p.capture("history-" + x.name)
 		p.reviews("history-" + x.name)
 	}

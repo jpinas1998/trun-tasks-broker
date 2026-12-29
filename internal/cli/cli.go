@@ -48,7 +48,8 @@ Look:
   trun stats [--days N] [--summary] [--json]
                          how the split is going and what reserves the most cores; with
                          --summary, only the first. In --json, cpu_hours is what was
-                         reserved and cpu_used_h what was used
+                         reserved, cores_granted_h what was granted and cpu_used_h
+                         what was used
   trun logs <id> [-f]    output of a job
   trun tasks             tasks of this repo
   trun recipe            what the tests of this folder need on the other machines, and
@@ -327,6 +328,8 @@ func configure(a []string, _ bool) int {
 		}
 		fmt.Printf("%s = %s, already applied.\n", a[1], a[2])
 		switch k := legacy.TOMLKey(a[1]); {
+		case k == "admission.reserve":
+			fmt.Println("Only on this machine: each one has its own. The jobs that are running keep what they took.")
 		case k == "cleanup.deps_max_gb":
 			return afterDeps()
 		case strings.HasPrefix(k, "cleanup."):

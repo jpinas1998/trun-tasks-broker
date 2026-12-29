@@ -295,7 +295,7 @@ func (g Global) validate() error {
 	case a.FreeRAMPct < 0 || a.FreeRAMPct > 90:
 		return fmt.Errorf("admission.free_ram_pct goes from 0 to 90")
 	case !one(a.Reserve, "used", "asked"):
-		return fmt.Errorf("admission.reserve: %q is not used or asked", a.Reserve)
+		return fmt.Errorf("admission.reserve: %q is not valid: it is \"used\" or \"asked\"", a.Reserve)
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
 	case g.Cleanup.DepsMaxGB <= 0:
@@ -535,7 +535,7 @@ cpu_high = 85                 # total CPU %: stops admitting
 cpu_low = 70                  # total CPU %: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"      # resource | repo | worktree | N
-reserve = "used"              # what a job takes from the budget: what it is expected to use, or asked: all it asks for
+reserve = "used"              # used | asked: a job takes what its last runs used, or all it is granted
 free_ram_pct = 15             # with less memory available, no other job gets in
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now

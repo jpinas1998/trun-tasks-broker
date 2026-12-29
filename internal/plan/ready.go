@@ -274,7 +274,7 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 	short := here.FreeRAM >= 0 && here.FreeRAM < p.U.FreeRAM
 	switch {
 	case n < 1:
-		return Grant{Reason: "it has no free cores", Cause: waitFor(CauseCores, here.busiest((*Job).Taken))}
+		return Grant{Reason: "it has not enough free cores", Cause: waitFor(CauseCores, here.busiest((*Job).Taken))}
 	case len(present) > 0 && here.HeldBack:
 		return no(CauseCPU, fmt.Sprintf("its CPU is at %.0f %%", here.CPU))
 	case len(present) > 0 && short:

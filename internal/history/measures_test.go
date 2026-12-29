@@ -225,14 +225,20 @@ func TestSummary(t *testing.T) {
 	for i := range 3 {
 		x.Usage["a"][i].ByTaken = true
 	}
-	if s := Summarise(x); s.Before == nil || s.Machines[0].BeforePct != nil || s.ReservedSince != "2026-12-26" {
-		t.Errorf("%+v since %q", s.Machines, s.ReservedSince)
+	if s := Summarise(x); s.Before == nil || s.Machines[0].BeforePct != nil || s.Machines[0].ReservedSince != "2026-12-26" {
+		t.Errorf("%+v", s.Machines)
 	}
+	last := x.Usage["a"][13] // also if there is nothing to compare with yet: what is shown is a mixture
+	x.Usage["a"] = x.Usage["a"][:13]
+	if s := Summarise(x); s.Machines[0].BeforePct != nil || s.Machines[0].ReservedSince != "2026-12-26" {
+		t.Errorf("without the days before: %+v", s.Machines)
+	}
+	x.Usage["a"] = append(x.Usage["a"], last)
 	for i := range x.Usage["a"] { // all of them alike again
 		x.Usage["a"][i].ByTaken = true
 	}
-	if s := Summarise(x); s.Machines[0].BeforePct == nil || s.ReservedSince != "" {
-		t.Errorf("%+v since %q", s.Machines, s.ReservedSince)
+	if s := Summarise(x); s.Machines[0].BeforePct == nil || s.Machines[0].ReservedSince != "" {
+		t.Errorf("%+v", s.Machines)
 	}
 	// Off for a day: it is known, with zeros, and compared.
 	x.Usage["a"][3] = Usage{Day: x.Usage["a"][3].Day}

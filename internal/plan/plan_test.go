@@ -88,7 +88,7 @@ func TestCores(t *testing.T) { // RF-14
 	if a.Granted != 4 || b.Granted != 2 || m.granted() != 6 {
 		t.Fatalf("granted %d and %d", a.Granted, b.Granted)
 	}
-	if !strings.Contains(c.Reason, "no free cores") {
+	if !strings.Contains(c.Reason, "not enough cores free") {
 		t.Error(c.Reason)
 	}
 	p.Remove(Key{"", 1})
@@ -440,7 +440,7 @@ func TestCede(t *testing.T) {
 	if c := p.Cede(by("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
 		t.Error(c)
 	}
-	if c := p.Cede(by("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "no free cores") ||
+	if c := p.Cede(by("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "not enough cores free") ||
 		c.Cause != (Wait{Cause: CauseCores, From: "a", ID: 1, Project: "a-p"}) {
 		t.Errorf("%+v", c)
 	}

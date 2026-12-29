@@ -144,7 +144,7 @@ func TestTakenFits(t *testing.T) {
 	b.uses(0.8)
 	free := b.holds("other", "--cores", "5")
 	b.untilTaken("the other one", 5)
-	contains(t, runCmd(b.en("known", "--dry-run", "--cores", "2", "pytest")).err, "cores     2, about 0.8 in use: its last runs")
+	contains(t, runCmd(b.en("known", "--dry-run", "--cores", "2", "pytest")).err, "cores     2, expected to use 0.8: its last runs")
 	c, end := b.waits("known", "--cores", "2")
 	b.untilTaken("both", 5.8)
 	_, jobs, _ := b.nowTaken()
@@ -177,7 +177,7 @@ func TestTakenSetting(t *testing.T) {
 	b.trun("config", "set", "admission.reserve", "asked").es(t, "asked", 0)
 	z, endZ := b.waits("later", "--cores", "1")
 	b.queued(1)
-	if _, _, why := b.nowTaken(); len(why) != 1 || !strings.Contains(why[0], "no free cores on") || !strings.Contains(why[0], "1.5 of 2 in use") {
+	if _, _, why := b.nowTaken(); len(why) != 1 || !strings.Contains(why[0], "not enough cores free on") || !strings.Contains(why[0], "1.5 of 2 taken") {
 		t.Errorf("it waits because of %q", why)
 	}
 	b.trun("config", "set", "admission.reserve", "used").es(t, "used again", 0)

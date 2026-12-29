@@ -765,6 +765,9 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 	}
 	d.m, d.n, d.takes, d.waits, d.turns, d.knock = e.m, e.cores, e.takes, nil, nil, nil
 	d.reason = fmt.Sprintf("%s of %d cores free, CPU at %.0f %%", e.left, e.m.Budget, e.m.CPU)
+	if e.takes < Cores(e.cores) {
+		d.reason = fmt.Sprintf("%s of %d cores free and it is expected to use %s, CPU at %.0f %%", e.left, e.m.Budget, e.takes, e.m.CPU)
+	}
 	if len(p.Machines) > 1 {
 		d.reason = why + ": " + d.reason
 	}
@@ -854,9 +857,9 @@ func (p *Plan) roomFor(m *Machine, t *Job) room {
 	case s.cores >= 1:
 		return room{share: s}
 	case m.full():
-		return room{why: fmt.Sprintf("the jobs on %s already hold twice its budget (%d cores)", m.Name, m.granted()), cause: waitFor(CauseCores, m.busiest((*Job).granted))}
+		return room{why: fmt.Sprintf("%s has already granted twice its budget (%d cores): the next one gets in when one ends", m.Name, m.granted()), cause: waitFor(CauseCores, m.busiest((*Job).granted))}
 	}
-	return room{why: fmt.Sprintf("no free cores on %s (%s of %d in use)", m.Name, m.Taken(), m.Budget), cause: waitFor(CauseCores, m.busiest((*Job).Taken))}
+	return room{why: fmt.Sprintf("not enough cores free on %s (%s of %d taken)", m.Name, m.Taken(), m.Budget), cause: waitFor(CauseCores, m.busiest((*Job).Taken))}
 }
 
 // await counts the time of R-7: the ones that can are not taking jobs now.

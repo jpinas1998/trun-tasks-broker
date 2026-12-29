@@ -355,7 +355,7 @@ func TestCA06MaxWait(t *testing.T) {
 	if r.code != 75 || r.d < time.Second || r.d > 2500*time.Millisecond {
 		t.Errorf("code=%d in %s", r.code, r.d)
 	}
-	contains(t, r.err, "⏳", "QUEUE_TIMEOUT", "no free cores", "#1 sleep a@")
+	contains(t, r.err, "⏳", "QUEUE_TIMEOUT", "not enough cores free", "#1 sleep a@")
 }
 
 func TestCA07Daemon(t *testing.T) {

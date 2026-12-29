@@ -175,7 +175,7 @@ func TestCedeTrial(t *testing.T) {
 		"held back, with a job":           {func(p *Plan, m *Machine) { goes(t, p, tr(1, "b", 1)); m.HeldBack, m.CPU = true, 95 }, 0, "its CPU is at 95 %"},
 		"little memory, with a job":       {func(p *Plan, m *Machine) { goes(t, p, tr(1, "b", 1)); p.U.FreeRAM, m.FreeRAM = 10, 5 }, 0, "it has little memory left"},
 		"one core left":                   {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "b", 5)) }, 1, ""},
-		"full":                            {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "b", 6)) }, 0, "it has no free cores"},
+		"full":                            {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "b", 6)) }, 0, "it has not enough free cores"},
 		"another job of the project":      {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "a", 1)) }, 2, ""},
 		"its copy is in use":              {func(p *Plan, _ *Machine) { x := tr(1, "b", 1); x.Folder = "copy"; goes(t, p, x) }, 0, "another job uses its copy"},
 		"another trial":                   {func(p *Plan, _ *Machine) { p.CedeTrial(tr(1, "b", 1), t0) }, 0, "it is preparing b's environment"},

@@ -53,7 +53,7 @@ func TestTakesWhatItUses(t *testing.T) {
 		if x.Granted != c.granted || x.Takes != TenthsOf(c.takes) || Cores(m.Budget)-m.Taken() != TenthsOf(c.leftThen) {
 			t.Errorf("%s: %d cores, takes %s, %s left", c.what, x.Granted, x.Takes, Cores(m.Budget)-m.Taken())
 		}
-		if c.granted == 0 && !strings.Contains(x.Reason, "no free cores on mac (5.5 of 6 in use)") {
+		if c.granted == 0 && !strings.Contains(x.Reason, "not enough cores free on mac (5.5 of 6 taken)") {
 			t.Errorf("%s: %q", c.what, x.Reason)
 		}
 	}
@@ -69,7 +69,7 @@ func TestNeverMoreThanTwice(t *testing.T) {
 		t.Fatalf("%d get in and take %s", len(out), m.Taken())
 	}
 	x := p.Queue[0]
-	if x.Cause.Cause != CauseCores || x.Reason != "the jobs on mac already hold twice its budget (24 cores)" {
+	if x.Cause.Cause != CauseCores || x.Reason != "mac has already granted twice its budget (24 cores): the next one gets in when one ends" {
 		t.Errorf("%q %+v", x.Reason, x.Cause)
 	}
 	p.Remove(Key{ID: 1})
@@ -106,7 +106,7 @@ func TestByAsked(t *testing.T) {
 	p.Enqueue(a)
 	p.Enqueue(b)
 	waits(t, p.Evaluate(t0), 2)
-	if a.Takes != Cores(5) || m.Taken() != TenthsOf(5.5) || !strings.Contains(b.Reason, "(5.5 of 6 in use)") {
+	if a.Takes != Cores(5) || m.Taken() != TenthsOf(5.5) || !strings.Contains(b.Reason, "(5.5 of 6 taken)") {
 		t.Errorf("%s, %s in all, %q", a.Takes, m.Taken(), b.Reason)
 	}
 	m.ByUse = true

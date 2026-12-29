@@ -1,6 +1,6 @@
 // Now: what is running, where, what is waiting and what is left free (R-4 to R-7).
 import { h, live, button, link, headline, section, square, stroke, color, who, whatItDoes, pathOf, elapsed, count, since, upper, machine, nameOf, post, attempt, wentWrong, repaint, copy, list, cancel, cancelling, focusOn } from '/base.js';
-import { waits as whyItWaits } from '/job.js';
+import { waits as whyItWaits, withCores } from '/job.js';
 
 // notTaking says why a machine cannot take a job now; empty if it can.
 export function notTaking(m) {
@@ -31,7 +31,7 @@ export function cores(m, cls = '') {
   const add = (n, c, style) => { for (let i = 0; i < n; i++) is.push(h('i', { class: c, style })); };
   const total = Math.max(m.logical_cores, m.budget);
   let at = 0; // how far they are taken
-  const parts = []; // of each one: a colour, and how much of it
+  const parts = [], no = notTaking(m); // of each bar: a colour, and how much of it
   if (down) add(total, 'dash');
   if (!down) for (const c of m.running_jobs || []) {
     const from = at;
@@ -39,31 +39,33 @@ export function cores(m, cls = '') {
     for (let i = Math.floor(from); i < at; i++) (parts[i] ||= []).push([color(c), tenths(Math.min(at, i + 1) - Math.max(from, i))]);
     says.push(`${tenths(at - from)} with ${c.repo}`);
   }
-  for (const p of parts) add(1, '', { '--c': fill(p) });
+  parts.forEach((p, i) => add(1, '', { '--c': fill(p, !no && i < m.budget) }));
   const left = total - parts.length;
-  const l = notTaking(m) ? 0 : Math.min(Math.max(0, m.budget - parts.length), left), yours = Math.min(Math.max(0, total - m.budget), left - l), unused = left - l - yours;
+  const l = no ? 0 : Math.min(Math.max(0, m.budget - parts.length), left), yours = Math.min(Math.max(0, total - m.budget), left - l), unused = left - l - yours;
   if (!down) {
     add(l, '');
     add(unused, 'dash');
     add(yours, 'yours');
   }
-  if (freeOn(m) && at < total) says.push(`${freeOn(m)} free`);
-  if (unused) says.push(`${unused} not in use`);
-  if (yours) says.push(`${yours} for you`);
+  for (const [n, what] of [[freeOn(m), 'free'], [no ? m.budget - at : 0, 'not in use'], [total - Math.max(at, m.budget), 'for you']]) if (tenths(n) > 0) says.push(`${tenths(n)} ${what}`);
   return h('div', { role: 'img', 'aria-label': down ? 'Offline' : `${total} cores: ${list(says)}`, class: `cores ${cls}`, style: { '--n': total } }, is);
 }
 
-// fill is the background of a bar, from below: what is left of it is free.
-function fill(parts) {
+// fill is the background of a bar, from below, with a line where each job ends: two of the same
+// project have the same colour. What is left of it is grey only if a job can take it.
+function fill(parts, free) {
   if (parts.length === 1 && parts[0][1] === 1) return parts[0][0];
   let at = 0;
-  const stops = parts.map(([c, n]) => `${c} ${at * 100}% ${(at = tenths(at + n)) * 100}%`);
-  return `linear-gradient(to top, ${stops.join(', ')}, var(--cell) ${at * 100}%)`;
+  const stops = parts.map(([c, n]) => {
+    const from = at * 100, to = (at = tenths(at + n)) * 100;
+    return to < 100 ? `${c} ${from}% calc(${to}% - 1px), var(--background) calc(${to}% - 1px) calc(${to}% + 1px)` : `${c} ${from}% ${to}%`;
+  });
+  return `linear-gradient(to top, ${stops.join(', ')}, ${free ? 'var(--cell)' : 'transparent'} calc(${at * 100}% + 1px))`;
 }
 
 export function device(m, below) {
-  const no = !m.self && m.state === 'down' ? '' : notTaking(m);
-  return h('li', { key: m.key }, cores(m), h('div', null, h('a', { href: `/machines/${m.key}`, class: 'name' + (m.state === 'down' && !m.self ? ' faint' : '') }, m.name), h('div', { class: 'below' }, below || via(m) + (no ? `. ${no}` : ''))));
+  const down = m.state === 'down', no = !m.self && down ? '' : notTaking(m), n = down ? 0 : tenths(inUse(m));
+  return h('li', { key: m.key }, cores(m), h('div', null, h('a', { href: `/machines/${m.key}`, class: 'name' + (m.state === 'down' && !m.self ? ' faint' : '') }, m.name), h('div', { class: 'below' }, below || via(m) + (n ? `. ${n} of ${m.budget} cores` : '') + (no ? `. ${no}` : ''))));
 }
 
 export function launch() {
@@ -77,7 +79,7 @@ export function where(t) {
   const n = nameOf(t.peer);
   if (t.state === 'copying') return `Copying the code to ${n}`;
   if (t.state === 'installing') return `Installing dependencies on ${n}`;
-  return n;
+  return t.cores ? `${n}. ${withCores(t.cores, t.cores_taken)}` : n;
 }
 
 const STEPS = [['Sign in with the same Tailscale account', 'On all of them. That way trun knows they are yours and finds them by itself.'], ['Install trun on the others', 'One line in their terminal.'], ['Choose which ones are linked', 'From any of them. The others find out.']];

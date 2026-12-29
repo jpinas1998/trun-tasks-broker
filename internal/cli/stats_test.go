@@ -42,9 +42,9 @@ func TestSummaryAsItIsRead(t *testing.T) {
 	if strings.Contains(r, "not compared") {
 		t.Error(r)
 	}
-	s.ReservedSince = "2026-12-30"
-	has(t, summary(s), "What is reserved is counted in another way since 2026-12-30: it is not compared")
-	s.ReservedSince = ""
+	s.Machines[0].ReservedSince = "2026-12-30"
+	has(t, summary(s), "  since 30 Dec 2026, what its jobs were expected to use; before, all they were granted: it is not compared")
+	s.Machines[0].ReservedSince = ""
 	s.Before = nil
 	has(t, summary(s), "not every machine was being measured then; the first one, since 1 Dec 2026")
 	s.Days = 20

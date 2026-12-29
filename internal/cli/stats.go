@@ -78,7 +78,7 @@ func table(rows []history.Row) string {
 		fmt.Fprintf(b, rowTitle, trim(f.Repo, 24), trim(f.Runner, 12), strconv.Itoa(f.Runs), seconds(f.MeanS), seconds(f.MaxS),
 			seconds(f.WaitP50S), seconds(f.WaitP95S), fmt.Sprintf("%.0f %%", f.FailuresPct), text.Decimal(f.ReservedHours)+" h", used, ram)
 	}
-	b.WriteString("\nMEAN and MAX are how long they ran, and WAIT is the median. RESERVED is the cores\nthey took from the budget by time, used or not.\nCPU USED adds up the runs that were measured; – is that none was.\n")
+	b.WriteString("\nMEAN and MAX are how long they ran, and WAIT is the median. RESERVED is the cores\nthey took from the budget by time: what they were expected to use, which may be less\nthan CPU USED, or all they were granted if it was not known.\nCPU USED adds up the runs that were measured; – is that none was.\n")
 	return b.String()
 }
 
@@ -95,7 +95,7 @@ func memory(mb int64) string {
 var causes = map[plan.Cause]string{
 	plan.CauseResource: "another job uses the same",
 	plan.CauseFolder:   "another job uses its folder",
-	plan.CauseCores:    "no free cores",
+	plan.CauseCores:    "not enough free cores",
 	plan.CauseCPU:      "the CPU is busy",
 	plan.CauseMemory:   "little memory is left",
 	plan.CausePause:    "the pause between two jobs",
@@ -235,9 +235,9 @@ func summary(s *history.Summary) string {
 		if len(m.MissingDays) > 0 {
 			line("", "  its data of %s has not arrived", strings.Join(m.MissingDays, ", "))
 		}
-	}
-	if s.ReservedSince != "" {
-		line("", "What is reserved is counted in another way since %s: it is not compared", s.ReservedSince)
+		if d, err := time.Parse(history.Day, m.ReservedSince); err == nil {
+			line("", "  since %s, what its jobs were expected to use; before, all they were granted: it is not compared", d.Format("2 Jan 2006"))
+		}
 	}
 	switch {
 	case s.Before != nil:
