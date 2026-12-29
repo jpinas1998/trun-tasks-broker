@@ -100,6 +100,7 @@ var causes = map[plan.Cause]string{
 	plan.CauseMemory:   "little memory is left",
 	plan.CausePause:    "the pause between two jobs",
 	plan.CauseTurn:     "another one goes ahead",
+	plan.CauseTrial:    "another machine was preparing its environment",
 	plan.CauseReply:    "another machine had not answered",
 	plan.CauseMachine:  "no machine that can run it takes jobs",
 	plan.CauseStopped:  "the queue was stopped",

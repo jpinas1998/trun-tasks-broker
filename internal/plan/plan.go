@@ -56,6 +56,13 @@ type Job struct {
 	Lock, Toml  string            // fingerprints of the lockfile and of .trun.toml, for the marks
 	Avoid       map[string]string // machines that are no longer tried, and why
 
+	Needs   []Need // recipes, and who uses them (0007)
+	Setting string // fingerprint of its test values and its checks
+	Around  string // and of the rest of what its project says
+	Bare    bool   // NotHere is only that its dependencies are not installed here
+	NoTrial bool   // it names something that does not travel: it would say nothing of the recipe
+	Trial   bool   // it is not a job: it only tries a recipe
+
 	Reason    string // why it is still queued
 	Granted   int
 	Machine   string // key of the chosen machine
@@ -65,6 +72,7 @@ type Job struct {
 	Before    string // why it did not go to the first one of the order
 	Reserving bool   // another machine has been asked for room and has not answered
 	End       string // code it ends with when it never ran (SPEC 7.5)
+	At        string // key of the machine that says so, if it is one
 
 	Cause         Wait      // why it waits right now, without the time (0005, R-4)
 	Waited        []Wait    // how long it has waited so far, over all its rounds
@@ -74,6 +82,8 @@ type Job struct {
 	repliesBefore int64     // what it had waited for answers when it asked
 
 	noMachineSince time.Time
+	noTrialSince   time.Time // since when nobody tries what it needs
+	trialRefused   map[string]string
 	refusals       map[string]refusal
 	waitsFor       map[string]bool // machines whose room it is waiting for
 	inTurn         map[string]bool // machines where it only waits for the ones that get in its way
@@ -137,7 +147,9 @@ type Machine struct {
 	Offline      bool
 	Capabilities map[string]string // what it has, with its version if known
 	Marks        []Mark
-	Guests       []*Job // what runs there and was not launched from here
+	ByRecipe     bool    // it tries recipes before taking jobs (0007)
+	Recipes      []Ready // the ones it has tried
+	Guests       []*Job  // what runs there and was not launched from here
 	lastAt       time.Time
 	jobs         map[Key]*Job
 }
@@ -181,10 +193,12 @@ type Thresholds struct {
 
 // Codes a job ends with when it never ran.
 const (
-	NoCapable  = "NO_CAPABLE_MACHINE"
-	NoReply    = "PEER_UNREACHABLE"
-	NoFallback = "FALLBACK_FORBIDDEN"
-	NoOther    = "NO_OTHER" // nowhere left to repeat it: what there is counts
+	NoCapable    = "NO_CAPABLE_MACHINE"
+	NoReply      = "PEER_UNREACHABLE"
+	NoFallback   = "FALLBACK_FORBIDDEN"
+	NoProgram    = "COMMAND_NOT_FOUND"   // a program is missing on all of them (0007, R-16)
+	NotInstalled = "DEPS_INSTALL_FAILED" // on the machine of At
+	NoOther      = "NO_OTHER"            // nowhere left to repeat it: what there is counts
 )
 
 type Plan struct {
@@ -598,18 +612,21 @@ func (p *Plan) candidates(t *Job, now time.Time) (ms []*Machine, reason, end str
 		return []*Machine{here}, "no machine has " + missing, "" // it fails as it would without trun
 	}
 	if t.NotHere != "" && !t.Forbid {
-		others := filter(able, func(m *Machine) bool { return !m.Self && m.NotTaking == "" && !m.SwitchedOff })
+		others := filter(able, func(m *Machine) bool {
+			s, _ := t.stage(m, now)
+			return !m.Self && m.takes() && (!t.Bare || s <= pending && t.mark(m, now) == nil)
+		})
 		switch {
 		case len(others) > 0:
 			able = others
-		case len(t.Avoid) > 0:
+		case len(t.Avoid) > 0 && !t.Bare:
 			return nil, "not here either: " + t.NotHere, NoOther
 		default:
 			return []*Machine{here}, "missing here: " + t.NotHere, ""
 		}
 	}
 	if free := filter(able, func(m *Machine) bool { return t.mark(m, now) == nil }); len(free) > 0 {
-		return free, "", ""
+		return p.fit(t, free, now)
 	}
 	if t.WasMissing {
 		return nil, "the other machines could no longer do this", NoOther
@@ -623,6 +640,10 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 		return decision{reason: reason, end: end}
 	}
 	forced := t.Host != "" || t.Here != "" || t.Recheck
+	if s, _ := t.stage(ms[0], now); s == pending && !forced && t.mark(ms[0], now) == nil {
+		return p.trial(t, ms, now)
+	}
+	t.noTrialSince = time.Time{}
 	takers := filter(ms, func(m *Machine) bool { return m.NotTaking == "" && (!m.SwitchedOff || forced) })
 	d := decision{}
 	if len(takers) == 0 {
@@ -769,13 +790,18 @@ func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, a *ahead, now t
 		if name, ok := map[string]string{"macos": "macOS", "linux": "Linux", "windows": "Windows"}[why]; ok {
 			why = "it does not run " + name
 		} else if why != "" && why == t.Missing(m) && why != m.NotTaking {
-			why = "it does not have " + why
+			why = Lacks(why)
 		}
 		if why == "" && m.SwitchedOff {
 			why = "it takes no jobs"
 		}
 		if k := t.mark(m, now); why == "" && k != nil {
 			why = k.Reason
+		}
+		if s, r := t.stage(m, now); why == "" && s != prepared && t.Host == "" {
+			if why = "its environment is not ready yet"; s == broken {
+				why = r.Cause
+			}
 		}
 		if why != "" {
 			return m.Name + ": " + why

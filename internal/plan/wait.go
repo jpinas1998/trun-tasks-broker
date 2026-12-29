@@ -20,6 +20,7 @@ const (
 	CauseMemory   Cause = "memory"   // little left (0006, R-13)
 	CausePause    Cause = "pause"    // the one between two jobs
 	CauseTurn     Cause = "turn"     // another job ahead waits for the same room
+	CauseTrial    Cause = "trial"    // another machine has to try its recipe first (0007, R-9)
 	CauseReply    Cause = "reply"    // room was asked for and there is no answer, or a no without a cause
 	CauseMachine  Cause = "machine"  // it takes no jobs
 	CauseStopped  Cause = "stopped"  // the queue is paused, or trun is starting or updating
@@ -167,6 +168,9 @@ func (t *Job) whyNot(m *Machine, a *ahead, now time.Time) string {
 			return "it comes out worse there"
 		}
 		return kind(k.Reason)
+	}
+	if s, _ := t.stage(m, now); s != prepared && t.Host == "" {
+		return map[stage]string{pending: "its environment is not ready yet", broken: "its environment does not work there", cancelled: "its environment is not ready yet"}[s]
 	}
 	c := CauseTurn
 	h := room{free: m.Budget}
