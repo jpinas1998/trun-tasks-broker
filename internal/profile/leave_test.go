@@ -84,10 +84,12 @@ func TestAlias(t *testing.T) {
 
 // CA-9 of 0003: what a machine has to have for a command.
 func TestToolsAndNeeds(t *testing.T) {
-	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run"}}`})
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","app":"fvm dart test"}}`, ".fvmrc": `{"flutter": "3.47.9"}`})
 	for cmd, uses := range map[string]string{"npm test": "node npm x", "uv run pytest": "uv x", "python manage.py test": "python x", "flutter test": "flutter x", "dart test": "dart x",
+		"fvm flutter test": "fvm flutter3.47.9 x", "fvm exec melos run test": "fvm flutter3.47.9 x", "fvm install": "x", "npm run app": "fvm flutter3.47.9 npm x",
+		"node --test": "node x", "node node_modules/.bin/eslint src": "node x",
 		"go test ./...": "go x", "make check": "make x", "bash x.sh": "x"} {
-		if h := strings.Join(Tools(strings.Fields(cmd), d, []string{"", "x"}), " "); h != uses {
+		if h := strings.Join(Tools(strings.Fields(cmd), d, d, []string{"", "x"}), " "); h != uses {
 			t.Errorf("%s uses %q, not %q", cmd, h, uses)
 		}
 	}
@@ -113,6 +115,7 @@ func TestLeaves(t *testing.T) {
 		{"npm run build", "dist", true, false}, {"npm run build:web", "apps/web/.next", true, false}, {"npm run build:odd", "", false, false},
 		{"npm run build:env", ".next", true, false}, {"npm run build:pre", "", false, false}, {"npm run types", "", false, false},
 		{"rm -rf dist", "", false, false}, {"npm run clean", "", false, false}, {"npm run build:clean", "dist", true, false}, {"npm run build:wipe", "", false, false},
+		{"eslint src", "", true, true}, {"fvm flutter analyze", "", true, true}, {"eslint --cache src", "", false, false}, {"fvm flutter test", "", false, false},
 		{"make", "", false, false}, {"flutter build apk", "", false, false}, {"python x.py", "", false, false},
 	}
 	for _, c := range cases {

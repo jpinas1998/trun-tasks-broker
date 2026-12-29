@@ -33,7 +33,13 @@ of the same project that use "what is common" go one after the other, and the re
 | `npx vue-tsc --noEmit` | build | wherever there is room | none | nothing in common |
 | `npx tsc` | build | here: trun does not know which files it leaves | none | what is common |
 | `flutter build web` | build | here: trun does not know which files it leaves | none | what is common |
-| `npx eslint src` | script | here: trun does not know which files it leaves | none | what is common |
+| `fvm flutter test` | test | wherever there is room | none | nothing in common |
+| `fvm flutter build apk` | build | here: trun does not know which files it leaves | none | what is common |
+| `fvm spawn 3.47.9 test` | script | here: trun does not know which files it leaves | none | what is common |
+| `node node_modules/vitest/vitest.mjs run` | test | wherever there is room | none | nothing in common |
+| `npx eslint src` | script | wherever there is room | none | nothing in common |
+| `fvm flutter analyze` | script | wherever there is room | none | nothing in common |
+| `npx eslint --cache src` | script | here: trun does not know which files it leaves | none | what is common |
 | `npx eslint --fix src` | script | here: it rewrites files of the project | none | what is common |
 | `go test ./...` | script | here: trun does not know which files it leaves | none | what is common |
 | `make test` | script | here: trun does not know which files it leaves | none | what is common |
@@ -48,6 +54,12 @@ of the same project that use "what is common" go one after the other, and the re
   `outputs = ["dist"]`, or `outputs = []` if it leaves nothing.
 - A test that uses a database because of a variable (`DATABASE_URL`, or one with `POSTGRES`, `MYSQL` or `MONGO` in its
   name) uses what is common. `[uses]` in `.trun.toml` says otherwise: `django = []`, or `script = ["db"]`.
+- Through `fvm`, "wherever there is room" is a machine with `fvm` and the version of Flutter that the `.fvmrc` of the
+  project pins. Without that file, with a channel in it such as `stable`, or if git ignores it, the job stays. trun does
+  not install versions: `fvm install 3.47.9` on that machine (`docs/specs/0008-known-commands.md`).
+- `flutter test` asks for 4 cores and writes in its folder: two of the same one go one after the other. With `-d` or
+  `integration_test` it stays where it is launched, unless `--host` says otherwise.
+- A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job
@@ -76,10 +88,10 @@ of the same project that use "what is common" go one after the other, and the re
 | A program is missing, the dependencies do not install or no test loads there | that machine gets no more jobs of that runner; `trun recipe` says the cause and how to fix it, and `trun recipe prepare` tries it now | R-21, 0007 R-13 to R-16 |
 | Its Python cannot make environments, as in an Ubuntu without `python3-venv` | uv makes them, if it is there; if not, `trun recipe` says what to install | 0007 R-5, D-29 |
 | Some test file does not load there and does here | it is repeated here and only that command stops going; with two different commands in a row, the runner | 0007 R-17 |
-| A test or a build fails there for the first time | it is repeated here and what comes out here counts | R-20 |
-| A test fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
+| A test, a build or a check fails there for the first time | it is repeated here and what comes out here counts | R-20 |
+| A test or a check fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
 | A build fails there and passes here | that machine stops taking that runner of the project, for 24 hours at most | R-20 |
-| The connection is cut off | a test or a build is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
+| The connection is cut off | a test, a build or a check is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
 
 ## 4. Noted down: not solved yet
 
@@ -92,7 +104,6 @@ Measured on 26/12/2026 over 1,114 jobs launched on the Ubuntu machine. The hours
 | Playwright of multitienda | 90 | 3.8 | it is launched with `--local`: on the Mac 21 pages out of 1,102 fail, 10 because of the macOS keyboard. The voltia one already leaves | study the other 11 and move the ones that depend on the machine to another command |
 | Job launched from a script read on standard input | 19 | 1.2 | it stays: it looks as if it receives data | decide whether trun can tell them apart; today, `< /dev/null` |
 | Newly created folder, without dependencies | 1 | 0 | it waits for a machine that has them ready and runs there; with no other machine, it fails here (0007 R-9, D-12) | decide whether trun prepares this machine too |
-| ESLint and type checking with a script of its own | 8 | 0.3 | it stays: it is not known what it leaves | ESLint without `--fix` could be a known case of R-9 |
 
 ## 5. How to add a case
 

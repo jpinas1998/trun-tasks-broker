@@ -46,6 +46,7 @@ type Recipe struct {
 	Language string  `json:"language,omitempty"`
 	Dir      string  `json:"dir"`
 	Python   *Python `json:"python,omitempty"`
+	Flutter  string  `json:"flutter,omitempty"` // the version the project pins, if the command goes through fvm (0008, R-4)
 	Steps    []Step  `json:"steps"`
 	ID       string  `json:"id"`
 	From     string  `json:"from,omitempty"`
@@ -108,6 +109,11 @@ func isLockfile(file string) bool {
 func Of(a Asked) (rs []Recipe) {
 	ps := profile.Parts(a.Argv, a.Cwd)
 	if r := a.installs(); r != nil {
+		for _, p := range ps {
+			if p.Fvm != "" {
+				r.Flutter = profile.Pinned(p.Fvm, a.Root).Version
+			}
+		}
 		return []Recipe{a.seal(*r, "")}
 	}
 	named := namedEnviron(ps, a.Root)
@@ -134,6 +140,11 @@ func Of(a Asked) (rs []Recipe) {
 		}
 		if l == Dart && p.Runner == "dart" && r.From == Detected {
 			r.Steps[0].Install, r.Steps[0].ToolName = []string{"dart", "pub", "get"}, "dart"
+		}
+		if l == Dart && p.Fvm != "" {
+			if r.Flutter = profile.Pinned(p.Fvm, a.Root).Version; r.From == Detected {
+				r.Steps[0].Install, r.Steps[0].ToolName = append([]string{"fvm"}, r.Steps[0].Install...), "fvm"
+			}
 		}
 		rs = append(rs, a.seal(*r, l))
 	}
@@ -443,6 +454,9 @@ func (a Asked) seal(r Recipe, l string) Recipe {
 	r.Language = l
 	b, _ := json.Marshal(r.Python)
 	id := []string{l, string(b)}
+	if r.Flutter != "" {
+		id = append(id, r.Flutter)
+	}
 	for i := range r.Steps {
 		s := &r.Steps[i]
 		for _, f := range a.Files {
@@ -498,6 +512,9 @@ func Tools(rs []Recipe) (r []string) {
 		}
 		if x.Python != nil && x.Python.Version != "" {
 			r = append(r, "python"+x.Python.Version)
+		}
+		if x.Flutter != "" {
+			r = append(r, profile.FlutterTool(x.Flutter))
 		}
 	}
 	return r

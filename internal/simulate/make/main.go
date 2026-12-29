@@ -208,7 +208,9 @@ func kind(runner string) string {
 // uses is the table of 0006, R-2 and R-4, by runner.
 func uses(runner string) (shares, writes bool) {
 	switch runner {
-	case "vitest", "jest", "pytest", "flutter", "dart", "tsc", "vue-tsc":
+	case "flutter":
+		return false, true
+	case "vitest", "jest", "pytest", "dart", "tsc", "vue-tsc", "eslint":
 		return false, false
 	case "django", "playwright":
 		return true, false

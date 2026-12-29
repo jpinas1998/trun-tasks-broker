@@ -126,8 +126,12 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe) (did 
 	if r.Python != nil {
 		if python = system.Python(r.Python.Version, e.pathOfHere()); python == "" {
 			v := "python" + r.Python.Version
-			e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, v, 127, "not found: "+v
-			return false, nil
+			return false, e.missing(v)
+		}
+	}
+	for _, s := range r.Steps { // before anything that is there is set aside
+		if v := e.noFlutter(s.Install, filepath.Join(e.folder, filepath.FromSlash(s.Dir))); v != "" {
+			return false, e.missing(v)
 		}
 	}
 	fingerprint := e.fingerprint(r, python)
@@ -223,8 +227,19 @@ func (e *executor) step(ctx context.Context, unit, dir string, argv []string, li
 	return false, nil
 }
 
+// noFlutter says which version of Flutter a command would ask fvm for and is not here, by what the copy
+// pins: fvm would download it on its own (0008, R-4). Empty if none.
+func (e *executor) noFlutter(argv []string, dir string) string {
+	for _, d := range profile.Fvm(argv, dir) {
+		if v := profile.Pinned(d, e.folder).Version; !slices.Contains(system.Flutters(e.env), v) {
+			return profile.FlutterTool(v)
+		}
+	}
+	return ""
+}
+
 // fingerprint is what an installation depends on: its commands, its files, the environment of
-// Python and the version of Python or Node of this machine.
+// Python, the version of Python or Node of this machine and that of Flutter the copy pins.
 func (e *executor) fingerprint(r recipe.Recipe, python string) string {
 	h := sha256.New()
 	for _, s := range r.Steps {
@@ -232,6 +247,12 @@ func (e *executor) fingerprint(r recipe.Recipe, python string) string {
 		for _, l := range slices.Concat(s.Lockfiles, s.Files) {
 			e.addFile(h, path.Join(filepath.ToSlash(s.Dir), l))
 		}
+		for _, d := range profile.Fvm(s.Install, filepath.Join(e.folder, filepath.FromSlash(s.Dir))) {
+			fmt.Fprintf(h, "flutter %s", profile.Pinned(d, e.folder).Version)
+		}
+	}
+	if r.Flutter != "" {
+		fmt.Fprintf(h, "flutter %s", r.Flutter)
 	}
 	if r.Python != nil {
 		fmt.Fprintf(h, "%q %q %s", r.Python.Path, python, r.Python.Version)

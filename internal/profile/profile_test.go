@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"trun/internal/config"
+	"trun/internal/shell"
 )
 
 func rules() []Rule { return Rules(config.Default(), nil) }
@@ -16,7 +17,7 @@ func TestAdjust(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
 		"test":"vitest run","test:jest":"NODE_ENV=test jest","test:py":"pytest -n auto",
-		"test:fixed":"jest --maxWorkers=50%","test:double":"tsc && jest","test:other":"node test.js"}}`), 0o644)
+		"test:app":"fvm flutter test","test:mod":"node node_modules/vitest/vitest.mjs run","test:fixed":"jest --maxWorkers=50%","test:double":"tsc && jest","test:other":"node test.js"}}`), 0o644)
 	cases := []struct{ from, a string }{
 		{"pytest -n auto", "pytest -n 4"},
 		{"pytest -n4", "pytest -n4"},
@@ -86,6 +87,18 @@ func TestAdjust(t *testing.T) {
 		{"python manage.py test apps.web", "python manage.py test apps.web"},
 		{"python manage.py migrate --parallel 6", "python manage.py migrate --parallel 6"},
 		{"ffmpeg -n auto", "ffmpeg -n auto"},
+		// 0008, CA-1 and CA-6.
+		{"fvm flutter test", "fvm flutter test --concurrency=4"},
+		{"fvm flutter test --concurrency=1", "fvm flutter test --concurrency=1"},
+		{"fvm exec flutter test -j 8", "fvm exec flutter test -j 4"},
+		{"fvm dart test", "fvm dart test --concurrency=4"},
+		{"fvm spawn 3.47.9 test", "fvm spawn 3.47.9 test"},
+		{"npm run test:app", "npm run test:app -- --concurrency=4"},
+		{"npm run test:mod", "npm run test:mod -- --maxWorkers=4"},
+		{"node --max-old-space-size=8192 node_modules/.bin/vitest run", "node --max-old-space-size=8192 node_modules/.bin/vitest run --maxWorkers=4"},
+		{"node -r dotenv/config ../node_modules/@playwright/test/cli.js test -j 9", "node -r dotenv/config ../node_modules/@playwright/test/cli.js test -j 4"},
+		{"node node_modules/jest/bin/jest.js", "node node_modules/jest/bin/jest.js --maxWorkers=4"},
+		{"node node_modules/other/jest.js", "node node_modules/other/jest.js"},
 	}
 	if len(cases) < 40 {
 		t.Fatal("CA-08 asks for at least 40 cases")
@@ -128,6 +141,10 @@ func TestClassify(t *testing.T) {
 		{"pytest --help", "script", false}, {"jest --watch=false", "test", true},
 		{"venv/bin/python manage.py test apps.web", "test", true}, {"SECRET_KEY=x ENVIRONMENT=local python3 manage.py test", "test", true},
 		{"python backend/manage.py test", "test", true}, {"uv run manage.py test", "test", true}, {"django-admin test", "test", true}, {"python -m django test", "test", true},
+		{"fvm flutter test", "test", true}, {"fvm exec dart test", "test", true}, {"fvm flutter build apk", "build", true}, {"fvm flutter run", "interactive", false},
+		{"fvm flutter --version", "script", false}, {"fvm install", "script", false}, {"fvm flutter analyze", "script", false}, {"fvm spawn 3.47.9 test", "script", false},
+		{"node node_modules/typescript/bin/tsc --noEmit", "build", true}, {"node --watch node_modules/.bin/vitest run", "interactive", false}, {"pnpm eslint src", "script", false},
+		{"node scripts/task.mjs", "script", false}, {"node node_modules/.bin/other", "script", false},
 		{"python manage.py migrate", "script", false}, {"python manage.py runserver", "script", false}, {"python manage.py test --help", "script", false},
 	}
 	for _, c := range cases {
@@ -141,5 +158,30 @@ func TestClassify(t *testing.T) {
 	}
 	if k := Classify(rs, []string{"pytest"}, "/"); k.Cores != 8 || k.LocalFallback != "forbid" {
 		t.Errorf("the repo must override the profile: %+v", k.Rule)
+	}
+}
+
+// 0008, R-2, R-5 and R-6: the cores of what is really going to run, unless the configuration says so.
+func TestCores(t *testing.T) {
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"lint":"eslint .","lint:all":"cd web && eslint --fix . && echo ok","test":"node --test","e2e":"playwright test","test:build":"vite build",
+		"verify":"eslint . && vitest run","app":"fvm flutter test","task":"node x.js"}}`})
+	six := 6
+	own := config.Default()
+	own.Profiles = map[string]config.Profile{"test": {Cores: &six}, "script": {Cores: &six}, "mine": {Patterns: []string{"eslint mine*"}}}
+	for _, c := range []struct {
+		cmd       string
+		base, own int
+	}{
+		{"flutter test", 4, 6}, {"fvm flutter test --no-pub", 4, 6}, {"fvm exec flutter test", 4, 6}, {"dart test", 2, 6}, {"pytest", 2, 6}, {"npm run app", 4, 6},
+		{"eslint src", 2, 6}, {"eslint --fix src", 2, 6}, {"fvm flutter analyze", 2, 6}, {"dart analyze", 2, 6}, {"npm run lint", 2, 6}, {"npm run lint:all", 2, 6}, {"eslint mine.js", 2, 4},
+		{"npm test", 2, 6}, {"npm run e2e", 2, 6}, {"npm run test:build", 4, 4}, {"npm run verify", 4, 6}, {"npm run task", 4, 6}, {"make", 4, 6}, {"tsc --noEmit", 4, 4},
+		{"sh -c 'cd web && eslint src'", 2, 6}, {"sh -c 'flutter pub get && flutter test'", 4, 6}, {"sh -c 'eslint . && node x.js'", 4, 6},
+	} {
+		argv := shell.Segments(c.cmd)[0].Words
+		for i, g := range []config.Global{config.Default(), own} {
+			if n := Classify(Rules(g, nil), argv, d).Cores; n != []int{c.base, c.own}[i] {
+				t.Errorf("%s asks for %d cores, with own settings: %v", c.cmd, n, i == 1)
+			}
+		}
 	}
 }

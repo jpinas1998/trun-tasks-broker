@@ -33,6 +33,7 @@ type Rule struct {
 	LocalFallback string
 	Outputs       []string // what it leaves in the project; nil if it does not say
 	Repeat        bool     // a script that can be launched twice
+	ownCores      bool     // the configuration says how many
 }
 
 // Class is the result of classifying a command.
@@ -81,7 +82,7 @@ func Rules(g config.Global, p *config.Project) []Rule {
 			}
 			r.Patterns = append(slices.Clone(c.Patterns), r.Patterns...)
 			if c.Cores != nil {
-				r.Cores = *c.Cores
+				r.Cores, r.ownCores = *c.Cores, true
 			}
 			if c.Remote != nil && n != Interactive { // interactive never goes to another machine
 				r.Remote = *c.Remote
@@ -135,9 +136,9 @@ func Classify(rs []Rule, argv []string, cwd string) Class {
 	return c
 }
 
-func classify(rs []Rule, argv []string, cwd string, prof int) Class {
+func classify(rs []Rule, argv []string, cwd string, prof int) (c Class) {
 	script, _ := Find(rs, Script)
-	c := Class{Rule: script}
+	c = Class{Rule: script}
 	if len(argv) == 0 {
 		return c
 	}
@@ -167,6 +168,7 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 				better.idx, better.inNPM = -1, 0
 			}
 		}
+		better.coresOf(rs, argv, cwd)
 		return better
 	}
 
@@ -174,6 +176,7 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 	if onlyReports(internal) {
 		return c
 	}
+	defer func() { c.coresOf(rs, argv, cwd) }()
 	matches := func(pats []string) bool {
 		for _, n := range levels {
 			if n < len(argv) {
@@ -211,7 +214,39 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 	return c
 }
 
+// coresOf asks for the cores of what is really going to run, if it is a single thing that trun knows
+// (0008, R-2, R-5 and R-6). What the configuration says still rules.
+func (c *Class) coresOf(rs []Rule, argv []string, cwd string) {
+	if c.Name != Test && c.Name != Build && c.Name != Script {
+		return
+	}
+	ps := Works(Parts(argv, cwd))
+	if len(ps) != 1 {
+		return
+	}
+	w := normalize(ps[0].Word)
+	name := ps[0].Kind
+	reads, _ := check(w)
+	if reads {
+		name = Script
+	} else if name == Script {
+		return
+	}
+	r, _ := Find(rs, name)
+	switch {
+	case r.ownCores:
+	case reads:
+		r.Cores = 2
+	case w[0] == "flutter" && name == Test:
+		r.Cores = 4
+	}
+	c.Cores = r.Cores
+}
+
 func base(s string) string {
+	if n := ofModules(s); n != "" {
+		return n
+	}
 	b := filepath.Base(s)
 	if rest, ok := strings.CutPrefix(b, "python"); ok && strings.Trim(rest, "0123456789.") == "" {
 		return "python"
@@ -306,6 +341,17 @@ func unwrap(a []string) []int {
 			} else if k < len(a) && base(a[i]) != "npm" && slices.Contains(binaries, a[k]) {
 				j = k // `pnpm jest`, `yarn vitest`
 			}
+		case "fvm":
+			if k := skipOptions(a, i+1); k < len(a) && (a[k] == "flutter" || a[k] == "dart") {
+				j = k
+			} else if k < len(a) && a[k] == "exec" {
+				j = k + 1
+			}
+		case "node":
+			k := skipOptions(a, i+1, "-r", "--require", "--import", "--loader", envFile, "-C", "--conditions")
+			if k < len(a) && ofModules(a[k]) != "" && !slices.Contains(a[i+1:k], "--watch") {
+				j = k
+			}
 		case "uv", "poetry", "pipenv":
 			k := skipOptions(a, i+1, "--directory", "--project", "-C", "-P")
 			if k < len(a) && a[k] == "run" {
@@ -337,7 +383,7 @@ func unwrap(a []string) []int {
 	return levels
 }
 
-var binaries = []string{"jest", "vitest", "playwright", "tsc", "vue-tsc", "next", "vite"}
+var binaries = []string{"jest", "vitest", "playwright", "tsc", "vue-tsc", "next", "vite", "eslint"}
 
 func shellText(a []string) (string, bool) {
 	if !slices.Contains([]string{"sh", "bash", "zsh", "dash"}, base(a[0])) {

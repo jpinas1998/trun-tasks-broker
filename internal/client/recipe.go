@@ -104,7 +104,7 @@ func Recipe() (*FolderRecipe, error) {
 		vars, argv := profile.Assignments(c.argv)
 		for _, p := range profile.Parts(argv, c.cwd) {
 			name := p.Runner
-			if p.Kind != profile.Test && p.Kind != profile.Build {
+			if p.Kind == profile.Script {
 				if name = profile.Script; p.Language == "" || i >= launched {
 					continue // it needs nothing, or nobody sends it anywhere
 				}
@@ -121,7 +121,7 @@ func Recipe() (*FolderRecipe, error) {
 				}
 				continue
 			}
-			e.ped.Tools = profile.Tools(e.argv, e.cwd, recipe.Tools(e.recipes))
+			e.ped.Tools = profile.Tools(e.argv, e.cwd, e.root, recipe.Tools(e.recipes))
 			e.ped.Requires = append(e.ped.Requires, profile.Needs(e.argv, e.cwd)...)
 			e.needs()
 			r.es = append(r.es, e)
@@ -175,7 +175,11 @@ func usualCommands(cwd string, c *config.Project) (r []command) {
 		r = append(r, command{[]string{"pytest"}, cwd})
 	}
 	if in("pubspec.yaml") {
-		r = append(r, command{[]string{"flutter", "test"}, cwd})
+		argv := []string{"flutter", "test"}
+		if profile.Pinned(cwd, repo.Of(cwd).Root).Version != "" {
+			argv = append([]string{"fvm"}, argv...)
+		}
+		r = append(r, command{argv, cwd})
 	}
 	return r
 }
@@ -343,10 +347,14 @@ func howToInstall(what, system string) string {
 		}
 		return "sudo apt install python" + v + " python" + v + "-venv"
 	}
+	if v, ok := strings.CutPrefix(what, "flutter"); ok && plan.IsVersion(what) {
+		return "fvm install " + v
+	}
 	lines := map[string][2]string{
 		"node": {"brew install node", "sudo apt install nodejs npm"}, "npm": {"brew install node", "sudo apt install nodejs npm"}, "npx": {"brew install node", "sudo apt install nodejs npm"},
 		"pnpm": {"brew install pnpm", "npm install -g pnpm"}, "yarn": {"brew install yarn", "npm install -g yarn"},
 		"uv": {"brew install uv", "pipx install uv"}, "poetry": {"brew install poetry", "pipx install poetry"}, "pipenv": {"brew install pipenv", "pipx install pipenv"},
+		"fvm":     {"curl -fsSL https://fvm.app/install.sh | bash", "curl -fsSL https://fvm.app/install.sh | bash"},
 		"flutter": {"brew install --cask flutter", "sudo snap install flutter --classic"}, "dart": {"brew install --cask flutter", "sudo snap install flutter --classic"},
 	}
 	if l, ok := lines[what]; ok {

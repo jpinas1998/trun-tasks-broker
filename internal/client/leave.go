@@ -98,7 +98,7 @@ func (e *execution) greet() (code int) {
 	}
 	e.alias = profile.Alias(e.argv, e.vars, e.cwd, e.root)
 	e.recipes = e.recipesOf()
-	e.ped.Tools = profile.Tools(e.argv, e.cwd, recipe.Tools(e.recipes))
+	e.ped.Tools = profile.Tools(e.argv, e.cwd, e.root, recipe.Tools(e.recipes))
 	if b := filepath.Base(e.argv[0]); !exists(e.argv[0], e.vars) && (!slices.Contains(e.ped.Tools, b) || plan.IsPython(b)) {
 		if system.Announces(b) {
 			e.ped.Tools = append(e.ped.Tools, b)
@@ -147,6 +147,9 @@ func (e *execution) staysHere(stays string) staying {
 	if p := profile.StaysHere(e.argv, e.vars, e.cwd, e.root); p != "" {
 		return staying{why: p, hard: true}
 	}
+	if p := e.noPin(ctx); p != "" {
+		return staying{why: p, hard: true, sayIt: true}
+	}
 	// With git too: some people keep their configuration that way.
 	if h, err := os.UserHomeDir(); err == nil && (resolvedDir(h) == e.root || strings.HasPrefix(resolvedDir(h), strings.TrimSuffix(e.root, "/")+"/")) {
 		return staying{why: "it is your home folder, not a project", hard: true}
@@ -161,7 +164,40 @@ func (e *execution) staysHere(stays string) staying {
 	case len(guests) > 0:
 		return staying{why: "it has another repository inside (" + guests[0] + ")", hard: true}
 	}
-	return e.perOutputs(ctx, stays)
+	if s := e.perOutputs(ctx, stays); s.why != "" {
+		return s
+	}
+	if profile.OnDevice(e.argv, e.cwd) {
+		return staying{why: "it uses a device of this machine", sayIt: true}
+	}
+	for _, f := range profile.EnvFiles(e.argv, e.cwd) {
+		rel, err := filepath.Rel(e.root, f)
+		if err != nil || !filepath.IsLocal(rel) {
+			return staying{why: "it names a path outside the project: " + f, hard: true}
+		}
+		if rel = filepath.ToSlash(rel); e.origin.Ignores(ctx, []string{rel}) {
+			return staying{why: "it reads " + rel + ", which git ignores and is not copied", how: e.include([]string{rel})}
+		}
+	}
+	return staying{}
+}
+
+// noPin says why it is not known which version of Flutter fvm would use on another machine; empty if
+// it is, or if the command does not go through fvm (0008, R-3).
+func (e *execution) noPin(ctx context.Context) string {
+	for _, d := range profile.Fvm(e.argv, e.cwd) {
+		p := profile.Pinned(d, e.root)
+		rel, _ := filepath.Rel(e.root, p.File)
+		switch rel = filepath.ToSlash(rel); {
+		case p.File == "":
+			return "no .fvmrc of the project says which version of Flutter it uses"
+		case e.origin.Ignores(ctx, []string{rel}):
+			return "git ignores " + rel + ", which says which version of Flutter it uses"
+		case p.Version == "":
+			return fmt.Sprintf("%s does not pin an exact version of Flutter: it says %q", rel, p.Says)
+		}
+	}
+	return ""
 }
 
 // usesFromHere says which of those variables the job has set, empty if none (R-8). What the
@@ -212,7 +248,7 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 		if stays != "" {
 			return staying{why: "last time it left more files than the ones trun knows", how: stays}
 		}
-		e.known = true
+		e.known = !e.usage.Checks // what a check leaves does not matter (0008, R-6)
 	}
 	for _, s := range e.outputs {
 		if e.known && e.origin.WithRepo(s) { // it would be lost when replaced

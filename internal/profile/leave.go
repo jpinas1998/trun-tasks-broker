@@ -20,6 +20,7 @@ type part struct {
 	before  []string // the ones that say which program it is: `python -m`, `uv run`, `npx`
 	dir     string
 	environ string   // the venv or .venv folder it names, relative to dir
+	fvm     string   // the folder fvm starts from to launch it; empty if it does not
 	vars    []string // the NAME=value it is launched with, also through env or a sh -c around it
 }
 
@@ -39,9 +40,17 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 			vars = append(vars, x)
 		}
 	}
+	fvm := slices.IndexFunc(n, func(k int) bool { return k < last && base(argv[k]) == "fvm" })
 	defer func() {
 		for i := range ps {
 			ps[i].vars = append(slices.Clone(vars), ps[i].vars...) // the innermost one holds
+			if fvm < 0 || ps[i].fvm != "" {
+				continue
+			}
+			ps[i].fvm = cwd
+			if r := base(ps[i].word[0]); r == "flutter" || r == "dart" { // also inside an exec, or the sh -c of one
+				ps[i].before = argv[n[fvm] : n[fvm]+1]
+			}
 		}
 	}()
 	environ := ""
@@ -64,7 +73,7 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 	}
 	if line == "" {
 		first := slices.IndexFunc(n, func(k int) bool {
-			return k < last && slices.Contains([]string{"python", "uv", "poetry", "pipenv", "npx", "bunx", "npm", "pnpm", "yarn"}, base(argv[k]))
+			return k < last && slices.Contains([]string{"python", "uv", "poetry", "pipenv", "npx", "bunx", "npm", "pnpm", "yarn", "fvm", "node"}, base(argv[k]))
 		})
 		var before []string
 		if first >= 0 {
@@ -270,12 +279,13 @@ var languages = map[string]string{"pytest": "python", "python": "python", "djang
 // Part is one of the commands that are going to be run, seen from outside.
 type Part struct {
 	Runner   string   // pytest, vitest, node…
-	Kind     string   // Test, Build or Script
+	Kind     string   // Test, Build, Check or Script
 	Language string   // python, node or dart; empty if it is another one
 	Word     []string // from the real program, without wrappers
 	Before   []string // the wrappers that say which program it is: `python -m`, `uv run`
 	Dir      string
 	Environ  string // the Python environment it names, relative to Dir
+	Fvm      string // the folder fvm starts from to launch it; empty if it does not
 	Vars     []string
 }
 
@@ -284,7 +294,7 @@ func Parts(argv []string, cwd string) (r []Part) {
 	for _, o := range parts(argv, cwd, 0) {
 		n := base(o.word[0])
 		_, kind, _ := what(o, normalize(o.word))
-		r = append(r, Part{Runner: n, Kind: kind, Language: languages[n], Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Vars: o.vars})
+		r = append(r, Part{Runner: n, Kind: kind, Language: languages[n], Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Fvm: o.fvm, Vars: o.vars})
 	}
 	return r
 }
@@ -370,8 +380,9 @@ func Installs(argv []string, cwd string) (ls []string, whole bool) {
 func Inside(path, root string) bool { return inside(path, root) }
 
 // Tools are the programs the command uses and a machine may not have (R-3), and the ones that
-// install what it needs.
-func Tools(argv []string, cwd string, install []string) (r []string) {
+// install what it needs. Whatever goes through fvm asks for it and for the Flutter of the project, and
+// never for the one of the PATH (0008, R-3).
+func Tools(argv []string, cwd, root string, install []string) (r []string) {
 	add := func(h string) {
 		if h != "" && !slices.Contains(r, h) {
 			r = append(r, h)
@@ -379,9 +390,16 @@ func Tools(argv []string, cwd string, install []string) (r []string) {
 	}
 	for _, o := range parts(argv, cwd, 0) {
 		n := base(o.word[0])
+		if o.fvm != "" {
+			add("fvm")
+			if v := Pinned(o.fvm, root).Version; v != "" {
+				add(FlutterTool(v))
+			}
+		}
 		switch l := languages[n]; {
 		case l == "node":
 			add("node")
+		case l == "dart" && o.fvm != "":
 		case n == "dart" || n == "flutter":
 			add(n)
 		case n == "python" || n == "django":
@@ -429,6 +447,8 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 			}
 			continue
 		case (w[0] == "tsc" || w[0] == "vue-tsc") && !slices.Contains(w, "-b") && !slices.Contains(w, "--build") && noEmit(w, o.dir):
+			continue
+		case onlyReads(w):
 			continue
 		case homeDir([]string{"next", "build"}, w):
 			stdout = ".next"

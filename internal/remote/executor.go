@@ -454,6 +454,9 @@ func (e *executor) runCmd(ctx context.Context) error {
 	if !e.finds(argv[0], dir) {
 		return e.missing(argv[0])
 	}
+	if v := e.noFlutter(argv, dir); v != "" {
+		return e.missing(v)
+	}
 	if err := e.t.SendJSON(TPhase, Phase{Phase: PhaseRunning, SyncMS: e.end.SyncMS, DepsMS: e.end.DepsMS}); err != nil {
 		return err
 	}

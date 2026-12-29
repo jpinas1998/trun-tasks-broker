@@ -216,7 +216,7 @@ func (e *execution) locate() {
 			}
 		}
 	}
-	e.repeats = e.class.Name == profile.Test || e.class.Name == profile.Build || e.class.Repeat
+	e.repeats = e.class.Name == profile.Test || e.class.Name == profile.Build || e.class.Repeat || profile.Uses(e.argv, e.vars, nil, e.cwd, profile.Declares{}).Checks
 }
 
 func resolvedDir(d string) string {

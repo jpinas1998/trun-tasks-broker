@@ -614,9 +614,10 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
 		e.remark("Repeated here: %s. There it clashed with %s (%s): from now on they do not run at once on %s.", digest, there.met.names(), there.met.sign(), where)
 	case better:
-		only := there.state != "ok" && e.class.Name == profile.Test // it says nothing of the rest of its runner (0007, R-17, R-18)
+		test := e.class.Name == profile.Test
+		only := there.state != "ok" && (test || e.usage.Checks) // it says nothing of the rest of its runner (0007, R-17, R-18; 0008, R-6)
 		a := daemon.Learned{Peer: there.admission.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}}
-		if why = history.WorseThere; only && (notLoaded(e.class.Runner, there.res) || len(there.res.NotLoaded()) > 0) {
+		if why = history.WorseThere; only && test && (notLoaded(e.class.Runner, there.res) || len(there.res.NotLoaded()) > 0) {
 			why = history.NotLoaded
 			if a.LoadsNothing = nothingLoads(there.res); a.LoadsNothing == "" {
 				a.Mark.Reason = "there it does not load " + files(there.res.NotLoaded())
