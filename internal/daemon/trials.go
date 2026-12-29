@@ -47,11 +47,14 @@ type Loaded struct {
 	Commit string      `json:"commit"`
 }
 
-// recipes are the lines that still hold, with the ones being tried.
+// recipes are the lines that still hold, with the ones being tried. What did not work is told until
+// it is tried again (R-15).
 func (d *Daemon) recipes(now time.Time) (r []plan.Ready) {
 	for _, k := range d.knowledge.Recipes {
-		if k.Expires.IsZero() || !now.After(k.Expires) {
-			r = append(r, k.Ready)
+		x := k.Ready
+		x.Again = !k.Expires.IsZero() && now.After(k.Expires) || k.Missing != "" && plan.Meets(d.local.Capabilities, k.Missing)
+		if !x.Again || k.State == plan.Broken || k.State == plan.Cancelled {
+			r = append(r, x)
 		}
 	}
 	for _, g := range d.guests {
@@ -69,6 +72,17 @@ func (s *knowledge) knows(k kept, t *plan.Job) bool {
 
 // put replaces what was known of a recipe and a runner.
 func (s *knowledge) put(k kept) {
+	if k.Runner == "" { // it is for the ones that were known to use it, too
+		ns := []plan.Need{}
+		for _, x := range append(slices.Clone(s.Recipes), k) {
+			if x.Project == k.Project && x.Recipe == k.Recipe {
+				for _, n := range append([]string{x.Runner}, x.Runners...) {
+					ns = append(ns, plan.Need{Recipe: k.Recipe, Runner: n})
+				}
+			}
+		}
+		k.Runners = plan.RunnersOf(ns, k.Recipe)
+	}
 	s.Recipes = append(slices.DeleteFunc(s.Recipes, func(o kept) bool {
 		return o.Project == k.Project && o.Recipe == k.Recipe && (o.Runner == k.Runner || k.Runner == "" || o.Runner == "")
 	}), k)
@@ -116,6 +130,7 @@ func (s *knowledge) tried(t *plan.Job, end *remote.End, how string, now time.Tim
 	case how != "":
 		for _, n := range t.Needs {
 			k := line(plan.Need{Recipe: n.Recipe})
+			k.Runners = plan.RunnersOf(t.Needs, n.Recipe)
 			if k.State, k.Cause, k.Expires = plan.Cancelled, "its preparation was cancelled", now.Add(installAgain); how == trialLate {
 				k.State, k.Install, k.Cause = plan.Broken, true, "preparing it took more than "+text.Duration(trialTime)
 			}
@@ -136,7 +151,9 @@ func (s *knowledge) tried(t *plan.Job, end *remote.End, how string, now time.Tim
 		}
 		return
 	case end.Stage != "":
-		s.put(notInstalled(line(plan.Need{Recipe: cmp.Or(end.Recipe, t.Needs[0].Recipe)}), end, now))
+		k := line(plan.Need{Recipe: cmp.Or(end.Recipe, t.Needs[0].Recipe)})
+		k.Runners = plan.RunnersOf(t.Needs, k.Recipe)
+		s.put(notInstalled(k, end, now))
 		return
 	}
 	for _, n := range t.Needs {

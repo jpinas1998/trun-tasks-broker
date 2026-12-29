@@ -439,7 +439,7 @@ func (e *execution) missing(p *round) {
 	e.s.Notice(code, m.Machine+": "+reason+says)
 	e.stage("missing", m, time.Since(p.began), reason)
 	if p.ended.Recipe != "" { // of the recipe, and not of the command (0007, R-14)
-		e.note(daemon.Learned{Peer: m.Key, NotInstalled: &daemon.NotInstalled{Ready: plan.Ready{Recipe: p.ended.Recipe, Missing: p.ended.Missing}, Code: p.ended.Code,
+		e.note(daemon.Learned{Peer: m.Key, NotInstalled: &daemon.NotInstalled{Ready: plan.Ready{Recipe: p.ended.Recipe, Runners: plan.RunnersOf(e.ped.Needs, p.ended.Recipe), Missing: p.ended.Missing}, Code: p.ended.Code,
 			Output: []byte(e.censor.Redact(string(p.ended.Output)))}})
 	} else {
 		e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.ended.Missing, Lock: e.ped.Lock}})

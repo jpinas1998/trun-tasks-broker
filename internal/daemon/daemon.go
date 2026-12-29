@@ -282,13 +282,14 @@ func ServeAll() error {
 			if n%4 == 0 && len(d.dismissed) > 0 {
 				d.panelNotices(d.machines()) // it forgets the closed ones that have been fixed
 			}
-			pending := n%120 == 0 && d.cleanup != nil && d.cleanup.Asks != nil
+			asks := d.cleanup != nil && (d.cleanup.Asks != nil || d.cleanup.Deps != nil && d.cleanup.Deps.Asks)
+			pending := n%int(10*time.Minute/tick) == 0 || asks && n%int(time.Minute/tick) == 0
 			d.mu.Unlock()
 			if edited {
 				d.reload()
 			}
 			if pending {
-				go d.countCleanup() // there are more every day
+				go d.lookAgain(ctx) // there is more every day
 			}
 			if n == comeBack {
 				d.mu.Lock()

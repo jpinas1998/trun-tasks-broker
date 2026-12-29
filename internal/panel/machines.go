@@ -135,7 +135,7 @@ func (p *panel) projects(w http.ResponseWriter, r *http.Request) {
 }
 
 // lastOnes is the last thing known on a machine of each runner of a project. When installing fails
-// it is for all of them, and what was known before no longer counts.
+// it is for all the ones that use that recipe, and what was known of them before no longer counts.
 func lastOnes(rs []plan.Ready, project string) (r []plan.Ready) {
 	rs = slices.DeleteFunc(slices.Clone(rs), func(x plan.Ready) bool { return x.Project != project })
 	slices.SortStableFunc(rs, func(a, b plan.Ready) int {
@@ -144,15 +144,22 @@ func lastOnes(rs []plan.Ready, project string) (r []plan.Ready) {
 		}
 		return b.When.Compare(a.When)
 	})
+	var said []string
 	for _, x := range rs {
-		if !slices.ContainsFunc(r, func(y plan.Ready) bool { return y.Runner == x.Runner }) {
-			r = append(r, x)
+		of := x.Runners
+		if x.Runner != "" {
+			of = []string{x.Runner}
 		}
-		if x.Runner == "" {
-			break
+		left := slices.DeleteFunc(slices.Clone(of), func(n string) bool { return slices.Contains(said, n) })
+		if len(of) > 0 && len(left) == 0 {
+			continue
+		}
+		x.Runners, said = left, append(said, left...)
+		if r = append(r, x); len(of) == 0 {
+			break // it is not known whose it is: of all of them
 		}
 	}
-	slices.SortFunc(r, func(a, b plan.Ready) int { return cmp.Compare(a.Runner, b.Runner) })
+	slices.SortFunc(r, func(a, b plan.Ready) int { return slices.Compare(a.Runners, b.Runners) })
 	return r
 }
 

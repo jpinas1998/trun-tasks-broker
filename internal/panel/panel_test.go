@@ -31,6 +31,7 @@ func TestLastOnes(t *testing.T) {
 		"pytest:ready vitest:ready ":  nil,
 		"pytest:trying vitest:ready ": {{Project: "p", Recipe: "3", Runner: "pytest", State: plan.Trying, When: at(0)}},
 		":broken ":                    {{Project: "p", Recipe: "3", State: plan.Broken, Install: true, When: at(4)}},
+		":broken pytest:ready ":       {{Project: "p", Recipe: "3", Runners: []string{"jest", "vitest"}, State: plan.Broken, Install: true, When: at(4)}}, // that of another language does not count
 	} {
 		if s := says(append(rs[:len(rs):len(rs)], more...)); s != want {
 			t.Errorf("%q and not %q", s, want)

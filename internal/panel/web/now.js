@@ -72,14 +72,23 @@ export function now() {
   const s = { asks: '', error: '' };
 
   // What is being prepared is not a job: it is told apart, and it can be cancelled too (0007, R-10).
-  const prepared = f => f.peers.flatMap(m => m.state === 'down' ? [] : (m.running_jobs || []).filter(c => c.trial).map(c => ({ ...c, from: c.origin, trial: m.name })));
+  // Several machines can try the same thing at once, for the same job: they are cancelled together.
+  const prepared = f => {
+    const all = new Map();
+    for (const m of f.peers) for (const c of m.state === 'down' ? [] : m.running_jobs || []) {
+      if (!c.trial) continue;
+      const k = `${c.origin}/${c.id}`, x = all.get(k);
+      if (x) x.trial.push(m.name); else all.set(k, { ...c, from: c.origin, trial: [m.name] });
+    }
+    return [...all.values()];
+  };
 
   function row(t, waiting) {
     const k = `${t.from}/${t.id}`, asks = s.asks === k, id = 'remove-' + k;
     const t0 = !waiting && t.started_at ? t.started_at : t.queued_at;
     return h('li', { class: 'row', key: k },
       h('span', { class: 'what', title: t.command_line }, square(color(t), waiting || t.trial ? 'hollow' : ''), h('span', null, t.trial ? h('span', { class: 'strong' }, who(t)) : h('a', { href: pathOf(t) }, who(t)), ' ', h('span', { class: 'faint' }, whatItDoes(t)))),
-      h('span', { class: 'where' }, t.trial ? `Preparing its environment on ${t.trial}` : waiting ? whyItWaits(t.reason, t.from) : where(t)),
+      h('span', { class: 'where' }, t.trial ? `Preparing its environment on ${list(t.trial)}` : waiting ? whyItWaits(t.reason, t.from) : where(t)),
       h('span', { class: 'time' }, elapsed(Date.now() - new Date(t0))),
       h('span', { class: 'remove' }, cancelling(t.from, t.id) ? h('span', { class: 'faint' }, 'Cancelling…') : asks
         ? [button('Cancel', () => { s.asks = ''; cancel(t.from, t.id, s); }, 'danger', { key: 'yes', 'aria-label': `Cancel ${who(t)}, yes`, onCreate: el => queueMicrotask(() => el.focus()) }), button('No', () => { s.asks = ''; focusOn(id); repaint(); }, '', { key: 'no' })]

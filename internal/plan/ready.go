@@ -31,7 +31,8 @@ const (
 type Ready struct {
 	Project string    `json:"project"`
 	Recipe  string    `json:"recipe"`
-	Runner  string    `json:"runner,omitempty"` // empty: for all of them
+	Runner  string    `json:"runner,omitempty"`  // empty: for all the ones that use it
+	Runners []string  `json:"runners,omitempty"` // which, if it is for all of them
 	State   string    `json:"state"`
 	Cause   string    `json:"cause,omitempty"`   // in one line
 	Missing string    `json:"missing,omitempty"` // the program, or the version of Python
@@ -41,12 +42,23 @@ type Ready struct {
 	Commit  string    `json:"commit,omitempty"`  // the code it was checked with
 	When    time.Time `json:"when"`
 	Expires time.Time `json:"expires,omitzero"`
+	Again   bool      `json:"again,omitempty"` // it no longer holds: it is tried with the next job. Only to be shown (R-15)
+}
+
+// RunnersOf are the ones that use a recipe.
+func RunnersOf(ns []Need, recipe string) (r []string) {
+	for _, n := range ns {
+		if n.Recipe == recipe && n.Runner != "" && !slices.Contains(r, n.Runner) {
+			r = append(r, n.Runner)
+		}
+	}
+	return r
 }
 
 // holds says whether it still holds for a job.
 func (r Ready) holds(t *Job, caps map[string]string, now time.Time) bool {
 	switch {
-	case !r.Expires.IsZero() && now.After(r.Expires):
+	case r.Again || !r.Expires.IsZero() && now.After(r.Expires):
 		return false
 	case r.State == Trying || r.State == Cancelled || r.Install && r.Missing == "":
 		return true

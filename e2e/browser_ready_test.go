@@ -16,7 +16,7 @@ import (
 func TestBrowserReady(t *testing.T) {
 	t.Parallel()
 	ch := openChrome(t)
-	c, a := sharing(t, "a", "b")
+	c, a := sharing(t, "a", "b", "c")
 	b, q := c.eq["b"], t.TempDir()
 	n := a.panel()
 	ka, kb := n.key("a"), n.key("b")
@@ -69,7 +69,7 @@ func TestBrowserReady(t *testing.T) {
 	x.Env = append(x.Env, "HOLD="+hold)
 	job := a.starts(x)
 	a.recipeIs("b", "web", "trying")
-	looks("now-preparing", "/", "Being prepared", "Preparing its environment on b", "1 job running.")
+	looks("now-preparing", "/", "Being prepared", "Preparing its environment on b and c", "1 job running.")
 	looks("machine-ready", "/machines/"+kb, "shop: pytest", "Does not work", "KeyError: 'SECRET_KEY'. To see how to fix it: trun recipe, in its folder.", "Being prepared for", "Ready",
 		"Installed for other machines", "6 MB", "of 10 GB", "Last clean-up")
 	p.ir("/")
@@ -87,7 +87,8 @@ func TestBrowserReady(t *testing.T) {
 	p.ir("/machines/" + kb)
 	p.says("Its preparation was cancelled")
 	p.presses("Try shop: pytest again")
-	p.until("it can be tried again", "!document.body.innerText.includes('Try again')")
+	p.until("it is said that it did not work until it is tried", "!document.body.innerText.includes('Try again') && document.body.innerText.includes('It will be tried with the next job.')")
+	p.says("Does not work")
 
 	// The maximum: a lower one deletes nothing until a person has seen how much.
 	there := func() bool {
@@ -100,10 +101,17 @@ func TestBrowserReady(t *testing.T) {
 		t.Helper()
 		p.js(fmt.Sprintf(`(() => { const i = document.getElementById(%q); i.focus(); i.value = %q; i.oninput({ target: i }); i.blur(); })()`, id, v), nil)
 	}
+	a.project("late", installs(lists))
+	a.launches("late", "--host", "b", "pytest").es(t, "late", 0, "runs on b")
+	late, _ := filepath.Glob(filepath.Join(b.home, "work", "*", "late@*"))
+	for _, f := range late { // nobody has looked at it since
+		at := time.Now().Add(-47 * time.Hour)
+		_ = os.Chtimes(f, at, at)
+	}
 	types("most", "a lot")
 	p.says("Type a number of GB, such as 10.")
 	types("most", "0.004")
-	looks("machine-maximum", "", "Keep what is installed under 0.004 GB?", "Now the maximum is 10 GB. The 3 MB unused for longest would be deleted", "Delete 3 MB")
+	looks("machine-maximum", "", "Keep what is installed under 0.004 GB?", "Now the maximum is 10 GB. The 6 MB unused for longest would be deleted", "Delete 6 MB")
 	p.presses("No")
 	p.until("back to 10", "document.getElementById('most').value === '10' && !document.querySelector('[role=alertdialog]')")
 	b.trun("config", "set", "cleanup.deps_max_gb", "0.004")
@@ -111,7 +119,7 @@ func TestBrowserReady(t *testing.T) {
 	if !there() {
 		t.Error("it has been deleted without a person")
 	}
-	p.presses("Delete 3 MB")
+	p.presses("Delete 6 MB")
 	p.until("it is confirmed", "!document.querySelector('[role=alertdialog]') && document.body.innerText.includes('of 0.004 GB')")
 	a.until("it is deleted", 10*time.Second, func() bool { return !there() })
 	p.says("Today, ") // the last clean-up

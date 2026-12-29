@@ -18,13 +18,14 @@ function chart(m, high) {
 // How what a project needs is there (0007, R-25): what is said, and why. In which folder it is fixed
 // is not known here; trun recipe says how.
 const FIX = what => [what, ' ', h('span', { class: 'mono' }, 'trun recipe'), ', in its folder.'];
-function there(r) {
-  if (r.state === 'trying') return { says: `Being prepared for ${elapsed(Date.now() - new Date(r.when))}` };
-  if (r.state === 'unchecked') return { says: 'Ready', why: FIX('When it was tried, no test loaded. To see what came out:') };
-  if (r.state === 'cancelled') return { says: 'Its preparation was cancelled' };
+function there(r, down) {
+  const next = r.again && 'It will be tried with the next job.'; // it no longer holds: there is nothing to press
+  if (r.state === 'trying') return { says: down ? 'It was being prepared' : `Being prepared for ${elapsed(Date.now() - new Date(r.when))}` };
+  if (r.state === 'unchecked') return { says: 'Ready', why: FIX(`${!r.commit && r.cause ? stop(upper(r.cause)) : 'When it was tried, no test loaded.'} To see what came out:`) };
+  if (r.state === 'cancelled') return { says: 'Its preparation was cancelled', why: next };
   if (r.state !== 'broken') return { says: 'Ready' };
-  if (r.missing) return { says: `It lacks ${upper(r.missing)}`, why: FIX('To see how to install it:'), no: true };
-  return { says: 'Does not work', why: FIX(`${r.cause ? stop(r.cause) + ' ' : ''}To see how to fix it:`), no: true };
+  if (r.missing) return { says: upper(r.cause || `it lacks ${r.missing}`), why: next || FIX('To see how to install it:'), no: true, next };
+  return { says: 'Does not work', why: next ? `${r.cause ? stop(r.cause) + ' ' : ''}${next}` : FIX(`${r.cause ? stop(r.cause) + ' ' : ''}To see how to fix it:`), no: true, next };
 }
 
 export function machine(key) {
@@ -74,17 +75,22 @@ export function machine(key) {
     const can = s.ps.filter(p => !p.loose);
     if (!s.ps.length) return h('p', { class: 'note' }, 'It will appear here when you launch a job.');
     const again = (p, name = p.name) => button('Try again', () => attempt(async () => { await post(`/machines/${key}/retry`, { project: p.project }); announce('It will be tried again'); }, s), 'plain', { 'aria-label': `Try ${name} again` });
-    // One line per runner only if they are not all the same.
-    const byRunner = p => {
-      const all = p.recipes.map(r => ({ r, x: there(r), same: JSON.stringify([r.state, r.cause, r.missing]) })), equal = all.every(q => q.same === all[0].same);
+    // One line per runner only if they are not all the same. What a mark already says is not repeated.
+    const byRunner = (p, mark) => {
+      const all = p.recipes.filter(r => !mark || r.state === 'broken' || mark.runner && !r.runners?.includes(mark.runner))
+        .map(r => ({ r, x: there(r, find(key)?.state === 'down'), same: JSON.stringify([r.state, r.cause, r.missing, r.again]) })), equal = !mark && all.every(q => q.same === all[0].same);
       return (equal ? all.slice(0, 1) : all).map(({ r, x }) => {
-        const name = r.runner && (!equal || x.no) ? `${p.name}: ${equal ? list(all.map(q => q.r.runner)) : r.runner}` : p.name;
-        return h('li', { class: 'pair', key: `${p.project} ${r.runner}` }, h('span', null, square(color(p), 'small'), name), h('span', { class: x.no ? 'stands' : '' }, x.says, x.no && again(p, name)), x.why && h('span', { class: 'cause' }, x.why));
+        const of = equal ? all.flatMap(q => q.r.runners || []) : r.runners || [];
+        const name = of.length && (!equal || x.no) ? `${p.name}: ${list(of)}` : p.name;
+        return h('li', { class: 'pair', key: `${p.project} ${r.recipe} ${r.runner}` }, h('span', null, square(color(p), 'small'), name), h('span', { class: x.no ? 'stands' : '' }, x.says, x.no && !x.next && again(p, name)), x.why && h('span', { class: 'cause' }, x.why));
       });
     };
     const one = p => {
       const q = p.marks?.[0];
       if (!p.missing && !q && p.recipes) return byRunner(p);
+      return [oneLine(p, q), !p.missing && q && p.recipes && byRunner(p, q)];
+    };
+    const oneLine = (p, q) => {
       const what = p.missing ? (SYSTEM[p.missing] ? `It needs ${SYSTEM[p.missing]}` : `It lacks ${p.missing}`) : q ? upper(q.missing ? `It lacks ${q.missing}` : q.reason) + (q.runner ? ` (${q.runner})` : '') : 'Ready';
       return pair([square(color(p), 'small'), p.name], [what, what !== 'Ready' && !SYSTEM[p.missing] && again(p)], what !== 'Ready', p.project);
     };
@@ -103,7 +109,7 @@ export function machine(key) {
     },
     beats() {
       if (++clock % 20 === 0 && s.networks) networks();
-      return !!s.ps?.some(p => p.recipes?.some(r => r.state === 'trying'));
+      return find(key)?.state !== 'down' && !!s.ps?.some(p => p.recipes?.some(r => r.state === 'trying'));
     },
     view() {
       const f = live.snapshot, i = f.peers.findIndex(m => m.key === key), m = f.peers[i];

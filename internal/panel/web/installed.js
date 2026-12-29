@@ -25,7 +25,7 @@ export function installed(key) {
     const again = 'and installed again when a job needs them.';
     return h('section', { role: 'alertdialog', 'aria-label': 'Confirm', class: 'box raised', key: 'deps' },
       h('div', null, h('h2', null, low ? 'It is low on disk and takes no jobs' : `Keep what is installed under ${d.max_gb} GB?`),
-        h('p', { class: 'note' }, [!first && `${s.lowered === d.max_gb ? '' : 'Somebody has asked for it. '}Now the maximum is ${d.uses_gb} GB. `, first && `What was installed here for other machines takes up ${size(d.bytes)}. `,
+        h('p', { class: 'note' }, [!first && `${s.lowered === d.max_gb ? '' : 'Somebody has asked for it. '}Now the maximum is ${d.uses_gb} GB${low ? `, and ${d.max_gb} GB is asked for` : ''}. `, first && `What was installed here for other machines takes up ${size(d.bytes)}. `,
           removal ? `${removal} would be deleted, ${again}` : 'Nothing would be deleted now.', first && ' Your folders are not touched.', first && !low && ' To keep more, raise the maximum below.'].filter(Boolean).join(''))),
       wentWrong(s),
       h('div', { class: 'actions' }, button(removal ? `Delete ${size(d.frees)}` : 'Keep that maximum', () => answer(d, true), removal ? 'danger' : 'primary'), !first && button('No', () => answer(d, false))));

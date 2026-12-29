@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -156,6 +157,25 @@ func TestLearnsRecipes(t *testing.T) {
 	}
 	if !s.fromScratch(asksFor("pytest")) || s.fromScratch(&plan.Job{Project: "other", Needs: needs}) {
 		t.Error("something broken is installed from scratch")
+	}
+	// It is told until it is tried again, also once what was missing is there (R-15).
+	d := &Daemon{knowledge: s, local: &plan.Machine{Capabilities: map[string]string{"uv": "0.9"}}}
+	told := func(at time.Time) plan.Ready {
+		if rs := d.recipes(at); len(rs) == 1 {
+			return rs[0]
+		}
+		return plan.Ready{}
+	}
+	if r := told(now); r.State != plan.Broken || r.Again || strings.Join(r.Runners, " ") != "pytest" {
+		t.Errorf("of whom it is: %+v", r)
+	}
+	r := told(now.Add(2 * installAgain))
+	if state, _ := x.Stage(&plan.Machine{ByRecipe: true, Recipes: []plan.Ready{r}}, now); r.State != plan.Broken || !r.Again || state != "" {
+		t.Errorf("it is told, and it stops nobody: %+v, %q", r, state)
+	}
+	d.knowledge.put(notInstalled(kept{Ready: plan.Ready{Project: "p", Recipe: "r", Runners: []string{"tsc"}, When: now}}, &remote.End{Missing: "uv"}, now))
+	if r := told(now); !r.Again || strings.Join(r.Runners, " ") != "pytest tsc" {
+		t.Errorf("uv is there now: %+v", r)
 	}
 	s.tryRecipes("p", now)
 	if len(s.Recipes) != 1 || !now.After(s.Recipes[0].Expires) || !s.fromScratch(asksFor("pytest")) {

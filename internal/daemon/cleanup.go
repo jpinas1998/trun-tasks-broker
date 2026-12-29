@@ -106,9 +106,20 @@ func (d *Daemon) cleaningUp(ctx context.Context) {
 		if due {
 			d.cleanCopies(ctx)
 		} else if first {
-			d.lookDeps(ctx)
+			d.lookAgain(ctx)
 		}
 	}
+}
+
+// lookAgain measures what is installed and counts what would be deleted: what a person sees before
+// saying yes has to be what is there. If it is being cleaned, that already does it.
+func (d *Daemon) lookAgain(ctx context.Context) {
+	if !d.cleaning.TryLock() {
+		return
+	}
+	defer d.cleaning.Unlock()
+	d.lookDeps(ctx)
+	d.countCleanup()
 }
 
 // cleanCopies deletes what is no longer needed (0003, R-15): the copies from other machines unused
@@ -410,6 +421,9 @@ func (d *Daemon) setDepsMax(gb float64) error {
 	if gb <= 0 || gb > maxDepsGB {
 		return fmt.Errorf("it can be up to %d GB", maxDepsGB)
 	}
+	ctx, end := context.WithTimeout(context.Background(), 10*time.Second)
+	defer end()
+	d.lookAgain(ctx)
 	return d.set("cleanup.deps_max_gb", fmt.Sprint(gb))
 }
 

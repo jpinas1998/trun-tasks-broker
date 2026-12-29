@@ -192,9 +192,16 @@ func TestDependenciesAsk(t *testing.T) {
 	for limit := time.Now().Add(5 * time.Second); installed(a) && time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
 	}
 	d.cleaning.Lock() // until it ends
-	defer d.cleaning.Unlock()
 	if installed(a) || !installed(b) {
 		t.Error("once confirmed, the least used one goes")
+	}
+	d.cleaning.Unlock()
+
+	// What a person sees before saying yes is what is there, also what has arrived since the last time.
+	copyWith("c", 5, 24*time.Hour)
+	d.cfg.Cleanup.DepsMaxGB = 1.0 / 1024
+	if d.lookAgain(context.Background()); d.cleanup.Deps == nil || d.cleanup.Deps.Frees < 8<<20 {
+		t.Errorf("it would say %+v", d.cleanup.Deps)
 	}
 }
 
