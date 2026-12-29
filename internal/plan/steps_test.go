@@ -1,0 +1,246 @@
+package plan
+
+import (
+	"slices"
+	"testing"
+	"time"
+)
+
+// ran are long runs, one a day, given as the cores of each one and the ones it used.
+func ran(cu ...float64) (r []Ran) {
+	for i := 0; i < len(cu); i += 2 {
+		r = append(r, Ran{Cores: int(cu[i]), Used: cu[i+1], Long: true, Ended: t0.AddDate(0, 0, i/2)})
+	}
+	return r
+}
+
+const every = 1 << 10 // a command whose workers trun sets
+
+// 0011, CA-1 to CA-3 and CA-6: the step of a command is where its runs leave it.
+func TestStepOf(t *testing.T) {
+	short := func(r []Ran) []Ran {
+		for i := range r[len(r)-2:] {
+			r[len(r)-2+i].Long = false
+		}
+		return r
+	}
+	fits := func(r []Ran, cores int) []Ran {
+		return append(r, Ran{Cores: cores, Fits: true, Ended: r[len(r)-1].Ended})
+	}
+	for what, c := range map[string]struct {
+		runs    []Ran
+		workers int
+		most    int
+		later   int // days after the first run
+		step    int
+	}{
+		"without runs":                             {nil, every, 8, 0, 2},
+		"it used up its 2 cores":                   {ran(2, 2), every, 8, 0, 4},
+		"and the 4 it got then":                    {ran(2, 2, 4, 3.9), every, 8, 1, 8},
+		"not the 4":                                {ran(2, 2, 4, 3.1), every, 8, 1, 4},
+		"1.2 of 2":                                 {ran(2, 1.2), every, 8, 0, 2},
+		"twice few of 8: down":                     {ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2), every, 8, 3, 4},
+		"twice in three":                           {ran(2, 2, 4, 3.9, 8, 5.2, 8, 7.9, 8, 5.2), every, 8, 4, 4},
+		"once is not enough":                       {ran(2, 2, 4, 3.9, 8, 5.2, 8, 7.9), every, 8, 3, 8},
+		"nor twice in four":                        {ran(2, 2, 4, 3.9, 8, 5.2, 8, 7.9, 8, 7.9, 8, 5.2), every, 8, 5, 8},
+		"it does not go up again":                  {ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2, 4, 3.9, 4, 3.9), every, 8, 20, 4},
+		"until 30 days later":                      {append(ran(2, 2, 4, 3.9, 8, 5.2, 8, 5.2), Ran{Cores: 4, Used: 3.9, Long: true, Ended: t0.AddDate(0, 0, 34)}), every, 8, 34, 8},
+		"broken twice after a second":              {short(ran(2, 2, 4, 3.9, 8, 7.9, 8, 0.5, 8, 0.5)), every, 8, 4, 8},
+		"all of them short":                        {short(ran(2, 2, 4, 3.9)), every, 8, 1, 2},
+		"with fewer than its step it says nothing": {ran(2, 2, 4, 3.9, 2, 1, 2, 1, 3, 1), every, 8, 4, 8},
+		"the ones that took it there are too old":  {ran(8, 7.9), every, 8, 0, 8},
+		"up to 4 there":                            {ran(2, 2, 4, 3.9), every, 4, 1, 4},
+		"few of 4, twice, there":                   {ran(2, 2, 4, 2.2, 4, 2.2), every, 4, 2, 2},
+		"it cannot give more":                      {ran(2, 2), every, 2, 0, 2},
+		"from an earlier version":                  {ran(2, 2), every, 0, 0, 0},
+		"-n 6":                                     {ran(2, 2, 4, 3.9), 6, 8, 1, 6},
+		"-n 6 using 2 of 6":                        {ran(2, 2, 4, 3.9, 6, 2, 6, 2), 6, 8, 3, 4},
+		"-n 4":                                     {ran(2, 2, 4, 3.9), 4, 8, 1, 4},
+		"-n 3":                                     {ran(2, 2), 3, 8, 0, 3},
+		"the same code only passes with 2":         {fits(ran(2, 2, 4, 3.9, 8, 7.9), 2), every, 8, 3, 2},
+		"with 3: the highest that is not above":    {fits(ran(2, 2, 4, 3.9, 8, 7.9), 3), every, 8, 3, 2},
+		"with 5":                                   {fits(ran(2, 2, 4, 3.9, 8, 7.9), 5), every, 8, 3, 4},
+		"and it does not go up, however much it uses up its 2": {append(fits(ran(2, 2, 4, 3.9), 2), ran(2, 2, 2, 2, 2, 2)...), every, 8, 5, 2},
+	} {
+		if s := StepOf(c.runs, ran(2, 2), "vitest", c.workers, c.most, t0.AddDate(0, 0, c.later)); c.runs != nil && s.Cores != c.step {
+			t.Errorf("%s: %d (%s), and it should be %d", what, s.Cores, s.Why, c.step)
+		}
+	}
+}
+
+// 0011, CA-8: a command nobody has seen has the step of its runner in the project, up to 4.
+func TestStepOfItsRunner(t *testing.T) {
+	for what, c := range map[string]struct {
+		mine, alike []Ran
+		step        int
+		why         string
+	}{
+		"the last one used them up":    {nil, ran(2, 1.9), 4, "the last long pytest of this project used up 2"},
+		"never 8":                      {nil, ran(2, 2, 4, 3.9), 4, "the last long pytest of this project used 3.9 of 4"},
+		"none has":                     {nil, nil, 2, "no long run has used up 2 yet"},
+		"it only has short runs":       {[]Ran{{Cores: 2, Used: 2, Ended: t0}}, ran(2, 2), 2, "no long run has used up 2 yet"},
+		"its own":                      {ran(2, 2, 4, 3.8), ran(2, 1), 8, "it used up 4 the last time"},
+		"few, twice":                   {ran(4, 2, 4, 2), nil, 2, "it used too few of 4 the last time"},
+		"it failed there with more":    {append(ran(4, 4), Ran{Cores: 2, Fits: true, Ended: t0}), nil, 2, "the same code failed with more, and passed with 2"},
+		"another one failed with more": {nil, append(ran(2, 2), Ran{Cores: 2, Fits: true, Ended: t0}), 2, "the same code failed with more, and passed with 2"},
+	} {
+		if s := StepOf(c.mine, c.alike, "pytest", every, 8, t0.AddDate(0, 0, 3)); s.Cores != c.step || s.Why != c.why {
+			t.Errorf("%s: %+v", what, s)
+		}
+	}
+}
+
+func TestIsLong(t *testing.T) { // 0011, R-2 and CA-3
+	for _, c := range []struct {
+		lasts, cpu time.Duration
+		long       bool
+	}{{20 * time.Second, 30 * time.Second, false}, {5 * time.Minute, 10 * time.Minute, true}, {55 * time.Second, 121 * time.Second, true}, {61 * time.Second, time.Second, true}} {
+		if IsLong(c.lasts, c.cpu) != c.long {
+			t.Errorf("%+v", c)
+		}
+	}
+}
+
+// climbing is a test of a project of its own that asks for 2 cores and may get more.
+func climbing(id, step int, expected float64) *Job {
+	x := using(id, 2, 0)
+	x.Steps = map[string]Step{AnyMachine: {Cores: step, Expected: TenthsOf(expected)}}
+	return x
+}
+
+func roomy(budget int, taken float64) (*Plan, *Machine) {
+	p, m := machineTaking(budget, taken)
+	m.TestCores, m.FreeRAM, p.U.FreeRAM = 8, 60, 15
+	return p, m
+}
+
+// 0011, CA-1, CA-4, CA-6, CA-7 and CA-14: how many it gets when its turn comes.
+func TestClimbs(t *testing.T) {
+	for what, c := range map[string]struct {
+		budget   int
+		taken    float64
+		step     int
+		expected float64
+		change   func(p *Plan, m *Machine)
+		granted  int
+		takes    float64
+	}{
+		"an idle machine":                   {12, 0, 4, 0, nil, 4, 4},
+		"8 of 12":                           {12, 0, 8, 0, nil, 8, 8},
+		"what it is known to use":           {12, 0, 4, 3.3, nil, 4, 3.3},
+		"only that has to fit":              {12, 6, 8, 5.5, nil, 8, 5.5},
+		"3 left":                            {12, 9, 8, 0, nil, 3, 3},
+		"3 left, and it uses 5.2":           {12, 9, 8, 5.2, nil, 3, 3},
+		"3.5 left: whole cores":             {12, 8.5, 8, 0, nil, 3, 3},
+		"2 left":                            {12, 10, 8, 0, nil, 2, 2},
+		"1 left":                            {12, 11, 8, 0, nil, 1, 1},
+		"never more than two thirds":        {6, 0, 8, 0, nil, 4, 4},
+		"nor with a budget of 9":            {9, 0, 6, 0, nil, 6, 6},
+		"little memory":                     {12, 0, 8, 0, func(p *Plan, m *Machine) { m.FreeRAM = 29 }, 2, 2},
+		"enough":                            {12, 0, 8, 0, func(p *Plan, m *Machine) { m.FreeRAM = 30 }, 8, 8},
+		"it is not known how much there is": {12, 0, 8, 0, func(p *Plan, m *Machine) { m.FreeRAM = -1 }, 8, 8},
+		"the CPU at 75 %":                   {12, 0, 8, 0, func(p *Plan, m *Machine) { p.MeasureCPU(m, 75) }, 2, 2},
+		"above the limit and idle":          {12, 0, 8, 0, func(p *Plan, m *Machine) { p.MeasureCPU(m, 95) }, 1, 1},
+		"test_cores_max = 4":                {12, 0, 8, 7, func(p *Plan, m *Machine) { m.TestCores = 4 }, 4, 4},
+		"test_cores_max = 2":                {12, 0, 8, 7, func(p *Plan, m *Machine) { m.TestCores = 2 }, 2, 2},
+		"an earlier version":                {12, 0, 8, 7, func(p *Plan, m *Machine) { m.TestCores = 0 }, 2, 2},
+		"reserving what it is granted":      {12, 0, 8, 5, func(p *Plan, m *Machine) { m.ByUse = false }, 8, 8},
+		"its jobs hold almost twice":        {12, 0, 8, 1, func(p *Plan, m *Machine) { m.Guests = []*Job{{ID: 7, Origin: "x", Granted: 19, Takes: 10}} }, 5, 5},
+	} {
+		p, m := roomy(c.budget, c.taken)
+		p.U.High, p.U.Low = 85, 70
+		if c.change != nil {
+			c.change(p, m)
+		}
+		x := climbing(1, c.step, c.expected)
+		p.Enqueue(x)
+		p.Evaluate(t0)
+		if x.Granted != c.granted || x.Takes != TenthsOf(c.takes) {
+			t.Errorf("%s: %d cores, takes %s", what, x.Granted, x.Takes)
+		}
+	}
+}
+
+// 0011, CA-4: the room of those behind that have been waiting is theirs.
+func TestClimbsAndThoseBehind(t *testing.T) {
+	for what, c := range map[string]struct {
+		behind  func(x *Job)
+		granted int
+	}{
+		"it waits for cores":               {func(x *Job) { x.Waited = []Wait{{Cause: CauseCores, MS: 900}} }, 6},
+		"it is expected to use 1.5":        {func(x *Job) { x.Waited, x.Expected = []Wait{{Cause: CauseTurn, MS: 900}}, 15 }, 8},
+		"it has only waited for the pause": {func(x *Job) { x.Waited = []Wait{{Cause: CausePause, MS: 900}} }, 8},
+		"it has just arrived":              {func(x *Job) {}, 8},
+		"it waits for something in use": {func(x *Job) {
+			x.Waited, x.Project, x.Mode, x.Max = []Wait{{Cause: CauseResource, MS: 900}}, "there", "repo", 1
+		}, 8},
+		"it cannot run here": {func(x *Job) { x.Waited, x.Requires = []Wait{{Cause: CauseCores, MS: 900}}, []string{"docker"} }, 8},
+	} {
+		p, m := roomy(12, 2)
+		p.Machines[0].Guests = nil
+		m.every()[0].Mode, m.every()[0].Max = "repo", 1
+		x, y := climbing(1, 8, 0), using(2, 4, 0)
+		c.behind(y)
+		p.Enqueue(x)
+		p.Enqueue(y)
+		p.U.Spacing = time.Second // the other one cannot get in at the same time
+		p.Evaluate(t0)
+		if x.Granted != c.granted {
+			t.Errorf("%s: %d", what, x.Granted)
+		}
+	}
+}
+
+// 0011, R-4 and R-5: the machine where it runs is the one that says how many, with its own queue.
+func TestCedeClimbs(t *testing.T) {
+	guest := func(id int) *Job {
+		x := climbing(id, 8, 5.5)
+		x.Origin = "nuc"
+		return x
+	}
+	p, m := roomy(12, 0)
+	if g := p.Cede(guest(1), t0); g.Cores != 8 || g.Takes != TenthsOf(5.5) || m.Taken() != TenthsOf(5.5) {
+		t.Errorf("%+v", g)
+	}
+	p, _ = roomy(12, 10.5)
+	if g := p.Cede(guest(1), t0); g.Cores != 1 {
+		t.Errorf("what it asks for does not fit: %+v", g)
+	}
+	p, _ = roomy(12, 2)
+	x := using(3, 4, 0)
+	x.Waited = []Wait{{Cause: CauseCores, MS: 900}}
+	x.QueuedAt = t0.Add(time.Second)
+	p.Enqueue(x)
+	if g := p.Cede(guest(1), t0); g.Cores != 8 { // it uses 5.5, and 6 are left to it
+		t.Errorf("%+v", g)
+	}
+	// A turn that has only waited for the pause does not count; one that found no cores does.
+	for _, held := range []bool{false, true} {
+		p, m = roomy(12, 2)
+		m.TestCores = 8
+		one := guest(1)
+		one.Steps = map[string]Step{AnyMachine: {Cores: 8}}
+		p.turn(one, t0)
+		other := using(2, 4, 0)
+		other.Origin = "nuc"
+		p.turn(other, t0.Add(time.Second)).held = held
+		if g := p.Cede(one, t0.Add(2*time.Second)); g.Cores != map[bool]int{false: 8, true: 6}[held] {
+			t.Errorf("held %v: %+v", held, g)
+		}
+	}
+}
+
+// 0011, R-4: its machine is chosen by the 2 it asks for.
+func TestChosenByWhatItAsks(t *testing.T) {
+	p, n, c, _ := group(3, 12, 6)
+	for _, m := range p.Machines {
+		m.TestCores = 8
+	}
+	x := climbing(1, 8, 0)
+	if m := goes(t, p, x); m != "nuc" || n.TestCores != 8 || c.TestCores != 8 {
+		t.Error(m)
+	}
+	if on := StepsOn(6, 8); !slices.Equal(on, []int{2, 4, 6}) {
+		t.Error(on)
+	}
+}

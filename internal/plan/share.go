@@ -186,6 +186,7 @@ type Turn struct {
 	*Job
 	Since, last time.Time
 	unlisted    time.Time // since when its machine does not say that it has it in the queue
+	held        bool      // something other than the pause has kept it out (0011, R-4)
 }
 
 const (

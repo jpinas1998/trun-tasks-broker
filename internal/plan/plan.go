@@ -26,7 +26,8 @@ type Job struct {
 	Mode      string // "resource", and on top of it "repo" or "worktree" (0006, R-15)
 	Max       int    // with "repo", how many of its project at once on a machine
 	Requested int
-	Expected  Tenths // what it is expected to use; 0, it is not known: what it is granted (0009, R-2)
+	Expected  Tenths          // what it is expected to use; 0, it is not known: what it is granted (0009, R-2)
+	Steps     map[string]Step // by machine, of a test that may be given more than it asks for (0011)
 	Runner    string
 	QueuedAt  time.Time
 
@@ -141,6 +142,7 @@ type Machine struct {
 	Self         bool
 	Budget       int
 	ByUse        bool // reserve = "used": a job takes from the budget what it is expected to use (0009, R-6)
+	TestCores    int  // test_cores_max; 0 in an earlier version: none gets more than it asks for (0011, R-9)
 	CPU          float64
 	HeldBack     bool
 	FreeRAM      float64 // % of its memory available; negative, not known
@@ -322,6 +324,7 @@ func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string)
 	a := newAhead(now)
 	p.line(now, func(c *Job) bool { a.waits(c); return true }, func(u *Turn) bool { a.keeps(p, u); return true })
 	d := p.decide(t, a, now)
+	t.Takes = d.takes
 	if d.knock != nil {
 		d.m = nil
 	}
@@ -763,6 +766,9 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 	if e.m.Self && now.Sub(e.m.lastAt) < p.U.Spacing {
 		return decision{reason: "spacing between admissions", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // it is worth waiting for
 	}
+	if !e.alone {
+		e.share = p.climbs(e.m, t, e.share, now)
+	}
 	d.m, d.n, d.takes, d.waits, d.turns, d.knock = e.m, e.cores, e.takes, nil, nil, nil
 	d.reason = fmt.Sprintf("%s of %d cores free, CPU at %.0f %%", e.left, e.m.Budget, e.m.CPU)
 	if e.takes < Cores(e.cores) {
@@ -919,13 +925,18 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 	})
 	h := p.roomFor(here, t)
 	if h.why != "" {
+		mine.held = true
 		return Grant{Reason: h.why, Cause: h.cause}
 	}
 	if o, _ := a.before(here, t, &h); o != nil {
+		mine.held = true
 		return Grant{Reason: "it waits behind " + o.Name(), Cause: waitFor(CauseTurn, o)}
 	}
 	if now.Sub(here.lastAt) < p.U.Spacing {
 		return Grant{Reason: "spacing between admissions", Cause: Wait{Cause: CausePause}, Retry: true}
+	}
+	if !h.alone {
+		h.share = p.climbs(here, t, h.share, now)
 	}
 	t.Granted, t.Takes, t.Machine = h.cores, h.takes, here.Key
 	here.jobs[t.key()], here.lastAt, t.Started = t, now, now
