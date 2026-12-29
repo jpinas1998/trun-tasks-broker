@@ -52,11 +52,12 @@ cores on one (D-3).
 - **R-3** A command without runs that count, long or short, has the step of its runner in that project on that machine,
   which is 2 or 4: it goes up with the last long run at its step, and goes down, as in R-2. A command whose runs are all
   short stays at 2.
-- **R-4** The job still asks for 2 cores: with them its machine is chosen (RF-47) and its turn comes. When it gets in, it
-  gets its step if what is expected of it at that step fits, and if not, the whole cores left, all of which it takes; but
-  what goes over 2 is never more than two thirds of the budget, and never the room that those behind it in that queue would get. Those who
-  have waited for nothing but the pause since they arrived, or who wait for something in use, do not count. It only gets
-  more than the 2 of today with the CPU not above `cpu_low` and at least twice `free_ram_pct` of memory available.
+- **R-4** The job still asks for 2 cores: with them its machine is chosen (RF-47) and its turn comes. When it gets in,
+  it gets its step if what is expected of it at that step fits, and if not, the whole cores left, all of which it takes;
+  but what goes over 2 is never more than two thirds of the budget, and never the room that those behind it in that
+  queue would get. Those who have waited for nothing but the pause since they arrived, or who wait for something in use,
+  do not count. It only gets more than the 2 of today with the CPU not above `cpu_low` and at least twice `free_ram_pct`
+  of memory available.
 - **R-5** It takes from the budget what it is known to use at that step, as in 0009 (R-2); if it is not known yet, all it
   is granted. Whoever launches sends the step and what is expected at each one.
 - **R-6** The workers written by the person are its highest step: with `-n 6`, they are 2, 4 and 6; with `-n 2` or a
@@ -221,7 +222,19 @@ cores on one (D-3).
 
 ## Resultado
 
-_Pendiente: the figures, on closing._
+CA-9, with the 610 jobs of the 29th on the Ubuntu, played 100 times (`TRUN_SIMULATE=100`, one minute and a half). In
+hours, on average:
+
+| Setting | The long suites wait and run | The rest wait |
+|---|---|---|
+| By what each one uses | 1.85 → 1.42, 24 % less | 10.08 → 10.28, 2 % more (between 0.5 and 3.5) |
+| One per worktree | 2.05 → 1.60, 22 % less | 12.74 → 12.71, the same |
+
+RNF-25: in the whole history, played once, the total wait goes from 76.4 to 79.8 h, and its 95th percentile from 398 to
+431 s, 8 % more. The new figure is stored. It is not a loss that is expected in use: only the last day of that history is
+measured, and there it is played as it was, with the coincidence of D-12.
+
+Left to check by hand: CA-10, with the two real suites, and CA-13, both on an idle machine and before installing there.
 
 ## Registro del ciclo
 
@@ -233,3 +246,4 @@ _Pendiente: the figures, on closing._
 | 2026-12-29 | ronda 2 | 1 serious, 8 important and 2 minor, all accepted: a suite that had never passed did not get the notice, one that got faster stopped counting, and the CPU was not looked at. One loose remark is discarded: pytest used 65 % of 8 cores, not 77 % |
 | 2026-12-29 | ronda 3 | 1 serious, 3 important and 4 minor, all accepted: the gain had been worked out as if everything was already known. Worked out again with these very rules, it is 22 % and not 44 |
 | 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
+| 2026-12-29 | desarrollo | The 10 rules. CA-9 is changed: the day as it was does not meet it, because of one coincidence, and played 100 times it does (D-12) |
