@@ -23,6 +23,7 @@ R-13).
 - By running that history in order and expecting from each job what R-2 says, 46.8 would have been reserved: 15 % less.
   In 10 jobs it falls short by more than half a core, 0.5 core-hours in all. It is less than the gap suggests because the
   first runs of a command are not known, and because what is expected is on the high side on purpose.
+
 **What is gained.** The 503 jobs of the 29th from 08:45 on, run again with the real planner: 11.8 h of wait with the
 rules of that day (12.5 h in reality). With 0008 and the lock by resource, 4.2 h; with this on top, 3.4 h, and the 95th
 percentile goes from 118 s to 47 s. With "One per worktree", from 5.1 to 4.3 h. The simulator does not count that more jobs at once make each one a bit slower: CA-10
@@ -52,8 +53,8 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
     goes over;
   - if not, what it is granted, as today.
 
-  The average is the CPU time of the run that counted between what that run lasted, without the copy or the installation.
-  It is rounded up to tenths, and it is never less than 0.5 or more than what it is granted. The runners of a job start to
+  The average is the CPU time of the run that counted between what that run lasted, without the copy, the installation or
+  bringing its files back. It is rounded up to tenths, and it is never less than 0.5 or more than what it is granted. The runners of a job start to
   be stored with this version: until there are 5, what is granted is what is taken.
 - **R-3** A job gets into a machine if what it is expected to use fits in what is left of its budget, and then it gets all
   the cores it asks for, or the whole budget if it asks for more. If it does not fit but there is a whole core left or
@@ -72,13 +73,15 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 - **R-7** Whoever launches works out what is expected and sends it with the job; the machine that takes it uses that
   number.
 - **R-8** `trun status`, `trun top` and the panel show the cores taken from the budget with a decimal, and in each job
-  what it was granted and, if it is less, what it is expected to use: "4 cores, about 1.2". The bars and the free cores
-  are of what is taken: a bar may be shared by two jobs. `trun --dry-run` says the number and where it comes from: "its
-  last runs", "pytest in this project" or "not known yet". In `--json` and between machines, `cores_in_use` is still a
+  what it was granted and, if it is less, what it is expected to use: "4 cores, about 1.2". The panel also says it of each
+  machine: "5.7 of 12 cores". The bars and the free cores
+  are of what is taken: a bar may be shared by several jobs, with a line where each one ends. `trun --dry-run` says the number and where it comes from: "its
+  last runs", "pytest in this project" or "not known yet", and then `cores_expected` is null. In `--json` and between machines, `cores_in_use` is still a
   whole number, rounded up, and the decimal goes in a new key, `cores_taken`.
 - **R-9** In `trun stats`, what is reserved is what the run that counted took from the budget, and each row also has what was granted, in
   `--json`, as `cores_granted_h`. The jobs from before count what they were granted. What is reserved is not compared
-  between days from before and after this version, and the summary says since when; the wait and the rest still are.
+  between days from before and after this version, and the summary says of each machine since when, as long as the days it
+  shows or compares are of both kinds; the wait and the rest still are.
 
 ## Criterios de aceptación
 
@@ -118,7 +121,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 
 - `internal/history`: `Expected(project, fingerprint, runners, cores)` next to `Usual`, with a column for the runners of
   all the parts of a job, which today is not stored, and another one for what was taken.
-- `internal/plan`: `Job` gains `Expected`, in tenths of a core, and `Machine.InUse` adds up tenths. A single function says
+- `internal/plan`: `Job` gains `Expected`, in tenths of a core, and `Machine.Taken` adds up tenths. A single function says
   what a machine would give a job (R-5), and `roomFor`, `decide`, `wasted`, `keeps`, `Try`, `finishing` and
   the trials use it. Without
   I/O, as until now.
@@ -148,9 +151,9 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 
 ## Impacto
 
-- `docs/SPEC.md`: 1.4, 3.3, RF-09, RF-14, RF-47, the setting in 6.2 and 6.4, the columns in 6.5, the screen P-01, the
+- `docs/SPEC.md`: 1.4, 2, 3.3, RF-09, RF-14, RF-47, the setting in 6.2, the columns in 6.5, the screen P-01, the
   risks table (the budget is no longer a fixed ceiling) and the change table. The rules 0005 R-5, R-15 and R-16
-  point here.
+  point here, and 0003 R-2, 0004 R-4 and 0005 R-8 and R-10 are brought up to date.
 - The database gains columns: nothing in it is lost, and an earlier version still reads it.
 - More jobs at once: more memory and more disk in use. The disk of the Ubuntu is already loaded by `flutter test`, which
   is being fixed in its project.
@@ -240,11 +243,19 @@ Ubuntu, 608 jobs.
 | One per worktree, the last day | 6.28 → 5.82 h | 162 → 126 s |
 | One per project, the last day | 15.84 → 15.77 h | the same |
 
-It is less than what "Análisis" expected, 0.8 h, because there the jobs were taken with more of the day already known.
+A single day says little: one job that ends sooner may leave its cores to another one that takes them all for half an hour.
+So the last day was played again 100 times, in each one with every folder up to half an hour sooner or later:
+
+| Setting | Wait, on average | How often it is not worse |
+|---|---|---|
+| By what each one uses | 12.8 → 10.2 h, 21 % less | 91 of 100 |
+| One per worktree | 15.6 → 13.0 h, 16 % less | 88 of 100 |
+| One per project | 38.1 → 36.1 h, 5 % less | 81 of 100 |
+
 Waiting for each other still weighs much more than the cores (0006 and 0008).
 
-Left to check by hand: CA-10, on an idle machine, and CA-11, after a week of use. If CA-10 fails somewhere, `reserve =
-"asked"` is set there.
+Left to check by hand: CA-10, on an idle machine, and CA-11, after a week of use. If CA-10 fails somewhere, the "twice" of
+R-4 is lowered before installing there.
 
 ## Registro del ciclo
 
@@ -259,3 +270,4 @@ Left to check by hand: CA-10, on an idle machine, and CA-11, after a week of use
 | 2026-12-29 | aprobación | Joaquín: "si", in answer to "Do you give me the OK to program 0008, 0009 and 0011 in trun […], each thing in its branch and without a push? With that OK, splitting jobs between the two machines is left for later", after the three reports |
 | 2026-12-29 | desarrollo | The 9 rules. The figures, with the rules of 0008 already in, are lower than the ones expected |
 | 2026-12-29 | puerta | On the Ubuntu, 16 of 16. The simulations are played once and at the same time: with the race detector they took 85 s and now 32 |
+| 2026-12-29 | revisión, vuelta 1 | `reviewer`, `docs-sync`, `ux-reviewer` and `ui-reviewer`: no serious one in the code, 3 texts that misled, 13 important and 23 minor. Fixed: bringing the files back counted as running, and what it used came out low (`ran_ms`); `scripts/reserve-week.py` told the days apart by their jobs, and now each one keeps its setting (`by_use`); `--waiting` did not reach twice the budget; a machine that takes no jobs painted grey what was left of a bar; the jobs that share a bar were only told apart by the colour; the reasons said "no free cores" with 0.3 free; "in use" was said of what is only expected; and the summary did not say since when it is counted this way until there were two whole weeks. Left as they are: two quick failures teach little, and the next run corrects it; and `python` or `make` are one runner, whatever they run |

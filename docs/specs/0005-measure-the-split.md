@@ -75,7 +75,7 @@ Why a job waits:
   |---|---|
   | `resource` | another job uses the same, there is a limit per project, or it waits to run alone (0006); and which one, with its machine and its number |
   | `folder` | another job uses its folder (0006, R-4), or its copy on that machine (0003, R-12) |
-  | `cores` | there are no free cores left |
+  | `cores` | what it is expected to use does not fit and no whole core is left, or the jobs already hold twice the budget (0009, R-3 and R-4) |
   | `cpu` | the CPU is above the limit |
   | `memory` | there is little memory left (0006) |
   | `pause` | the pause between two jobs (RF-16) |
@@ -90,8 +90,8 @@ Why a job waits:
   request, it says for how long and because of which cause, also when it gives room, and those seconds go to that
   cause.
 - **R-5** The time **waiting with room** is stored apart: the seconds in which some connected machine, also the one
-  that launches, with "Use" switched on and not held back by CPU or by memory, had free the cores it would have given
-  it (0009, R-5): the ones the job asks for or its whole budget, whichever is less. It counts even if that machine could not do
+  that launches, with "Use" switched on and not held back by CPU or by memory, could have given it all the
+  cores it asks for, or its whole budget if it asks for more (0009, R-5). It counts even if that machine could not do
   it, and it is split by reason ("uses the same as another job", "can only run where it was launched: uses localhost:3000", "the
   environment is missing"…); if there were several, that of the first of the list. The times of `pause`, `reply` and
   `stopped` do not count. It is the figure that says whether machines are being wasted.
@@ -108,7 +108,8 @@ How much is used:
 
 What is shown:
 
-- **R-8** `trun stats` starts with a summary of the period, with the previous one of the same length beside it: how
+- **R-8** `trun stats` starts with a summary of the period, with the previous one of the same length beside it (what is
+  reserved, only if both are counted the same way: 0009, R-9): how
   many jobs and how many left without starting; the median wait, the 95th percentile and the worst one; the wait by
   cause, from most to least, with the project and the job that caused the most waiting; the time waiting with room, by
   reason; for each machine, what share of its cores was reserved while it was on, also counting the runs that turned
@@ -123,7 +124,8 @@ What is shown:
   current one, with what it has waited so far. The ones from before this version have no causes and do not go into
   them or into the targets: the summary says since when it is measured.
 - **R-10** `trun stats --json` still gives today's list: the same keys, in English (D-15), and new ones in each row. `cpu_hours` is still
-  what was reserved, and the help says so; what was used is `cpu_used_h`. Only `mean_wait_s` changes, which in the new
+  what was reserved, which since 0009 (R-9) is what was taken from the budget, and the help says so; what was granted is
+  `cores_granted_h`, and what was used, `cpu_used_h`. Only `mean_wait_s` changes, which in the new
   jobs is that of R-4. The summary comes out with `trun stats --summary --json`.
 - **R-11** The History of the panel shows that summary in a block, "How the split is going", with the targets.
   Pressing a cause, or a reason of waiting with room, shows the jobs that waited because of it, from the one that

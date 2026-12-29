@@ -151,7 +151,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | ID | Requirement | Version |
 |---|---|---|
 | RF-13 | Each machine must have a core budget for trun, by default `floor(logical cores × 0.75)` and configurable as a fraction or a number. | v1 |
-| RF-14 | A job must only be admitted if what it is expected to use, by its last runs, fits in what is left of the budget: then it gets the cores it asks for. If not, it gets the whole cores left, if any. Never more than twice the budget is granted at once. With `reserve = "asked"`, it takes what it asks for. Detail in 0009. | v1 |
+| RF-14 | A job must only be admitted if what it is expected to use, by its last runs, fits in what is left of the budget: then it gets the cores it asks for. If not, it gets the whole cores left, if any. Never more than twice the budget is granted at once. With `reserve = "asked"`, it takes all it gets. Detail in 0009. | v1 |
 | RF-15 | Admission must use hysteresis on the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
@@ -205,7 +205,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | ID | Requirement | Version |
 |---|---|---|
 | RF-46 | The coordinator must discard the machines without the required capabilities: those in `requires`, those of the runner and the lockfile (with `fvm`, the version of Flutter the project pins), and macOS for what only exists there (`xcodebuild`, iOS builds). | v1 |
-| RF-47 | With "In my order" it must choose the first one on the list that can give all the cores requested and, if none can, the first one with any free. With "To the most idle one", the one with the most left (0009). A job that usually takes less than `local_preference_s` (20 s) stays where it is launched, if there is room. | v1 |
+| RF-47 | With "In my order" it must choose the first one on the list that can give all the cores requested and, if none can, the first one with any free. With "To the most idle one", of those that give the most, the one with the most left (0009). A job that usually takes less than `local_preference_s` (20 s) stays where it is launched, if there is room. | v1 |
 | RF-48 | trun must choose the network between two machines on its own: the local network if it answers, and Tailscale only if it does not. Both are tried at once, with a margin of 500 ms to open the port and 2 s to validate the local one, and it goes back to the local one in less than 40 s. Addresses are discovered on their own, and it is enough for one of the two to be able to open the connection. | v1 |
 | RF-49 | Jobs must run with the environment of the person's terminal on each machine, which `trund` reads on starting and every hour, with the project's tools (`.venv/bin`, `node_modules/.bin`) in front. | v1 |
 | RF-50 | Machines must send each other heartbeats every 5 s. A machine without a heartbeat for 15 s must be marked as down and left out of the choice. | v1 |
@@ -456,14 +456,14 @@ local_fallback = "forbid"
 | id | integer | Consecutive on the machine that launches it, which keeps its output; the others keep a digest. Between machines it is named by the machine's key and the number. |
 | origin | text | `agent`, `terminal`, `panel` (relaunched from it), `watchdog`; with the agent's name if it is known. |
 | repo, worktree, cwd | text | Root of the repo, name of the worktree and where it was launched from. |
-| profile, runner | text | For example `test`, `pytest`. |
+| profile, runner, kind | text | For example `test`, `pytest`; `kind`, the runners of all its parts. |
 | cmd_original, cmd_final | text | The one the agent asked for and the one that ran. |
 | machine | text | Name of the machine that ran it. |
-| cores_requested, cores_granted, cores_taken | integer and decimal | What it took from the budget (RF-14). |
+| cores_requested, cores_granted, cores_taken, by_use | integer and decimal | The third, what it took from the budget (RF-14); the last, if by `used`. |
 | os_limit | text | For example `nice 10`, `CPUQuota=400%`. |
 | state | enum | `queued`, `copying`, `installing`, `running`, `ok`, `failed`, `cancelled`, `timeout`, `cut_off`, `abandoned`. |
 | t_queued, t_start, t_end | timestamp | For the wait, the synchronisation and the duration. |
-| t_sync_ms, t_deps_ms, cpu_ms, cpu_invalid_ms, ram_mb | integer |  |
+| t_sync_ms, t_deps_ms, ran_ms, cpu_ms, cpu_invalid_ms, ram_mb | integer |  |
 | wait_causes, wait_with_room, wait_exhausted, seen, local_reason, repeated_for, alone | JSON, integer and text | Why it waited and was repeated (0005). |
 | exit_code | integer |  |
 | tests_ok, tests_failed, tests_skipped | integer | Null if the runner is not parsed. |
@@ -479,7 +479,7 @@ local_fallback = "forbid"
 
 What finished on the other machines is kept apart, in the table `digests`: the same job, without its output. What is measured about them, in `measures`; and the daily use of each machine, in `usage`.
 
-**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, cores in use, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
+**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
 
 **Lease**: machine that launches, job number, machine and cores. It lives as long as its connection.
 
@@ -616,7 +616,7 @@ The approved design is the ["For approval" page](https://claude.ai/artifact/RwNq
 
 | ID | Screen | What it answers | RF |
 |---|---|---|---|
-| P-01 | Now | What is running, where, what is waiting and why. One little bar per core of each machine, which two jobs may share. Pause and cancel. | RF-21, RF-22, RF-55, RF-97 |
+| P-01 | Now | What is running, where, what is waiting and why. One little bar per core of each machine, which jobs may share. Pause and cancel. | RF-21, RF-22, RF-55, RF-97 |
 | P-02 | A job | Whether it passed, what fails and where, the output, the journey and the command. Relaunch. | RF-41, RF-42, RF-63 to RF-67, RF-73 |
 | P-03 | Menu bar icon (macOS, H3) | The state without opening the browser, with the piece of the logo as the signal. | RF-74 |
 | P-04 | Settings | CPU limits, how many at once, priority, agents and clean-up, for all the machines. | RF-23, RF-96, RF-98 |
@@ -735,7 +735,7 @@ Any change of scope, requirement or screen is added here before it is implemente
 
 | Date | Document version | Change | IDs affected |
 |---|---|---|---|
-| 29/12/2026 | 1.5.3 | Half of the cores reserved are used: a job takes from the budget what it is expected to use. | 1.4, 3.3, RF-09, RF-14, RF-47, 6.2, 6.4, 6.5, P-01, 10.3 |
+| 29/12/2026 | 1.5.3 | Only half of the cores reserved were used: a job takes from the budget what it is expected to use. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
 | 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts, one at a time, and what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower, in the median of 9 commands. | RF-24 |
 | 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |

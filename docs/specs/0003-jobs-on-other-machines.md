@@ -42,7 +42,7 @@ Which machine it goes to:
   changed on two that are not connected, 0002 decides (D-12); one that was down gets the change when it comes back. A
   new machine goes in last.
 - **R-2** "In my order": the first of the list that can give all the cores asked for; if none can, the first with any
-  free. "To the most idle one": the one with the most free cores; in a tie, the order. The pause between two jobs of
+  free. "To the most idle one": the one with the most left (0009, R-5); in a tie, the order. The pause between two jobs of
   one machine (RF-16) does not change the order: if that is all the first one lacks, it is waited for.
 - **R-3** A machine can do a job if it has the system and the tools it needs and does not carry the mark of R-20 or R-21
   for that project. And it admits it right now if it is connected, with "Use" on, the same version of trun and disk
@@ -182,7 +182,7 @@ If it is cut off halfway:
 - **CA-1** Given my order NucBox, PC, Mac and the default pause between jobs, when I launch at once three tests of
   different projects that fit on NucBox, then all three go to NucBox; if only one fits, they go to the three in that
   order; and if the order is changed from another machine, the next job already follows it.
-- **CA-2** Given "To the most idle one", then each job goes to the one with the most free cores.
+- **CA-2** Given "To the most idle one", then each job goes to the one with the most cores left.
 - **CA-3** Given an uncommitted change and a new file, when a test that depends on them runs on another machine, then
   it sees them; and here `git status`, `git stash list`, `git log` and the `.git` folder stay identical.
 - **CA-4** Given a queued job, when I edit a file before it starts, then it runs with the edit.
