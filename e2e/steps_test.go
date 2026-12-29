@@ -246,6 +246,9 @@ func TestRemoteStepsConverge(t *testing.T) {
 [ "$3" = "" ] || [ $MACHINE = a ] || { echo "40 passed, 2 skipped in 0.01s"; exit; }
 echo "42 passed in 0.01s"
 `})
+	a.until("b says it has room", 15*time.Second, func() bool {
+		return strings.Contains(a.agent("web", "--dry-run", "pytest", "-n", "auto").err, "machine   b")
+	})
 	a.agent("web", "pytest", "-n", "auto").es(t, "a long one", 0, "runs on b with 2")
 	a.wasLong(2)
 	a.until("b says what it can give", 15*time.Second, func() bool {
