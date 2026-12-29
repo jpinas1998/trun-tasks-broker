@@ -159,3 +159,44 @@ func TestBrowserReady(t *testing.T) {
 	b.trun("config", "set", "cleanup.min_free_gb", "5")
 	p.until("with room there is nothing to ask", "!document.querySelector('[role=alertdialog]')")
 }
+
+// 0008, CA-13 and CA-19: a machine names once what several copies share, with how many use it, and one
+// that cannot share says so.
+func TestBrowserShared(t *testing.T) {
+	ch := openChrome(t)
+	s := sharedOnB(t)
+	n := s.panel()
+	kb := n.key("b")
+	p := ch.opens(n, "/", 1280, false)
+	looks := func(name string, says ...string) {
+		t.Helper()
+		n.fine("POST", "/machines/"+kb+"/deps_max", map[string]any{"gb": 20}, nil) // it measures what there is
+		for _, x := range []struct {
+			width int
+			light bool
+		}{{390, false}, {1280, true}, {1280, false}} {
+			p.sizeOf(x.width, 900)
+			p.cdpConn("Emulation.setEmulatedMedia", mm{"features": []mm{{"name": "prefers-color-scheme", "value": map[bool]string{true: "light", false: "dark"}[x.light]}}}, nil)
+			p.ir("/machines/" + kb)
+			for _, d := range says {
+				p.says(d)
+			}
+			what := fmt.Sprintf("%s-%d%s", name, x.width, map[bool]string{true: "-light"}[x.light])
+			p.capture(what)
+			p.reviews(what)
+		}
+	}
+	s.project("web", web(nil))
+	s.worktree("web", "web-2", nil)
+	s.project("shop", web(map[string]string{".trun.toml": "[dependencies]\nshare = false\n"}))
+	for _, d := range []string{"web", "web-2", "shop"} {
+		s.launches(d, "--host", "b", "vitest").es(t, d, 0, "vitest on b")
+	}
+	looks("machine-shared", "web, Node · 2 copies", "shop@main", "Installed for other machines")
+
+	s.b.shutDown()
+	s.b.env = append(s.b.env, "TRUN_TEST_CLONE=no")
+	s.b.trun("status")
+	s.until("b comes back", 20*time.Second, func() bool { return s.relaunched("b").State != "down" })
+	looks("machine-cannot-share", "trun cannot share dependencies on this machine: each copy installs its own.")
+}

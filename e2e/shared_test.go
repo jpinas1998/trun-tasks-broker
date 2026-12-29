@@ -86,6 +86,28 @@ func (s *sharedBench) prepared(dir string) {
 	}
 }
 
+// cleaned is b after a person has deleted there everything that is installed (CA-18).
+func (s *sharedBench) cleaned() {
+	s.t.Helper()
+	at := time.Now().Add(-48 * time.Hour)
+	for _, p := range []string{"work/*/*", "store/*/card.json"} {
+		fs, _ := filepath.Glob(filepath.Join(s.b.home, p))
+		for _, f := range fs {
+			if err := os.Chtimes(f, at, at); err != nil {
+				s.t.Fatal(err)
+			}
+		}
+	}
+	s.b.trun("config", "set", "cleanup.deps_max_gb", "0.0001")
+	if code, x := s.b.terminal("prune").waits("Keep to that maximum", "y\n").end(); code != 0 || !strings.Contains(x, "It would delete the dependencies of 3 copies") {
+		s.t.Errorf("%d %s", code, x)
+	}
+	if es, _ := filepath.Glob(filepath.Join(s.b.home, "store", "*", "card.json")); len(es) > 0 {
+		s.t.Errorf("they are still there: %q", es)
+	}
+	s.b.trun("config", "set", "cleanup.deps_max_gb", "10")
+}
+
 // CA-1, CA-2, CA-8, CA-9 and CA-19: the other worktrees do not install; with another lockfile there is
 // another environment, and another project has its own.
 func TestSharedByWorktrees(t *testing.T) {
@@ -110,6 +132,13 @@ func TestSharedByWorktrees(t *testing.T) {
 	s.prepared("web-3")
 	s.launches("web-3", "vitest").es(t, "with another lockfile", 0, "vitest on b with lock-3")
 	s.launches("web", "vitest").es(t, "the first one has its own", 0, "vitest on b with lock-1")
+	if n := s.installs(); len(n) != 1 {
+		t.Errorf("%q", n)
+	}
+
+	s.cleaned()
+	s.launches("web", "vitest").es(t, "after a clean-up", 0, "vitest on b with lock-1", "installing the dependencies on b")
+	s.launches("web-2", "vitest").es(t, "and the others", 0, "vitest on b with lock-1", "reusing dependencies, on b", "!installing")
 	if n := s.installs(); len(n) != 1 {
 		t.Errorf("%q", n)
 	}
@@ -142,7 +171,7 @@ func TestSharedWithItsOwnCode(t *testing.T) {
 	s.launches("app", "vitest").es(t, "the first one", 0, "on b with lock-1", "schema-1")
 	s.worktree("app", "app-2", map[string]string{"schema.prisma": "schema-2\n"})
 	for range 2 {
-		s.launches("app-2", "vitest").es(t, "with another schema", 0, "on b with lock-1", "schema-2", "!schema-1")
+		s.launches("app-2", "vitest").es(t, "with another schema", 0, "on b with lock-1", "schema-2", "!schema-1", "!installing")
 	}
 	if n, p := s.installs(), strings.Fields(reads(filepath.Join(s.q, "prisma"))); len(n) != 1 || len(p) != 2 {
 		t.Errorf("%q %q", n, p)
