@@ -368,6 +368,12 @@ func (d *Daemon) stop() {
 	}
 	d.saveWaits(now, true)
 	d.saveUsage()
+	for _, t := range d.jobs { // the jobs go on, and it is not known whether it starts again
+		if t.aside != nil {
+			t.leavesECores(now)
+			d.save(t)
+		}
+	}
 	d.stopped = true
 }
 
@@ -540,6 +546,7 @@ func (d *Daemon) serve(c *connection) {
 		case m.T == "again" && myOne != nil && m.Request != nil:
 			d.again(myOne, m.Request)
 		case m.T == "done" && myOne != nil:
+			myOne.leavesECores(time.Now()) // before: what counts may be the row of another machine
 			m.Record(&myOne.reg)
 			r := Msg{T: "noted"}
 			if err := d.shut(myOne, m.State); err != nil {
@@ -716,9 +723,7 @@ func (d *Daemon) enqueue(c *connection, m Msg) *job {
 		if t.reg.Key == "" || t.reg.Key == d.local.Key {
 			t.plan.Started = t.reg.StartedAt
 			d.getsIn(t.plan, true)
-			if strings.HasSuffix(t.reg.OSLimit, system.WhileBusy) {
-				t.aside = &aside{since: t.reg.StartedAt, pid: t.pid, what: fmt.Sprintf("#%d", t.reg.ID), free: true}
-			}
+			d.stillAside(t)
 		}
 		d.reg.Printf("#%d taken back after restarting trund", t.reg.ID)
 		d.stillMissing = slices.DeleteFunc(d.stillMissing, func(id int) bool { return id == t.reg.ID })
@@ -809,7 +814,7 @@ func (d *Daemon) shut(t *job, state string) error {
 	if t.reg.StartedAt.IsZero() && len(t.reg.Journey) == 0 && t.reason != "" {
 		t.reg.Journey = []history.Stage{{Phase: "wait", MS: t.reg.End.Sub(t.reg.QueuedAt).Milliseconds(), TextLine: t.reason}}
 	}
-	t.leftECores(t.reg.End)
+	t.leavesECores(t.reg.End)
 	t.release()
 	for _, x := range t.trials {
 		if x.alive != nil { // once its copy has arrived, it goes on there

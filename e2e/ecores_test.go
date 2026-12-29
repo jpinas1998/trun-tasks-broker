@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -15,6 +16,9 @@ import (
 func TestECores(t *testing.T) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skip("only a Mac with Apple Silicon has efficiency cores")
+	}
+	if b, _ := exec.Command("ps", "-o", "pri=", "-p", strconv.Itoa(os.Getpid())).Output(); strings.TrimSpace(string(b)) == "4" {
+		t.Skip("this very test is on the efficiency cores")
 	}
 	t.Parallel()
 	c, a := sharing(t, "a", "b")

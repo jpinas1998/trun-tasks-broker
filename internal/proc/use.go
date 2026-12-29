@@ -21,10 +21,13 @@ type Meter struct {
 }
 
 // Look at the tree of a process.
-func (m *Meter) Look(root int) {
+func (m *Meter) Look(root int) { m.See(Tree(root)) }
+
+// See looks at some processes.
+func (m *Meter) See(ps []Proc) {
 	var now int64
 	seenNow := map[Proc]time.Duration{}
-	for _, p := range Tree(root) {
+	for _, p := range ps {
 		if u, ok := UseOf(p.PID); ok {
 			seenNow[Proc{PID: p.PID, StartedAt: p.StartedAt}] = u.CPU
 			now += u.RAM
