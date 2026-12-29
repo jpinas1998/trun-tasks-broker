@@ -343,7 +343,7 @@ There are two levels of configuration: the global one of each machine in `~/.tru
 | `~/.trun/bin/` | The program for each system, to install it on others. |
 | `~/.trun/objects/` | A git store of its own per folder, outside the user's repo. |
 | `~/.trun/sessions.json`, `~/.trun/token` | Fingerprint of the panel's sessions and local token for programs (0600). |
-| `~/.trun/cleanup.json` | The days used for the clean-up now, and the ones waiting for a person to confirm them. |
+| `~/.trun/cleanup.json`, `~/.trun/cleaned.json` | The days the clean-up uses and the ones a person has to confirm; when it was cleaned and the confirmed maximum. |
 | `~/.trun/notices.json`, `~/.trun/machines.json` | Notices already closed and the last thing known about each machine. |
 | `~/.trun/group.before.json`, `~/.trun/group.broken.json` | Order and settings from before joining the group, and the group that could not be read. |
 | `~/.trun/AGENTS.md` | The text for other agents. |
@@ -377,7 +377,7 @@ work_ttl_days = 30
 log_ttl_days = 7
 min_free_gb = 5               # with less free disk, it takes no jobs from others
 every_days = 1
-deps_max_gb = 10
+deps_max_gb = 10              # what is installed for others
 
 [watchdog]
 active = true
@@ -506,7 +506,7 @@ The CLI, the panel, `trun top` and the menu bar icon are clients of `trund`'s AP
 | `trun drain <machine>` / `trun undrain` | Takes a machine out of service or puts it back. | RF-80 |
 | `trun unlock <machine>` | Releases stuck reservations. | RF-56 |
 | `trun prune [--dry-run]` | Deletes now the copies and dependencies not in use, on all the connected machines. Only a person; `--dry-run`, anyone. | RF-43 |
-| `trun recipe [prepare]` | The recipe of this folder and its state on each machine; or prepares it now. | RF-102 |
+| `trun recipe [prepare [machine]]` | The recipe of this folder, its state on each machine and how to fix it; or prepares it now. | RF-102 |
 | `trun doctor` | Diagnosis. | RF-79 |
 | `trun config [get\|set]` | See or change the configuration live. | RF-23 |
 | `trun hook` | PreToolUse hook (reads JSON on stdin). | RF-58 |
@@ -619,7 +619,7 @@ The approved design is the ["For approval" page](https://claude.ai/artifact/RwNq
 | P-02 | A job | Whether it passed, what fails and where, the output, the journey and the command. Relaunch. | RF-41, RF-42, RF-63 to RF-67, RF-73 |
 | P-03 | Menu bar icon (macOS, H3) | The state without opening the browser, with the piece of the logo as the signal. | RF-74 |
 | P-04 | Settings | CPU limits, how many at once, priority, agents and clean-up, for all the machines. | RF-23, RF-96, RF-98 |
-| P-05 | A machine | Cores for trun, network in use, which projects it can do, state, name and unlink. | RF-76, RF-87, RF-93 |
+| P-05 | A machine | Cores for trun, network in use, which projects it can do, what is installed for others, state, name and unlink. | RF-43, RF-76, RF-87, RF-93, RF-102 |
 | P-06 | Link | Choose machines, a single "yes", the progress and what to do if one fails. Install trun on another. | RF-86, RF-90 |
 | P-07 | Machines | The order, "In my order" or "To the most idle one", and "Use". | RF-47, RF-80, RF-96 |
 | P-08 | History | The timeline, how the split is going, the finished jobs, what reserves the most cores and what each machine did. | RF-72, RF-74 |
@@ -643,13 +643,13 @@ v1 is delivered in milestones. Each one is closed only when all its acceptance c
 
 ### 9.2 Acceptance criteria
 
-Test environment: a Mac, a desktop Linux and three reference repos, one in Python with pytest-xdist, one in Next.js with Vitest and one in Flutter.
+Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdist, Next.js with Vitest and Flutter.
 
 | ID | Test | Expected result | Validates |
 | --- | --- | --- | --- |
 | CA-01 | `trun python -c "import sys; print('x'); sys.exit(3)"` | It prints `x`, the output is identical to the command's without trun and the exit code is 3. | RF-01, RF-02 |
 | CA-02 | Launch at once on the Mac, without the Linux, 4 suites with `pytest -n auto` and `vitest run` for 30 min, measuring the CPU every second. | CPU above 90 % for 5 s in a row at most; average below 80 %; every job ends with its correct exit code. | RNF-01, RF-13 to RF-17, RF-24, RF-26 |
-| CA-03 | On the same machine and at once, from different worktrees of the same repo, two Django jobs and a Vitest one, and one from another repo. | The Django ones, one after the other; the rest do not wait for them. | RF-18, RF-19 |
+| CA-03 | On the same machine and at once, from different worktrees of the same repo, two Django jobs and a Vitest one, and one from another repo. | The Django ones, one after the other; the rest do not wait. | RF-18, RF-19 |
 | CA-04 | `kill -9` on a queued trun and on another that is running. | Cores released in less than 2 s; no child process alive. | RF-20, RNF-07, RNF-08 |
 | CA-05 | `trun --timeout 5 sleep 60` | Exit 124 in less than 16 s; no process alive. | RF-05 |
 | CA-06 | With the queue full, `trun --max-wait 3 pytest` | Exit 75 after 3–4 s, with the message to try again. | RF-06 |
@@ -660,7 +660,7 @@ Test environment: a Mac, a desktop Linux and three reference repos, one in Pytho
 | CA-11 | With an uncommitted change and a new file, launch a test that depends on them on another machine. | The test sees them there. `git status`, `git stash list`, `git log` and `.git` are identical before and after. No push to remotes of the user's. | RF-35 to RF-37, RF-41, RNF-13 |
 | CA-12 | Change `uv.lock` and launch a test on another machine; launch another without changes. | The first one installs dependencies first; the second one reuses them (phase "dependencies: 0 s"). | RF-38, RF-39 |
 | CA-13 | Cause a test failure on another machine. | The failure and the summary show the path of the machine where it was launched, not `~/.trun/work/…`. | RF-42, RF-64 |
-| CA-14 | (a) Disconnect the other machines and launch a job. (b) The same, with the `forbid` policy. (c) Cut the network halfway through a remote job. | (a) It runs where it is launched, and that is said. (b) It waits. (c) It is relaunched only once on another machine, or where it was launched if there is none, and a notice is given. | RF-50 to RF-54 |
+| CA-14 | (a) Disconnect the other machines and launch a job. (b) The same, with the `forbid` policy. (c) Cut the network halfway through a remote job. | (a) It runs where it is launched, and says so. (b) It waits. (c) It is relaunched once on another machine, or where it was launched if there is none, with a notice. | RF-50 to RF-54 |
 | CA-15 | Two worktrees of the same repo, and the same repo from another machine, launch tests on a third one. | Different directories, no interference. | RF-37, RF-40 |
 | CA-16 | With the local network down and Tailscale active. | It uses Tailscale without intervention, and goes back to the local one when it is there. | RF-48 |
 | CA-17 | `trun pytest -k nothing_that_matches` | Summary with "0 tests run" and the notice `NO_TESTS_COLLECTED`. | RF-65 |
@@ -684,7 +684,7 @@ Test environment: a Mac, a desktop Linux and three reference repos, one in Pytho
 
 - All the machines have Tailscale with the same account.
 - The tools of each stack (uv, Node and pnpm, Flutter) are installed on each machine. trun detects them and, if they are missing, goes on to the next one; in v1 it does not install them.
-- Tests can be repeated without side effects, which is why the relaunch of RF-53 and the repetition of RF-93 are safe. Scripts cannot, and they are not repeated.
+- Tests can be repeated without side effects, so the relaunch of RF-53 and the repetition of RF-93 are safe. Scripts are not repeated.
 - Agents respect the hook's block and try again with the suggested command.
 
 ### 10.2 Out of scope of v1
@@ -740,7 +740,7 @@ Any change of scope, requirement or screen is added to this table before it is i
 | 25/12/2026 | 1.4.6 | A test that asks git for the list of files failed on the other machines, because the copy did not carry git. | RF-37 |
 | 25/12/2026 | 1.4.5 | A temporary test with a path of its machine left another one without the project's tests for a day. | RF-93 |
 | 25/12/2026 | 1.4.4 | The hook, the help and a notice tell agents that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | While programming the panel: API routes, live output, download with a single-use code, and what did not match the program. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
+| 25/12/2026 | 1.4.3 | While programming the panel: API routes, live output and download with a single-use code. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | What comes back from another machine neither deletes nor overwrites anything of the person's, and that machine's secrets are covered up in the history. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection, and the minimum disk can be changed. | RF-51, RF-56, 6.2 |
 | 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of trun's own instead of SSH; Windows, as H2b; new design of the panel. Approved by Joaquín on 25/12/2026. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |

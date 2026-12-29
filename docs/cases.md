@@ -56,24 +56,27 @@ of the same project that use "what is common" go one after the other, and the re
 | Uncommitted code and new files | yes, as they are on disk | nothing | R-10 |
 | Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `outputs` | R-8, R-11 |
 | What git ignores | no | `include` in `[copy]` | R-13 |
-| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves and the summary says so if it fails | `include` in `[copy]` | R-9, R-13 |
+| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves, and `trun recipe` says which of its names the tests ask for | `values` in `[copy]`, with a value only for tests; or `include`, which takes the whole file | R-9, R-13, 0007 R-7 |
 | Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copy]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
-| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there with the lockfile or `requirements*.txt`, and the Python environment is called as in the command | `install` in `[dependencies]` | R-14 |
+| Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there beforehand, with the lockfiles or the requirements files that match what is installed here, and the same version of Python (`docs/specs/0007-ready-environments.md`) | `trun recipe` says what is used; `steps` or `install` in `[dependencies]` changes it | 0007 R-1 to R-5 |
+| A package installed here by hand | no: no file of the project asks for it | the line that `trun recipe` gives, in the requirements file | 0007 R-4 |
 | Caches in `node_modules/.cache` | no | the command should not depend on them | R-12 |
 | Programs (node, flutter, docker…) | no: it goes to a machine that has them | install them there | R-3, R-21 |
 | Data on standard input | no: the job stays | `< /dev/null` if the command does not read it | R-8 |
 | Submodules or another repository inside | no: the job stays | nothing | R-8 |
 | Database and servers on `localhost` | no, and trun does not detect it | if a variable says so, put it in `stay_here` in `~/.trun/config.toml` (in voltia, `TEST_USE_POSTGRES`); if not, `--local --reason "…"` | R-8, RF-08 |
-| Playwright browsers | no, and trun does not detect it: if they are missing, it fails there and is repeated here | install them there | R-20 |
+| Playwright browsers | no, and trun does not detect it: if they are missing, it fails there, is repeated here and that command stops going | install them there | R-20 |
 
 ## 3. If it goes wrong there
 
 | What happens | What trun does | Rule |
 |---|---|---|
-| A program is missing or the dependencies do not install | it goes to the next machine and that one is marked for the project | R-21 |
+| A machine has never tried what the project needs | it is prepared in the background, and meanwhile the job goes to a machine that is ready | 0007 R-8, R-9 |
+| A program is missing, the dependencies do not install or no test loads there | that machine gets no more jobs of that runner; `trun recipe` says the cause and how to fix it, and `trun recipe prepare` tries it now | R-21, 0007 R-13 to R-16 |
+| Some test file does not load there and does here | it is repeated here and only that command stops going; with two different commands in a row, the runner | 0007 R-17 |
 | A test or a build fails there for the first time | it is repeated here and what comes out here counts | R-20 |
-| It fails there and passes here | that machine stops taking that runner of the project, for 24 hours at most | R-20 |
-| The runner does not even start there, or it is Playwright | it stops taking only that command | R-20 |
+| A test fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
+| A build fails there and passes here | that machine stops taking that runner of the project, for 24 hours at most | R-20 |
 | The connection is cut off | a test or a build is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
 
 ## 4. Noted down: not solved yet
@@ -86,7 +89,7 @@ Measured on 26/12/2026 over 1,114 jobs launched on the Ubuntu machine. The hours
 | Quality gate (`harness gate feature`) | 20 | 11.8 | it stays, and it must: tried on the Mac, `ratchets` and `duplication-diff` come out green without comparing with `main`. Launched from another script, the hook does not see it and it runs without a turn | that the harness launches each heavy step with trun, instead of the whole gate |
 | Playwright of multitienda | 90 | 3.8 | it is launched with `--local`: on the Mac 21 pages out of 1,102 fail, 10 because of the macOS keyboard. The voltia one already leaves | study the other 11 and move the ones that depend on the machine to another command |
 | Job launched from a script read on standard input | 19 | 1.2 | it stays: it looks as if it receives data | decide whether trun can tell them apart; today, `< /dev/null` |
-| Newly created folder, without dependencies | 1 | 0 | if it falls here, it fails: trun only installs dependencies on the other machines | decide whether trun says they are missing |
+| Newly created folder, without dependencies | 1 | 0 | it waits for a machine that has them ready and runs there; with no other machine, it fails here (0007 R-9, D-12) | decide whether trun prepares this machine too |
 | ESLint and type checking with a script of its own | 8 | 0.3 | it stays: it is not known what it leaves | ESLint without `--fix` could be a known case of R-9 |
 
 ## 5. How to add a case

@@ -174,13 +174,13 @@ Cleaning up:
   copies unused for longest are deleted. The code of those copies stays, and the dependencies are installed again when
   needed. With less than `min_free_gb` free, the ones unused for longest are deleted until it is reached, even under
   the maximum.
-- **R-21** What a job or a trial is using is never deleted, nor what was used in the last hour. What the person has in
-  their folders is never touched.
+- **R-21** What a job or a trial is using is never deleted, nor the dependencies used in the last hour. What the person
+  has in their folders is never touched.
 - **R-22** `every_days` holds for all the machines, like the other shared settings (0004, R-15), and `deps_max_gb`,
   for each one. Lowering the maximum deletes nothing until a person confirms it, as with the copies (0004, R-25). Nor
   does it the first time, on updating: the panel says how much would be deleted, and, if the disk is short meanwhile,
-  that this is why the machine takes no jobs. `every_days` is not shared until all the machines have this version, as
-  in 0006, R-16.
+  that this is why the machine takes no jobs. A machine with an earlier version does not see `every_days`: it goes on
+  cleaning every day (D-19).
 - **R-23** `trun prune` cleans at once, with the same rules, and `trun prune --dry-run` says what it would delete and
   how much it takes up. The first is still for a person; an agent can use the second.
 
@@ -308,29 +308,16 @@ no internet.
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/recipe`, new test, and `e2e/remote_test.go` |
-| CA-2 | `internal/recipe`, new test, and `e2e/remote_test.go` |
-| CA-3 | `internal/recipe`, new test |
-| CA-4 | `e2e/remote_test.go` |
-| CA-5 | `e2e/remote_test.go` |
-| CA-6 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
-| CA-7 | `e2e/remote_test.go` |
-| CA-8 | `internal/remote/remote_test.go` |
-| CA-9 | `internal/recipe`, new test, and `e2e/cases_test.go` |
-| CA-10 | `e2e/remote_test.go` |
-| CA-11 | `internal/outcome`, its tests, and `e2e/remote_test.go` |
-| CA-12 | `e2e/remote_test.go` |
-| CA-13 | `internal/remote/remote_test.go` |
-| CA-14 | `internal/daemon/cleanup_test.go` |
-| CA-15 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
-| CA-16 | `e2e/remote_test.go` |
-| CA-17 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
-| CA-18 | `internal/daemon/cleanup_test.go` |
-| CA-19 | `internal/daemon/cleanup_test.go` |
-| CA-20 | `internal/daemon/cleanup_test.go` and `e2e/browser_test.go` |
+| CA-1, CA-3, CA-9 | `internal/recipe/recipe_test.go` and `e2e/cases_test.go`; the line of CA-3, `internal/client/recipe_test.go` |
+| CA-2 | `internal/recipe/recipe_test.go` |
+| CA-4, CA-22, CA-23 | `e2e/ready_test.go` and, the lines, `internal/client/recipe_test.go` |
+| CA-5, CA-6, CA-7, CA-10, CA-12 | `e2e/ready_test.go` |
+| CA-8, CA-13 | `internal/remote/remote_test.go` |
+| CA-11 | `internal/outcome`, its tests, and `e2e/ready_test.go` |
+| CA-14, CA-18, CA-19 | `internal/daemon/cleanup_test.go` |
+| CA-15, CA-16, CA-17 | `internal/plan/ready_test.go` and `e2e/ready_test.go` |
+| CA-20 | `internal/daemon/cleanup_test.go`, `e2e/cases_test.go` and, the panel, `e2e/browser_test.go` |
 | CA-21 | `e2e/cases_test.go` |
-| CA-22 | `e2e/remote_test.go` |
-| CA-23 | `e2e/e2e_test.go` |
 | CA-24 | manual: a week of use, with `trun stats --days 7` stored in `docs/results/` |
 | CA-25 | `internal/config/config_test.go` and `e2e/browser_test.go` |
 
@@ -340,13 +327,9 @@ no internet.
 - **Code of the project is installed in the background** on your other machines, as your user: the same as today, but
   before a job needs it.
 - **Network:** the packages are downloaded from the internet on the machine being prepared, as today.
-- **It changes 0003:** R-14 and R-15 (the recipe and the clean-up), R-20 and R-21 (the mark is for one command, and a
-  broken recipe avoids having one for each). When it is programmed, those rules are shortened and point here: that
-  document takes no more text.
-- **It changes 0004:** R-13, R-15 and R-25. What is new in the panel needs its mock-up, and your approval, before it
-  is programmed.
-- **Documentation:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1, 10.3, CA-12 and CA-14) and
-  `docs/cases.md` (tables 2 and 3).
+- **It changes 0003** (R-14, R-15, R-20 and R-21, shortened and pointing here) and **0004** (R-13, R-15 and R-25).
+  What is new in the panel needs its mock-up, and your approval, before it is programmed.
+- **Documentation:** `docs/SPEC.md` 1.5 (RF-39, RF-43, RF-93, RF-102, 6.1, 6.2, 7.1, 8.2) and `docs/cases.md`.
 
 ## Preguntas abiertas
 
@@ -409,9 +392,32 @@ None.
   - Por qué: deleting for the first time belongs to a person.
   - Otras opciones: B) delete just enough, because what is deleted is installed again.
 
+- **D-19** (al programar) How is `every_days` shared with a machine that has an earlier version? → In a part of the shared settings that it keeps and does not read (R-22).
+  - Por qué: waiting until all of them have this version leaves the setting dead because of one that is off.
+  - Otras opciones: B) waiting, as in 0006, R-16.
+- **D-20** (al programar) What does the hour of R-21 hold for? → For the dependencies; a copy whose folder no longer exists goes at once, as today.
+  - Por qué: nobody can launch from a folder that is not there.
+  - Otras opciones: B) for everything.
+- **D-21** (al programar) And if it is a build that fails there and passes here? → That runner stops going, as today (0003, R-20).
+  - Por qué: it has no other tests to save, and it usually fails because of the machine.
+  - Otras opciones: B) only the command, as with a test.
+- **D-22** (al programar) When is an "unchecked" recipe looked at again? → When the job already runs somewhere else.
+  - Por qué: both wanted the same copy and one waited for the other.
+  - Otras opciones: B) before the job, which delays it.
+- **D-23** (al programar) What counts as confirming the first clean-up? → The panel, `trun prune`, or that nothing goes over the maximum (R-22).
+  - Por qué: with nothing to delete there is nothing to ask.
+  - Otras opciones: B) always asking.
+
 ## Solución
 
-_Pendiente: written while developing._
+- **The recipe.** `internal/recipe`: what is installed (`python.go` compares with the environment here) and how it is
+  checked without running a test (`check.go`).
+- **There.** `internal/remote/install.go` installs step by step, each with its note, and never uses what was left
+  halfway; `trial.go` checks. A trial is an order like a job's, with a negative number, sent by the `trun` that
+  launches.
+- **Who gets what.** `internal/plan/ready.go`, with no clock and no I/O. In `internal/daemon`, `trials.go` starts them,
+  `recipes.go` answers `trun recipe` and `cleanup.go` cleans.
+- **What fails there.** `internal/client/rounds.go` decides what is repeated here and what is learned.
 
 ## Resultado
 
@@ -423,8 +429,8 @@ _Pendiente: written on closing._
 |---|---|---|
 | 2026-12-28 | análisis | The failures of caefy and voltia reproduced in throwaway copies, and that of eco seen. It was not caefy's `.env`, as trun said, but a requirements file that was not being installed |
 | 2026-12-28 | especificación | 25 rules and 21 criteria |
-| 2026-12-28 | ronda 1 | 4 serious, 5 important and 1 minor, accepted: a fault in the code left the machine broken; a half-deleted environment could be used; two different branches could share an environment; and a test value could end up inside a build. Sharing environments is taken out (D-7). 25 rules and 22 criteria remain |
-| 2026-12-28 | ronda 2 | 6 serious and 4 important, all accepted: `trun env` hid the program `env` and gave a false green; the code Prisma generates could be left old; the check could run a real script; there were endless waits; and an internet cut left a fixed red for a day. The 14-day limit is taken out. 25 rules and 24 criteria remain |
-| 2026-12-28 | ronda 3 | The second brought serious ones. 4 serious and 3 important, all accepted: with the rule as written caefy would never have been installed; a worktree without dependencies gave false reds; a file that cannot be imported counted as a failed test; and it was not said what "the same recipe" is. The comparison of paths is taken out (D-9). 25 rules and 24 criteria remain. No other reviewer has read what was corrected in this round |
-| 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, all accepted: a job could wait for ever for a trial that nobody asked for again; `uv run` in a new worktree gave false reds; a command with a file that does not travel left the whole runner broken; and with little disk and few dependencies a machine was set aside for ever. 25 rules and 25 criteria remain |
+| 2026-12-28 | ronda 1 | 4 serious, 5 important and 1 minor, accepted: a fault in the code left the machine broken, a half-deleted environment could be used and a test value could end up inside a build. Sharing environments is taken out (D-7) |
+| 2026-12-28 | ronda 2 | 6 serious and 4 important, accepted: `trun env` hid the program `env` and gave a false green, the check could run a real script and there were endless waits. The 14-day limit is taken out |
+| 2026-12-28 | ronda 3 | 4 serious and 3 important, accepted: caefy would never have been installed, and a worktree without dependencies gave false reds. The comparison of paths is taken out (D-9) |
+| 2026-12-28 | ronda 4 | Joaquín asked for more rounds. 2 serious, 8 important and 6 minor, accepted: a job could wait for ever for a trial, and with little disk a machine was set aside for ever. 25 rules and 25 criteria remain |
 | 2026-12-29 | aprobación | Joaquín, who had already asked to go on without stopping, on asking for round 4: "go all the way, and do more rounds on the specs if there are gaps or improvements left". The report was shown in the conversation when starting; nothing is pushed or installed, and the panel (R-25) waits for its mock-up |

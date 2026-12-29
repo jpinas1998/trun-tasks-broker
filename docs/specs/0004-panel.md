@@ -95,8 +95,8 @@ Machines:
   its "Use" switch.
 - **R-13** A machine shows, and lets you change, the cores for trun and its name; its CPU over the last hour; both
   networks, which one is used and its time; which projects it can do and, if not, why, with "Try again"; what clashed
-  there (0006 R-9); version,
-  start-up, memory and disk. It is unlinked from there (0002 R-16).
+  there (0006 R-9); what is installed for others (0007 R-25); version, start-up, memory and disk. It is unlinked
+  there (0002 R-16).
 - **R-14** Linking in the panel does the same as `trun link`, with the same code: choosing, a single "yes", the
   progress of each machine and what to do with the one that fails or asks to be accepted there (0002 R-26). A machine
   without trun is given the line to install it; on Windows, for now, "Windows comes later".
