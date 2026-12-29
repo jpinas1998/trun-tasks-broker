@@ -18,6 +18,7 @@ const (
 	SettingCede    = "cede" // auto, discreet or power
 	SettingOutputs = "log_days"
 	SettingCopies  = "copy_days"
+	SettingEvery   = "every_days"
 )
 
 const (
@@ -54,6 +55,7 @@ func (g Global) Shared() map[string]string {
 		SettingCede:    cede,
 		SettingOutputs: strconv.Itoa(g.Cleanup.LogTTLDays),
 		SettingCopies:  strconv.Itoa(g.Cleanup.WorkTTLDays),
+		SettingEvery:   strconv.Itoa(g.Cleanup.EveryDays),
 	}
 }
 
@@ -81,6 +83,8 @@ func (g Global) keys(setting, value string) ([][2]string, error) {
 		return [][2]string{{"cleanup.log_ttl_days", value}}, nil
 	case SettingCopies:
 		return [][2]string{{"cleanup.work_ttl_days", value}}, nil
+	case SettingEvery:
+		return [][2]string{{"cleanup.every_days", value}}, nil
 	}
 	return nil, fmt.Errorf("there is no setting %q", setting)
 }

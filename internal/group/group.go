@@ -134,6 +134,44 @@ type Doc struct {
 	Colours     map[string]Datum[Color]  `json:"colours,omitempty"`
 }
 
+// apart are the settings that came after 0004. They travel under another name because an earlier
+// version applies none at all if it receives one it does not know (0007, R-22).
+var apart = []string{"every_days"}
+
+type plainDoc Doc
+
+type sentDoc struct {
+	*plainDoc
+	Later map[string]Datum[string] `json:"later_settings,omitempty"`
+}
+
+func (d *Doc) MarshalJSON() ([]byte, error) {
+	c := plainDoc(*d)
+	x := sentDoc{plainDoc: &c, Later: map[string]Datum[string]{}}
+	for _, k := range apart {
+		if v, ok := d.Settings[k]; ok {
+			x.Later[k] = v
+		}
+	}
+	if len(x.Later) > 0 {
+		c.Settings = maps.Clone(d.Settings)
+		maps.DeleteFunc(c.Settings, func(k string, _ Datum[string]) bool { return slices.Contains(apart, k) })
+	}
+	return json.Marshal(x)
+}
+
+func (d *Doc) UnmarshalJSON(b []byte) error {
+	x := sentDoc{plainDoc: (*plainDoc)(d)}
+	if err := json.Unmarshal(b, &x); err != nil {
+		return err
+	}
+	if len(x.Later) > 0 && d.Settings == nil {
+		d.Settings = map[string]Datum[string]{}
+	}
+	maps.Copy(d.Settings, x.Later)
+	return nil
+}
+
 // New is the group of a machine on its own.
 func New(key, name string, f Card) *Doc {
 	return &Doc{Peers: map[string]*Peer{key: {Key: key, Joined: 1, TurnOf: 1, Name: Datum[string]{name, Mark{0, key}},

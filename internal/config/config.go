@@ -41,7 +41,9 @@ type OS struct {
 }
 
 type Cleanup struct {
+	EveryDays   int     `toml:"every_days"` // how often the copies are cleaned (0007, R-19)
 	WorkTTLDays int     `toml:"work_ttl_days"`
+	DepsMaxGB   float64 `toml:"deps_max_gb"` // what is installed for others takes up no more than this
 	LogTTLDays  int     `toml:"log_ttl_days"`
 	MinFreeGB   float64 `toml:"min_free_gb"` // with less disk, it takes no jobs from others
 }
@@ -180,7 +182,7 @@ func Default() Global {
 	return Global{
 		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
 		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
-		Cleanup:   Cleanup{WorkTTLDays: 30, LogTTLDays: 7, MinFreeGB: 5},
+		Cleanup:   Cleanup{EveryDays: 1, WorkTTLDays: 30, DepsMaxGB: 10, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
 			AllowList: []string{"Google Chrome", "Safari", "Camtasia", "Code", "trund"}},
 		Panel:   Panel{Port: 7878},
@@ -293,6 +295,10 @@ func (g Global) validate() error {
 		return fmt.Errorf("admission.free_ram_pct goes from 0 to 90")
 	case g.Cleanup.MinFreeGB < 0:
 		return fmt.Errorf("cleanup.min_free_gb cannot be negative")
+	case g.Cleanup.DepsMaxGB <= 0:
+		return fmt.Errorf("cleanup.deps_max_gb must be more than 0")
+	case g.Cleanup.EveryDays < 1 || g.Cleanup.EveryDays > maxEvery:
+		return fmt.Errorf("cleanup.every_days goes from 1 to %d", maxEvery)
 	case !validDays(g.Cleanup.LogTTLDays) || !validDays(g.Cleanup.WorkTTLDays):
 		return fmt.Errorf("cleanup: days go from 1 to %d", maxDays)
 	case !validPort(g.Network.Port) || !validPort(g.Panel.Port) || g.Network.Port == g.Panel.Port:
@@ -317,7 +323,7 @@ func (g Global) validate() error {
 	return validateProfiles(g.Profiles)
 }
 
-const maxDays = 365
+const maxDays, maxEvery = 365, 30
 
 func validDays(n int) bool { return n >= 1 && n <= maxDays }
 func validPort(n int) bool { return n >= 1024 && n <= 65535 }
@@ -538,7 +544,9 @@ nice = 10
 one_blas_thread = true
 
 [cleanup]
+every_days = 1                # the copies from other machines, from 1 to 30
 work_ttl_days = 30
+deps_max_gb = 10              # their dependencies: above it, the least used are deleted
 log_ttl_days = 7
 min_free_gb = 5               # with less free disk, it takes no jobs from others
 

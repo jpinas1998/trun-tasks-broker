@@ -1,6 +1,7 @@
 package group
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -492,5 +493,31 @@ func TestAutomatic(t *testing.T) {
 	old.Adjust("a", "at_once", "repo")
 	if k := Leads([]Candidate{{"a", old}, {"b", touched}}, factory); k != "a" {
 		t.Errorf("a chose it: %s leads", k)
+	}
+}
+
+// 0007, R-22: an earlier version applies no setting at all if it receives one it does not know.
+func TestLaterSettings(t *testing.T) {
+	d := New("a", "Mac", Card{})
+	d.Settings["log_days"] = Datum[string]{V: "7"}
+	d.Adjust("a", "every_days", "2")
+	b, _ := json.Marshal(d)
+	var earlier struct {
+		Settings map[string]Datum[string] `json:"settings"`
+	}
+	if err := json.Unmarshal(b, &earlier); err != nil || len(earlier.Settings) != 1 || earlier.Settings["log_days"].V != "7" {
+		t.Errorf("an earlier one sees %+v (%v)", earlier.Settings, err)
+	}
+	if c := d.Clone(); c.Settings["every_days"] != d.Settings["every_days"] || len(c.Settings) != 2 || len(d.Settings) != 2 {
+		t.Errorf("this one, %+v", c.Settings)
+	}
+	// What an earlier one sends back does not take it away.
+	b, _ = json.Marshal(map[string]any{"peers": map[string]any{}, "settings": earlier.Settings})
+	back := &Doc{}
+	if err := json.Unmarshal(b, back); err != nil {
+		t.Fatal(err)
+	}
+	if d.Merge(back); d.Settings["every_days"].V != "2" {
+		t.Errorf("after merging, %+v", d.Settings)
 	}
 }
