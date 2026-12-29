@@ -58,6 +58,8 @@ type Msg struct {
 	Cores    int           `json:"cores,omitempty"`
 	Takes    plan.Tenths   `json:"cores_taken,omitempty"` // of them, from the budget (0009); in dry, what it is expected to use
 	From     string        `json:"from,omitempty"`        // dry: where that comes from
+	Climbs   *plan.Step    `json:"climbs,omitempty"`      // dry: how many it could get there, and why (0011, R-10)
+	Past     bool          `json:"past,omitempty"`        // cores: it has passed with that many (0011, R-7)
 	Limit    *system.Limit `json:"limit,omitempty"`
 	Notice   string        `json:"notice,omitempty"`
 	Last     bool          `json:"last,omitempty"`   // here, because no other one could (R-26)
@@ -123,6 +125,12 @@ type Request struct {
 
 	Expected plan.Tenths `json:"cores_expected,omitempty"` // what it is expected to use: that too (0009, R-7)
 
+	// Of a test that may be given more cores than it asks for (0011)
+	Most         int         `json:"most_cores,omitempty"`          // the ones it could use up; 0, none more
+	Same         int         `json:"same_cores,omitempty"`          // it is repeated: the ones the first run had (R-8)
+	Step         int         `json:"step_cores,omitempty"`          // on the machine that is asked for room; trund fills it in
+	StepExpected plan.Tenths `json:"step_cores_expected,omitempty"` // what it is expected to use with them; that too
+
 	Needs   []plan.Need `json:"needs,omitempty"`    // its recipes, and the runner that uses each one (0007)
 	Setting string      `json:"setting,omitempty"`  // fingerprint of its test values and its checks
 	Around  string      `json:"around,omitempty"`   // and of the rest of what its project says
@@ -164,7 +172,9 @@ func (p *Request) putInto(t *plan.Job) {
 	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
 	t.Needs, t.Setting, t.Around, t.Bare, t.NoTrial = p.Needs, p.Setting, p.Around, p.Bare, p.NoTrial
 	t.OwnMode, t.Alone, t.Says, t.Usual = p.OwnMode, p.Alone, false, time.Duration(p.UsualMS)*time.Millisecond
-	t.Expected = p.Expected
+	if t.Expected, t.Steps = p.Expected, nil; p.Step > 0 {
+		t.Steps = map[string]plan.Step{plan.AnyMachine: {Cores: p.Step, Expected: p.StepExpected}}
+	}
 	if u := p.Use; u != nil {
 		t.UsesHere, t.Uses, t.Says, t.Writes, t.Kind, t.Types = u.Here, u.Away, u.Says, u.Writes, u.Kind, u.Types
 	} else { // whoever does not say it could use anything
@@ -184,6 +194,7 @@ type FirstRun struct {
 type Learned struct {
 	DidInstall  bool       `json:"did_install,omitempty"` // the dependencies have been installed there: the mark for that no longer holds
 	Peer        string     `json:"peer,omitempty"`        // key of the one that ran it
+	Fits        int        `json:"fits,omitempty"`        // cores: there it failed with more, and the same code passed with these (0011, R-7)
 	Project     string     `json:"project"`
 	Runner      string     `json:"runner,omitempty"`
 	Fingerprint string     `json:"fingerprint,omitempty"`
@@ -336,6 +347,8 @@ type MachineState struct {
 
 	Taken plan.Tenths `json:"cores_taken"`      // from its budget, by its jobs (0009, R-8)
 	ByUse bool        `json:"by_use,omitempty"` // reserve = "used": a job takes there what it is expected to use
+
+	TestCores int `json:"test_cores_max,omitempty"` // what a long test may be given there (0011); 0 in an earlier version
 
 	Updating bool `json:"updating,omitempty"` // it was asked for from here and has not been applied yet
 }

@@ -263,7 +263,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 		e.class.Repeat = *t.Repeat
 	}
 	if t.Cores != nil {
-		e.class.Cores = *t.Cores
+		e.class.Asks(*t.Cores)
 	}
 	if t.LocalFallback != "" {
 		e.class.LocalFallback = t.LocalFallback
@@ -293,6 +293,14 @@ func (e *execution) requested() int {
 		n = e.o.Cores
 	}
 	return max(1, n) // each machine trims it to what it has
+}
+
+// most is how many cores it could use up, if it is a test whose workers trun sets (0011, R-1 and R-6).
+func (e *execution) most() int {
+	if e.o.NoRewrite || e.o.Cores > 0 {
+		return 0
+	}
+	return e.class.Most(e.argv)
 }
 
 func (e *execution) petitionMsg(t string) daemon.Msg {
@@ -438,12 +446,16 @@ func (e *execution) dryRun() int {
 	}
 	cmd := shell.Join(append(slices.Clone(e.vars), e.final(r.Cores)...))
 	expected, known := "", any(nil)
-	switch r.From { // with reserve = "asked", what is expected does not matter there
-	case "":
-	case daemon.NotKnown:
+	switch { // with reserve = "asked", what is expected does not matter there
+	case r.From == "":
+	case strings.HasPrefix(r.From, daemon.NotKnown):
 		expected = ", all of them taken: what it uses is " + r.From
 	default:
 		expected, known = fmt.Sprintf(", expected to use %s: %s", r.Takes, r.From), r.Takes
+	}
+	step := ""
+	if r.Climbs != nil {
+		step = fmt.Sprintf("\n       step      up to %d cores: %s", r.Climbs.Cores, r.Climbs.Why)
 	}
 	extra := ""
 	if e.others > 0 && e.ped.Here != "" {
@@ -454,10 +466,10 @@ func (e *execution) dryRun() int {
 			extra += "\n       declare   " + e.staying.how
 		}
 	}
-	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": known, "expected_from": r.From,
+	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": known, "expected_from": r.From, "step": r.Climbs,
 		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
-		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
-		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
+		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
+		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, step, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
 	return 0
 }
 

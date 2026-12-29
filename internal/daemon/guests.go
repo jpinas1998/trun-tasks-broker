@@ -18,6 +18,7 @@ import (
 	"trun/internal/channel"
 	"trun/internal/config"
 	"trun/internal/environ"
+	"trun/internal/history"
 	"trun/internal/link"
 	"trun/internal/mirror"
 	"trun/internal/plan"
@@ -431,6 +432,11 @@ func (d *Daemon) note(a Learned) {
 	}
 	if a.Together != nil && a.Peer == d.local.Key {
 		d.together(*a.Together)
+	}
+	if a.Fits > 0 && d.hist != nil { // whoever launches is the one that says the steps
+		if err := d.hist.Fits(history.Of{Project: a.Project, Fingerprint: a.Fingerprint, Runner: a.Runner}, a.Peer, a.Fits, time.Now()); err != nil {
+			d.reg.Printf("that it passes with %d cores could not be saved: %v", a.Fits, err)
+		}
 	}
 	if a.Loaded != nil && a.Peer == "" {
 		d.loadedHere(a.Project, a.Loaded)

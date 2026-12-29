@@ -307,7 +307,7 @@ func (e *execution) afterAway(p *round) bool {
 		p.output.show()
 		return true
 	}
-	e.earlier, e.ped.Recheck, e.repeatedFrom = p, true, m.Machine
+	e.earlier, e.ped.Recheck, e.repeatedFrom, e.ped.Same = p, true, m.Machine, m.Cores
 	e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "detail": doubt, "repeats": true}, "⟲ #%d %s: it is repeated here, and the result here counts", m.ID, doubt)
 	return false
 }
@@ -609,6 +609,12 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.remark("Repeated here: %s.", digest)
 	case !knowledge:
 		e.remark("Repeated here: %s, and it is not known whether it is for the same reason. Next time it is checked again.", digest)
+	case better && there.admission.Cores != here.admission.Cores: // it may be because of the cores, and not of the machine (0011, R-8)
+		if there.met.sign() == "" && e.passesWith(there, here) {
+			e.remark("Repeated here: %s on %s %s, and here, %s, %s. From now on it gets %d there.", there.with(), where, there.went(), here.with(), here.went(), here.admission.Cores)
+			break
+		}
+		e.remark("Repeated here: %s on %s %s, and here, %s, %s. It says nothing about that machine.", there.with(), where, there.went(), here.with(), here.went())
 	case better && there.met != nil && len(there.met.with) > 0 && there.met.sign() != "": // the overlap is to blame, and not the machine (0006, R-10)
 		why, e.alone = history.NotKnown, history.Clash
 		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
@@ -761,6 +767,7 @@ func (e *execution) finish(c *Connection, p *round) int {
 	if p.away {
 		e.remarksFromAway(p)
 	}
+	e.byCores(p)
 	end := daemon.Msg{T: "done", State: p.state, Exit: p.code, Tests: p.res, Job: e.doneCh(p)}
 	if c == nil || !c.Terminate(end) {
 		defer p.note(end)

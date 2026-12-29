@@ -74,6 +74,10 @@ func (d *Daemon) reserve(t *job, key string) {
 	p, id := *t.request, t.reg.ID
 	p.Folder = d.network.Self() + ":" + p.Folder // the same path on two machines is two folders
 	p.UsualMS, p.Expected = t.plan.Usual.Milliseconds(), t.plan.Expected
+	if m := d.plan.Machine(key); m != nil {
+		s := t.plan.StepOn(m)
+		p.Step, p.StepExpected = s.Cores, s.Expected
+	}
 	p.Mode, p.Max = t.plan.Mode, t.plan.Max // the setting may have changed while it waited
 	x := asksRoom{Request: &p, RunningJob: RunningJob{ID: id, Project: p.Project, Folder: p.Folder, Repo: t.reg.Repo, Worktree: t.reg.Worktree,
 		Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Writes: t.plan.Writes, Kind: t.plan.Kind,
@@ -223,7 +227,7 @@ func (d *Daemon) again(t *job, p *Request) {
 	t.request, t.pid, t.aside = p, 0, nil
 	p.putInto(t.plan)
 	d.cap(t.plan)
-	t.plan.Usual, t.plan.Expected, _ = d.expects(p)
+	d.fill(t.plan, p)
 	t.reg.State, t.position, t.ranUntil = "queued", -1, time.Now()
 	d.plan.Requeue(t.plan)
 	d.save(t)
@@ -253,7 +257,7 @@ func (d *Daemon) setMachines() {
 			continue
 		}
 		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities, m.Apart = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capabilities(e.Capabilities), apartOnes(e.Apart)
-		m.ByRecipe, m.Recipes, m.ByUse = e.ByRecipe, e.Recipes, e.ByUse
+		m.ByRecipe, m.Recipes, m.ByUse, m.TestCores = e.ByRecipe, e.Recipes, e.ByUse, e.TestCores
 		m.Offline = false
 		switch e.State {
 		case Down:

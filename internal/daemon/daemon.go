@@ -414,7 +414,7 @@ func (d *Daemon) measure() bool {
 // use puts a configuration to work. With d.mu held, or before serving.
 func (d *Daemon) use(g config.Global) {
 	d.cfg = g
-	d.local.Budget, d.local.ByUse = g.CoresBudget(config.Logical()), g.Admission.Reserve != "asked"
+	d.local.Budget, d.local.ByUse, d.local.TestCores = g.CoresBudget(config.Logical()), g.Admission.Reserve != "asked", g.Admission.TestCoresMax
 	d.plan.U = plan.Thresholds{High: g.Admission.CPUHigh, Low: g.Admission.CPULow,
 		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second)), FreeRAM: g.Admission.FreeRAMPct}
 	d.plan.EachJob(d.cap) // also for the ones already in the queue
@@ -641,6 +641,19 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 			d.note(*m.Learned)
 		}
 		c.send(Msg{T: "ok"})
+	case "cores": // what is known of a command with that many (0011, R-7)
+		if m.Request == nil || d.hist == nil {
+			return false
+		}
+		r, of := Msg{T: "ok"}, history.Of{Project: m.Request.Project, Fingerprint: m.Request.Fingerprint}
+		var err error
+		if r.Past, err = d.hist.PassedWith(of, m.Cores); err == nil {
+			r.Job, err = d.hist.FailedWithMore(of, m.Cores)
+		}
+		if err != nil {
+			r = Msg{T: "error", Error: err.Error()}
+		}
+		c.send(r)
 	case "untried": // no copy of its project can be made here: the job itself will say why
 		d.mu.Lock()
 		if t := d.jobs[m.ID]; t != nil {
@@ -702,9 +715,48 @@ func (c *connection) reply(v any, err error) {
 func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 	t := p.plan(id)
 	d.cap(t)
-	t.Usual, t.Expected, _ = d.expects(p)
+	d.fill(t, p)
 	t.Short = t.Usual > 0 && len(d.plan.Machines) > 1 && t.Usual.Seconds() < d.cfg.Admission.LocalPreference
 	return t
+}
+
+// fill puts in the planner's job what the history says of it.
+func (d *Daemon) fill(t *plan.Job, p *Request) {
+	t.Usual, t.Expected, _ = d.expects(p)
+	t.Steps = d.steps(p)
+}
+
+// steps is how many cores a test is worth giving on each machine (0011, R-1 to R-5).
+func (d *Daemon) steps(p *Request) map[string]plan.Step {
+	asks := max(1, p.Cores)
+	if p.Most <= asks || d.hist == nil {
+		return nil
+	}
+	now, r := time.Now(), map[string]plan.Step{}
+	var mine, alike map[string][]plan.Ran
+	if p.Same == 0 {
+		mine = d.hist.Ran(history.Of{Project: p.Project, Fingerprint: p.Fingerprint}, asks, now)
+		alike = d.hist.Ran(history.Of{Project: p.Project, Runner: p.Runner}, asks, now)
+	}
+	for _, m := range d.plan.Machines {
+		s := plan.Step{Cores: p.Same, Why: "the ones it had the first time"}
+		if p.Same == 0 {
+			s = plan.StepOf(ofMachine(mine, m), ofMachine(alike, m), p.Runner, p.Most, m.Most(), now)
+		}
+		if s.Cores > asks {
+			s.Expected = d.hist.ExpectedAt(p.Project, p.Fingerprint, p.Kind(), s.Cores, now)
+		}
+		r[m.Key] = s
+	}
+	return r
+}
+
+// ofMachine are the runs on a machine. The ones from here before it was linked do not say where.
+func ofMachine(runs map[string][]plan.Ran, m *plan.Machine) []plan.Ran {
+	if m.Self && m.Key != "" && len(runs[""]) > 0 {
+		return slices.Concat(runs[""], runs[m.Key])
+	}
+	return runs[m.Key]
 }
 
 // NotKnown is where what a job is expected to use comes from if nothing says it.
@@ -876,6 +928,14 @@ func (d *Daemon) reply(m Msg) Msg {
 		if mach.ByUse {
 			_, _, r.From = d.expects(m.Request)
 			r.Takes = mach.Reserves(p, r.Cores)
+		}
+		if s := p.StepOn(mach); s.Cores > 0 {
+			r.Climbs = &s
+			if mach.ByUse && r.Cores > p.Requested {
+				if r.Takes, r.From = p.Takes, NotKnown+" with that many"; s.Expected > 0 && r.Cores == s.Cores {
+					r.From = "the last runs with that many"
+				}
+			}
 		}
 		if !r.Away {
 			l := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 0)

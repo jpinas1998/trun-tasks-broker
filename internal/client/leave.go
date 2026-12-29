@@ -386,7 +386,7 @@ func (e *execution) request() daemon.Request {
 	mode, n, _ := config.Concurrency(concurrency)
 	e.uses()
 	rel, _ := filepath.Rel(e.root, e.cwd)
-	return daemon.Request{Project: e.repo.Project(name), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Runner: e.class.Runner,
+	return daemon.Request{Project: e.repo.Project(name), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Most: e.most(), Runner: e.class.Runner,
 		OwnMode: e.projConfig != nil && e.projConfig.Project.Concurrency != nil, Alone: e.o.Alone, Use: e.use, Toml: e.toml(),
 		Loose: (e.projConfig == nil || !e.projConfig.File) && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
 		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
