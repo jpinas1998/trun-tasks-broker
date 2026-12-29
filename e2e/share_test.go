@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,13 +25,7 @@ func TestAtOnce(t *testing.T) {
 	e, q := overlapping(t), t.TempDir()
 	e.program("python", `exec sh ./django.sh "$@"`)
 	e.clones(map[string]string{"vitest.sh": stays(q), "django.sh": stays(q), "manage.py": ""}, "one", "two", "three")
-	for _, c := range []struct {
-		what   string
-		before func()
-		jobs   [][]string // folder and command
-		in     int        // how many run at once
-		reason string
-	}{
+	for _, c := range []together{
 		{what: "three Vitest", jobs: [][]string{{"one", "vitest", "run"}, {"two", "vitest", "run"}, {"three", "vitest", "run"}}, in: 3},
 		{what: "two Django and a Vitest", jobs: [][]string{{"one", "python", "manage.py", "test"}, {"two", "vitest", "run"}, {"three", "python", "manage.py", "test"}}, in: 2,
 			reason: "both use what is common in shop"},
@@ -46,27 +41,43 @@ func TestAtOnce(t *testing.T) {
 			}
 		}},
 	} {
-		os.Remove(q + "/go")
-		os.Remove(q + "/in")
-		if c.before != nil {
-			c.before()
-		}
-		var ls []*launched
-		for i, j := range c.jobs {
-			ls = append(ls, e.starts(e.en(j[0], append([]string{"--cores", "1"}, j[1:]...)...)))
-			e.until(c.what+": it arrives", 10*time.Second, func() bool { s := e.state(); return len(s.Running)+len(s.Queue) == i+1 })
-		}
-		e.until(c.what+": they are where they should", 10*time.Second, func() bool {
-			s := e.state()
-			return len(s.Running) == c.in && len(s.Queue) == len(c.jobs)-c.in && strings.Count(reads(q+"/in"), "in") == c.in
-		})
-		if c.reason != "" {
-			contains(t, e.state().Queue[0].Reason, c.reason)
-		}
-		e.write(q+"/go", "")
-		for _, l := range ls {
-			l.ends(t).es(t, c.what, 0, "1 passed")
-		}
+		c.check(e, q, "--cores", "1")
+	}
+}
+
+// together are some jobs that are launched one after the other, and how many of them run at once.
+type together struct {
+	what   string
+	before func()
+	jobs   [][]string // folder and command
+	in     int        // how many run at once
+	reason string
+}
+
+// check launches them, with a file go in q for them to end.
+func (c together) check(e *pc, q string, options ...string) {
+	t := e.t
+	t.Helper()
+	os.Remove(q + "/go")
+	os.Remove(q + "/in")
+	if c.before != nil {
+		c.before()
+	}
+	var ls []*launched
+	for i, j := range c.jobs {
+		ls = append(ls, e.starts(e.en(j[0], append(slices.Clone(options), j[1:]...)...)))
+		e.until(c.what+": it arrives", 10*time.Second, func() bool { s := e.state(); return len(s.Running)+len(s.Queue) == i+1 })
+	}
+	e.until(c.what+": they are where they should", 10*time.Second, func() bool {
+		s := e.state()
+		return len(s.Running) == c.in && len(s.Queue) == len(c.jobs)-c.in && strings.Count(reads(q+"/in"), "in") == c.in
+	})
+	if c.reason != "" {
+		contains(t, e.state().Queue[0].Reason, c.reason)
+	}
+	e.write(q+"/go", "")
+	for _, l := range ls {
+		l.ends(t).es(t, c.what, 0, "1 passed")
 	}
 }
 

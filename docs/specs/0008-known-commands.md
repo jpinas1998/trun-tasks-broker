@@ -219,7 +219,16 @@ tests of Flutter together, which belongs to each project.
 
 ## Solución
 
-_Pendiente: written while developing._
+- `internal/profile/through.go` holds what is new: the files of `node_modules` that are a program, the version that a
+  `.fvmrc` pins, from where `fvm` starts, and which options make a check write. The rest of the package looks at it:
+  `unwrap` goes through `fvm` and `node`, a part knows the folder its `fvm` starts from, and `coresOf` asks for the cores
+  of what is really going to run.
+- A check has a kind of its own inside, `check`, next to test, build and script. Its profile is still `script`: that is
+  why the hook lets it through and `config.toml` rules over its cores.
+- The machine that receives a job looks at the version of the copy with its own eyes (`noFlutter`, in
+  `internal/remote/install.go`) before each call to `fvm`: with `--host`, the one that launches sends it there even if
+  something is missing.
+- The real `fvm` 4.3.2 leaves nothing in the folder when it launches a version that is already there.
 
 ## Resultado
 
