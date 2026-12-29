@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.5.3 · 29/12/2026 · Joaquín
+Version 1.5.4 · 29/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -88,7 +88,7 @@ flowchart LR
   D1 -. "encrypted channel :7879" .- D2
 ```
 
-The dashed line is the only connection between machines: trun's own channel (7.4). Either of the two can open it.
+The dashed line is trun's own channel (7.4), the only connection between machines. Either can open it.
 
 | Component | Responsibility | Requirements |
 |---|---|---|
@@ -112,8 +112,6 @@ flowchart TD
   S --> RES
 ```
 
-If a machine is cut off halfway through a job, RF-53 applies.
-
 ### 3.3 Admission rule
 
 The coordinator evaluates it every 0.5 s and each time a job arrives or ends, for the first job in the queue that can move:
@@ -127,7 +125,7 @@ The coordinator evaluates it every 0.5 s and each time a job arrives or ends, fo
 
 ## 4. Functional requirements
 
-There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 are retired. Each one can be verified with the criteria of section 9. "Must" means mandatory in the version shown.
+There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 are retired. Section 9 says how to verify them. "Must" means mandatory in the version shown.
 
 ### 4.1 Client and execution
 
@@ -151,7 +149,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | ID | Requirement | Version |
 |---|---|---|
 | RF-13 | Each machine must have a core budget for trun, by default `floor(logical cores × 0.75)` and configurable as a fraction or a number. | v1 |
-| RF-14 | A job must only be admitted if what it is expected to use, by its last runs, fits in what is left of the budget: then it gets the cores it asks for. If not, it gets the whole cores left, if any. Never more than twice the budget is granted at once. With `reserve = "asked"`, it takes all it gets. Detail in 0009. | v1 |
+| RF-14 | A job must only be admitted if what it is expected to use, by its last runs, fits in what is left of the budget: then it gets the cores it asks for. If not, the whole cores left, if any. Never more than twice the budget is granted at once. With `reserve = "asked"`, it takes all it gets (0009). A long pytest, Vitest or Jest that uses up its cores gets more, up to `test_cores_max`, if they are free (0011). | v1 |
 | RF-15 | Admission must use hysteresis on the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
@@ -362,6 +360,7 @@ cpu_low = 70  # % total CPU: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"  # resource | repo | worktree | N
 reserve = "used"  # what a job takes from the budget: used | asked
+test_cores_max = 8  # for the long tests that use up theirs: 2 | 4 | 8. On macOS, 2
 free_ram_pct = 15  # with less, and something running, it admits no more
 local_preference_s = 20
 machine_wait_s = 600  # for the only machine that can, if it takes no jobs right now
@@ -401,7 +400,7 @@ stay_here = ["USE_POSTGRES"]  # with one of these, the job does not leave here
 
 | Profile | Detects | Cores | Remote | Local fallback | Outputs |
 |---|---|---|---|---|---|
-| test | pytest, py.test, vitest, jest, playwright test, flutter test, dart test, manage.py test, `npm/pnpm/yarn test*` | 2; flutter test, 4 | yes | allow | — |
+| test | pytest, py.test, vitest, jest, playwright test, flutter test, dart test, manage.py test, `npm/pnpm/yarn test*` | 2, or more (RF-14); flutter test, 4 | yes | allow | — |
 | build | next build, vite build, tsc, vue-tsc, flutter build, `npm/pnpm/yarn run build` | 4 | if its outputs are known | allow | declared per project, or the known ones |
 | script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; checks (eslint, flutter or dart analyze), 2 | if its outputs are known | allow | declared per project, or the known ones |
 | interactive | next dev, vite, `--watch`, flutter run, simulators | — | never | — | — |
@@ -477,7 +476,7 @@ local_fallback = "forbid"
 | repeatable, relaunch | boolean, JSON | Whether it can be relaunched without asking, and with what (0004, R-9). |
 | project, fingerprint, machine_key, loose | text and boolean | Which project it belongs to, which machine it ran on and whether it belongs to none. |
 
-What finished on the other machines is kept apart, in the table `digests`: the same job, without its output. What is measured about them, in `measures`; and the daily use of each machine, in `usage`.
+What finished on the other machines is kept apart, without its output, in the table `digests`. What is measured about them, in `measures`; the daily use of each machine, in `usage`; and what passed with fewer cores, in `fits` (0011).
 
 **Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
 
@@ -684,16 +683,16 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 ### 10.1 Assumptions
 
 - All the machines have Tailscale with the same account.
-- The tools of each stack (uv, Node and pnpm, Flutter) are installed on each machine. trun detects them and, if they are missing, goes on to the next one; in v1 it does not install them.
+- The tools of each stack (uv, Node and pnpm, Flutter) are installed on each machine. If they are missing, trun goes on to the next one: in v1 it installs none.
 - Tests, builds and checks can be repeated without side effects (RF-53, RF-93). Scripts are not repeated.
-- Agents respect the hook's block and try again with the suggested command.
+- Agents respect the hook's block and use the suggested command.
 
 ### 10.2 Out of scope of v1
 
 - Moving a process that is already running to another machine.
-- Development servers, watch modes or simulators on another machine (interactive profile).
+- Development servers, watch modes or simulators on another machine.
 - A cache of test results between runs.
-- Cloud machines created on demand.
+- Cloud machines on demand.
 - Multi-user: each installation belongs to one person.
 
 ### 10.3 Risks
@@ -708,22 +707,22 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | A malicious program on a machine of your account | It could link itself with another that has trun. | Only over Tailscale and from your account; outside the one that installed it, it has to be accepted there; a notice with "It wasn't me" (RF-87). |
 | The E-cores make jobs six times slower | More waiting. | Only while the CPU is above 60 % (RF-24). |
 | The CPU measurement arrives late | Too many jobs are admitted in a peak. | Spacing between admissions (RF-16) and never more than twice the budget granted (RF-14). |
-| Slow first synchronisation and installation in large repos | The first remote job takes minutes. | It is prepared beforehand (RF-102) and the progress is shown. |
+| Slow first copy and installation in large repos | The first remote job takes minutes. | It is prepared beforehand (RF-102) and the progress is shown. |
 
 ### 10.4 Decisions taken
 
 | Decision | Alternative discarded | Reason |
 |---|---|---|
 | Go: a single binary (`trun`, `trund` and `trun hook`) with the panel embedded | Python with the standard library | Installed by copying one file, starts fast (RNF-02) and compiles for every system. |
-| Sharing out by core budget with CPU hysteresis | One run per machine (rr's model) | 16 cores can carry several jobs at once. |
-| Synchronisation by git snapshot, in a store of its own | Commit and push; rsync | It touches neither the repository nor GitHub, carries what is not committed and sends only differences. |
+| Sharing out by core budget with CPU hysteresis | One run per machine (rr's model) | 16 cores carry several jobs. |
+| Synchronisation by git snapshot, in a store of its own | Commit and push; rsync | It touches neither the repository nor GitHub, and sends only differences, also what is not committed. |
 | One `trund` on each machine, symmetric | Workers without a daemon | Each one protects its CPU and can send jobs. |
-| A channel of trun's own between machines, with the Tailscale account as proof | SSH, which was the plan until 1.3 | The same on every system, with no passwords and no keys to paste. |
+| A channel of trun's own between machines, with the Tailscale account as proof | SSH, which was the plan until 1.3 | The same on every system, with no passwords or keys to paste. |
 | The person sets the order | Preference for one's own machine or for a system | All are equal; the person knows which one they prefer. |
 | Lock by resource (1.5) | One per project, from 1.1 | Most of them share nothing, and it was nearly all the waiting. |
 | A hook that blocks | Only instructions in `CLAUDE.md` | Only blocking guarantees use. |
 | Web panel served by trund | Native desktop app | The same on every system, without compiling. |
-| Take inspiration from rr (Road Runner) without using it | Adopt rr | It does not share out by CPU, protect the local machine or make agents use it, and has no panel. |
+| Take inspiration from rr (Road Runner) without using it | Adopt rr | It does not share out by CPU or make agents use it, and has no panel. |
 
 ### 10.5 Open questions
 
@@ -731,13 +730,14 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 
 ### 10.6 Change control
 
-Any change of scope, requirement or screen is added here before it is implemented, with why and the IDs affected.
+Every change of scope, requirement or screen goes here first, with why and the IDs affected.
 
 | Date | Document version | Change | IDs affected |
 |---|---|---|---|
+| 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, 6.2, 6.3, 6.5 |
 | 29/12/2026 | 1.5.3 | Only half of the cores reserved were used: a job takes from the budget what it is expected to use. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
 | 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts, one at a time, and what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
-| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower, in the median of 9 commands. | RF-24 |
+| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores to the end: six times slower. | RF-24 |
 | 28/12/2026 | 1.5 | Jobs wait as long as they run: measuring the wait, lock by resource, ready environments and configurable clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests (`manage.py test`) did not leave, and one Playwright failure vetoed all of the project's. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another version of npm and one-day vetoes for tests that did not start. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |

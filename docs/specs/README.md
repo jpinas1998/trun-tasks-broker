@@ -24,4 +24,4 @@ States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being 
 | [0008](0008-known-commands.md) | Recognise the commands that today count as unknown scripts | en desarrollo |
 | [0009](0009-reserve-what-is-used.md) | Reserve the cores each job really uses | en desarrollo |
 | [0010](0010-own-ports.md) | A free port for each job, and what is only of its folder | descartada |
-| [0011](0011-more-cores-for-long-suites.md) | More cores for the test suites that use them up | aprobada |
+| [0011](0011-more-cores-for-long-suites.md) | More cores for the test suites that use them up | en desarrollo |

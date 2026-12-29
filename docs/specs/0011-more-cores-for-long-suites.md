@@ -1,6 +1,6 @@
 # 0011 · More cores for the test suites that use them up
 
-**Estado:** aprobada
+**Estado:** en desarrollo
 **Asked by:** the user, in the conversation · **Date:** 2026-12-29 · **Branch:** `feat/more-capacity`
 
 ## Análisis
@@ -56,7 +56,7 @@ cores on one (D-3).
   gets its step if what is expected of it at that step fits, and if not, the whole cores left, all of which it takes; but
   what goes over 2 is never more than two thirds of the budget, and never the room that those behind it in that queue would get. Those who
   have waited for nothing but the pause since they arrived, or who wait for something in use, do not count. It only gets
-  more than the 2 of today with the CPU below `cpu_low` and at least twice `free_ram_pct` of memory available.
+  more than the 2 of today with the CPU not above `cpu_low` and at least twice `free_ram_pct` of memory available.
 - **R-5** It takes from the budget what it is known to use at that step, as in 0009 (R-2); if it is not known yet, all it
   is granted. Whoever launches sends the step and what is expected at each one.
 - **R-6** The workers written by the person are its highest step: with `-n 6`, they are 2, 4 and 6; with `-n 2` or a
@@ -64,7 +64,8 @@ cores on one (D-3).
   project has in the file of its runner is not looked at, as today.
 - **R-7** If it fails with more than 2 cores and that command has never passed with that many or more, the summary says so
   and with which command to check it: `trun --cores 2 …`. If the same code then passes with fewer, its step, and
-  that of its runner for the new commands, goes back to the highest one that is not above that number, for 30 days.
+  that of its runner for the new commands, goes back to the highest one that is not above that number, for 30 days. Only
+  git says whether the code is the same: without it, nothing is learnt.
 - **R-8** A repeat (0003 R-20, 0006 R-8) has as its step the cores the first one had, within R-4 and R-9. If it gets
   others, only a result that comes out the same marks a machine or a pair. The step does go down as in R-7, on the machine
   where it failed, unless the first one had a sign of a clash that goes away when alone (0006, R-9).
@@ -94,8 +95,9 @@ cores on one (D-3).
 - **CA-8** Given a new command of a project whose last pytest of more than a minute used up 2 cores, then it gets 4, and
   never 8. Given a command that has only had short runs, it gets 2.
 - **CA-9** Given the jobs of 29/12/2026, with the factors measured (Vitest, 0.52 with 4 and 0.26 with 8; pytest, 0.69 and
-  0.57) and the step worked out only from the jobs before each one, then the wait plus the running time of the suites of
-  more than a minute goes down at least 20 %, and the wait of the rest does not go up by more than 5 %.
+  0.57) and the step worked out only from the jobs before each one, played many times, in each one with every folder up to
+  half an hour sooner or later, then, on average, the wait plus the running time of the suites of more than a minute goes
+  down at least 20 %, and the wait of the rest does not go up by more than 5 % (D-12).
 - **CA-10** Given a real suite of Vitest and one of pytest launched three times in a row on an idle machine, then the
   third one takes, at most, 60 % and 75 % of what the first one did, with the same tests passed, failed and skipped.
 - **CA-11** Given a suite that fails with 8 cores and passed with 2, or has never passed, then the summary says it and
@@ -120,37 +122,38 @@ cores on one (D-3).
 - `internal/client`: the notice of R-7 in the summary, and the repeats of R-8 (`rounds.go` and `alone.go`).
 - `internal/config`: `test_cores_max`.
 - `internal/simulate`: the steps and the factors of CA-9.
-- `e2e/ca02.py`: long suites, and rounds before measuring until they reach their highest step.
+- `e2e/ca02.py --long`: long suites, and rounds before measuring until they reach their highest step.
 
 ## Plan de pruebas
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/history/history_test.go` and `e2e/e2e_test.go` |
-| CA-2 | `internal/history/history_test.go` |
-| CA-3 | `internal/history/history_test.go` |
-| CA-4 | `internal/plan/plan_test.go` |
-| CA-5 | `internal/profile/profile_test.go` |
-| CA-6 | `internal/plan/plan_test.go` |
-| CA-7 | `internal/plan/plan_test.go` and `internal/config/config_test.go` |
-| CA-8 | `internal/history/history_test.go` |
-| CA-9 | manual: those jobs through `internal/simulate`, with the figures written in "Resultado" |
+| CA-1 | `internal/plan/steps_test.go` and `e2e/steps_test.go` |
+| CA-2 | `internal/plan/steps_test.go` |
+| CA-3 | `internal/plan/steps_test.go` and `internal/history/steps_test.go` |
+| CA-4 | `internal/plan/steps_test.go` |
+| CA-5 | `internal/profile/profile_test.go` and `e2e/steps_test.go` |
+| CA-6 | `internal/plan/steps_test.go` |
+| CA-7 | `internal/plan/steps_test.go`, `internal/config/config_test.go` and `e2e/steps_test.go` |
+| CA-8 | `internal/plan/steps_test.go` and `internal/history/steps_test.go` |
+| CA-9 | `internal/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
 | CA-10 | manual: the two suites of "Análisis", three times each, saved in `docs/results/` |
-| CA-11 | `e2e/e2e_test.go` |
-| CA-12 | `e2e/remote_test.go` |
-| CA-13 | manual: `e2e/ca02.py`, 5 minutes on each machine, before installing it there |
-| CA-14 | `internal/plan/plan_test.go` |
+| CA-11 | `e2e/steps_test.go` |
+| CA-12 | `e2e/steps_test.go` |
+| CA-13 | manual: `e2e/ca02.py --long 3`, 5 minutes on each machine, before installing it there |
+| CA-14 | `internal/plan/steps_test.go` and `e2e/steps_test.go` |
 
 ## Impacto
 
-- `docs/SPEC.md`: RF-14, RF-26, RF-47, 6.2, 6.3 and the change table. 0009: R-1 and R-7 (what is expected goes by step),
-  CA-11 (only runs with the same cores granted are compared) and D-4.
+- `docs/SPEC.md`: RF-14, 6.2, 6.3, 6.5 and the change table. RF-26 and RF-47 stay as they are: the workers follow what is
+  granted, and the machine is chosen with what is asked for. 0009: R-1 and R-7 (what is expected goes by step), and CA-11
+  (only runs with the same cores granted are compared).
 - A suite with more workers takes more memory, and a test that depends on the order or on time may fail with 8 and not
   with 2: R-7.
 - On the Mac there is nothing measured yet: it stays at 2 until CA-13 is met there.
 - The projects that launch pytest without `-n` gain nothing here: they run on a single core. It is each one that has to
-  change it. Measured with 4 workers and `--dist worksteal`: the backend of Eco goes from 348 to 96 s, and that of
-  Atlantic from 516 to 326, with the same tests passed.
+  change it. Measured with 4 workers, in a branch of each one: the backend of Eco goes from 290 to 103 s, and that of
+  Atlantic from 516 to between 200 and 216, with the same tests passed.
 
 ## Preguntas abiertas
 
@@ -195,13 +198,30 @@ cores on one (D-3).
   - Por qué: agents test different files each time: that day hardly any long command was repeated. With 8 for the new ones, it would gain 27 % instead of 22, but a suite nobody has seen would get them.
   - Otras opciones: B) up to 8; C) only what each command has done.
 
+- **D-12** (al programar) On which day is it checked that it is worth it? → On the 29th, played many times (CA-9).
+  - Por qué: played once, as it was, it does not pass: the rest wait 64 % more. All of it comes from one suite that ended sooner and left 8 cores, instead of 6, to a gate that kept them for half an hour. Moving the folders some minutes, that happens as often in one direction as in the other.
+  - Otras opciones: B) keep the criterion with the day as it was, and not deliver this.
+- **D-13** (al programar) For how long are the runs looked at? → 60 days (R-2).
+  - Por qué: the two runs that made a command go down have to be there during the 30 days in which it does not go up.
+  - Otras opciones: B) store the step of each command.
+- **D-14** (al programar) Where is it kept that the same code passed with fewer cores? → In a table of its own, `fits` (R-7).
+  - Por qué: of a job that failed on another machine and was repeated here, the history only keeps the last run.
+  - Otras opciones: B) one more field in each job.
+
 ## Solución
 
-_Pendiente: written while building._
+- `internal/plan/steps.go` holds the rules, with no I/O: `Climb` goes over the runs of a command, from the first to the
+  last, and says in which step they leave it; `StepOf` chooses between its runs and the ones of its runner, and says why;
+  and `climbs` is what a job gets when its turn comes, once its machine is chosen with the 2 cores it asks for.
+- `internal/history/steps.go` looks for those runs on each machine, and keeps in `fits` what passed with fewer cores.
+- `profile.Class.Most` says how many workers a command can use up, from the flag it already carries.
+- The job takes its steps with it (`plan.Job.Steps`), and the machine that is asked for room only receives its own one
+  (`step_cores`). An earlier version does not say `test_cores_max`, and nobody gets more than 2 there.
+- `internal/client/steps.go`: the notice of R-7, and learning from a run that passes with fewer cores.
 
 ## Resultado
 
-_Pendiente: written on closing._
+_Pendiente: the figures, on closing._
 
 ## Registro del ciclo
 

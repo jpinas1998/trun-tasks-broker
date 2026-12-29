@@ -44,7 +44,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 ## Reglas
 
 - **R-1** What a job takes from the budget is what it was expected to use when it was queued, or queued again, and it
-  keeps it until it ends.
+  keeps it until it ends. If it gets more cores than it asks for (0011), it is what is expected of it with those.
   What it is granted does not change: the cores it asks for are still its workers and its limit.
 - **R-2** What it is expected to use comes from its measured runs of the last 30 days that were launched from this
   machine, ended by themselves and got at least the cores this one asks for, or the whole budget of the machine that launches it if it asks for more:
@@ -70,8 +70,8 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
   that the others count the same.
 - **R-6** `[admission] reserve = "used"` is the default. With `"asked"`, on each machine, everything is as before this
   spec. It is changed live with `trun config set`; the jobs already running keep what they took.
-- **R-7** Whoever launches works out what is expected and sends it with the job; the machine that takes it uses that
-  number.
+- **R-7** Whoever launches works out what is expected, also with the cores of its step on that machine (0011), and sends
+  it with the job; the machine that takes it uses that number.
 - **R-8** `trun status`, `trun top` and the panel show the cores taken from the budget with a decimal, and in each job
   what it was granted and, if it is less, what it is expected to use: "4 cores, about 1.2". The panel also says it of each
   machine: "5.7 of 12 cores". The bars and the free cores
@@ -111,7 +111,7 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 - **CA-10** Given `e2e/ca02.py` with as many suites as reach the ceiling of R-4, 12 on the Ubuntu and 6 on the Mac, that
   wait half of the time, then RNF-01 is still met. If it is not, the "twice" of R-4 is lowered before installing.
 - **CA-11** Given a week of use with days of `"used"` and days of `"asked"`, then what each second of CPU lasts, by
-  project and runner, is not more than 10 % higher with `"used"`. If it is, the person is told, with the figures.
+  project, runner and cores granted, is not more than 10 % higher with `"used"`. If it is, the person is told, with the figures.
 - **CA-12** Given `trund` restarted with jobs running, then each one keeps taking what it took.
 - **CA-13** Given jobs that take 0.5, 1.2 and 4 cores of 12, then the console and the panel say "5.7 of 12", with 6.3
   free, and `trun stats` reserves 5.7 cores for each hour they run. In the first week with this version, the summary
