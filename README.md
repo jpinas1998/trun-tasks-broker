@@ -34,15 +34,16 @@ flowchart LR
 ```
 
 1. **It waits.** Each machine lends trun three quarters of its cores. A job goes in when there is room for what it is
-   expected to use, and none does with the CPU above 85 %. trun knows what your tests used last time. It does not forget.
+   expected to use; with the CPU above 85 %, only one, and with a single core. trun knows what your tests used last time.
+   It does not forget.
 2. **It chooses the machine:** the first one of your list with room. On the one you are typing on, jobs run with low
    priority, so the cursor still moves while the build agonises.
 3. **It copies the code**, uncommitted changes included. Your branch and your `.git` are not touched and nothing goes
    through GitHub: what happens in the attic stays in the attic.
-4. **It installs the dependencies there** and, if the disk can clone files (a Mac, Btrfs, XFS), only once for all the
-   worktrees. Ten copies of `node_modules` is how disks take their own life.
-5. **It brings back the result.** The first time something fails only over there, trun repeats it here before blaming
-   you. Then it blames you.
+4. **It installs the dependencies there.** On a Mac, once for all the worktrees; on Linux, for now, each copy has its
+   own. Ten copies of `node_modules` is how disks take their own life.
+5. **It brings back the result.** The first time a test or a build fails over there, trun repeats it here before
+   blaming you. Then it blames you.
 6. **It leaves no orphans.** Cancel a job or close the terminal and the whole family goes, grandchildren included.
 
 If trun itself dies, your command runs anyway, on your machine, unless you had forbidden it. It does not take anybody
@@ -57,8 +58,8 @@ make install
 ```
 
 It leaves `trun` in `~/.local/bin`, its service running and a hook in Claude Code that stops the heavy commands launched
-without trun; the panel takes it off, in Settings. Then it asks whether to add a few lines about trun to Claude Code's
-`CLAUDE.md` and Codex's `AGENTS.md`. It shows them first, and it takes no for an answer.
+without trun; the panel takes it off, in Settings ("Notice in Claude Code"). Then it asks whether to add a few lines
+about trun to Claude Code's `CLAUDE.md` and Codex's `AGENTS.md`. It shows them first, and it takes no for an answer.
 
 For more machines:
 
@@ -116,7 +117,7 @@ of its own:
 
 | Code | What happened | What to do |
 |---|---|---|
-| 2 | trun refused: a wrong option, something only a person can do, or a command its hook stopped. | Read what it says. Insisting does not help, as in life. |
+| 2 | trun refused: a wrong option, something only a person can do, or a command its hook stopped. | Read what it says. Insisting does not help, as in life. If there is a line `[trun] ■`, the 2 is your command's: `make` dies of it too. |
 | 75 | It died in the queue: it never ran. | Read why before trying again. |
 | 76 | Lost at sea: the other machine went away halfway through. | Check whether it finished before repeating it. |
 | 124 | `--timeout` ran out. It did not suffer. | Raise it, or find out what hangs. |

@@ -300,8 +300,8 @@ CA-2, CA-3, CA-13 and CA-19 are tested here with the connection test of R-12 and
 - **What R-6 cannot prevent:** that only a person does it is a brake against an agent's carelessness, not a barrier
   against a malicious program already running as your user.
 - **Service:** `trund` is left installed and starting by itself on all the machines.
-- **Agents of the other machines:** they are not obliged to use trun until "Add to all" is pressed (0004) or
-  `trun setup` is run there.
+- **Agents of the other machines:** they are not obliged to use trun until "Add to all" is pressed (0004),
+  `trun setup` is run there or the question of the installation line is answered "yes" (0013, R-8).
 - **Documentation:** `docs/SPEC.md` 1.4, an ADR for the channel of our own, `AGENTS.md`, `CLAUDE.md` (today it says
   "over SSH") and a README with the installation.
 

@@ -134,8 +134,9 @@ The block:
 - **R-11** With a `TRUN_HOME` other than the usual one, which is how trun is tested, none of this is asked or touched, with any
   option; one line says so.
 - **R-12** Before changing a file that already has something, it leaves a copy next to it. It keeps its permissions, if it is a
-  link it changes the file it leads to, and it does not replace a read-only one or a link that leads nowhere. If it cannot write one, it says why and goes on
-  with the others; it ends with 1 only if `--instructions` asked for it, even if another one gave 2.
+  link it changes the file it leads to, and it does not replace a read-only one, one with a second name (a hard link) or a
+  link that leads nowhere. If it cannot write one, it says why and goes on with the others; it ends with 1 only if
+  `--instructions` asked for it, even if another one gave 2.
 - **R-13** Only `trun setup` and the installation line write these files. The service never does: neither on starting, nor on
   being updated from another machine.
 - **R-14** `trun doctor` says, for each file, in which of the states of R-3 it is, and whether Codex does not read it because
@@ -274,18 +275,19 @@ whether somebody changed it:
 <!-- trun:start 0.3.0+1798700000 5f2c9a · written by `trun setup`, which keeps it up to date. To remove it, delete from here to trun:end, both lines included -->
 ## Heavy jobs: use trun
 
-On this machine heavy tests, builds and scripts are launched with `trun` in front: `trun pytest -n auto`,
-`trun npm test`, `trun next build`. It waits its turn, chooses the machine and returns the same output and exit code.
+On this machine heavy tests, builds and scripts are launched with `trun` in front, as in
+`trun pytest -n auto`, `trun npm test` or `trun next build`. It waits its turn, chooses the
+machine and returns the same output and exit code.
 
 - It may have to queue: give it the longest timeout you can, or launch it in the background.
-- Do not add `--local` or `--host`. `--local` is only for what needs something on this machine, such as a running
-  server, and it has to say what: `trun --local --reason "uses localhost:3000" …`.
+- Do not add `--local` or `--host`. `--local` is only for what needs something on this machine,
+  such as a running server, and it has to say what: `trun --local --reason "uses localhost:3000" …`.
 - In your scripts, put `trun` before each heavy command, not before the whole script.
-- Exit 75: it never ran; read why before retrying. Exit 76: it was cut off halfway; check whether it finished before
-  repeating it.
+- Exit 75: it never ran; read why before retrying. Exit 76: it was cut off halfway; check whether
+  it finished before repeating it.
 - The `[trun] ■` line at the end sums up the result and the failures with their file and line.
 - Not for development servers or watch modes.
-- `trun status --here` shows the jobs of this project; `trun help agents` explains everything else.
+- `trun status --here` shows the jobs of this project; `trun help agents` explains the rest.
 <!-- trun:end -->
 ```
 
@@ -481,8 +483,11 @@ None: what was left to decide is in "Decisiones".
   fingerprint, in `core/legacy`: that way the Spanish one is not in the repository (RNF-18).
 - **What changed on the way.** A block with Windows line breaks keeps them outside its marks. `trun cancel` goes on taking the
   negative number of the trial of an environment, which looks like an option. What only a person can change is said in one
-  way to them and in another to an agent. The SPEC no longer repeats the suggestion
-  of each error code.
+  way to them and in another to an agent. The SPEC no longer repeats the suggestion of each error code. Claude Code's
+  `settings.json` has the same protections as the files of R-12, and taking the notice off in the panel is a "no" for the
+  next `trun setup` (R-8).
+- **What is left.** Between checking that nobody else has written in a file and replacing it there is about half a
+  millisecond, in which what another program saved would only be lost if it did so at that very moment.
 - **Asked for meanwhile,** outside this spec: `internal/` is called `core/`, and `README.md` is new, with pictures of the panel
   that `TestBrowserReadme` takes.
 
