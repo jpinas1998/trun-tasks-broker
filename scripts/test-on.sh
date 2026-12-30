@@ -13,7 +13,7 @@ export GOOS=linux GOARCH="${GOARCH:-amd64}" CGO_ENABLED=0
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 go build -o "$d/trun" .
-for v in 100 200; do go build -ldflags "-X trun/internal/version.Date=$v" -o "$d/trun-$v" .; done
+for v in 100 200; do go build -ldflags "-X trun/core/version.Date=$v" -o "$d/trun-$v" .; done
 for p in "$@"; do
 	mkdir -p "$d/$p"
 	go test -c -o "$d/$p/run.test" "./$p" >/dev/null

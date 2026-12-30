@@ -14,7 +14,7 @@ several worktrees, and each one can send something to run. In the end, if they a
 have the same dependencies".
 
 **What there already is.** Each folder that sends jobs has its own copy on the other machine, `~/.trun/work/<machine>/<copy>`,
-and what it needs is installed inside (`internal/remote/install.go`, `installOne`). A fingerprint says what an installation
+and what it needs is installed inside (`core/remote/install.go`, `installOne`). A fingerprint says what an installation
 depends on: its commands, lockfiles, `package.json`, `.npmrc`, `.prisma` files and the versions of Python and Node
 (`fingerprint`). Today it only serves to know whether *that* copy has to install again.
 
@@ -263,7 +263,7 @@ Packages in common, between any projects:
 
 ## Diseño
 
-- `internal/store`, new: `Get(key, copy)`, `Put(key, copy, files)`, `List` and `TakeOut`. One folder for each environment,
+- `core/store`, new: `Get(key, copy)`, `Put(key, copy, files)`, `List` and `TakeOut`. One folder for each environment,
   `~/.trun/store/<key>/`: `files/`, with the same paths as in the copy, and `card.json` with the project, the paths, how many
   files, its size, when it was last used, the fingerprint of its Prisma files and an `id` of its own for each installation (R-13).
   It is written as `<key>.new` and renamed at the end. `<key>.lock` serves R-11 and R-16: whoever waits asks for it every so
@@ -271,25 +271,25 @@ Packages in common, between any projects:
   without waiting, because it holds `d.mu`. Whoever fails leaves it written next to the lock before releasing it: that is how a
   failure is told from a cut-off. Whoever
   swaps a package takes the lock of the environment it comes from, without waiting: if it is taken, it keeps its own.
-- `internal/store/packages.go`, new: the packages of an environment and their fingerprint, made with as many threads as cores the job
+- `core/store/packages.go`, new: the packages of an environment and their fingerprint, made with as many threads as cores the job
   has; `card.json` keeps, for each one, its fingerprint, its path and its size. There is no folder of packages apart: a package is
   looked for in the environments of the store, so that deleting one leaves nothing loose. A copy that is not kept has the same list
   in its note, for R-22.
-- `internal/system`: `Clone(from, to)`, with `unix.Clonefile` on macOS and "it cannot" elsewhere (R-14). `golang.org/x/sys` is
+- `core/system`: `Clone(from, to)`, with `unix.Clonefile` on macOS and "it cannot" elsewhere (R-14). `golang.org/x/sys` is
   already a dependency.
-- `internal/remote/install.go`: `installOne` asks the store after `setAside`, which follows R-4, and stores after `noteDown`.
+- `core/remote/install.go`: `installOne` asks the store after `setAside`, which follows R-4, and stores after `noteDown`.
   After cloning it writes `installed` and, if needed, runs the script of R-9 with `step`. The installation has its own list of
   variables, apart from `e.env`. `TakeOut` also accepts `store`.
 - The note of each copy (`dependencies.json`) keeps its `fingerprint` as it is, and gains, for each recipe, `inputs` (what R-2
   adds), `left` (every path), `prisma` (the fingerprint of its files, apart), `store` (the `id`) and `cloned` (when). A note without `inputs` is from the earlier version, and
   is good (R-18). What a
   copy has written is what has a `ctime` later than `cloned`: uv and tar bring old modification dates.
-- `internal/remote/shareable.go`, new: R-6 to R-10, with the reason in one line, tested with sample folders and no network.
+- `core/remote/shareable.go`, new: R-6 to R-10, with the reason in one line, tested with sample folders and no network.
 - `remote.Order` gains `project`, `share` and the variables of the installation: additive, an earlier version ignores them.
   `.trun.toml` gains `share` and `variables` in `[dependencies]`.
-- `internal/daemon/cleanup.go`: what is deleted is no longer the dependencies of a copy but a group: an environment and its
+- `core/daemon/cleanup.go`: what is deleted is no longer the dependencies of a copy but a group: an environment and its
   clones, or those of a copy that does not share. `tooMany` goes over groups, and of one in use it takes the idle clones.
-- `internal/daemon/guests.go`: `deleteCopies` also removes `store`. `internal/daemon/trials.go`: the time of a trial does not count what it
+- `core/daemon/guests.go`: `deleteCopies` also removes `store`. `core/daemon/trials.go`: the time of a trial does not count what it
   waits for another.
 - Documents: `docs/SPEC.md` 1.6 (RF-43, RF-95, RF-102, 6.1, 6.4, 10.6) before the code; `docs/cases.md`; an ADR, "Environments are cloned,
   whole and one by one", with the warning of `clonefile`; 0003 (R-13) and 0007 (R-8, R-10, R-12, R-20, CA-7 and D-7) pointing here.
@@ -302,15 +302,15 @@ the real clone (CA-4, CA-14, CA-15, CA-20 and CA-23) is also run on the Mac befo
 
 | CA | Test |
 |---|---|
-| CA-1, CA-2, CA-3, CA-8, CA-9, CA-10 | `e2e/shared_test.go` and `internal/remote/shared_test.go` (the other machine, the turns, the versions) |
-| CA-4, CA-11, CA-12, CA-13 | `internal/store/store_test.go` and `internal/remote/shared_test.go` |
-| CA-5, CA-18 | `internal/remote/shared_test.go` and, with the real pip and uv, `e2e/real_test.go` |
-| CA-6, CA-7 | `internal/remote/shareable_test.go` and `e2e/shared_test.go`; the workspace, with the real npm, `e2e/real_test.go` |
-| CA-14, CA-15, CA-16, CA-17 | `internal/daemon/environments_test.go` |
+| CA-1, CA-2, CA-3, CA-8, CA-9, CA-10 | `e2e/shared_test.go` and `core/remote/shared_test.go` (the other machine, the turns, the versions) |
+| CA-4, CA-11, CA-12, CA-13 | `core/store/store_test.go` and `core/remote/shared_test.go` |
+| CA-5, CA-18 | `core/remote/shared_test.go` and, with the real pip and uv, `e2e/real_test.go` |
+| CA-6, CA-7 | `core/remote/shareable_test.go` and `e2e/shared_test.go`; the workspace, with the real npm, `e2e/real_test.go` |
+| CA-14, CA-15, CA-16, CA-17 | `core/daemon/environments_test.go` |
 | CA-18, after `trun prune` | `e2e/shared_test.go` |
-| CA-21, CA-22, CA-23 | `internal/store/packages_test.go` and `internal/daemon/environments_test.go` |
-| CA-10, a trial that waits | `internal/daemon/environments_test.go` |
-| CA-19 | `internal/cli/recipe_test.go`, `e2e/shared_test.go` and, with the page of CA-13, `e2e/browser_ready_test.go` |
+| CA-21, CA-22, CA-23 | `core/store/packages_test.go` and `core/daemon/environments_test.go` |
+| CA-10, a trial that waits | `core/daemon/environments_test.go` |
+| CA-19 | `core/cli/recipe_test.go`, `e2e/shared_test.go` and, with the page of CA-13, `e2e/browser_ready_test.go` |
 | CA-20 | manual: the real caefy on the Mac, with `du`, `df` and the times of `trun stats`, stored in `docs/results/` |
 
 ## Impacto
@@ -378,17 +378,17 @@ None.
 
 ## Solución
 
-- **The store.** `internal/store/store.go`: `Keep` clones a copy's installation into the store, `Env.Give` puts it in another
+- **The store.** `core/store/store.go`: `Keep` clones a copy's installation into the store, `Env.Give` puts it in another
   copy and says what it could not undo, `Lock` gives the turn, and `Tidy` deletes what was left halfway. Beside each
   environment there may be `<key>.failed` (R-11: whoever waited installs its own at once) and `<key>.apart` (why it is only good
   for its own copy, so that the next one does not wait for nothing; it is forgotten after 30 days).
 - **By package.** `packages.go`: the fingerprint of each one and `Swap`. A package that was swapped keeps, in `Same`, the
   identity of the one it comes from: two with the same `Same` are the same bytes of the disk, and count once (R-22).
-- **What can be shared.** `internal/remote/shareable.go`, with no network, over the files git tracks. `trun recipe` uses it
+- **What can be shared.** `core/remote/shareable.go`, with no network, over the files git tracks. `trun recipe` uses it
   too, here, to say why not.
-- **The job.** `internal/remote/shared.go` decides between what the copy has, cloning, waiting and installing;
+- **The job.** `core/remote/shared.go` decides between what the copy has, cloning, waiting and installing;
   `install.go` keeps installing as before, and its note says what each recipe left.
-- **The clean-up.** `internal/daemon/environments.go` puts together the notes of the copies and the store, with no disk of
+- **The clean-up.** `core/daemon/environments.go` puts together the notes of the copies and the store, with no disk of
   its own, and `cleanup.go` deletes by environment.
 - **What is seen.** The query `shared` answers `trun recipe`; `installed.js`, the machine's page.
 

@@ -128,34 +128,34 @@ cores on one (D-3).
 
 ## Diseño
 
-- `internal/history`: next to `Expected` (0009), the steps of a command and of its runner on each machine, with the cores
+- `core/history`: next to `Expected` (0009), the steps of a command and of its runner on each machine, with the cores
   each run was granted, and since when it cannot go up.
-- `internal/profile`: which commands have steps, and up to how many workers.
-- `internal/plan`: `Job` carries its step and what is expected at each one; a function without I/O says the cores it gets
+- `core/profile`: which commands have steps, and up to how many workers.
+- `core/plan`: `Job` carries its step and what is expected at each one; a function without I/O says the cores it gets
   once its machine is chosen.
-- `internal/client`: the notice of R-7 in the summary, and the repeats of R-8 (`rounds.go` and `alone.go`).
-- `internal/config`: `test_cores_max`.
-- `internal/simulate`: the steps and the factors of CA-9.
+- `core/client`: the notice of R-7 in the summary, and the repeats of R-8 (`rounds.go` and `alone.go`).
+- `core/config`: `test_cores_max`.
+- `core/simulate`: the steps and the factors of CA-9.
 - `e2e/ca02.py --long`: long suites, and rounds before measuring until they reach their highest step.
 
 ## Plan de pruebas
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/plan/steps_test.go` and `e2e/steps_test.go` |
-| CA-2 | `internal/plan/steps_test.go` |
-| CA-3 | `internal/plan/steps_test.go` and `internal/history/steps_test.go` |
-| CA-4 | `internal/plan/steps_test.go` |
-| CA-5 | `internal/profile/profile_test.go` and `e2e/steps_test.go` |
-| CA-6 | `internal/plan/steps_test.go` |
-| CA-7 | `internal/plan/steps_test.go`, `internal/config/config_test.go` and `e2e/steps_test.go` |
-| CA-8 | `internal/plan/steps_test.go` and `internal/history/steps_test.go` |
-| CA-9 | `internal/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
+| CA-1 | `core/plan/steps_test.go` and `e2e/steps_test.go` |
+| CA-2 | `core/plan/steps_test.go` |
+| CA-3 | `core/plan/steps_test.go` and `core/history/steps_test.go` |
+| CA-4 | `core/plan/steps_test.go` |
+| CA-5 | `core/profile/profile_test.go` and `e2e/steps_test.go` |
+| CA-6 | `core/plan/steps_test.go` |
+| CA-7 | `core/plan/steps_test.go`, `core/config/config_test.go` and `e2e/steps_test.go` |
+| CA-8 | `core/plan/steps_test.go` and `core/history/steps_test.go` |
+| CA-9 | `core/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
 | CA-10 | manual: the two suites of "Análisis", three times each, saved in `docs/results/0011-long-suites.md` |
 | CA-11 | `e2e/steps_test.go` |
 | CA-12 | `e2e/steps_test.go` |
 | CA-13 | manual: `e2e/ca02.py --long 3` on the Ubuntu and `--long 2` on the Mac, 5 minutes, before installing it there |
-| CA-14 | `internal/plan/steps_test.go` and `e2e/steps_test.go` |
+| CA-14 | `core/plan/steps_test.go` and `e2e/steps_test.go` |
 
 ## Impacto
 
@@ -235,17 +235,17 @@ cores on one (D-3).
 
 ## Solución
 
-- `internal/plan/steps.go` holds the rules, with no I/O: `Climb` goes over the runs of a command, from the first to the
+- `core/plan/steps.go` holds the rules, with no I/O: `Climb` goes over the runs of a command, from the first to the
   last, and says in which step they leave it; `StepOf` chooses between its runs and the ones of its runner, and says why;
   and `climbs` is what a job gets when its turn comes, once its machine is chosen with the 2 cores it asks for.
-- `internal/history/steps.go` looks for those runs on each machine, and keeps in `fits` what went better with fewer cores.
+- `core/history/steps.go` looks for those runs on each machine, and keeps in `fits` what went better with fewer cores.
 - `profile.Class.Most` says how many workers a command can use up, from the flag it already carries.
 - A test that fails keeps a digest of the names of the files of its project (`files`): a file that is deleted leaves no
   trace in the dates of the others. And the journey of a job that was repeated here says with how many cores the same
   code failed there (`failed_with`).
 - The job takes its steps with it (`plan.Job.Steps`), and the machine that is asked for room only receives its own one
   (`step_cores`). An earlier version does not say `test_cores_max`, and nobody gets more than 2 there.
-- `internal/client/steps.go`: the notice of R-7, what is learnt from a run that passes with fewer cores, and `tooMany`,
+- `core/client/steps.go`: the notice of R-7, what is learnt from a run that passes with fewer cores, and `tooMany`,
   which says when a repeat is put down to the cores and not to the machine or to the others (R-8).
 
 ## Resultado

@@ -83,25 +83,25 @@ running several parts of the same folder at once in copies (D-4).
 
 ## Diseño
 
-- `internal/config`: `[ports]` in `Project`, with its check.
-- `internal/daemon`: it gives the number when it admits a job, its own or a guest, keeps it next to the job in the
+- `core/config`: `[ports]` in `Project`, with its check.
+- `core/daemon`: it gives the number when it admits a job, its own or a guest, keeps it next to the job in the
   database and sends it back with the room; it looks at whether the ports are free by listening on them for a moment on
   `127.0.0.1`, `::1` and all the addresses.
-- `internal/client` and `internal/remote`: `environ` sets the variables, next to `TRUN_CORES`.
-- `internal/plan`: `folder` as one more resource, joined to the folder of the job.
+- `core/client` and `core/remote`: `environ` sets the variables, next to `TRUN_CORES`.
+- `core/plan`: `folder` as one more resource, joined to the folder of the job.
 
 ## Plan de pruebas
 
 | CA | Test |
 |---|---|
 | CA-1 | `e2e/share_test.go` |
-| CA-2 | `internal/daemon/ports_test.go` |
+| CA-2 | `core/daemon/ports_test.go` |
 | CA-3 | `e2e/share_test.go` |
 | CA-4 | `e2e/remote_test.go` |
-| CA-5 | `internal/daemon/ports_test.go` and `e2e/e2e_test.go` |
-| CA-6 | `internal/plan/plan_test.go` |
-| CA-7 | `internal/config/config_test.go` |
-| CA-8 | manual: those jobs through `internal/simulate`, with the figures written in "Resultado" |
+| CA-5 | `core/daemon/ports_test.go` and `e2e/e2e_test.go` |
+| CA-6 | `core/plan/plan_test.go` |
+| CA-7 | `core/config/config_test.go` |
+| CA-8 | manual: those jobs through `core/simulate`, with the figures written in "Resultado" |
 
 ## Impacto
 

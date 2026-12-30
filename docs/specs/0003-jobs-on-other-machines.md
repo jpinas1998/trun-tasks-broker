@@ -11,7 +11,7 @@ What was asked, in their words: "implement an application that would share out t
 Ubuntu PC"; and, on seeing the first design, "[…] give priority to and you choose the devices that are connected […]
 but they should talk to each other and the tests should run and that's it […]".
 
-**What there was.** `internal/plan` already decided over several machines, but the service only gave it its own, with
+**What there was.** `core/plan` already decided over several machines, but the service only gave it its own, with
 no copy of the code or running on another machine. `docs/SPEC.md` described them over SSH.
 
 **What can give a false result**, the worst that can happen with an agent in front:
@@ -262,21 +262,21 @@ If it is cut off halfway:
 
 ## Diseño
 
-- `internal/plan`: the order, the mode, "Use", the marks per project and the usual duration come in as data; it still
+- `core/plan`: the order, the mode, "Use", the marks per project and the usual duration come in as data; it still
   has no I/O or clock. `decide` no longer prefers the machine's own; the spacing makes a job wait for the chosen
   machine, not jump to another; and a job that waits no longer holds back the whole queue.
-- `internal/repo`: the identity goes from the path of `.git` to the one of R-28.
-- `internal/mirror`: its own git store per folder, outside the repository
+- `core/repo`: the identity goes from the path of `.git` to the one of R-28.
+- `core/mirror`: its own git store per folder, outside the repository
   ([ADR 0002](../adr/0002-copy-with-its-own-git-store.md)), tested with all of CA-23. The `trun` command reads the
   project and writes the outputs, with the permission of your terminal, never `trund` (CA-38).
-- `internal/remote`: the conversation of each job, in frames, over `internal/channel` (0002). Both sides launch with
-  `internal/process`: limits, terminal and the end of the process tree.
+- `core/remote`: the conversation of each job, in frames, over `core/channel` (0002). Both sides launch with
+  `core/process`: limits, terminal and the end of the process tree.
 - The environment of each machine's terminal is read by `trund`, and the job is launched with it and the permission
   mask of whoever launches, not the service's.
 - At the destination: `~/.trun/work/<machine>-<fingerprint>/<project>@<worktree>-<fingerprint of the path>` and
   `~/.trun/mirrors/` likewise. The marks of R-20 and R-21, in `~/.trun/projects.json` of the machine that runs, which
   announces them with its state.
-- `internal/client`: holding the output the first time (R-20) and relaunching (R-24) live here, next to the local
+- `core/client`: holding the output the first time (R-20) and relaunching (R-24) live here, next to the local
   fallback there already is with no daemon.
 - `.trun.toml` gains `[copy]`, `outputs` and `repeat`. New command: `trun order [machine…] [--free]`.
 
@@ -288,46 +288,46 @@ different folders: otherwise, some criteria would pass by chance. "Both `e2e`" a
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/plan/plan_test.go` and both `e2e` |
-| CA-2 | `internal/plan/plan_test.go` |
-| CA-3 | `internal/mirror/mirror_test.go` and `e2e/remote_test.go` |
+| CA-1 | `core/plan/plan_test.go` and both `e2e` |
+| CA-2 | `core/plan/plan_test.go` |
+| CA-3 | `core/mirror/mirror_test.go` and `e2e/remote_test.go` |
 | CA-4 | `e2e/remote_test.go` |
 | CA-5 | `e2e/remote_test.go` |
-| CA-6 | `internal/remote/paths_test.go` and both `e2e` |
-| CA-7 | `internal/remote/remote_test.go` |
-| CA-8 | `internal/mirror/mirror_test.go`, `internal/plan/plan_test.go` and both `e2e` |
+| CA-6 | `core/remote/paths_test.go` and both `e2e` |
+| CA-7 | `core/remote/remote_test.go` |
+| CA-8 | `core/mirror/mirror_test.go`, `core/plan/plan_test.go` and both `e2e` |
 | CA-9 | `e2e/remote_test.go` and `e2e/cases_test.go` |
-| CA-10 | `internal/plan/plan_test.go`, `internal/daemon/learned_test.go` and both `e2e` |
+| CA-10 | `core/plan/plan_test.go`, `core/daemon/learned_test.go` and both `e2e` |
 | CA-11 | `e2e/remote_test.go` and manual: turn off the Wi-Fi of the Ubuntu |
 | CA-12 | `e2e/remote_test.go` |
-| CA-13 | `internal/profile/leave_test.go`, `internal/remote/remote_test.go` and both `e2e`; and manual: a real Next.js project |
-| CA-14 | `internal/remote/remote_test.go` and both `e2e` |
-| CA-15 | `internal/mirror/mirror_test.go` and `e2e/remote_test.go` |
-| CA-16 | `internal/profile/leave_test.go`, `internal/mirror/mirror_test.go` (submodules, repositories inside and folders without git) and `e2e/cases_test.go` |
-| CA-17 | `internal/plan/plan_test.go` |
+| CA-13 | `core/profile/leave_test.go`, `core/remote/remote_test.go` and both `e2e`; and manual: a real Next.js project |
+| CA-14 | `core/remote/remote_test.go` and both `e2e` |
+| CA-15 | `core/mirror/mirror_test.go` and `e2e/remote_test.go` |
+| CA-16 | `core/profile/leave_test.go`, `core/mirror/mirror_test.go` (submodules, repositories inside and folders without git) and `e2e/cases_test.go` |
+| CA-17 | `core/plan/plan_test.go` |
 | CA-18 | `e2e/remote_test.go` |
 | CA-19 | manual: with both machines on the Wi-Fi |
 | CA-20 | `e2e/remote_test.go` |
-| CA-21 | `internal/plan/plan_test.go`, `internal/history/history_test.go` and `e2e/cases_test.go` |
-| CA-22 | `internal/plan/plan_test.go` and `e2e/cases_test.go` |
-| CA-23 | `internal/mirror/mirror_test.go` |
+| CA-21 | `core/plan/plan_test.go`, `core/history/history_test.go` and `e2e/cases_test.go` |
+| CA-22 | `core/plan/plan_test.go` and `e2e/cases_test.go` |
+| CA-23 | `core/mirror/mirror_test.go` |
 | CA-24 | `e2e/remote_test.go` |
 | CA-25 | `e2e/remote_test.go` |
-| CA-26 | `internal/profile/leave_test.go`, `internal/remote/remote_test.go` and both `e2e` |
-| CA-27 | `internal/plan/plan_test.go` and both `e2e` |
-| CA-28 | `internal/plan/plan_test.go` and `e2e/cases_test.go` |
-| CA-29 | `internal/mirror/mirror_test.go`, `internal/remote/remote_test.go` and `e2e/cases_test.go` |
-| CA-30 | `internal/daemon/cleanup_test.go`, `internal/plan/plan_test.go` and `e2e/cases_test.go` |
-| CA-31 | `internal/remote/remote_test.go` and `e2e/remote_test.go` |
+| CA-26 | `core/profile/leave_test.go`, `core/remote/remote_test.go` and both `e2e` |
+| CA-27 | `core/plan/plan_test.go` and both `e2e` |
+| CA-28 | `core/plan/plan_test.go` and `e2e/cases_test.go` |
+| CA-29 | `core/mirror/mirror_test.go`, `core/remote/remote_test.go` and `e2e/cases_test.go` |
+| CA-30 | `core/daemon/cleanup_test.go`, `core/plan/plan_test.go` and `e2e/cases_test.go` |
+| CA-31 | `core/remote/remote_test.go` and `e2e/remote_test.go` |
 | CA-32 | `e2e/remote_test.go` |
 | CA-33 | `e2e/remote_test.go` |
 | CA-34 | `e2e/remote_test.go` and `e2e/cases_test.go` |
-| CA-35 | `internal/plan/plan_test.go` and `e2e/cases_test.go` |
-| CA-36 | `internal/remote/remote_test.go` and both `e2e` |
+| CA-35 | `core/plan/plan_test.go` and `e2e/cases_test.go` |
+| CA-36 | `core/remote/remote_test.go` and both `e2e` |
 | CA-37 | `e2e/remote_test.go` and `e2e/cases_test.go` |
 | CA-38 | manual: on the Mac, after `trun setup` |
-| CA-39 | `internal/repo/repo_test.go` and `internal/mirror/mirror_test.go` |
-| CA-40 | `internal/plan/plan_test.go` and `e2e/remote_test.go` |
+| CA-39 | `core/repo/repo_test.go` and `core/mirror/mirror_test.go` |
+| CA-40 | `core/plan/plan_test.go` and `e2e/remote_test.go` |
 
 ## Impacto
 
@@ -426,11 +426,11 @@ None.
 
 As in "Diseño". What is not seen there:
 
-- `internal/client/rounds.go` decides what happens after each attempt (repeat here, relaunch elsewhere, mark, leave
+- `core/client/rounds.go` decides what happens after each attempt (repeat here, relaunch elsewhere, mark, leave
   it); `away.go`, an attempt on another machine; `leave.go`, whether the command can leave. Output not yet known to
   count is held in memory, up to 32 MB; beyond that it is released, and it says so.
 - What each machine knows of each project (what has passed there, skipped tests, marks and reason) lives in
-  `internal/daemon/learned.go` and travels with its state. A mark also goes if what failed there now works.
+  `core/daemon/learned.go` and travels with its state. A mark also goes if what failed there now works.
 - What comes back waits in `.trun-<pid>-<n>/`, in the project and outside git, until it is known to count; what a dead trun
   left behind is cleaned up by itself.
 - The header of each job and `trun --dry-run` say why it did not go to the first on your list.
@@ -443,7 +443,7 @@ As in "Diseño". What is not seen there:
 - "Try again" is only in the panel (0004): in the console, `--host` overrides the mark and, if the failed installation
   now works there, removes it.
 
-A Tailscale SSH session has no `XDG_RUNTIME_DIR`, and `systemd-run` failed: fixed in `internal/system/system.go`.
+A Tailscale SSH session has no `XDG_RUNTIME_DIR`, and `systemd-run` failed: fixed in `core/system/system.go`.
 
 ## Resultado
 

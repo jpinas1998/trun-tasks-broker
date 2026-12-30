@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"trun/internal/commands"
+	"trun/core/commands"
 )
 
 // The command line (docs/specs/0013-setup-and-agents-cli.md, CA-14 to CA-16 and CA-19). It goes

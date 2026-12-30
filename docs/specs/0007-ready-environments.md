@@ -14,9 +14,9 @@ Docker"; and "a sort of task that runs every day, 2 days or every so often, as s
 clean-up of those work environments".
 
 **What there already is.** The machine that launches looks for the lockfiles and sends the command to install
-(`internal/profile/leave.go`, `Dependencies`). The other one runs it inside the job itself, in the copy of each folder
-(`internal/remote/executor.go`, `install`). The clean-up runs once a day, with no way to change it, and deletes the
-copies unused for 30 days (`internal/daemon/cleanup.go`).
+(`core/profile/leave.go`, `Dependencies`). The other one runs it inside the job itself, in the copy of each folder
+(`core/remote/executor.go`, `install`). The clean-up runs once a day, with no way to change it, and deletes the
+copies unused for 30 days (`core/daemon/cleanup.go`).
 
 **Why it fails.** Checked on the Mac on 28/12/2026, in throwaway copies:
 
@@ -272,21 +272,21 @@ What is seen:
 
 ## Diseño
 
-- `internal/recipe`, new: it makes the recipe of a folder. `Dependencies` moves here. Choosing the requirements (R-3)
+- `core/recipe`, new: it makes the recipe of a folder. `Dependencies` moves here. Choosing the requirements (R-3)
   runs nothing and does not use the network: it is tested with sample folders.
-- `internal/remote`: `install` stays, with R-5 and R-12. There is a new request, trying a recipe, with the same copy,
+- `core/remote`: `install` stays, with R-5 and R-12. There is a new request, trying a recipe, with the same copy,
   the same limits and the same channel. The copy is still read by the `trun` command, never by `trund` (ADR 0002).
   Whether the tests loaded here is known by `trund` from the result of the job, and it sends it to the other machine.
 - The state of each recipe lives in `~/.trun/projects.json` on the machine that runs it, with the cause and the final
   output, passed through the censor. Only the state and the cause travel with the machine's state, like the marks; the
   output is asked for when it is needed.
-- `internal/outcome`: it says which test files could not be imported, which today count as failed tests (pytest,
+- `core/outcome`: it says which test files could not be imported, which today count as failed tests (pytest,
   Django, Vitest and Jest).
-- `internal/plan`: the state is one more condition of the machines, like the marks, and trying has its own cause of
+- `core/plan`: the state is one more condition of the machines, like the marks, and trying has its own cause of
   waiting (0005, R-4).
 - On the machine that launches: `~/.trun/recipes.json`, the last good recipe of each project (R-6): names of files,
   version of Python and path of the environment. No values.
-- `internal/daemon/cleanup.go`: the interval and the maximum, on top of what there already is.
+- `core/daemon/cleanup.go`: the interval and the maximum, on top of what there already is.
 - `.trun.toml`, and the same in `config.toml` per project:
 
   ```toml
@@ -305,19 +305,19 @@ no internet.
 
 | CA | Test |
 |---|---|
-| CA-1, CA-3, CA-9 | `internal/recipe/recipe_test.go` and `e2e/cases_test.go`; the line of CA-3, `internal/client/recipe_test.go` |
-| CA-2 | `internal/recipe/recipe_test.go` |
+| CA-1, CA-3, CA-9 | `core/recipe/recipe_test.go` and `e2e/cases_test.go`; the line of CA-3, `core/client/recipe_test.go` |
+| CA-2 | `core/recipe/recipe_test.go` |
 | CA-1, CA-4, CA-9 | with the real tools, `e2e/real_test.go` |
-| CA-4, CA-22, CA-23 | `e2e/ready_test.go` and, the lines, `internal/client/recipe_test.go` |
+| CA-4, CA-22, CA-23 | `e2e/ready_test.go` and, the lines, `core/client/recipe_test.go` |
 | CA-5, CA-6, CA-7, CA-10, CA-12 | `e2e/ready_test.go` |
-| CA-8, CA-13 | `internal/remote/remote_test.go` |
-| CA-11 | `internal/outcome`, its tests, and `e2e/ready_test.go` |
-| CA-14, CA-18, CA-19 | `internal/daemon/cleanup_test.go` |
-| CA-15, CA-16, CA-17 | `internal/plan/ready_test.go` and `e2e/ready_test.go` |
-| CA-20 | `internal/daemon/cleanup_test.go`, `e2e/cases_test.go` and, the panel, `e2e/browser_ready_test.go` |
+| CA-8, CA-13 | `core/remote/remote_test.go` |
+| CA-11 | `core/outcome`, its tests, and `e2e/ready_test.go` |
+| CA-14, CA-18, CA-19 | `core/daemon/cleanup_test.go` |
+| CA-15, CA-16, CA-17 | `core/plan/ready_test.go` and `e2e/ready_test.go` |
+| CA-20 | `core/daemon/cleanup_test.go`, `e2e/cases_test.go` and, the panel, `e2e/browser_ready_test.go` |
 | CA-21 | `e2e/cases_test.go` |
 | CA-24 | manual: a week of use, with `trun stats --days 7` stored in `docs/results/` |
-| CA-25 | `internal/config/config_test.go`, `internal/panel/panel_test.go` and `e2e/browser_ready_test.go` |
+| CA-25 | `core/config/config_test.go`, `core/panel/panel_test.go` and `e2e/browser_ready_test.go` |
 
 ## Impacto
 
@@ -424,15 +424,15 @@ None.
 
 ## Solución
 
-- **The recipe.** `internal/recipe`: what is installed (`python.go` compares with the environment here) and how it is
+- **The recipe.** `core/recipe`: what is installed (`python.go` compares with the environment here) and how it is
   checked without running a test (`check.go`).
-- **There.** `internal/remote/install.go` installs step by step, each with its note, and never uses what was left
+- **There.** `core/remote/install.go` installs step by step, each with its note, and never uses what was left
   halfway; `trial.go` checks. A trial is an order like a job's, with a negative number, sent by the `trun` that
   launches.
-- **Who gets what.** `internal/plan/ready.go`, with no clock and no I/O. In `internal/daemon`, `trials.go` starts them,
+- **Who gets what.** `core/plan/ready.go`, with no clock and no I/O. In `core/daemon`, `trials.go` starts them,
   `recipes.go` answers `trun recipe` and `cleanup.go` cleans.
-- **What fails there.** `internal/client/rounds.go` decides what is repeated here and what is learned.
-- **The panel.** `internal/panel/web/machine.js` says how each project is, `installed.js` what is installed and its
+- **What fails there.** `core/client/rounds.go` decides what is repeated here and what is learned.
+- **The panel.** `core/panel/web/machine.js` says how each project is, `installed.js` what is installed and its
   question, and `now.js` what is being prepared.
 
 ## Resultado

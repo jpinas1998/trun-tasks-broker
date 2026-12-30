@@ -11,7 +11,7 @@ It is the second of three: after [0005](0005-measure-the-split.md) (measuring) a
 What was asked, in their words: "Only one job per project at a time. 5 of the 6 that are waiting are stopped by that
 rule, even though they are different branches"; "So meanwhile the Mac is at 0 of 6. This is what holds it back".
 
-**How it works today.** `occupies` (`internal/plan/plan.go`) does not let a job into a machine if another one of the
+**How it works today.** `occupies` (`core/plan/plan.go`) does not let a job into a machine if another one of the
 same project is running there (RF-18). It was decided on 15/11/2026 because worktrees share a database and ports.
 
 **What the data says** (2,244 jobs of the Ubuntu, from 25 to 28/12/2026):
@@ -229,21 +229,21 @@ Settings and what is seen:
 
 ## Diseño
 
-- `internal/profile`: each kind of command says what it uses (R-2), next to its cores. A compound command adds up what
+- `core/profile`: each kind of command says what it uses (R-2), next to its cores. A compound command adds up what
   all its parts use, instead of keeping the first or the last one, as it does today when choosing the runner; `parts`
   no longer throws away the variables it finds inside.
-- `internal/plan`: `Job` gains what it uses and whether it writes in its folder, and `occupies` compares that instead
+- `core/plan`: `Job` gains what it uses and whether it writes in its folder, and `occupies` compares that instead
   of counting those of the project. The turn of R-6 uses `taken`, which already reserves room for the one ahead, but
   only against those that get in its way; `Cede` no longer says no because it has a queue of its own: it notes the turn
   of the one that asks, with this machine's time, and the order of arrival rules. `decide` no longer discards without
   asking a machine it sees busy. The memory limit goes in `roomFor`, next to the CPU one. All of it is tested without
   I/O.
-- `internal/daemon`: what each job overlapped with is saved to disk. The pairs, proven or kept apart, belong to each
+- `core/daemon`: what each job overlapped with is saved to disk. The pairs, proven or kept apart, belong to each
   machine and go next to the marks (`learned.go`). `RunningJob` carries what each job uses.
-- `internal/outcome`: the signs of a clash of R-7, a short list with its tests.
-- `internal/client`: repeating alone and holding the output are the pieces of 0003 R-20 and R-31, with another reason,
+- `core/outcome`: the signs of a clash of R-7, a short list with its tests.
+- `core/client`: repeating alone and holding the output are the pieces of 0003 R-20 and R-31, with another reason,
   also for those that run here.
-- `internal/config`: the `[uses]` table, `uses` in tasks, `[project."…"]` in the global one and
+- `core/config`: the `[uses]` table, `uses` in tasks, `[project."…"]` in the global one and
   `concurrency = "resource"`. The fingerprint that lets go of what was learned also looks at that section. "Never
   changed the setting" means that the group's counter is at zero and the value is `"repo"`: a number set before linking
   does not move it.
@@ -255,26 +255,26 @@ Settings and what is seen:
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/plan/share_test.go` and `e2e/share_test.go` |
-| CA-2 | `internal/plan/share_test.go` and `e2e/share_test.go` |
-| CA-3 | `internal/profile/uses_test.go` |
-| CA-4 | `internal/profile/uses_test.go` and `internal/plan/share_test.go` |
-| CA-5 | `internal/plan/share_test.go` and `e2e/share_test.go` |
-| CA-6 | `internal/plan/share_test.go` |
-| CA-7 | `internal/plan/share_test.go` and `e2e/share_test.go` |
-| CA-8 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
-| CA-9 | `e2e/clash_test.go` and `internal/daemon/overlaps_test.go` |
-| CA-10 | `e2e/clash_test.go`, `e2e/clash_more_test.go` and `internal/daemon/overlaps_test.go` |
+| CA-1 | `core/plan/share_test.go` and `e2e/share_test.go` |
+| CA-2 | `core/plan/share_test.go` and `e2e/share_test.go` |
+| CA-3 | `core/profile/uses_test.go` |
+| CA-4 | `core/profile/uses_test.go` and `core/plan/share_test.go` |
+| CA-5 | `core/plan/share_test.go` and `e2e/share_test.go` |
+| CA-6 | `core/plan/share_test.go` |
+| CA-7 | `core/plan/share_test.go` and `e2e/share_test.go` |
+| CA-8 | `e2e/clash_test.go` and `core/daemon/overlaps_test.go` |
+| CA-9 | `e2e/clash_test.go` and `core/daemon/overlaps_test.go` |
+| CA-10 | `e2e/clash_test.go`, `e2e/clash_more_test.go` and `core/daemon/overlaps_test.go` |
 | CA-11 | `e2e/clash_test.go` |
 | CA-12 | `e2e/clash_test.go` and `e2e/clash_more_test.go` |
 | CA-13 | `e2e/clash_test.go` and `e2e/clash_more_test.go` |
 | CA-14 | `e2e/clash_test.go` |
-| CA-15 | `internal/plan/share_test.go`, `internal/daemon/overlaps_test.go`, `e2e/clash_test.go` and `e2e/clash_more_test.go` |
-| CA-16 | `internal/plan/share_test.go` and `e2e/share_test.go` |
-| CA-17 | `internal/plan/share_test.go` |
-| CA-18 | `internal/group/group_test.go`, `e2e/panel_test.go`, `e2e/old_test.go` and `e2e/browser_use_test.go` |
-| CA-19 | `internal/repo/config_test.go` and `e2e/share_test.go` |
-| CA-20 | `internal/simulate/rule_test.go` |
+| CA-15 | `core/plan/share_test.go`, `core/daemon/overlaps_test.go`, `e2e/clash_test.go` and `e2e/clash_more_test.go` |
+| CA-16 | `core/plan/share_test.go` and `e2e/share_test.go` |
+| CA-17 | `core/plan/share_test.go` |
+| CA-18 | `core/group/group_test.go`, `e2e/panel_test.go`, `e2e/old_test.go` and `e2e/browser_use_test.go` |
+| CA-19 | `core/repo/config_test.go` and `e2e/share_test.go` |
+| CA-20 | `core/simulate/rule_test.go` |
 | CA-21 | `e2e/clash_test.go` |
 | CA-22 | manual: `trun stats --days 7` before and after, saved in `docs/results/` |
 
@@ -382,13 +382,13 @@ None.
 
 ## Solución
 
-- **Who waits for whom.** `internal/plan/share.go`, with no clock and no I/O: what two jobs share, their folder, the
-  caps, the pairs kept apart and the turns between machines. `internal/profile/uses.go` says what each command uses.
-- **Clashes.** `internal/daemon/overlaps.go` notes down who ran next to whom, on disk, and what is learned goes with the
-  marks. `internal/client/alone.go` decides what is repeated alone, says it and tells what was learned. The signs are in
-  `internal/outcome/clash.go`.
+- **Who waits for whom.** `core/plan/share.go`, with no clock and no I/O: what two jobs share, their folder, the
+  caps, the pairs kept apart and the turns between machines. `core/profile/uses.go` says what each command uses.
+- **Clashes.** `core/daemon/overlaps.go` notes down who ran next to whom, on disk, and what is learned goes with the
+  marks. `core/client/alone.go` decides what is repeated alone, says it and tells what was learned. The signs are in
+  `core/outcome/clash.go`.
 - **Between machines.** Each job carries what it uses, and its result, what it ran next to.
-- **The setting.** `internal/daemon/at_once.go`. A change made by trun has no author in the group's document, so a
+- **The setting.** `core/daemon/at_once.go`. A change made by trun has no author in the group's document, so a
   person's always wins and is told apart.
 - **Panel.** The option and which machine is behind, in Settings; what clashed, on the machine's page; and the notice.
 

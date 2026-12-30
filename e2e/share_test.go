@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"trun/internal/system"
+	"trun/core/system"
 )
 
 // Who waits for whom (docs/specs/0006, R-1 to R-6, R-13 and R-17), with the real binary.

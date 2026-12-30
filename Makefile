@@ -6,7 +6,7 @@ SYSTEMS := darwin-arm64 linux-amd64 linux-arm64
 # With uncommitted changes the time of now counts: each build is newer than the one before, and
 # that is how it is known which machine has to be updated.
 DATE := $(shell if [ -z "$$(git status --porcelain 2>/dev/null)" ]; then git log -1 --format=%ct 2>/dev/null; else date +%s; fi)
-FLAGS := -trimpath -ldflags "-s -w -X trun/internal/version.Date=$(DATE)"
+FLAGS := -trimpath -ldflags "-s -w -X trun/core/version.Date=$(DATE)"
 
 .PHONY: all install test e2e e2e-remote e2e-machines e2e-panel e2e-stats e2e-load e2e-rest $(SYSTEMS)
 
@@ -22,7 +22,7 @@ install: all
 # e2e compile on their own.
 test:
 	go vet ./...
-	go test -count=1 ./internal/...
+	go test -count=1 ./core/...
 	@$(MAKE) -s -j4 e2e
 
 # The e2e, in groups that do not depend on each other. e2e-load launches 50 jobs at once: it takes

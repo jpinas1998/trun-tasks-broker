@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"trun/internal/history"
-	"trun/internal/plan"
+	"trun/core/history"
+	"trun/core/plan"
 )
 
 // seed leaves a history of 20 days, as trund would have stored it.

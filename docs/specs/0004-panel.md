@@ -18,8 +18,8 @@ It rules on the form; this spec says what each thing does. It replaces November'
 `docs/SPEC.md` 1.3.
 
 **What there was.** No panel and no HTTP API. The service answered over a local socket
-(`internal/daemon/protocol.go:12`) with the state, the queue and the actions, and the history was in SQLite
-(`internal/history`). `trun top` already painted the same in the terminal.
+(`core/daemon/protocol.go:12`) with the state, the queue and the actions, and the history was in SQLite
+(`core/history`). `trun top` already painted the same in the terminal.
 
 ## Alcance
 
@@ -240,7 +240,7 @@ States without a mock-up. Each one is shown to the person, in a screenshot, befo
 
 ## Diseño
 
-- `internal/panel`: the API of 7.3 and the panel's files embedded (`embed`), served by `trund`. HTML, CSS and
+- `core/panel`: the API of 7.3 and the panel's files embedded (`embed`), served by `trund`. HTML, CSS and
   JavaScript without dependencies or a build step; one module per screen. Live notices, over SSE.
 - The session token: `trun panel` opens the address with a single-use code, after `#`, that expires in 30 s. The page
   swaps it for a token that it keeps in the storage of that address and port and sends in a header, without cookies: a
@@ -262,9 +262,9 @@ States without a mock-up. Each one is shown to the person, in a screenshot, befo
   launched it notes it.
 - "Without being noticed": "Automatic" is `auto`; "Always as discreet as possible", `background` on Mac and the lowest
   CPU weight on Linux; "At full power", `none`. Each system translates it to its own (`mac_policy`, `linux_policy`).
-- `internal/install` gives all the Claude Code folders (`claudeFolders`), read from the terminal's environment and not
+- `core/install` gives all the Claude Code folders (`claudeFolders`), read from the terminal's environment and not
   the service's.
-- `internal/group` (0002) shares out the settings; each machine writes them in its `config.toml` with `config.Set`,
+- `core/group` (0002) shares out the settings; each machine writes them in its `config.toml` with `config.Set`,
   which already applies them live. The cores for trun belong to each machine and are not shared out.
 - Host Grotesk and JetBrains Mono fonts, both under an open licence (OFL), with its text beside them.
 - Colours and measures: those of the mock-ups, as CSS variables in a single file.
@@ -277,15 +277,15 @@ The browser ones (`e2e/browser*_test.go`) open the screens in a real Chrome; wit
 | CA | Test |
 |---|---|
 | CA-1 | `e2e/panel_test.go::TestPanelLive` and `TestBrowserLive`, with eight tabs |
-| CA-2 | `e2e/panel_test.go::TestPanelEnter`, `TestBrowserEnter`, `TestBrowserPortTaken`, and `TestSessions` in `internal/panel/panel_test.go` |
-| CA-3 | `internal/panel/panel_test.go::TestScreensWithNothingFromOutside`, and `TestBrowserScreens`, which looks at each request |
-| CA-4 | `e2e/browser_test.go::TestBrowserScreens`, and `TestColours` in `internal/group` |
+| CA-2 | `e2e/panel_test.go::TestPanelEnter`, `TestBrowserEnter`, `TestBrowserPortTaken`, and `TestSessions` in `core/panel/panel_test.go` |
+| CA-3 | `core/panel/panel_test.go::TestScreensWithNothingFromOutside`, and `TestBrowserScreens`, which looks at each request |
+| CA-4 | `e2e/browser_test.go::TestBrowserScreens`, and `TestColours` in `core/group` |
 | CA-5 | `e2e/panel_test.go::TestPanelLive` |
 | CA-6, CA-7 | `e2e/panel_test.go::TestPanelPauseAndOrder` |
 | CA-8, CA-24 | `e2e/panel_test.go::TestPanelResult` |
 | CA-9 | `e2e/panel_test.go::TestPanelRelaunch`, `TestPanelRestart`, `TestPanelGoesOnAfterRestart`, `TestPanelCutOffOnStopping`, `TestBrowserOutput`, `TestLive`, and the two clicks in `TestBrowserLive` |
 | CA-10, CA-19 | `e2e/panel_test.go::TestPanelLink`, `TestBrowserLink`, and manual: with both machines |
-| CA-11, CA-23 | `e2e/panel_test.go::TestPanelSettings`, `TestPanelOldConfirmation`, `TestPanelConfigDeleted`, `TestPanelConfigWrittenOtherwise`, `TestConfirm` and `TestConfirmOffline` in `internal/group`, and the clicks in `TestBrowserKeyboard` and `TestBrowserUse`; random, `TestRandomCleanup`, and with a typo, without memory or at once, `TestPanelTypoAndNoMemory` and `TestPanelSettingsAtOnce` |
+| CA-11, CA-23 | `e2e/panel_test.go::TestPanelSettings`, `TestPanelOldConfirmation`, `TestPanelConfigDeleted`, `TestPanelConfigWrittenOtherwise`, `TestConfirm` and `TestConfirmOffline` in `core/group`, and the clicks in `TestBrowserKeyboard` and `TestBrowserUse`; random, `TestRandomCleanup`, and with a typo, without memory or at once, `TestPanelTypoAndNoMemory` and `TestPanelSettingsAtOnce` |
 | CA-12 | `e2e/panel_test.go::TestPanelClaudeNotice` |
 | CA-13 | `e2e/panel_test.go::TestPanelComesBack` and `TestBrowserLive` |
 | CA-14 | `e2e/browser_test.go::TestBrowserScreens`, `TestBrowserStates`, `TestBrowserMoreStates`, `TestBrowserWithoutItsMachine` and `TestBrowserUse`; the mock-ups and the screenshots, manual |
@@ -295,7 +295,7 @@ The browser ones (`e2e/browser*_test.go`) open the screens in a real Chrome; wit
 | CA-18 | `e2e/panel_test.go::TestPanelLive` |
 | CA-20 | `e2e/browser_test.go::TestBrowserKeyboard` |
 | CA-21 | `e2e/panel_test.go::TestPanelHugeOutput` |
-| CA-22 | `internal/history/history_test.go` and `TestPanelOffline` |
+| CA-22 | `core/history/history_test.go` and `TestPanelOffline` |
 
 ## Impacto
 
@@ -385,14 +385,14 @@ None: the doubts are in "Decisiones", to be seen together in the report.
 
 ## Solución
 
-- `internal/daemon` gathers what it knows of all of them: `snapshot.go` (the state seen), `digests.go` (the finished
+- `core/daemon` gathers what it knows of all of them: `snapshot.go` (the state seen), `digests.go` (the finished
   jobs the machines send each other), `query.go` (asking another machine for something), `output.go`, `notices.go` and
   `days.go` (the clean-up in use and the pending one).
-- `internal/panel` is only the door: `session.go` (who gets in), `api.go` and `machines.go` (the routes), `live.go`
+- `core/panel` is only the door: `session.go` (who gets in), `api.go` and `machines.go` (the routes), `live.go`
   (the changes, over one connection per browser). `daemon` does not know it: it is hooked in with `daemon.Panel`.
-- `internal/panel/web` is the screens, one module each on top of `base.js`, which paints without dependencies and
+- `core/panel/web` is the screens, one module each on top of `base.js`, which paints without dependencies and
   never turns a text into HTML. `worker.js` is the connection the tabs share.
-- `internal/config` translates the file's errors to "line 15: the value of cpu_high is not valid", without repeating
+- `core/config` translates the file's errors to "line 15: the value of cpu_high is not valid", without repeating
   the value, which could be a secret, and keeps the last valid configuration.
 
 ## Resultado
@@ -412,7 +412,7 @@ the person to accept the screenshots (CA-14), and the harness matter told in 000
 | 2026-12-25 | aprobación | "yes, you have the ok", in answer to "Do you give me the OK to program these three specifications, and to copy trun to your Ubuntu over SSH and run its tests there?", after seeing the summary with the most delicate decisions |
 | 2026-12-25 | desarrollo | Programmed, with D-16 to D-20. Looking at the screens in the browser fixes, among others, overflows in the journey, the `config.toml` errors in English and without their line, machine names with an invented capital and a red with little contrast |
 | 2026-12-25 | pruebas | Each criterion with its test, also in a real Chrome: 14 screens and 9 states, wide and narrow, with nothing overflowing, the contrast measured and everything within reach of the Tab key |
-| 2026-12-25 | revisión, vuelta 1 | Four reviewers (code, spec, screens and documentation). All fixed and with a test. Serious, 4: an old confirmation let outputs be deleted later; confirming one setting confirmed another that had not been seen; and with `config.toml` deleted, any change gave everyone back the factory settings. Important: the live output got stuck on opening or reloading, blank with a burst and halfway after a cut-off; "Cancel" turned into "Relaunch" under the pointer; what was relaunched died when trund restarted; a job that went through a restart stayed "cancelled" on the others; and a `config.toml` with dotted keys got spoilt. The new tests bring out two more: on linking it did not say it has to be accepted on the other machine, and a false "another version" notice on connecting. Hence D-21 and D-22. Other cases: `grep -rn "ConfirmCleanup(" internal` → 2 uses, both with the days seen; `grep -rn "Default()" internal` → 3 uses, none with the factory ones; `grep -rn "io.Copy(" internal/panel` → 2, 1 more fixed (following over the API); `grep -rn "Setsid: true" internal` → 5, only the relaunch one wrote to trund; `grep -rnE "live\.\w+ = " internal/panel/web` → 6, all in `app.js`, in order; `grep -rn "key: 'yes'" internal/panel/web` → 1, with no other question in its place |
-| 2026-12-25 | revisión, vuelta 2 | A new reviewer of the code: 1 serious, 3 important and 5 minor, checked and fixed, each with its test, which fails with the earlier code. Serious: what was confirmed on an offline machine held for another that had joined meanwhile, and deleted its outputs. Important: after restarting trun, the live output was taken as finished; raising the days of one setting confirmed the pending lowering of the other; and a `config.toml` trun cannot change gave everyone back the old settings on restarting. Minor: the clean-up notice did not go with a machine off; a rejected change was saved; a typo could leave the file worse; what ended with trun stopped was recorded as cancelled; and whoever asked for an update at the same time got no answer. Other cases: `grep -rnF 'Confirmed(' internal` → 5, all with the machine asked about; `grep -rnF 'network.Adjust(' internal` → 3, and only one sent what the file had without looking whether it had changed; `grep -rnF 'T: "done"' internal` → 5, 1 after having run, the one that got lost; `grep -rnE "^ +changes(\(|:)" internal/panel/web` → 6, 4 more fixed: History, a machine, Settings and Link, if opened with trun stopped, were not brought up to date when it came back |
+| 2026-12-25 | revisión, vuelta 1 | Four reviewers (code, spec, screens and documentation). All fixed and with a test. Serious, 4: an old confirmation let outputs be deleted later; confirming one setting confirmed another that had not been seen; and with `config.toml` deleted, any change gave everyone back the factory settings. Important: the live output got stuck on opening or reloading, blank with a burst and halfway after a cut-off; "Cancel" turned into "Relaunch" under the pointer; what was relaunched died when trund restarted; a job that went through a restart stayed "cancelled" on the others; and a `config.toml` with dotted keys got spoilt. The new tests bring out two more: on linking it did not say it has to be accepted on the other machine, and a false "another version" notice on connecting. Hence D-21 and D-22. Other cases: `grep -rn "ConfirmCleanup(" internal` → 2 uses, both with the days seen; `grep -rn "Default()" internal` → 3 uses, none with the factory ones; `grep -rn "io.Copy(" core/panel` → 2, 1 more fixed (following over the API); `grep -rn "Setsid: true" internal` → 5, only the relaunch one wrote to trund; `grep -rnE "live\.\w+ = " core/panel/web` → 6, all in `app.js`, in order; `grep -rn "key: 'yes'" core/panel/web` → 1, with no other question in its place |
+| 2026-12-25 | revisión, vuelta 2 | A new reviewer of the code: 1 serious, 3 important and 5 minor, checked and fixed, each with its test, which fails with the earlier code. Serious: what was confirmed on an offline machine held for another that had joined meanwhile, and deleted its outputs. Important: after restarting trun, the live output was taken as finished; raising the days of one setting confirmed the pending lowering of the other; and a `config.toml` trun cannot change gave everyone back the old settings on restarting. Minor: the clean-up notice did not go with a machine off; a rejected change was saved; a typo could leave the file worse; what ended with trun stopped was recorded as cancelled; and whoever asked for an update at the same time got no answer. Other cases: `grep -rnF 'Confirmed(' internal` → 5, all with the machine asked about; `grep -rnF 'network.Adjust(' internal` → 3, and only one sent what the file had without looking whether it had changed; `grep -rnF 'T: "done"' internal` → 5, 1 after having run, the one that got lost; `grep -rnE "^ +changes(\(|:)" core/panel/web` → 6, 4 more fixed: History, a machine, Settings and Link, if opened with trun stopped, were not brought up to date when it came back |
 | 2026-12-25 | revisión, vuelta 3 | Another new reviewer, only of what changed: 1 serious, 3 important and 6 minor; all fixed but one, with a test. Serious: whoever lost their group's data and linked again could delete outputs without being asked. It was the third time in R-25: now there are random stories (`TestRandomCleanup`), which found another way and fail without each part of the fix. Important: correcting a typo gave everyone back the old settings if trun did not remember what the file said; two changes at once lost one; and a script cut off when trund stopped was recorded as cancelled. Minor: an update asked for twice, the settings lost with a typo and no group, D-23, a field with days not saved and the focus on another question. The new tests bring out three more: a change from the panel could go back, the question about the days came out twice and it said "Saved" when it was not. Not fixed: of two lowerings confirmed on two machines with no connection, one holds and the other is asked about again. Other cases: `grep -rnF 'network.Adjust(' internal` → 3, all three in line now; `grep -rn 'SetSeveral(' internal` → 3, where every write goes through. It is the last one: no new reviewer has read these fixes |
 | 2026-12-25 | puerta | `harness gate feature` in green, with the panel's tests in Chrome; the same ones on the Ubuntu, and without data races |

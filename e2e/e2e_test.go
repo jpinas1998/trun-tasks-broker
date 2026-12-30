@@ -495,7 +495,7 @@ func TestCA17And18Results(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "")
 	outputOf := func(n string) string {
-		s, err := os.ReadFile("../internal/outcome/testdata/" + n + ".txt")
+		s, err := os.ReadFile("../core/outcome/testdata/" + n + ".txt")
 		if err != nil {
 			t.Fatal(err)
 		}

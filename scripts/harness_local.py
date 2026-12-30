@@ -6,16 +6,16 @@ The harness loads this file and calls `register(harness)`. Reference: Cosmas-Tec
 
 # With the version pinned: the result does not depend on the `staticcheck` each machine has installed.
 STATICCHECK = 'honnef.co/go/tools/cmd/staticcheck@v0.8.2'
-GO = ['main.go', 'internal/', 'e2e/', 'go.mod', 'go.sum']
+GO = ['main.go', 'core/', 'e2e/', 'go.mod', 'go.sum']
 DOCS = 'AGENTS.md › "Testing"'
 
 
 def register(harness):
     harness.check(
         'go-format',
-        command=['sh', '-c', 'bad=$(gofmt -l main.go internal e2e); [ -z "$bad" ] || { echo "$bad"; exit 1; }'],
+        command=['sh', '-c', 'bad=$(gofmt -l main.go core e2e); [ -z "$bad" ] || { echo "$bad"; exit 1; }'],
         triggers=GO,
-        hint='Format the files listed: `gofmt -w main.go internal e2e`.',
+        hint='Format the files listed: `gofmt -w main.go core e2e`.',
         docs_ref=DOCS,
     )
     harness.check(
@@ -35,9 +35,9 @@ def register(harness):
     )
     harness.check(
         'go-test',
-        command=['go', 'test', '-race', './internal/...'],
+        command=['go', 'test', '-race', './core/...'],
         triggers=GO,
-        hint='A test fails: run it alone with `go test ./internal/<package> -run <Name>`.',
+        hint='A test fails: run it alone with `go test ./core/<package> -run <Name>`.',
         docs_ref=DOCS,
         stage='push',
     )

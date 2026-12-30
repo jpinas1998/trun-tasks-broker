@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"trun/internal/history"
-	"trun/internal/plan"
+	"trun/core/history"
+	"trun/core/plan"
 )
 
 // What each job takes from the budget (docs/specs/0009-reserve-what-is-used.md).

@@ -11,7 +11,7 @@ a job really uses, leans on this one: it learns by runner.
 What was asked, in their words: "I want all the possible optimisations, to have the most computing capacity"; and, on
 being shown the list with "recognise `fvm flutter` and `node …/tsc`" in second place: "go ahead, start with all of them".
 
-**How it works today.** `unwrap` (`internal/profile/profile.go`) looks for the real runner behind `env`, `npx`, `uv run`
+**How it works today.** `unwrap` (`core/profile/profile.go`) looks for the real runner behind `env`, `npx`, `uv run`
 and the like (RF-29). It does not know `fvm`, the program that launches the version of Flutter a project pins, nor
 `node` launching a program of `node_modules`. What it does not know is a script: 4 cores, its workers untouched, it
 stays where it is launched and uses `common`, so it goes one at a time in its project (0006, R-2).
@@ -124,7 +124,7 @@ tests of Flutter together, which belongs to each project.
 
 ## Diseño
 
-- `internal/profile`: `unwrap` gains `fvm` and `node`, also as wrappers that say which program it is (`before`), and
+- `core/profile`: `unwrap` gains `fvm` and `node`, also as wrappers that say which program it is (`before`), and
   carries `fvm` into a `sh -c`; `what` gains the checks of R-6, next to `tsc --noEmit`; `Leaves` says that they leave
   nothing; `Tools` asks for `fvm` and its version. The cores of `flutter test` and of the checks go with the base rules,
   by runner. Options of `node` with their value apart: `-r`, `--require`, `--import`, `--loader`, `--env-file`,
@@ -139,10 +139,10 @@ tests of Flutter together, which belongs to each project.
   | `vite`, `next` | vite: bin/vite.js, next: dist/bin/next |
   | `eslint` | eslint: bin/eslint.js |
 
-- `internal/system`: `fvm` among the tools, and the versions of `$FVM_CACHE_PATH/versions`, or `~/fvm/versions`, that have
+- `core/system`: `fvm` among the tools, and the versions of `$FVM_CACHE_PATH/versions`, or `~/fvm/versions`, that have
   `bin/cache/dart-sdk` inside. The variable is the one of the person's terminal (RF-49).
-- `internal/plan`: `flutter3.47.9` is asked for as `python3.12` is; where it is launched, it is not looked at.
-- `internal/recipe` and `internal/remote`: the Dart steps through `fvm`, its version in the recipe and in the note of what
+- `core/plan`: `flutter3.47.9` is asked for as `python3.12` is; where it is launched, it is not looked at.
+- `core/recipe` and `core/remote`: the Dart steps through `fvm`, its version in the recipe and in the note of what
   is installed, and the check before installing. `trun recipe` says `fvm install 3.47.9`, and in a folder with a pinned version it
   supposes `fvm flutter test`.
 - Nothing new in the channel or on disk: both machines carry the same version of trun to send each other jobs.
@@ -151,24 +151,24 @@ tests of Flutter together, which belongs to each project.
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/profile/profile_test.go` and `e2e/through_test.go` |
-| CA-2 | `internal/hook/hook_test.go` |
-| CA-3 | `internal/profile/uses_test.go` |
-| CA-4 | `internal/recipe/recipe_test.go` and `e2e/through_test.go` |
-| CA-5 | `internal/recipe/recipe_test.go` and `e2e/through_test.go` |
-| CA-6 | `internal/profile/profile_test.go` |
-| CA-7 | `internal/profile/uses_test.go`, `e2e/through_test.go` and, for the cut, `e2e/remote_test.go` |
-| CA-8 | `internal/profile/uses_test.go` |
-| CA-9 | manual: those jobs through `internal/simulate`, with the figures written in "Resultado" |
+| CA-1 | `core/profile/profile_test.go` and `e2e/through_test.go` |
+| CA-2 | `core/hook/hook_test.go` |
+| CA-3 | `core/profile/uses_test.go` |
+| CA-4 | `core/recipe/recipe_test.go` and `e2e/through_test.go` |
+| CA-5 | `core/recipe/recipe_test.go` and `e2e/through_test.go` |
+| CA-6 | `core/profile/profile_test.go` |
+| CA-7 | `core/profile/uses_test.go`, `e2e/through_test.go` and, for the cut, `e2e/remote_test.go` |
+| CA-8 | `core/profile/uses_test.go` |
+| CA-9 | manual: those jobs through `core/simulate`, with the figures written in "Resultado" |
 
-The rules that no criterion names are in `internal/profile`: R-8 in `leave_test.go` and `internal/shell/shell_test.go`, the
+The rules that no criterion names are in `core/profile`: R-8 in `leave_test.go` and `core/shell/shell_test.go`, the
 devices, the `.fvmrc` and the options of `node` in `through_test.go`.
 
 ## Impacto
 
 - `docs/SPEC.md`: RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 and the change table. 0003: R-3, R-8, R-9, R-20, R-24, R-25 and
   D-20. 0006: the table of R-2, R-4, R-7, R-11, R-12 and CA-6. 0007: R-1, R-12, R-13 and R-18. `docs/cases.md`: rows for `fvm`, ESLint
-  and the checks, and the row of table 4 about ESLint goes away. `internal/simulate/make`, which copies that table. The history of the simulator stays: 0009 takes it again.
+  and the checks, and the row of table 4 about ESLint goes away. `core/simulate/make`, which copies that table. The history of the simulator stays: 0009 takes it again.
 - What whoever launches a `fvm flutter test` will notice: the output comes at the end, not live (0006, R-12;
   `trun logs <id> -f` meanwhile); each red on another machine is repeated here until that command has passed there once,
   and here, a red that overlapped with another job of the project, until the pair is proven, because trun cannot read its
@@ -237,16 +237,16 @@ devices, the `.fvmrc` and the options of `node` in `through_test.go`.
 
 ## Solución
 
-- `internal/profile/through.go` holds what is new: the files of `node_modules` that are a program, the version that a
+- `core/profile/through.go` holds what is new: the files of `node_modules` that are a program, the version that a
   `.fvmrc` pins, from where `fvm` starts, and which options make a check write. The rest of the package looks at it:
   `unwrap` goes through `fvm` and `node`, a part knows the folder its `fvm` starts from, and `coresOf` asks for the cores
   of what is really going to run.
 - A check has a kind of its own inside, `check`, next to test, build and script. Its profile is still `script`: that is
   why the hook lets it through and `config.toml` rules over its cores.
 - The machine that receives a job looks at the version of the copy with its own eyes (`noFlutter`, in
-  `internal/remote/install.go`) before each call to `fvm`: with `--host`, the one that launches sends it there even if
+  `core/remote/install.go`) before each call to `fvm`: with `--host`, the one that launches sends it there even if
   something is missing.
-- `internal/shell` says which files the redirections of each command name, and a part carries them (R-8).
+- `core/shell` says which files the redirections of each command name, and a part carries them (R-8).
 - The real `fvm` 4.3.2 leaves nothing in the folder when it launches a version that is already there.
 
 ## Resultado

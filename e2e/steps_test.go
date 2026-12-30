@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"trun/internal/history"
-	"trun/internal/plan"
+	"trun/core/history"
+	"trun/core/plan"
 )
 
 // More cores for the test suites that use them up (docs/specs/0011-more-cores-for-long-suites.md).

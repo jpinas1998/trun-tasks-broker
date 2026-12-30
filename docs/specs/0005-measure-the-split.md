@@ -22,19 +22,19 @@ that it works and is not a bottleneck"; and "maximise the performance between th
 **What is measured badly today, or not at all:**
 
 - What is cancelled or abandoned in the queue does not appear in `trun stats` or reach the other machines:
-  `internal/history/everyone.go` (`Finished` and `ClosedSince`) only reads what has a start. Those are just the ones
+  `core/history/everyone.go` (`Finished` and `ClosedSince`) only reads what has a start. Those are just the ones
   that may have waited longest, so the figures come out better than they are.
 - "CPU HOURS" are duration × granted cores (`Stats`), not CPU used: a job with 4 cores that uses one counts as four.
 - The wait comes out as a mean. With waits of 0 s and of 50 min, the mean describes nobody. And in a job that is
   repeated here it includes the time it ran on the other machine, because the start is set again
-  (`internal/daemon/reserve.go`, `admit`).
+  (`core/daemon/reserve.go`, `admit`).
 - That start is kept in memory on admission and on disk later. If `trund` stops in between, it is lost: "#3 could not
   be saved: sql: database is closed", and the other machines never know how it ended. `TestPanelRestart` failed
   because of this 1 time in 7.
 - CA-23 measures the overhead without the pause between jobs (`admit_spacing_s = 0`). With the real one, 1.5 s, 50
   minimal jobs launched at once take 89 s instead of 2.
-- There is no continuous integration, although RNF-22 asks for the coverage report in it. `internal/daemon` and
-  `internal/client` come out at 5 % and 7 % because the e2e cover them, and those do not count.
+- There is no continuous integration, although RNF-22 asks for the coverage report in it. `core/daemon` and
+  `core/client` come out at 5 % and 7 % because the e2e cover them, and those do not count.
 
 **Discarded:** a separate metrics service (Prometheus or the like). Everything is already in the history of each
 machine.
@@ -145,7 +145,7 @@ What is shown:
 
 Not getting worse:
 
-- **R-14** A test runs a real history through `internal/plan` again and fails if the total wait, or the 95th
+- **R-14** A test runs a real history through `core/plan` again and fails if the total wait, or the 95th
   percentile, comes out more than 5 % worse than the stored one. If it comes out more than 5 % better it also fails,
   until the new figure is stored: otherwise, what was gained could be lost with nobody seeing it. Raising it has to be
   said in the spec that causes it. The test takes less than 10 s.
@@ -213,18 +213,18 @@ Not getting worse:
   of them numbers, yes or no, or from a closed list.
 - **CA-16** Given 50 jobs at once from 5 projects with the default settings, then R-16 holds.
 - **CA-17** Given a pull request with a broken test, then the check comes out red; and the coverage report of
-  `internal/daemon` already counts what the e2e cover.
+  `core/daemon` already counts what the e2e cover.
 - **CA-18** Given the same 6 jobs with the earlier version and with this one, then the difference is less than 2 % of
   a core, adding up `trund`, the `trun` ones and the ones that run.
 
 ## Diseño
 
-- `internal/plan`: `roomFor` and `decide` already know why a job does not get in; they also return a cause from the
+- `core/plan`: `roomFor` and `decide` already know why a job does not get in; they also return a cause from the
   list of R-4, not only the text. The planner adds up the seconds with the time it is given: it still has no clock of
   its own. The answer from another machine (`givesRoom`) carries the cause, and for how long it held the request.
-- `internal/daemon`: `admit` stores before answering; on stopping, it waits for what is halfway; and whoever asks for
+- `core/daemon`: `admit` stores before answering; on stopping, it waits for what is halfway; and whoever asks for
   a turn again sends the number it had.
-- `internal/history`: new columns for the causes, the time waiting with room by reason, the CPU (and that of the runs
+- `core/history`: new columns for the causes, the time waiting with room by reason, the CPU (and that of the runs
   that were not valid), the memory, the reason for `--local`, which goes through the censor, and why it ended up on
   another machine: `worse_there`, `not_loaded`, `missing`, `copy`, `cut`, `matched`, `same` or `unknown`. They stay
   empty in what is earlier. Two new tables: `measures`, by machine and number, with what is measured for each job of
@@ -236,10 +236,10 @@ Not getting worse:
   from the beginning. What is still in the queue of each machine arrives with its state: its wait, its causes and its
   time waiting with room.
 - `Stats` works out the summary, which the console and the panel use through `GET /api/stats`, only with new keys.
-- `internal/process`: the CPU of the system at the end, and the tree (`internal/proc`) every 5 s. It works the same
+- `core/process`: the CPU of the system at the end, and the tree (`core/proc`) every 5 s. It works the same
   here and on another machine, which sends it with the end. `systemd-run --scope`, `taskpolicy` and `nice` keep the
   process, so they do not get in the way.
-- `internal/simulate`, only for tests: the simulator with the real planner and the history of R-15, which a
+- `core/simulate`, only for tests: the simulator with the real planner and the history of R-15, which a
   development command produces.
 - `.github/workflows/`: a check with what R-17 says.
 
@@ -247,21 +247,21 @@ Not getting worse:
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/history/measures_test.go::TestMeasuresOfOthers` and `e2e/stats_test.go::TestStatsLeft` |
-| CA-2 | `internal/daemon/measures_test.go`, `e2e/stats_test.go::TestStatsRestart`; and manual, 50 times each, with `TRUN_RESTARTS=100` |
-| CA-3 | `e2e/stats_test.go::TestStatsQueueRestart` and `internal/history/measures_test.go::TestOrphans` |
-| CA-4 | `internal/plan/wait_test.go` and `e2e/stats_test.go::TestStatsCauses` |
+| CA-1 | `core/history/measures_test.go::TestMeasuresOfOthers` and `e2e/stats_test.go::TestStatsLeft` |
+| CA-2 | `core/daemon/measures_test.go`, `e2e/stats_test.go::TestStatsRestart`; and manual, 50 times each, with `TRUN_RESTARTS=100` |
+| CA-3 | `e2e/stats_test.go::TestStatsQueueRestart` and `core/history/measures_test.go::TestOrphans` |
+| CA-4 | `core/plan/wait_test.go` and `e2e/stats_test.go::TestStatsCauses` |
 | CA-5 | `e2e/stats_test.go::TestStatsRepeated` |
 | CA-6 | `e2e/stats_test.go::TestStatsReply` |
-| CA-7 | `internal/plan/wait_test.go` and `e2e/stats_test.go::TestStatsCauses` |
-| CA-8 | `e2e/stats_test.go::TestStatsUse`, `internal/proc/use_test.go`; and manual: on the Ubuntu, with `scripts/test-on.sh` |
+| CA-7 | `core/plan/wait_test.go` and `e2e/stats_test.go::TestStatsCauses` |
+| CA-8 | `e2e/stats_test.go::TestStatsUse`, `core/proc/use_test.go`; and manual: on the Ubuntu, with `scripts/test-on.sh` |
 | CA-9 | `e2e/stats_test.go::TestStatsEarlier`, with the program of the earlier version; and manual: go back to it |
-| CA-10 | `internal/history/measures_test.go::TestMeasuresOfOthers`, with the messages of the earlier version |
-| CA-11 | `internal/history/measures_test.go::TestSummary` and `TestUsage`, `internal/daemon/measures_test.go::TestNoteUsage` and `internal/cli/stats_test.go` |
-| CA-12 | `internal/history/measures_test.go::TestGoals` and `internal/cli/stats_test.go`; the panel, `e2e/browser_split_test.go` |
-| CA-13 | `internal/history/measures_test.go::TestGoals` and `internal/plan/wait_test.go` |
-| CA-14 | `internal/simulate/simulate_test.go::TestTheWaitDoesNotGetWorse` and `TestCompare` |
-| CA-15 | `internal/simulate/simulate_test.go::TestAnonymous` |
+| CA-10 | `core/history/measures_test.go::TestMeasuresOfOthers`, with the messages of the earlier version |
+| CA-11 | `core/history/measures_test.go::TestSummary` and `TestUsage`, `core/daemon/measures_test.go::TestNoteUsage` and `core/cli/stats_test.go` |
+| CA-12 | `core/history/measures_test.go::TestGoals` and `core/cli/stats_test.go`; the panel, `e2e/browser_split_test.go` |
+| CA-13 | `core/history/measures_test.go::TestGoals` and `core/plan/wait_test.go` |
+| CA-14 | `core/simulate/simulate_test.go::TestTheWaitDoesNotGetWorse` and `TestCompare` |
+| CA-15 | `core/simulate/simulate_test.go::TestAnonymous` |
 | CA-16 | `e2e/stats_test.go::TestLoad` |
 | CA-17 | manual: a test pull request with a failure on purpose |
 | CA-18 | manual: CPU of all the processes of trun with each version |
@@ -350,18 +350,18 @@ None.
 
 ## Solución
 
-- **Causes.** `internal/plan/wait.go` adds up each second to its cause, or to the reason why the free cores of a machine
+- **Causes.** `core/plan/wait.go` adds up each second to its cause, or to the reason why the free cores of a machine
   are no good. `trund` stores it when it changes, every 15 s and on stopping.
 - **Losing nothing.** The start is stored before it is told. On stopping, `trund` stores what it has halfway and from
   then on neither starts nor writes anything. Whoever asks for a turn again sends its number and gets back its place,
   its wait and its causes; also if it ends up running without `trund`.
-- **Use.** `internal/proc` looks at the tree every 5 s and just before cutting it off; the executor of another machine
+- **Use.** `core/proc` looks at the tree every 5 s and just before cutting it off; the executor of another machine
   sends it with the end. Each machine adds up its own use every half second and stores it every minute.
 - **Between machines.** `give_measures` and `measures`, with a turn of their own: on connecting, on finishing any job and
   every 10 minutes. An earlier version ignores them.
-- **Summary.** `internal/history/summary.go`, with no clock and no database: `trun stats` and `GET /api/stats` use the
+- **Summary.** `core/history/summary.go`, with no clock and no database: `trun stats` and `GET /api/stats` use the
   same one. The block of the panel is `split.js`; the jobs of a cause come from `GET /api/waits`.
-- **Not getting worse.** `internal/simulate`, `TestLoad` and `.github/workflows/tests.yml`, which runs
+- **Not getting worse.** `core/simulate`, `TestLoad` and `.github/workflows/tests.yml`, which runs
   `scripts/coverage.sh`.
 
 ## Resultado

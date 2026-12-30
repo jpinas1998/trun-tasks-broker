@@ -29,5 +29,5 @@ knowing whose machine it is on first contact, and getting there when there is no
 ## Consequences
 
 - A linked machine can run commands on the others as your user: linking always belongs to a person.
-- The encryption and the keys are trun's responsibility: `internal/channel` is only changed with its tests in front.
+- The encryption and the keys are trun's responsibility: `core/channel` is only changed with its tests in front.
 - Without Tailscale no machine can be linked; once linked, over the local network it works even if it is off.

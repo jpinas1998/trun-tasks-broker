@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"trun/internal/history"
+	"trun/core/history"
 )
 
 // Criteria of 0004 through the API the browser uses, with the token `trun panel` gives it.

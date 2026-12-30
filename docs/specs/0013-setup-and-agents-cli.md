@@ -13,10 +13,10 @@ the documentation up to date. Let it work well on Windows too. Analyse all the o
 if by default, when it is installed, it asks you whether you want it to install or add to the system's Claude the
 instructions to use trun for these things".
 
-**Installing, today.** `trun setup` (`internal/install/setup.go`, `Setup`) leaves the configuration, the service and Claude
+**Installing, today.** `trun setup` (`core/install/setup.go`, `Setup`) leaves the configuration, the service and Claude
 Code's hook, and ends with "Instructions for agents: copy them from `~/.trun/AGENTS.md` to your CLAUDE.md and your
 AGENTS.md". It is up to the person to do it, once per machine, and again when the text changes. The installation line of
-another machine (`install`, in `internal/install/machine.go`) does not even say it.
+another machine (`install`, in `core/install/machine.go`) does not even say it.
 
 - `make install` launches `trun setup` without passing it the keyboard, so today it could not ask anything.
 - Claude Code reads the instructions of all the projects from `CLAUDE.md` in its folder (`~/.claude`, or that of
@@ -60,7 +60,7 @@ Those that ignore `--help` also ignore any misspelt option, and all of them igno
 agent most needs to understand. `tasks` and `order` only give JSON with the option before the name, and without tasks
 there is text instead of JSON.
 
-**The documentation.** The commands are written by hand in four places: `helpText` (`internal/cli/cli.go`), section 7.1 of
+**The documentation.** The commands are written by hand in four places: `helpText` (`core/cli/cli.go`), section 7.1 of
 `docs/SPEC.md`, `README.md` and the instructions for agents. Nothing checks that they match.
 
 **Windows.** trun does not compile there: `proc`, `network`, `config`, `mirror` and `environ` already stop it, and with them
@@ -292,19 +292,19 @@ On this machine heavy tests, builds and scripts are launched with `trun` in fron
 
 **Code.**
 
-- `internal/install/instructions.go` (new): finds the files (`claudeFolders`, already there, and Codex's), and reads, adds
+- `core/install/instructions.go` (new): finds the files (`claudeFolders`, already there, and Codex's), and reads, adds
   and updates the block. The part that decides works on text, without touching the disk. `writeSettings` already makes
   the backup and follows links: what they have in common is shared.
-- `internal/install/setup.go`: the question as the last step, read key by key like the menu, so that Ctrl-C is one more
-  answer and does not cut off `make install`. The notice about the PATH moves here. `internal/install/machine.go`: `make install`
+- `core/install/setup.go`: the question as the last step, read key by key like the menu, so that Ctrl-C is one more
+  answer and does not cut off `make install`. The notice about the PATH moves here. `core/install/machine.go`: `make install`
   passes the keyboard on, and the line opens the terminal. The "no" and where the block was put are kept in
   `~/.trun/instructions.json`.
-- `internal/commands` (new): the table of R-26, with name, usage, options, example and who can use it, and the codes. It is a
-  package of its own because the hook needs it and `internal/cli` already imports the hook. `Main` dispatches, checks the arguments and prints the help from it. The internal ones are marked as such.
-- `internal/cli/view.go`: `status --here` compares projects with `Project` (`internal/repo`), which already gives the same name on
+- `core/commands` (new): the table of R-26, with name, usage, options, example and who can use it, and the codes. It is a
+  package of its own because the hook needs it and `core/cli` already imports the hook. `Main` dispatches, checks the arguments and prints the help from it. The internal ones are marked as such.
+- `core/cli/view.go`: `status --here` compares projects with `Project` (`core/repo`), which already gives the same name on
   all the machines, and puts in a single form the jobs of here (`history.Job`) and those of the others
-  (`Launched`, in `internal/daemon/protocol.go`), which today have fields with different names. The last five need a query of their
-  own in `internal/history`, because today's are those of all the projects.
+  (`Launched`, in `core/daemon/protocol.go`), which today have fields with different names. The last five need a query of their
+  own in `core/history`, because today's are those of all the projects.
 
 **Every option, one by one.** With the times agents used it, out of 702.
 
@@ -336,15 +336,15 @@ No option is removed: those that agents do not use are for the person.
 | CA-1 | `e2e/instructions_test.go` |
 | CA-2 | `e2e/instructions_test.go` |
 | CA-3 | `e2e/instructions_test.go` |
-| CA-4 | `e2e/instructions_test.go`, `internal/install/instructions_test.go` |
+| CA-4 | `e2e/instructions_test.go`, `core/install/instructions_test.go` |
 | CA-5 | `e2e/instructions_test.go` |
-| CA-6 | `e2e/instructions_test.go`, `internal/install/instructions_test.go` |
-| CA-7 | `e2e/instructions_test.go`, `internal/install/instructions_test.go` |
+| CA-6 | `e2e/instructions_test.go`, `core/install/instructions_test.go` |
+| CA-7 | `e2e/instructions_test.go`, `core/install/instructions_test.go` |
 | CA-8 | `e2e/instructions_test.go` |
 | CA-9 | `e2e/instructions_test.go` |
 | CA-10 | `e2e/instructions_test.go` |
 | CA-11 | `e2e/install_test.go` |
-| CA-12 | `e2e/instructions_test.go`, `internal/install/instructions_test.go` |
+| CA-12 | `e2e/instructions_test.go`, `core/install/instructions_test.go` |
 | CA-13 | `e2e/instructions_test.go` |
 | CA-14 | `e2e/help_test.go` |
 | CA-15 | `e2e/help_test.go` |
@@ -352,7 +352,7 @@ No option is removed: those that agents do not use are for the person.
 | CA-17 | `e2e/machines_test.go` |
 | CA-18 | `e2e/machines_test.go` |
 | CA-19 | `e2e/help_test.go` |
-| CA-20 | `internal/commands/table_test.go` |
+| CA-20 | `core/commands/table_test.go` |
 | CA-21 | `e2e/e2e_test.go` |
 | CA-22 | `e2e/install_test.go` |
 | CA-23 | `e2e/e2e_test.go` |

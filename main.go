@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"trun/internal/cli"
+	"trun/core/cli"
 )
 
 func main() { os.Exit(cli.Main(os.Args)) }

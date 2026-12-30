@@ -17,7 +17,7 @@ Windows, everything".
 
 **What there is today.** The local core (H1) works on a single machine. There is nothing about networks: neither a
 connection between machines nor accounts. The list of machines is read from `config.toml`
-(`internal/config/config.go:49`) and only `trun doctor` uses it, to test SSH (`internal/install/doctor.go:65`). trun
+(`core/config/config.go:49`) and only `trun doctor` uses it, to test SSH (`core/install/doctor.go:65`). trun
 has never been run on Linux, nor really registered as a service (`docs/results/h1.md`).
 
 **Checked on 2026-12-25:**
@@ -227,15 +227,15 @@ Menu:
 
 ## Diseño
 
-- `internal/network`: machines of the account (`tailscale status` and `whois`, with `--json`), local addresses and
-  choice of network. The choice is a pure function over connection attempts, like `internal/plan`.
-- `internal/channel`: the connection of our own. TLS 1.3 from the standard library with an Ed25519 certificate per
+- `core/network`: machines of the account (`tailscale status` and `whois`, with `--json`), local addresses and
+  choice of network. The choice is a pure function over connection attempts, like `core/plan`.
+- `core/channel`: the connection of our own. TLS 1.3 from the standard library with an Ed25519 certificate per
   machine and the other's key pinned; no authorities. The key is checked in `VerifyConnection`, which Go also runs on
   resuming, and session tickets are off: with `VerifyPeerCertificate` a removed machine could get in again (checked).
   Each pair has one control connection, with JSON messages one per line, and one per job (with its copy). If one
   cannot dial, it asks over the control connection for the other one to dial (R-22). The first byte tells TLS from the
   installer (HTTP), which is only served if `whois` says it is of the account.
-- `internal/group`: `~/.trun/group.json` (0600) with the machines, their keys, their names, the order and the settings
+- `core/group`: `~/.trun/group.json` (0600) with the machines, their keys, their names, the order and the settings
   they share. It is merged datum by datum (each machine, the order, the pause, the colour of each project, each
   setting, and the two CPU limits as a single one) with a counter that goes up with every change, not with the time;
   in a tie, the key of the machine decides. Whether a machine is in the group or not is a datum apart from its name
@@ -245,13 +245,13 @@ Menu:
   is remembered as the union of two machines: undoing one removes that union and leaves two sides, without restoring
   any snapshot; when one is removed, the ones it joined stay joined to each other. The order and the settings from
   before getting in are kept in `~/.trun/group.before.json`.
-- `internal/link`: the steps of R-4 to R-17, without a terminal or HTTP. The CLI and the panel use them.
-- `internal/install`: the script of `/install`. `internal/programs`: the programs per system in `~/.trun/bin/`, with
+- `core/link`: the steps of R-4 to R-17, without a terminal or HTTP. The CLI and the panel use them.
+- `core/install`: the script of `/install`. `core/programs`: the programs per system in `~/.trun/bin/`, with
   the version of each one. A new `Makefile` compiles for Mac (arm64) and Linux (amd64 and arm64), with the version
   number and the date of the commit (or the time, if there are uncommitted changes), and `make install` leaves them
   there. The script carries the public key of the machine that serves it: that is how the new one knows whom to accept
   without asking (R-26).
-- `internal/cli/menu.go`: arrows and ticks on top of `golang.org/x/term`, which is already used. No new dependency.
+- `core/cli/menu.go`: arrows and ticks on top of `golang.org/x/term`, which is already used. No new dependency.
 - The router is recognised by its hardware address: `scutil` on Mac and `/proc/net/arp` on Linux (both checked). The
   machines tell it to each other, also on first contact; if it is not known, "on your same Wi-Fi" is only claimed when
   Tailscale already goes direct over a local address.
@@ -267,31 +267,31 @@ CA-2, CA-3, CA-13 and CA-19 are tested here with the connection test of R-12 and
 |---|---|
 | CA-1 | manual: the real Mac and the real Ubuntu, timed |
 | CA-2 | manual: counters of the Tailscale interface before and after |
-| CA-3 | `internal/network/network_test.go` and `e2e/machines_test.go`; and manual: switch off the Wi-Fi of the Ubuntu |
-| CA-4 | `internal/channel/channel_test.go` |
-| CA-5 | `internal/link/link_test.go`, with a test `whois` |
-| CA-6 | `internal/link/link_test.go` and `e2e/machines_test.go`, with three `trund` on different ports; and `internal/group/random_test.go`, with random changes among several |
-| CA-7 | `internal/group/group_test.go` |
-| CA-8 | `internal/link/link_test.go`, `internal/link/removals_test.go`, `internal/group/group_test.go` and `e2e/machines_test.go` |
-| CA-9 | `internal/link/link_test.go` and `internal/link/removals_test.go` |
+| CA-3 | `core/network/network_test.go` and `e2e/machines_test.go`; and manual: switch off the Wi-Fi of the Ubuntu |
+| CA-4 | `core/channel/channel_test.go` |
+| CA-5 | `core/link/link_test.go`, with a test `whois` |
+| CA-6 | `core/link/link_test.go` and `e2e/machines_test.go`, with three `trund` on different ports; and `core/group/random_test.go`, with random changes among several |
+| CA-7 | `core/group/group_test.go` |
+| CA-8 | `core/link/link_test.go`, `core/link/removals_test.go`, `core/group/group_test.go` and `e2e/machines_test.go` |
+| CA-9 | `core/link/link_test.go` and `core/link/removals_test.go` |
 | CA-10 | `e2e/machines_test.go` and `e2e/removals_test.go`; the part of the API, in 0004 |
-| CA-11 | `internal/link/link_test.go` |
-| CA-12 | `internal/link/removals_test.go`, `internal/network/network_test.go`, `e2e/machines_test.go` and manual: with both machines |
+| CA-11 | `core/link/link_test.go` |
+| CA-12 | `core/link/removals_test.go`, `core/network/network_test.go`, `e2e/machines_test.go` and manual: with both machines |
 | CA-13 | `e2e/machines_test.go` and `e2e/removals_test.go` |
-| CA-14 | `internal/link/removals_test.go` and `internal/channel/channel_test.go` |
+| CA-14 | `core/link/removals_test.go` and `core/channel/channel_test.go` |
 | CA-15 | manual: restart the Ubuntu, giving notice first |
 | CA-16 | `e2e/install_test.go` |
-| CA-17 | `internal/group/group_test.go` |
+| CA-17 | `core/group/group_test.go` |
 | CA-18 | `e2e/machines_test.go` |
 | CA-19 | `e2e/machines_test.go`, `e2e/remote_test.go` and manual: with both machines |
-| CA-20 | `internal/link/link_test.go`, `internal/link/removals_test.go` and `e2e/removals_test.go` |
-| CA-21 | `internal/group/group_test.go` |
+| CA-20 | `core/link/link_test.go`, `core/link/removals_test.go` and `e2e/removals_test.go` |
+| CA-21 | `core/group/group_test.go` |
 | CA-22 | `e2e/removals_test.go` |
 | CA-23 | `e2e/machines_test.go` |
 | CA-24 | `e2e/machines_test.go` |
-| CA-25 | `internal/group/group_test.go` |
-| CA-26 | `internal/link/link_test.go` and `internal/link/removals_test.go` |
-| CA-27 | `internal/group/group_test.go` |
+| CA-25 | `core/group/group_test.go` |
+| CA-26 | `core/link/link_test.go` and `core/link/removals_test.go` |
+| CA-27 | `core/group/group_test.go` |
 
 ## Impacto
 
@@ -344,7 +344,7 @@ None: the doubts are in "Decisiones", to see them together in the report.
 - **D-11** (ronda 4, delicada) What does "It wasn't me" undo? → The whole link, also if it joined two groups (R-10).
   - Por qué: otherwise, a machine of yours would stay linked with someone it should not.
   - Otras opciones: B) not allow groups to be joined.
-- **D-12** (ronda 4) What if things are changed on two machines with no connection between them? → Both changes are kept; if it is the same setting, the one that has been changed more times, without looking at the clock (design of `internal/group`).
+- **D-12** (ronda 4) What if things are changed on two machines with no connection between them? → Both changes are kept; if it is the same setting, the one that has been changed more times, without looking at the clock (design of `core/group`).
   - Por qué: the clocks of two machines never match, and a join cannot be lost.
   - Otras opciones: B) look at the time and give a notice if they differ.
 - **D-13** (ronda 5, delicada) On linking, which settings stay? → Those of the group that already exists; if there is no group, those of the machine that has changed any; in doubt, those of the machine you link from. It is said beforehand (R-9).
@@ -376,7 +376,7 @@ None: the doubts are in "Decisiones", to see them together in the report.
 
 As in "Diseño". What cannot be seen there:
 
-- The control connection lives in `internal/link/control.go`: each machine dials the others and, if two connections
+- The control connection lives in `core/link/control.go`: each machine dials the others and, if two connections
   cross, both keep the same one (the Wi-Fi before Tailscale and, if not, the one dialled by the machine with the lower
   key).
 - On linking, the one that starts it stores the union and waits for the other's "ok"; if it does not arrive, it undoes
@@ -398,7 +398,7 @@ As in "Diseño". What cannot be seen there:
   happen.
 
 Testing on Linux for the first time brought out a failure of H1: recent versions of `systemd` change the `$` of the
-command. Fixed in `internal/system/system.go`, with its test (`TestCommandUntouched`).
+command. Fixed in `core/system/system.go`, with its test (`TestCommandUntouched`).
 
 ## Resultado
 

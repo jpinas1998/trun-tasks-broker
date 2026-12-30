@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"trun/internal/history"
+	"trun/core/history"
 )
 
 // What each job waited and used (docs/specs/0005-measure-the-split.md).

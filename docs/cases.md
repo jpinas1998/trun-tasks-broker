@@ -2,7 +2,7 @@
 
 To see at a glance what trun does with each kind of command, and to note down what it cannot solve yet. The rules are in
 `docs/specs/0003-jobs-on-other-machines.md`; if something does not match, they win. Table 1 is checked by
-`go test -count=1 ./internal/profile -run TestMapOfCases`: if trun changes its answer, the test fails.
+`go test -count=1 ./core/profile -run TestMapOfCases`: if trun changes its answer, the test fails.
 
 ## 1. By kind of command
 

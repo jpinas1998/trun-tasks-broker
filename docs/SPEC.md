@@ -512,7 +512,7 @@ The CLI, the panel, `trun top` and the menu bar icon are clients of `trund`'s AP
 ### 7.2 Agents' hook
 
 - **Input:** the JSON of Claude Code's `PreToolUse` on stdin; trun uses `tool_name` and `tool_input.command`.
-- **Output:** exit 0 if there are no heavy segments without trun. If there are, exit 2 and on stderr the corrected command and how to use trun. Also exit 2 with a `trun --local` without `--reason` if there are other linked machines. The texts are in `internal/hook/hook.go`.
+- **Output:** exit 0 if there are no heavy segments without trun. If there are, exit 2 and on stderr the corrected command and how to use trun. Also exit 2 with a `trun --local` without `--reason` if there are other linked machines. The texts are in `core/hook/hook.go`.
 - **Installation:** an entry in `hooks.PreToolUse` of the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) with `matcher: "Bash"` and the absolute path to `trun hook`. Optionally, `BASH_DEFAULT_TIMEOUT_MS` (15 min) and `BASH_MAX_TIMEOUT_MS` (60 min) in `env`, if they were lower.
 - **Failure of the hook itself:** if the hook fails (not because of an exit 2), the command is not blocked. A failure of trun must never prevent anyone from working.
 
@@ -548,16 +548,16 @@ HTTP at `127.0.0.1:7878` (RNF-11). The `/api/…` routes require one of two head
 | `POST /api/machines/{peer}/unlink` | Unlinks it. |
 | `POST /api/watch/{pid}/restore` | Undoes the lowered priority of a watched process. |
 
-Local clients (`trun`) use the Unix socket with one JSON message per line: `run`, `queued`, `admit`, `phase`, `done`, `status`, `reload` and `stop`, among others (`internal/daemon/protocol.go`). The local lease lasts as long as the connection does (RF-20).
+Local clients (`trun`) use the Unix socket with one JSON message per line: `run`, `queued`, `admit`, `phase`, `done`, `status`, `reload` and `stop`, among others (`core/daemon/protocol.go`). The local lease lasts as long as the connection does (RF-20).
 
 ### 7.4 Protocol between machines
 
 - **Transport:** the channel of trun's own, on port 7879. TLS 1.3 with one certificate per machine and the other one's key pinned on linking. One control connection per pair, with one JSON per line, and one more for each job (with its copy), panel query or program being updated. Either of the two opens it.
 - **Linking:** only over the Tailscale address. The one that receives checks with its own Tailscale (`whois`) that the connection is from its same account, and then the public keys are exchanged.
 - **Control messages:** `heartbeat` (the machine's state, its jobs and its version; it is answered with `echo`, which says whether the other one is there and how long it takes), `group` (machines, order, settings and colours), `dial` (asks the other one to open the connection itself, if this one cannot), `message` (what one `trund` asks of or tells another: cancel, update itself, try again, clean up, release cores and the digests of what has finished), `removal` and `understood` (unlinking).
-- **A job** goes over its own connection, in frames (`internal/remote/frames.go`): the order, which copy is already there, the copy, the phase, the output, the keys and the size of the terminal, the signals, what comes back and the end.
+- **A job** goes over its own connection, in frames (`core/remote/frames.go`): the order, which copy is already there, the copy, the phase, the output, the keys and the size of the terminal, the signals, what comes back and the end.
 - **Synchronisation:** a git pack with what is missing, over the channel, to the mirror; from there it goes to the work directory and, if a lockfile changed, the dependencies are installed.
-- **Two ways of running (RNF-21):** `internal/client` launches on this machine and `internal/remote` on another; both use `internal/process` for the terminal, the limits and the end of the process tree.
+- **Two ways of running (RNF-21):** `core/client` launches on this machine and `core/remote` on another; both use `core/process` for the terminal, the limits and the end of the process tree.
 
 ### 7.5 Exit codes and error codes
 

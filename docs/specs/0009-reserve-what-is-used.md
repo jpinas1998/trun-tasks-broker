@@ -124,14 +124,14 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 
 ## Diseño
 
-- `internal/history`: `Expected(project, fingerprint, runners, cores)` next to `Usual`, with a column for the runners of
+- `core/history`: `Expected(project, fingerprint, runners, cores)` next to `Usual`, with a column for the runners of
   all the parts of a job, which today is not stored, and another one for what was taken.
-- `internal/plan`: `Job` gains `Expected`, in tenths of a core, and `Machine.Taken` adds up tenths. A single function says
+- `core/plan`: `Job` gains `Expected`, in tenths of a core, and `Machine.Taken` adds up tenths. A single function says
   what a machine would give a job (R-5), and `roomFor`, `decide`, `wasted`, `keeps`, `Try`, `finishing` and
   the trials use it. Without
   I/O, as until now.
-- `internal/daemon`: `Request` and `RunningJob` carry the number.
-- `internal/simulate`: each job of the history gains what it used. It is taken again from today's `trun.db`, with `fvm`
+- `core/daemon`: `Request` and `RunningJob` carry the number.
+- `core/simulate`: each job of the history gains what it used. It is taken again from today's `trun.db`, with `fvm`
   counted as Flutter (0008) and the root of the worktree as the folder.
 - `scripts/`: the query of CA-11. `e2e/ca02.py`: it measures on Linux as well, and has suites that wait.
 - Panel and console: shared bars and the decimal. No new control: the setting is only in the configuration.
@@ -140,19 +140,19 @@ the disk or from the memory (D-6); and the order of the queue, which stays the s
 
 | CA | Test |
 |---|---|
-| CA-1 | `internal/plan/cores_test.go` and `e2e/taken_test.go` |
-| CA-2 | `internal/plan/cores_test.go` and `internal/history/history_test.go` |
-| CA-3 | `internal/history/history_test.go` |
-| CA-4 | `internal/plan/cores_test.go` |
-| CA-5 | `internal/plan/cores_test.go` |
+| CA-1 | `core/plan/cores_test.go` and `e2e/taken_test.go` |
+| CA-2 | `core/plan/cores_test.go` and `core/history/history_test.go` |
+| CA-3 | `core/history/history_test.go` |
+| CA-4 | `core/plan/cores_test.go` |
+| CA-5 | `core/plan/cores_test.go` |
 | CA-6 | `e2e/taken_test.go` |
-| CA-7 | `internal/plan/cores_test.go` and `e2e/taken_test.go` |
-| CA-8 | `internal/simulate/rule_test.go` and `internal/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
+| CA-7 | `core/plan/cores_test.go` and `e2e/taken_test.go` |
+| CA-8 | `core/simulate/rule_test.go` and `core/simulate/steps_test.go`; `TRUN_SIMULATE=100` for the figures of "Resultado" |
 | CA-9 | `e2e/taken_test.go` |
 | CA-10 | manual: `e2e/ca02.py --waiting`, 5 minutes with 16 suites on the Ubuntu and with 6 on the Mac; the figures, in `docs/results/0011-long-suites.md` |
 | CA-11 | manual: `scripts/reserve-week.py` after a week, changing the setting each day, saved in `docs/results/` |
 | CA-12 | `e2e/taken_test.go` |
-| CA-13 | `internal/history/measures_test.go`, `e2e/browser_split_test.go` and `e2e/taken_test.go` |
+| CA-13 | `core/history/measures_test.go`, `e2e/browser_split_test.go` and `e2e/taken_test.go` |
 
 ## Impacto
 
@@ -223,10 +223,10 @@ None.
 
 ## Solución
 
-- `internal/plan/cores.go` holds what is new: `Tenths`, tenths of a core counted as a whole number, so that adding them up
+- `core/plan/cores.go` holds what is new: `Tenths`, tenths of a core counted as a whole number, so that adding them up
   never leaves crumbs; `Expect`, which is R-2 over the averages it is given; and `gives`, the only function that says what
   a machine would give a job (R-3 to R-5). The rest of the planner asks it.
-- `internal/history` looks for the averages with two queries, by command and by the runners of all the parts of the job,
+- `core/history` looks for the averages with two queries, by command and by the runners of all the parts of the job,
   and keeps what each job took (`cores_taken`), its runners (`kind`), how long its command ran (`ran_ms`) and whether its
   machine was with `"used"` (`by_use`), which is what CA-11 compares. The usage of a day says whether it was counted by
   what was taken: that is how the summary knows since when it does not compare (R-9).

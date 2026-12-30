@@ -174,7 +174,7 @@ func TestInstructionsHisOwn(t *testing.T) { // CA-4, CA-5, CA-10 and CA-12
 	}
 
 	// The text copied by hand gives way to the block, in its place.
-	given := text(t, "../internal/install/testdata/earlier.md")
+	given := text(t, "../core/install/testdata/earlier.md")
 	e, h = person(t, map[string]string{".claude/CLAUDE.md": mine + "\n" + given + "\n- And trun, with care.\n"})
 	ended(t, "copied", e.terminal("setup").waits("in the place of the text you copied", "").waits(question, "\r"), 0, "added to")
 	s = text(t, filepath.Join(h, ".claude", "CLAUDE.md"))

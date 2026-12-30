@@ -20,7 +20,7 @@ var compiled = sync.OnceValues(func() (string, error) {
 	}
 	d := filepath.Dir(binary)
 	for _, f := range []string{"100", "200"} {
-		if o, err := exec.Command("go", "build", "-ldflags", "-X trun/internal/version.Date="+f, "-o", filepath.Join(d, "trun-"+f), "..").CombinedOutput(); err != nil {
+		if o, err := exec.Command("go", "build", "-ldflags", "-X trun/core/version.Date="+f, "-o", filepath.Join(d, "trun-"+f), "..").CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s", o)
 		}
 	}
