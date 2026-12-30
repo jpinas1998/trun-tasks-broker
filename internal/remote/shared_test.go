@@ -14,6 +14,7 @@ import (
 
 	"trun/internal/config"
 	"trun/internal/mirror"
+	"trun/internal/process"
 	"trun/internal/recipe"
 	"trun/internal/store"
 	"trun/internal/system"
@@ -445,8 +446,8 @@ func TestWhatReachesTheInstallation(t *testing.T) {
 	b.o.Install = nil
 	node := t.TempDir()
 	writes(t, node, map[string]string{"node": "#!/bin/sh\necho v${NODENV_VERSION:-99}\n"})
-	b.o.Vars = []string{"PATH=" + node + ":" + os.Getenv("PATH")}
-	if _, ran := b.in("two", nil, "/bin/echo"); len(ran) > 1 || len(b.phases) < 2 {
+	b.o.Vars = []string{"PATH=" + node + ":" + process.ValueOf(b.ent, "PATH")}
+	if _, ran := b.in("two", nil, "/bin/echo"); len(ran) != 1 || len(b.phases) < 2 {
 		t.Errorf("another Node: %q %+v", ran, b.phases)
 	}
 	b.o.Vars = append(b.o.Vars, "NODENV_VERSION=18") // it does not reach the installer: it says nothing of what is installed
