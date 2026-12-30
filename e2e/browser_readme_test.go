@@ -26,12 +26,13 @@ func TestBrowserReadme(t *testing.T) {
 	step := filepath.Join(t.TempDir(), "go")
 	waits := "while [ ! -f " + step + " ]; do sleep 0.2; done\n"
 	runs := func(n int) string { return fmt.Sprintf("echo '%d passed in 0.0%ds'\n", n, n%10) }
-	a.project("last-will", map[string]string{"pytest.sh": `echo '=== FAILURES ==='
+	a.project("last-will", map[string]string{"pytest.sh": `sleep 1.3
+echo '=== FAILURES ==='
 echo '___ test_heirs_get_nothing ___'
 echo 'tests/test_heirs.py:13: in test_heirs_get_nothing'
 echo 'E   assert 3 == 0'
 echo 'FAILED tests/test_heirs.py::test_heirs_get_nothing - assert 3 == 0'
-echo '1 failed, 41 passed in 6.66s'
+echo '1 failed, 41 passed in 1.31s'
 exit 1
 `})
 	a.project("cemetery-api", map[string]string{"pytest.sh": waits + runs(212)})
@@ -39,7 +40,9 @@ exit 1
 	a.project("crypt", map[string]string{"tsc.sh": waits, "pytest.sh": runs(13)})
 	a.agent("haunted-shop", "pytest").es(t, "one that passes", 0)
 	a.agent("crypt", "pytest").es(t, "another", 0)
-	a.agent("last-will", "pytest", "-n", "auto").es(t, "one that fails", 1)
+	r := a.agent("last-will", "pytest", "-n", "auto")
+	r.es(t, "one that fails", 1)
+	t.Logf("what an agent sees:\n%s%s", r.out, r.err)
 	n := a.panel()
 	running := func(want int) func() bool {
 		return func() bool {
@@ -53,13 +56,13 @@ exit 1
 		}
 	}
 	var alive []*exec.Cmd
-	for _, x := range [][]string{{"cemetery-api", "--host", "mini", "--cores", "6", "pytest", "-n", "auto"}, {"haunted-shop", "--host", "attic", "--cores", "3", "next", "build"},
-		{"crypt", "--host", "laptop", "--cores", "2", "tsc", "--noEmit"}, {"last-will", "--host", "mini", "--cores", "2", "pytest"}} {
+	for _, x := range [][]string{{"cemetery-api", "--host", "mini", "--cores", "6", "pytest", "-n", "auto"}, {"haunted-shop", "--host", "attic", "--cores", "6", "next", "build"},
+		{"crypt", "--host", "laptop", "--cores", "6", "tsc", "--noEmit"}, {"last-will", "pytest"}} {
 		k := a.en(x[0], x[1:]...)
 		k.Env = append(k.Env, "CLAUDECODE=1")
 		k.Start()
 		alive = append(alive, k)
-		a.until("they go in one by one", 20*time.Second, running(min(len(alive), 3))) // the last one waits for mini
+		a.until("they go in one by one", 20*time.Second, running(min(len(alive), 3))) // the last one waits for any of the three
 	}
 	defer func() {
 		if t.Failed() {

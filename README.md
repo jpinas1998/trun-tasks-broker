@@ -7,7 +7,12 @@ Three agents, three test suites, `-n auto` in each one, and your laptop is a hot
 room.
 
 ```
-trun pytest -n auto
+$ trun pytest -n auto
+[trun] ▶ #3 test · mini · 4 cores · waited 0 ms
+…
+1 failed, 41 passed in 1.31s
+[trun] ■ #3 exit 1 · 1.5 s · mini · 41 passed · 1 failed · 0 skipped
+[trun]   ✖ tests/test_heirs.py:13 · test_heirs_get_nothing · assert 3 == 0
 ```
 
 Same output, same exit code. The only thing that dies is the noise of the fan.
@@ -28,37 +33,43 @@ flowchart LR
   O --> R
 ```
 
-1. **It waits.** Each machine lends trun three quarters of its cores. A job goes in when what it is expected to use fits
-   and the CPU is below 85 %. trun knows what your tests used last time. It does not forget.
-2. **It chooses the machine:** the first one of your list with room. On yours, jobs run with low priority, so the cursor
-   still moves while the build agonises.
+1. **It waits.** Each machine lends trun three quarters of its cores. A job goes in when there is room for what it is
+   expected to use, and none does with the CPU above 85 %. trun knows what your tests used last time. It does not forget.
+2. **It chooses the machine:** the first one of your list with room. On the one you are typing on, jobs run with low
+   priority, so the cursor still moves while the build agonises.
 3. **It copies the code**, uncommitted changes included. Your branch and your `.git` are not touched and nothing goes
    through GitHub: what happens in the attic stays in the attic.
-4. **It installs the dependencies there once**, and every worktree reuses them. Ten copies of `node_modules` is how
-   disks take their own life.
+4. **It installs the dependencies there** and, if the disk can clone files (a Mac, Btrfs, XFS), only once for all the
+   worktrees. Ten copies of `node_modules` is how disks take their own life.
 5. **It brings back the result.** The first time something fails only over there, trun repeats it here before blaming
    you. Then it blames you.
 6. **It leaves no orphans.** Cancel a job or close the terminal and the whole family goes, grandchildren included.
 
-If trun itself dies, your command runs anyway, on your machine. It does not take anybody with it.
+If trun itself dies, your command runs anyway, on your machine, unless you had forbidden it. It does not take anybody
+with it.
 
 ## Install
 
-On the first machine (Go is needed):
+On the first machine, with Go, in a clone of this repository (and the same again, after `git pull`, to update it):
 
 ```
 make install
 ```
 
-It leaves `trun` in `~/.local/bin` and its service running. Then it asks whether to tell Claude Code and Codex to use
-it: it shows the lines it would add to their `CLAUDE.md` and `AGENTS.md`, and it takes no for an answer.
+It leaves `trun` in `~/.local/bin`, its service running and a hook in Claude Code that stops the heavy commands launched
+without trun; the panel takes it off, in Settings. Then it asks whether to add a few lines about trun to Claude Code's
+`CLAUDE.md` and Codex's `AGENTS.md`. It shows them first, and it takes no for an answer.
 
-The others only need [Tailscale](https://tailscale.com/download) with your account. `trun link` gives the line to paste
-in their terminal, and then links them:
+For more machines:
 
-```
-(curl -fsSL http://<your machine>:7879/install || wget -qO- http://<your machine>:7879/install) | sh
-```
+1. Put [Tailscale](https://tailscale.com/download) on all of them, the first one included, with the same account.
+2. `trun link` gives a line to paste in the terminal of the new one:
+
+   ```
+   (curl -fsSL http://<your machine>:7879/install || wget -qO- http://<your machine>:7879/install) | sh
+   ```
+
+3. `trun link` again, and now it is on the list. Till death do you part, or `trun unlink`.
 
 It works on a Mac with Apple Silicon and on Linux. Windows is on the list; so are we all.
 
@@ -74,9 +85,9 @@ over the Wi-Fi or, away from it, over Tailscale. You choose the order.
 
 Only a person can link, unlink or delete. We have all seen that film.
 
-## The autopsy
+## The autopsy: a job that failed
 
-Each job says what failed, where it ran, how long it waited and why.
+Open any job in the panel: what failed, where it ran, how long it waited and why.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/job-dark.png">
@@ -87,10 +98,10 @@ Each job says what failed, where it ran, how long it waited and why.
 
 | Command | What for |
 |---|---|
-| `trun panel` | The panel, in the browser. `trun top` is the same in the terminal. |
+| `trun panel` | The panel, in the browser. `trun top` shows what is alive, in the terminal. |
 | `trun status --here` | What this project has running and queued, and why it waits. |
-| `trun logs 12 -f` | The last words of job 12, as it says them. |
-| `trun cancel 12` | Its last words, sooner. |
+| `trun logs 12 -f` | Everything job 12 says, until its last words. |
+| `trun cancel 12` | Kills job 12 and its children, on whatever machine they hide. |
 | `trun pause` | Nothing new starts. What is running may finish; we are not monsters. |
 | `trun stats` | Where your time went. It is not coming back. |
 | `trun doctor` | What is wrong with the installation. Only with the installation. |
@@ -98,13 +109,14 @@ Each job says what failed, where it ran, how long it waited and why.
 `trun --help` lists the rest and `trun help <command>` explains each one. The settings are in `~/.trun/config.toml`, and
 those of a project, in its `.trun.toml`.
 
-## Causes of death
+## Causes of death: exit codes
 
-Any other exit code is your command's own.
+The exit code is your command's, or 128+N if signal N killed it: 143 is usually somebody who cancelled it. trun has these
+of its own:
 
 | Code | What happened | What to do |
 |---|---|---|
-| 2 | trun did not understand you, or its hook stopped the command. Nothing was run. | Read what it prints. |
+| 2 | trun refused: a wrong option, something only a person can do, or a command its hook stopped. | Read what it says. Insisting does not help, as in life. |
 | 75 | It died in the queue: it never ran. | Read why before trying again. |
 | 76 | Lost at sea: the other machine went away halfway through. | Check whether it finished before repeating it. |
 | 124 | `--timeout` ran out. It did not suffer. | Raise it, or find out what hangs. |
