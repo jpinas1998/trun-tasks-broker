@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.6 · 29/12/2026 · Joaquín
+Version 1.7 · 30/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -46,27 +46,18 @@ To the person, all machines are the same. Inside:
 | Term | Definition |
 |---|---|
 | Job | One run of a heavy command that goes through trun (a test, a build, a script). It has an id, a profile, cores requested and granted, a machine, a state and a result. |
-| Compound job | A job split into pieces (shards) with a common result (v2, 4.12). |
 | Profile | A rule that recognises a kind of command and sets its default cores, whether it can go to another machine, its outputs and its local fallback policy. The base ones are in 6.3. |
 | Runner | The tool that runs the job: pytest, Vitest, Jest, Playwright, flutter test, dart test, next build, tsc. |
 | Machine (node) | A computer with trun installed, with any system. |
 | Group | The machines linked to each other. They share the order, the names and the settings. |
-| Order | The list of machines the person puts in order (RF-47). |
 | Channel | The encrypted connection of trun's own between two linked machines, over the Wi-Fi or over Tailscale. |
 | Coordinator | The `trund` of the machine where a job is born. It decides where it runs. |
 | Worker | A node that runs jobs from others. |
-| trun | The command (client). |
-| trund | The service (daemon). One per machine (3.1). |
 | Admission | Letting a job in the queue start. |
 | Core budget | Cores of each machine for trun's jobs (RF-13), which take what they are expected to use (RF-14). |
-| Hysteresis | Two CPU thresholds: to stop admitting jobs and to start again (RF-15). |
 | Lease | Cores reserved for a job. It lasts as long as the connection of whoever launches it. |
-| Snapshot | A copy of the work tree as a git object in a store of trun's own (RF-35). |
 | Remote work directory | A persistent copy of a repo on the worker, one per origin machine and folder: `~/.trun/work/<machine>-<fingerprint>/<repo>@<worktree>-<fingerprint>`. |
-| Local fallback | Running a job where it was launched (RF-52, RF-53). |
 | Recipe | What a project needs to run on another machine: versions, steps, variables and check (RF-39). |
-| Hook | Claude Code's `PreToolUse` (RF-58). |
-| Watchdog | The function of `trund` that detects heavy processes that did not go through trun (RF-69). |
 | Capabilities | What a machine announces it has: OS, architecture and tools (python, node, flutter, docker, ios…). |
 
 ## 3. Architecture
@@ -125,7 +116,7 @@ The coordinator evaluates it every 0.5 s and each time a job arrives or ends, fo
 
 ## 4. Functional requirements
 
-There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 are retired. Section 9 says how to verify them. "Must" means mandatory in the version shown.
+There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 are retired. Section 9 says how to verify them. "Must" means mandatory in the version shown.
 
 ### 4.1 Client and execution
 
@@ -150,7 +141,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 |---|---|---|
 | RF-13 | Each machine must have a core budget for trun, by default `floor(logical cores × 0.75)` and configurable as a fraction or a number. | v1 |
 | RF-14 | A job must only be admitted if what it is expected to use, by its last runs, fits in what is left of the budget: then it gets the cores it asks for. If not, the whole cores left, if any. Never more than twice the budget is granted at once. With `reserve = "asked"`, it takes all it gets (0009). A long pytest, Vitest or Jest that uses up its cores gets more, up to `test_cores_max`, if they are free (0011). | v1 |
-| RF-15 | Admission must use hysteresis on the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
+| RF-15 | Admission must have two thresholds for the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
 | RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter, `tsc` and ESLint use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It must be possible to change it per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006. | v1 |
@@ -221,8 +212,8 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 |---|---|---|
 | RF-58 | `trun hook` must work as a `PreToolUse` hook of Claude Code. If a Bash command contains a segment of a heavy profile without `trun`, it must block it (exit 2) and return on stderr the corrected command with `trun` in front, and that trun chooses the machine: without `--local` or `--host`. It also blocks `trun --local` without `--reason` (RF-08). | v1 |
 | RF-59 | The hook must parse compound commands (`&&`, `\|\|`, `;`, `\|`, line breaks, subshells) and not mistake `2>&1` for a separator. | v1 |
-| RF-60 | `trun setup` must install the hook in the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) without deleting other hooks, with a backup, and optionally extend Claude Code's Bash timeouts. | v1 |
-| RF-61 | trun must provide a block of instructions for `CLAUDE.md` and `AGENTS.md` (Codex and other agents) that asks for trun to be used for heavy tests, builds and scripts. | v1 |
+| RF-60 | `trun setup` must install the hook in the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) without deleting other hooks, with a backup, and optionally extend Claude Code's Bash timeouts, never below what they were. The install line does it if the person says yes (0013). | v1 |
+| RF-61 | trun must have a block of instructions that asks for trun to be used for heavy tests, builds and scripts. `trun setup` asks whether to add it to Claude Code's `CLAUDE.md` and Codex's `AGENTS.md`, and updates it. What the person wrote, deleted or refused is not touched (0013). | v1 |
 | RF-62 | Packaging as a Claude Code plugin: hook, instructions skill and `/trun:setup` command. | v2 |
 
 ### 4.8 Output for agents
@@ -250,7 +241,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 |---|---|---|
 | RF-72 | Each finished job must be stored in a SQLite history: where it comes from, its command, machine, cores, times, exit code, test results and whether there was a local fallback (6.5). | v1 |
 | RF-73 | The full output of each job must be stored in `~/.trun/logs/` for `log_ttl_days` (7) and be available from the CLI and the panel. | v1 |
-| RF-74 | `trun status [--json]`, `trun stats` and `trun logs <id>` must show the state, the statistics (RF-100) and the output of a job. | v1 |
+| RF-74 | `trun status [--json]`, `trun stats` and `trun logs <id>` must show the state, the statistics (RF-100) and the output of a job; `trun status --here`, only the jobs of this project. | v1 |
 | RF-75 | `trun top` must show in the terminal a live view of machines, what is running and the queue. | v1 |
 | RF-76 | RAM, disk and network metrics per machine in the API and in the panel; GPU when there is one. | v1 (RAM and disk), v2 (network and GPU) |
 
@@ -260,7 +251,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 |---|---|---|
 | RF-77 | `trun setup` must create the configuration, register `trund` as a service (launchd on macOS, `systemd --user` on Linux) and start it. | v1 |
 | RF-78 | Retired in 1.4: RF-86 and RF-87 replace it. | — |
-| RF-79 | `trun doctor` must check the platform, P-cores and E-cores, taskpolicy or systemd, git, Tailscale, the port of the channel, the connection with each machine, the PATH, the capabilities and the hook, and return 1 only if something prevents running. | v1 |
+| RF-79 | `trun doctor` must check the platform, P-cores and E-cores, taskpolicy or systemd, git, Tailscale, the port of the channel, the connection with each machine, the PATH, the capabilities, the hook and the agents' instructions, and return 1 only if something prevents running. | v1 |
 | RF-80 | `trun drain <machine>` and the "Use" switch must stop sending it new jobs without cancelling the ones it has. A machine like that can go on sending its own. | v1 |
 | RF-81 | `trun provision` must offer to install the required capabilities that a machine lacks, asking for confirmation. | v2 |
 | RF-82 | Self-update from the internet (`trun update`) and completion for zsh, bash and fish. | v2 |
@@ -280,6 +271,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-100 | trun must store how long and why each job waits, even if it never starts, and the CPU and memory it uses, and say whether the targets are met. Detail in 0005. | v1 |
 | RF-101 | If what a test or a build gave may have come from coinciding with another of its project, trun must repeat it alone and, if they clash, keep them apart. With less than 15 % of memory available, a machine with something running admits no more (0006). | v1 |
 | RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). What is installed is reused by the other copies, each with its own clone, if the disk can clone (0012). | v1 |
+| RF-103 | Every command must explain itself with `--help`, doing nothing else, and reject what it does not know with exit 2. `trun help agents` is the guide for agents. A test checks that section 7 matches the code (0013). | v1 |
 
 ### 4.12 Compound jobs
 
@@ -344,7 +336,7 @@ There are two levels: the global one of each machine in `~/.trun/config.toml` an
 | `~/.trun/cleanup.json`, `~/.trun/cleaned.json` | The days the clean-up uses and the ones a person has to confirm; when it was cleaned and the confirmed maximum. |
 | `~/.trun/notices.json`, `~/.trun/machines.json` | Notices already closed and the last thing known about each machine. |
 | `~/.trun/group.before.json`, `~/.trun/group.broken.json` | Order and settings from before joining the group, and the group that could not be read. |
-| `~/.trun/AGENTS.md` | The text for other agents. |
+| `~/.trun/AGENTS.md`, `~/.trun/instructions.json` | The text for other agents; where it was put and where the person said no. |
 | `~/.trun/mirrors/`, `~/.trun/work/`, `~/.trun/store/` | Mirrors, copies and what is installed. |
 | `~/.trun/recipes.json` | The last good recipe of each project (0007). |
 | `~/.trun/daemon.log` | The daemon's rotated log. |
@@ -494,34 +486,34 @@ The CLI, the panel, `trun top` and the menu bar icon are clients of `trund`'s AP
 |---|---|---|
 | `trun [opts] [VAR=v…] <cmd>` | Runs a job. Options: `--cores N`, `--timeout S`, `--max-wait S`, `--local`, `--reason "reason"`, `--host H`, `--alone`, `--no-rewrite`, `--dry-run`, `--json`, `--quiet`. | RF-01 to RF-12 |
 | `trun <task> [args] [-- flags]` | Runs a task from `.trun.toml`. | RF-33 |
-| `trun tasks` | Lists the tasks of the repo. | RF-33 |
-| `trun status [--json]` | State: machines, what is running, queue. | RF-74 |
+| `trun tasks [--json]` | The tasks of the repo. | RF-33 |
+| `trun status [--here] [--json]` | State: machines, what is running, queue; `--here`, only this project. | RF-74 |
 | `trun top` | Live view in the terminal. | RF-75 |
 | `trun stats [--days N] [--summary] [--json]` | How the split is going, its targets and the figures per repo and runner. | RF-74, RF-100 |
-| `trun logs <id> [-f]` | Output of a job, with follow. | RF-73 |
-| `trun cancel [<machine>/]<id>` / `trun bump <id>` | Cancels or bumps a job; with the machine, one launched from another. | RF-22 |
+| `trun logs [<machine>/]<id> [-f]` | Output of a job, with follow. | RF-73 |
+| `trun cancel [<machine>/]<id>` / `trun bump [<machine>/]<id>` | Cancels or bumps a job. Of those of another machine, only cancels. | RF-22 |
 | `trun pause` / `trun resume` | Pauses or resumes the queue. | RF-21 |
-| `trun setup [--no-hook] [--timeouts]` | Configuration, service and hook. | RF-60, RF-77 |
+| `trun setup [--no-hook] [--timeouts] [--instructions] [--no-instructions]` | Configuration, service, hook and instructions. | RF-60, RF-61, RF-77 |
 | `trun link` / `trun unlink <machine>` | Links or unlinks machines. | RF-86, RF-87 |
-| `trun order [machine…] [--free]` | Shows or changes the order; `--free`, to the most idle one. | RF-47, RF-96 |
+| `trun order [machine…] [--free] [--json]` | Shows or changes the order; `--free`, to the most idle one. | RF-47, RF-96 |
 | `trun` | Menu, for a person in a terminal. | RF-91 |
-| `trun drain <machine>` / `trun undrain` | Takes a machine out of service or puts it back. | RF-80 |
+| `trun drain <machine>` / `trun undrain <machine>` | Takes a machine out of service or puts it back. | RF-80 |
 | `trun unlock <machine>` | Releases stuck reservations. | RF-56 |
-| `trun prune [--dry-run]` | Deletes now the copies and dependencies not in use, on all the connected machines. Only a person; `--dry-run`, anyone. | RF-43 |
-| `trun recipe [prepare [machine]]` | The recipe of this folder, its state on each machine and how to fix it; or prepares it now. | RF-102 |
+| `trun prune [--dry-run] [--json]` | Deletes now the copies and dependencies not in use, on all the connected machines. Only a person; `--dry-run`, anyone. | RF-43 |
+| `trun recipe [prepare [machine]] [--json]` | The recipe of this folder, its state on each machine and how to fix it; or prepares it now. | RF-102 |
 | `trun doctor` | Diagnosis. | RF-79 |
 | `trun config [get\|set]` | See or change the configuration live. | RF-23 |
 | `trun hook` | PreToolUse hook (reads JSON on stdin). | RF-58 |
 | `trun panel` | Opens the panel in the browser. | P-01 |
-| `trun install --from <folder>` | Puts trun on this machine from a folder with its programs; `make install` and the install line use it. | RF-90 |
-| `trun --version`, `trun --help` | Version and help. | — |
+| `trun install --from <folder> [--key K]` | Puts trun on this machine; `make install` and the install line use it. | RF-90 |
+| `trun help [command\|agents]`, `trun --help`, `trun --version` | Help, also with `--help` after a command, and version. | RF-103 |
 | `trun provision`, `trun update`, `trun completion` | v2. | RF-81, RF-82 |
 
 ### 7.2 Agents' hook
 
 - **Input:** the JSON of Claude Code's `PreToolUse` on stdin; trun uses `tool_name` and `tool_input.command`.
 - **Output:** exit 0 if there are no heavy segments without trun. If there are, exit 2 and on stderr the corrected command and how to use trun. Also exit 2 with a `trun --local` without `--reason` if there are other linked machines. The texts are in `internal/hook/hook.go`.
-- **Installation:** an entry in `hooks.PreToolUse` of the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) with `matcher: "Bash"` and the absolute path to `trun hook`. Optionally, `BASH_DEFAULT_TIMEOUT_MS` (15 min) and `BASH_MAX_TIMEOUT_MS` (60 min) in `env`.
+- **Installation:** an entry in `hooks.PreToolUse` of the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) with `matcher: "Bash"` and the absolute path to `trun hook`. Optionally, `BASH_DEFAULT_TIMEOUT_MS` (15 min) and `BASH_MAX_TIMEOUT_MS` (60 min) in `env`, if they were lower.
 - **Failure of the hook itself:** if the hook fails (not because of an exit 2), the command is not blocked. A failure of trun must never prevent anyone from working.
 
 ### 7.3 trund's local API
@@ -586,7 +578,7 @@ Local clients (`trun`) use the Unix socket with one JSON message per line: `run`
 | `NO_CAPABLE_MACHINE` | No machine meets the required capabilities (75), or the one in `--host` does not exist (2). | Run `trun doctor` or check `requires`. |
 | `FALLBACK_FORBIDDEN` | There is no other machine, or the command cannot leave, and the policy forbids the local fallback. | Wait or change the policy. |
 | `PEER_UNREACHABLE` | The machine asked for with `--host`, or the only one that can, does not answer. | Check that it is on and has a network. |
-| `VERSION_MISMATCH` | The other machine has another version of trun. `trun doctor` says so. | Update it from the panel or with `trun link`. |
+| `VERSION_MISMATCH` | The other machine has another version of trun. `trun doctor` says so. | A person updates it, from the panel or with `trun link`. |
 | `LINK_LOST` | A job that cannot be repeated was cut off. | Check on the other machine whether it finished. |
 | `REMOTE_PATH_MISSING` | A command is missing in the remote PATH. | Install it on that machine; in the meantime, the job goes to another one. |
 | `SYNC_FAILED` | Notice: the project could not be copied to a machine, in two attempts, or what comes back could not be written here. | The job goes to another machine. |
@@ -596,6 +588,7 @@ Local clients (`trun`) use the Unix socket with one JSON message per line: `run`
 | `LOCAL_FORCED` | Notice: an agent has asked for `--local` without a reason and the job could go to another machine. | Remove `--local` or give the reason with `--reason`. |
 | `COMMAND_NOT_FOUND` | The program cannot be found (127). | Check the name or the terminal's PATH. |
 | `CONFIG_INVALID` | `config.toml` or `.trun.toml` have an error. | Fix the line it says; in the meantime, the previous settings still apply. |
+| `PROJECT_AMBIGUOUS` | Notice: two projects have the same short name in `config.toml`. | Name it there as the notice says. |
 | `NO_TESTS_COLLECTED` | Notice: the runner did not run any test. | Check the filter or the path. |
 
 ## 8. Screens
@@ -716,7 +709,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | Decision | Alternative discarded | Reason |
 |---|---|---|
 | Go: a single binary (`trun`, `trund` and `trun hook`) with the panel embedded | Python with the standard library | Installed by copying one file, starts fast (RNF-02) and compiles for every system. |
-| Sharing out by core budget with CPU hysteresis | One run per machine (rr's model) | 16 cores carry several jobs. |
+| Sharing out by core budget with two CPU thresholds | One run per machine (rr's model) | 16 cores carry several jobs. |
 | Synchronisation by git snapshot, in a store of its own | Commit and push; rsync | It touches neither the repository nor GitHub, and sends only differences, also what is not committed. |
 | One `trund` on each machine, symmetric | Workers without a daemon | Each one protects its CPU and can send jobs. |
 | A channel of trun's own between machines, with the Tailscale account as proof | SSH, which was the plan until 1.3 | The same on every system, with no passwords or keys to paste. |
@@ -736,22 +729,23 @@ Every change of scope, requirement or screen goes here first, with why and the I
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
+| 30/12/2026 | 1.7 | Agents were told of trun by hand, and `trun pause --help` paused. | RF-60, RF-61, RF-74, RF-79, RF-103, 2, 6.1, 7 |
 | 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-95, RF-102, 6.1, 6.4 |
 | 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, RF-93, 6.2, 6.3, 6.5 |
 | 29/12/2026 | 1.5.3 | Only half of the cores reserved were used. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
-| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts; what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
+| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts; what `>` writes was not seen. | RF-18 to RF-94, 6.3, 10.1 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores: six times slower. | RF-24 |
-| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01 to RF-102, RNF-18, RNF-25, 6, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests did not leave, and one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another npm and one-day vetoes. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
 | 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there. | RF-37 |
 | 25/12/2026 | 1.4.5 | A temporary test vetoed the project's for a day. | RF-93 |
 | 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
+| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3, 6 to 8, RF-39 to RF-88, RNF-07 to RNF-21 |
 | 25/12/2026 | 1.4.2 | What comes back neither deletes nor overwrites the person's files; its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection; configurable minimum disk. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of its own instead of SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
-| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
+| 25/12/2026 | 1.4 | Several equal machines, in the person's order; a channel of its own, not SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1 to 3, 6 to 10, RF-18 to RF-98, RNF-01 to RNF-21 |
+| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, menu in the console, and the panel in H2. | RF-48 to RF-92, RNF-10 to RNF-17, CA-22, P-06, 7.3, 9.1 |
 | 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |

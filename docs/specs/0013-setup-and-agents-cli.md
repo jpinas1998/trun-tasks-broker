@@ -1,6 +1,6 @@
 # 0013 · Setup offers to tell your agents about trun, and a command line they can use without guessing
 
-**Estado:** borrador
+**Estado:** en desarrollo
 **Asked by:** Joaquín, in the conversation · **Date:** 2026-12-30 · **Branch:** `feat/setup-and-agents-cli`
 
 It changes one rule of [0002](0002-link-machines.md): the installation line may also add the notice for agents, if the
@@ -108,7 +108,7 @@ The question:
 
   If two rows fit, the first of these counts: marks missing or repeated, block, copied text, the person's own text, "no" or
   block deleted. "Talks about trun" is having the whole word `trun`. With a block or a copied text, what the person writes
-  around it is not looked at.
+  around it is not looked at. A copied text the person said "no" about is not asked about again (R-4).
 - **R-4** "No" is remembered on that machine for everything that was in the question. Later, only what is new is asked about: for
   example, a Codex installed afterwards.
 - **R-5** The question comes when everything else is done and said, the notice about the PATH included. Ctrl-C, Esc
@@ -485,3 +485,4 @@ _Pendiente: written on closing._
 | 2026-12-30 | ronda 1 | 1 serious, 6 important and 9 minor, all confirmed in the code and accepted. Serious: an agent could undo the person's "no". A machine without agents would have been given a `CLAUDE.md`, the person's own text was only respected in the question, an older or trial trun could change the block, and `trun --dry-run pause` pauses the queue. The panel is left out, as an idea: nobody had asked for it. Because of the serious one there is a second round |
 | 2026-12-30 | ronda 2 | 1 serious, 5 important and 8 minor, all confirmed in the code and accepted. Serious: whoever deleted the block by hand, as the block itself explains, could get it back from an agent. An agent over SSH counted as a person, a rule of the person's under the block froze it, an Enter typed while it installs would have answered "yes", and each build would have rewritten `CLAUDE.md` with the same text. What is done with each file is now a table. Because of the serious one there is a third round |
 | 2026-12-30 | ronda 3 | No serious ones, 2 important and 5 minor, all accepted; the approach does not change. A "no" to Claude Code's notice left `trun doctor` asking for something that did nothing, and it was not said which row of the table wins when two fit. Left out as unnecessary: new JSON for `doctor` and `config`, and a change in `stats` |
+| 2026-12-30 | aprobación | Joaquín: "si dale completo", in answer to "do you give me the OK to spec 0013 to start programming it, or do I change any of the five points?", after a summary with the five delicate decisions (D-1 to D-5). None changes |

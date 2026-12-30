@@ -52,7 +52,8 @@ Installing on another machine:
   Tailscale and to machines of the same account. It leaves `trun` in `~/.local/bin` and its service starting by
   itself, without the notice for agents and without an administrator; it refuses to run as root. If it is cut off, it
   leaves nothing half done. It does not replace a newer version or touch any configuration already there. If that
-  folder is not in the PATH, it gives the line that is missing.
+  folder is not in the PATH, it gives the line that is missing. Since [0013](0013-setup-and-agents-cli.md) (R-8) it ends by
+  asking whether to add the notice for agents and the instructions.
 - **R-2** The installed machine can in turn install others: each one keeps the program for every system trun supports.
   The build leaves them on the first one, R-1 on the rest, and R-13 renews them. On a system it does not support
   (today, Windows), the line says so and leaves nothing.

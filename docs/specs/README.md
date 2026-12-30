@@ -26,4 +26,4 @@ States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being 
 | [0010](0010-own-ports.md) | A free port for each job, and what is only of its folder | descartada |
 | [0011](0011-more-cores-for-long-suites.md) | More cores for the test suites that use them up | en desarrollo |
 | [0012](0012-shared-dependencies.md) | Dependencies installed once and reused by every copy | en desarrollo |
-| [0013](0013-setup-and-agents-cli.md) | Setup offers to tell your agents about trun, and a command line they can use without guessing | borrador |
+| [0013](0013-setup-and-agents-cli.md) | Setup offers to tell your agents about trun, and a command line they can use without guessing | en desarrollo |
