@@ -15,7 +15,7 @@ var games = sync.OnceValue(func() map[rules]func() played {
 		panic(err)
 	}
 	r := map[rules]func() played{}
-	for _, x := range []rules{{"repo", false, false}, {"resource", false, false}, {"resource", true, false}, {"resource", true, true}, {"worktree", false, false}, {"worktree", true, false}, {"worktree", true, true}} {
+	for _, x := range []rules{{mode: "repo"}, {mode: "resource"}, {mode: "resource", byUse: true}, {"resource", true, true, true}, {mode: "worktree"}, {mode: "worktree", byUse: true}} {
 		one := sync.OnceValue(func() played { return run(h, x) })
 		r[x] = one
 		go one()
@@ -27,7 +27,7 @@ var games = sync.OnceValue(func() map[rules]func() played {
 // half or more, the longest one does not grow, and no project with more than 25 jobs waits 2
 // minutes more per job.
 func TestTheWaitGoesDown(t *testing.T) {
-	was, is := games()[rules{"repo", false, false}](), games()[rules{"resource", false, false}]()
+	was, is := games()[rules{mode: "repo"}](), games()[rules{mode: "resource"}]()
 	if says(t, was, is); is.WaitS > was.WaitS/2 {
 		t.Errorf("it goes from %.0f to %.0f s", was.WaitS, is.WaitS)
 	}
@@ -41,7 +41,7 @@ func TestTheWaitGoesDown(t *testing.T) {
 // launched, the wait goes down, and nobody pays for it.
 func TestReservingWhatIsUsed(t *testing.T) {
 	for _, mode := range []string{"resource", "worktree"} {
-		was, is := games()[rules{mode, false, false}](), games()[rules{mode, true, false}]()
+		was, is := games()[rules{mode: mode}](), games()[rules{mode: mode, byUse: true}]()
 		if says(t, was, is); is.WaitS >= was.WaitS {
 			t.Errorf("%s: it goes from %.0f to %.0f s", mode, was.WaitS, is.WaitS)
 		}

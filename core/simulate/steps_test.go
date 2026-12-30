@@ -51,7 +51,7 @@ func TestUseOfTheDay(t *testing.T) {
 	for _, mode := range []string{"resource", "worktree", "repo"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			was, is := play(day, n, rules{mode, false, false}, rules{mode, true, false})
+			was, is := play(day, n, stepped, rules{mode: mode}, rules{mode: mode, byUse: true})
 			before, after, better := 0.0, 0.0, 0
 			for i := range n {
 				a, b := was[i][0]+was[i][1]-was[i][2], is[i][0]+is[i][1]-is[i][2]
@@ -73,7 +73,7 @@ func TestStepsOfTheDay(t *testing.T) {
 	for _, mode := range []string{"resource", "worktree"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			was, is := play(day, n, rules{mode, true, false}, rules{mode, true, true})
+			was, is := play(day, n, stepped, rules{mode: mode, byUse: true}, rules{mode: mode, byUse: true, climb: true})
 			long, sureLong := change(was, is, 0)
 			rest, sureRest := change(was, is, 1)
 			t.Logf("%d days: the long suites wait and run %.2f h instead of %.2f h (%+.1f %% ± %.1f); the rest wait %.2f h instead of %.2f h (%+.1f %% ± %.1f)",
@@ -98,15 +98,18 @@ func change(was, is [][3]float64, k int) (by, sure float64) {
 	return by, 1.96 * math.Sqrt(sure) / float64(len(was)) / mean(was, k)
 }
 
+// stepped says whether a job is one of the suites that trun may give more cores to.
+func stepped(x Job, lasts float64) bool { return x.Most > x.Cores && lasts > 60 }
+
 // play plays the day that many times with some rules and with others, two at once.
-func play(day History, n int, before, after rules) (was, is [][3]float64) {
+func play(day History, n int, which func(Job, float64) bool, before, after rules) (was, is [][3]float64) {
 	was, is = make([][3]float64, n), make([][3]float64, n)
 	seeds := make(chan int)
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
 			for i := range seeds {
-				was[i], is[i] = once(day, int64(i), before, after)
+				was[i], is[i] = once(day, int64(i), which, before, after)
 			}
 		})
 	}
@@ -118,9 +121,9 @@ func play(day History, n int, before, after rules) (was, is [][3]float64) {
 	return was, is
 }
 
-// once plays one of the days with each rules. In hours: what the suites of more than a minute wait and
+// once plays one of the days with each rules. In hours: what some suites, of more than a minute, wait and
 // run, what the rest wait, and what those suites run.
-func once(day History, seed int64, was, is rules) (before, after [3]float64) {
+func once(day History, seed int64, which func(Job, float64) bool, was, is rules) (before, after [3]float64) {
 	r, moved := rand.New(rand.NewSource(seed)), map[int]int64{}
 	g := History{Cores: day.Cores, Jobs: slices.Clone(day.Jobs)}
 	for i := range g.Jobs {
@@ -133,7 +136,7 @@ func once(day History, seed int64, was, is rules) (before, after [3]float64) {
 	slices.SortStableFunc(g.Jobs, func(a, b Job) int { return int(a.AtMS - b.AtMS) })
 	a, b := run(g, was), run(g, is)
 	for i, x := range g.Jobs {
-		long := x.Most > x.Cores && a.lasts[i] > 60
+		long := which(x, a.lasts[i])
 		for _, k := range []struct {
 			to *[3]float64
 			p  played

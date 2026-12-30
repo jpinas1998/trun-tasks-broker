@@ -52,7 +52,7 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 - A failure of trun cannot stop anyone from working: with no daemon it runs locally, and the hook lets through if it
   fails.
 - Linking, unlinking and deleting belong to a person: no new path leaves them to an agent (0002, R-6).
-- `core/plan` and `core/group` have no I/O and no clock of their own: what they decide is tested there.
+- `core/plan`, `core/group` and `core/share` have no I/O and no clock of their own: what they decide is tested there.
 - Nothing is stored on disk without going through `text.Censor` (RNF-14).
 - A process is ended with `proc.Terminate`, which reaches the grandchildren; never with a loose `kill`.
 - What an earlier version wrote or says is still understood: its names are in `core/legacy`.

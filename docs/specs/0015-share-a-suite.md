@@ -195,7 +195,7 @@ What trun adds to pytest, and switching it off:
   launches them keeps it, because it launches others if one dies. It asks whose a file is in `pytest_runtest_protocol`,
   tears down with the function of pytest itself (`teardown_exact`), and says at the start which options and plugins there are
   (R-1).
-- `core/process`: a socket for the plugin, next to the process of the main run, that keeps the list (R-8).
+- `core/suite` (new): the run on each side, with the socket of its plugin; that of the main run keeps the list (R-8).
 - `core/remote`: the messages of the helper over the channel. With an earlier version there is no helper.
 - `core/client`: `rounds.go` asks for the helper, puts the results together and launches the repeat.
 - `core/plan`: a job that only gets in if nobody waits, and keeps no turn.
@@ -208,26 +208,26 @@ What trun adds to pytest, and switching it off:
 
 | CA | Test |
 |---|---|
-| CA-1 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-2 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-3 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-4 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-5 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-6 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-7 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-8 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-9 | `e2e/share_test.go`, with a real pytest and several machines played on one |
+| CA-1 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-2 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-3 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-4 | `core/plan/help_test.go`, and `e2e/suite_test.go` |
+| CA-5 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-6 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-7 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-8 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-9 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-10 | `core/runners/pytest`, with real pytest and xdist, comparing the output byte by byte |
-| CA-11 | `core/runners/pytest`, and `e2e/share_test.go` |
-| CA-12 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-13 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-14 | `core/simulate` |
+| CA-11 | `core/runners/pytest`, and `e2e/suite_test.go` |
+| CA-12 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-13 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-14 | `core/simulate/share_test.go` |
 | CA-15 | manual: a real suite on both machines, whole and shared, three times |
-| CA-16 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-17 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-18 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-19 | `e2e/share_test.go`, with a real pytest and several machines played on one |
-| CA-20 | `e2e/share_test.go`, with a real pytest and several machines played on one |
+| CA-16 | `core/share/share_test.go` |
+| CA-17 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-18 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-19 | `core/history/suites_test.go`, and `e2e/suite_test.go` |
+| CA-20 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 
 ## Impacto
 
@@ -281,10 +281,43 @@ None: D-5 was the one left, and it is accepted.
 - **D-9** (ronda 1) What does trun learn from a shared run? → Only how long its files take and what they skip (R-13).
   - Por qué: with half of the tests, "it passed there" and "it takes this long" would be false, and other rules trust them.
   - Otras opciones: B) work out the figures of the whole suite from the two halves.
+- **D-10** (al programar) What about a command that has not passed whole on the machine it was sent to? → It is not shared,
+  but the times of its files are noted (R-1, R-14).
+  - Por qué: that first run may have to be checked where it was launched (0003, R-20), and with its times the next one is shared better.
+  - Otras opciones: B) note nothing, and the second one starts blind.
+- **D-11** (al programar) How many times is a helper looked for? → Every 5 s until one gets room; then there is no other in
+  that run, whatever comes of it (R-3, R-4).
+  - Por qué: if it did not turn out well, the next one would most likely not either, and each one costs collecting the suite.
+  - Otras opciones: B) another one if the first one leaves soon.
+- **D-12** (al programar) And a pytest that a script or a task launches, or whose `-n` is only in its settings? → It runs whole (R-1).
+  - Por qué: trun has to put its plugin in that pytest and in no other, and it only sees the one it launches.
+  - Otras opciones: B) follow the variables down to it, which would reach the ones launched by the tests too.
+- **D-13** (al programar) What does the main run do if the helper does not say goodbye? → 15 s after being told to stop, what
+  it did is void and its files are pending (R-10, R-11).
+  - Por qué: how it ended is part of whether its results count, and without that nothing proves them.
+  - Otras opciones: B) count the files it had already ended.
+- **D-14** (al programar) Where is it said that another one helps? → For an agent, in a line when it joins in; in a terminal,
+  only in the summary, which is where the total is; and nothing if none of what it did counts (R-15).
+  - Por qué: a line of trun in the middle of the dots of pytest breaks them.
+  - Otras opciones: B) always say it.
 
 ## Solución
 
-_Pendiente: written while developing._
+- **Whose each file is.** `core/share/share.go`: the list, what is left, when a helper is worth it, what is pending and the
+  result. No I/O and no clock.
+- **In pytest.** `core/runners/pytest/trun_suite.py`, which goes embedded: each worker asks before the first test of a file
+  and says how each one ended. Before using it, that interpreter has to load it (`pytest.go::Loads`), each time.
+- **Each run.** `core/suite/suite.go`: `Main`, where the suite is, and `Helper`. What one says to the other goes through
+  whoever launched it (`core/client/suite.go`) in a frame of its own (`core/remote`), in order and without making pytest
+  wait: only the answer of whose a file is is waited for, and at most 1 s.
+- **Its room.** `core/plan/help.go` decides who can help and lets in only if nobody waits; `core/daemon/help.go` keeps
+  that room while whoever launched it holds the connection. An earlier version is not asked.
+- **What is learnt.** `core/history/suites.go`: the times by file, what was skipped and what is not given to a machine
+  for 24 hours. A shared job is marked, and what asks how long it takes or whether it passed leaves it out.
+- **What changed on the way.** The list is in a package of its own and not in `core/process`, because the main run may be
+  on another machine. The output of the helper is added to the log of the job after its own, under a line that says whose it is.
+- **What is left.** The panel: the helper is seen as a job of its machine, and not yet in the row and the page of the
+  job (R-18), until its mock-up is approved.
 
 ## Resultado
 
@@ -298,3 +331,4 @@ _Pendiente: written on closing._
 | 2026-12-30 | ronda 1 | A reviewer without context: 5 serious, 8 medium and 2 minor, with small tests of their own. Two could end in a false green (what a skipped test leaves without tearing down, and a repeat with other code). All taken in, but guessing the length of new commands and a second helper, which are left out |
 | 2026-12-30 | ronda 2 | The same reviewer: 1 serious, proved (a failure on being torn down is put on the wrong file and could end in green), and 3 medium. All taken in. Tearing down on skipping, tried with four ways of sharing out and fixtures of every scope: right in 27 runs |
 | 2026-12-30 | aprobación | Asked whether to start, with D-5 told (pytest shows only the tests of its part and trun gives the total at the end): "si dale perfecto" |
+| 2026-12-30 | desarrollo | Layer by layer. Playing the history of 0005 40 times (CA-14), the suites that can be shared wait and run 10.6 % less (±0.7) and what the rest wait does not change (-0.6 % ±1.3) |

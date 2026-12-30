@@ -95,10 +95,13 @@ type event struct {
 }
 
 const (
-	ends = iota // before the ones that arrive at the same time: its cores are free
+	ends  = iota // before the ones that arrive at the same time: its cores are free
+	joins        // the helper of a suite has collected it and starts to run files (0015)
 	arrives
 	leaves
+	asks  // a suite asks for a helper
 	looks // with something in the queue, every so often: the pause between two jobs may be over
+	nothing
 )
 
 type events []event
@@ -126,19 +129,21 @@ const (
 
 // Run plays the whole history, with a planner on each machine that asks the others for room, as
 // trund does. The CPU holds nothing back: how busy it was is not in the history.
-func Run(h History) Result { return run(h, rules{"resource", true, true}).Result }
+func Run(h History) Result { return run(h, rules{"resource", true, true, true}).Result }
 
 // rules are the settings a history is played with.
 type rules struct {
 	mode  string // 0006, R-15
 	byUse bool   // a job takes what it is expected to use (0009, R-6)
 	climb bool   // a test that uses up its cores gets more (0011, R-9)
+	share bool   // a second machine helps with a long suite (0015, R-17)
 }
 
 // played is what each job waited and ran, in the order of the history.
 type played struct {
 	Result
 	waits, lasts []float64 // seconds
+	helped       []bool
 }
 
 func run(h History, by rules) played {
@@ -147,7 +152,7 @@ func run(h History, by rules) played {
 	for i := range plans {
 		plans[i] = &plan.Plan{U: plan.Thresholds{High: 85, Low: 70, Spacing: spacing}, Waits: maxWait}
 		for m, n := range h.Cores {
-			plans[i].Add(&plan.Machine{Key: key(m), Name: key(m), Self: m == i, Budget: n, ByUse: by.byUse, TestCores: map[bool]int{true: 8}[by.climb]})
+			plans[i].Add(&plan.Machine{Key: key(m), Name: key(m), Self: m == i, Budget: n, ByUse: by.byUse, ByFile: true, TestCores: map[bool]int{true: 8}[by.climb]})
 		}
 	}
 	jobs := make([]*plan.Job, len(h.Jobs))
@@ -182,12 +187,58 @@ func run(h History, by rules) played {
 			p.DropTurn(plan.Key{Origin: key(i), ID: id})
 		}
 	}
-	past, lasts := runs{}, make([]float64, len(h.Jobs))
+	past, lasts, helped := runs{}, make([]float64, len(h.Jobs)), make([]bool, len(h.Jobs))
+	on, whole := map[int]*suite{}, map[[3]int]bool{} // the suites that may be helped, and where each command has already passed
+	// goes puts off or brings forward the end of a suite, by those that are running it.
+	goes := func(n int, at int64) {
+		s := on[n]
+		s.end = at + max(1, s.lasts())
+		heap.Push(es, event{s.end, ends, n})
+	}
 	var next int64 = -1 // when to look again
 	for es.Len() > 0 {
 		e := heap.Pop(es).(event)
 		now := time.UnixMilli(e.at)
+		if s := on[e.job]; s != nil && e.kind == ends && s.end != e.at || s == nil && (e.kind == asks || e.kind == joins) {
+			e.kind = nothing // since then it was given another end, or it is over
+		}
 		switch e.kind {
+		case asks:
+			s, x, t := on[e.job], h.Jobs[e.job], jobs[e.job]
+			if s.work(e.at); s.lasts() <= worth {
+				break // and it will be less and less
+			}
+			share()
+			p := plans[x.From]
+			for _, m := range p.Helpers(t, now) {
+				at, _ := strconv.Atoi(m.Key)
+				if !whole[[3]int{x.Project, anyCommand, at}] {
+					continue
+				}
+				g := *t
+				g.ID, g.Helps, g.Granted, g.Takes, g.Machine = -t.ID, true, 0, 0, ""
+				if g.Expected = past.expect(x, min(x.Cores, h.Cores[at])); at != x.From {
+					g.Origin = key(x.From)
+				}
+				if a := plans[at].Help(&g, now); a.Cores > 0 {
+					if s.helper, s.at = &g, at; at != x.From {
+						mine := g
+						mine.Origin = ""
+						p.Joins(&mine, m.Key, a.Cores, a.Takes, now)
+					}
+					helped[e.job] = true
+					heap.Push(es, event{e.at + collects, joins, e.job})
+					break
+				}
+			}
+			if s.helper == nil {
+				heap.Push(es, event{e.at + askHelp.Milliseconds(), asks, e.job})
+			}
+		case joins:
+			s := on[e.job]
+			s.work(e.at)
+			s.speed += 1 / float64(max(1, h.Jobs[e.job].takes(s.at, s.helper.Granted)))
+			goes(e.job, e.at)
 		case arrives:
 			x := h.Jobs[e.job]
 			t := &plan.Job{ID: e.job + 1, Project: "p" + strconv.Itoa(x.Project), Folder: "f" + strconv.Itoa(x.Folder), Fingerprint: strconv.Itoa(x.Command),
@@ -216,7 +267,18 @@ func run(h History, by rules) played {
 			t, x := jobs[e.job], h.Jobs[e.job]
 			free(e.job)
 			at, _ := strconv.Atoi(t.Machine)
-			past.add(x, at, t.Granted, now)
+			if s := on[e.job]; s != nil {
+				lasts[e.job] += float64(e.at-s.began) / 1000
+				if g := s.helper; g != nil {
+					plans[s.at].Remove(plan.Key{Origin: g.Origin, ID: g.ID})
+					plans[x.From].Remove(plan.Key{ID: g.ID})
+				}
+				delete(on, e.job)
+			}
+			if !helped[e.job] || t.Recheck { // a shared one teaches nothing (0015, R-13)
+				past.add(x, at, t.Granted, now)
+				whole[[3]int{x.Project, x.Command, at}], whole[[3]int{x.Project, anyCommand, at}] = true, true
+			}
 			if t.Machine != key(x.From) && !t.Recheck && !slices.Contains(x.Estimated, true) { // it ran on both: it was repeated here
 				t.Recheck = true
 				plans[x.From].Requeue(t)
@@ -248,9 +310,16 @@ func run(h History, by rules) played {
 				}
 				gone(i, t.ID)
 				m, _ := strconv.Atoi(t.Machine)
-				ms := max(1, h.Jobs[n].takes(m, t.Granted))
-				lasts[n] += float64(ms) / 1000
-				heap.Push(es, event{e.at + ms, ends, n})
+				x := h.Jobs[n]
+				ms := max(1, x.takes(m, t.Granted))
+				if by.share && x.splits() && !t.Recheck && (m == x.From || whole[[3]int{x.Project, x.Command, m}]) {
+					on[n] = &suite{left: 1, speed: 1 / float64(ms), last: e.at, began: e.at}
+					goes(n, e.at)
+					heap.Push(es, event{e.at + collects, asks, n})
+				} else {
+					lasts[n] += float64(ms) / 1000
+					heap.Push(es, event{e.at + ms, ends, n})
+				}
 				share()
 			}
 			again = again || len(p.Queue) > 0
@@ -273,7 +342,44 @@ func run(h History, by rules) played {
 	if s := slices.Sorted(slices.Values(waits)); len(s) > 0 {
 		r.P95S = s[(95*len(s)+99)/100-1]
 	}
-	return played{r, waits, lasts}
+	return played{r, waits, lasts, helped}
+}
+
+// What a shared suite does, in ms: when it is worth it and how often it asks (0015, R-3), and what was
+// measured with a real one: how long the helper takes to collect it, and that the last files do not
+// end at once on both.
+const (
+	worth    = 60_000
+	collects = 20_000
+	askHelp  = 5 * time.Second
+	uneven   = 1.1
+)
+
+// splits says whether a second machine may help with it (0015, R-1), as far as the history knows.
+func (j Job) splits() bool {
+	return j.Runner == "pytest" && j.Cores > 1 && j.Leaves && !j.Shares && !j.Writes
+}
+
+// suite is one that is running and may be helped.
+type suite struct {
+	left, speed      float64 // of all of it, and per ms
+	began, last, end int64
+	helper           *plan.Job
+	at               int // the machine of the helper
+}
+
+// work notes what has been done up to now.
+func (s *suite) work(now int64) {
+	s.left, s.last = max(0, s.left-float64(now-s.last)*s.speed), now
+}
+
+// lasts is how long it has left.
+func (s *suite) lasts() int64 {
+	ms := s.left / s.speed
+	if s.helper != nil {
+		ms *= uneven
+	}
+	return int64(ms)
 }
 
 // runs are the ones that have ended so far, by the machine that launched them: what is known of a
