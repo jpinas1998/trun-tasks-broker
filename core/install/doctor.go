@@ -89,13 +89,21 @@ func Doctor(commands.Call) int {
 		case h != "":
 			fine("Hook", "%s, in %s", h, c)
 		case saidNoTo(c):
-			fine("Hook", "you said no to it in %s; `trun setup --instructions` adds it", c)
+			fine("Hook", "%s", refusedHook(c))
 		default:
+			if _, _, err := readSettings(filepath.Join(c, settings)); err != nil {
+				notice("Hook", "%v. Fix it and run `trun setup`", err)
+				break
+			}
 			notice("Hook", "it is not in %s: run `trun setup`", filepath.Join(c, settings))
 		}
 	}
-	for _, t := range targets(os.Environ()) {
-		t.diagnose(fine, notice)
+	if apart(os.Environ()) {
+		fine("Instructions", "%s", notHere)
+	} else {
+		for _, t := range targets(os.Environ()) {
+			t.diagnose(fine, notice)
+		}
 	}
 	c := network.MyAccount(context.Background())
 	switch c.Missing {
@@ -134,22 +142,24 @@ func (t *target) diagnose(fine, notice func(string, string, ...any)) {
 	case t.kind == earlier:
 		notice(what, "for %s: those in %s are of an earlier version: run `trun setup`", t.agent, short(t.path))
 	case t.kind == broken:
-		notice(what, "for %s: in %s one of trun's two marks is missing or repeated: delete what is left of the block and run `trun setup`", t.agent, t.at())
-	case t.kind == changed:
-		fine(what, "for %s: you changed them in %s, and they stay like that; `trun setup --instructions` puts trun's back", t.agent, t.at())
-	case t.kind == own:
-		fine(what, "for %s: your own, in %s", t.agent, t.at())
+		notice(what, "for %s: %s", t.agent, t.reason())
 	case !t.missing():
-		fine(what, "for %s: %s %s; `trun setup --instructions` adds them", t.agent, t.did(), short(t.path))
+		fine(what, "for %s: %s", t.agent, t.reason())
 	case t.err != nil:
-		notice(what, "for %s: missing, and %s cannot be changed: %v", t.agent, short(t.path), t.err)
+		notice(what, "for %s: not added, and %s cannot be changed: %v", t.agent, short(t.path), t.err)
 	default:
-		notice(what, "for %s: missing in %s. Run `trun setup`, which asks, or `trun setup --instructions` if the person agrees", t.agent, short(t.path))
-	}
-	if t.agent == codex && t.kind != silent {
-		if b, err := os.ReadFile(filepath.Join(filepath.Dir(t.path), "AGENTS.override.md")); err == nil && len(strings.TrimSpace(string(b))) > 0 {
-			notice(what, "Codex does not read %s, because there is an AGENTS.override.md next to it", short(t.path))
+		state := "not added to " + short(t.path)
+		if t.kind == copied {
+			state = t.at() + " has a text of trun's that was copied by hand, and it is not kept up to date"
 		}
+		then := "`trun setup` asks about them"
+		if client.Agent() {
+			then = "Ask the person and, if they agree, run `trun setup --instructions`"
+		}
+		notice(what, "for %s: %s. %s", t.agent, state, then)
+	}
+	if s := t.unread(); s != "" {
+		notice(what, "%s", s)
 	}
 }
 

@@ -79,6 +79,10 @@ func width() int {
 }
 
 func trim(s string, n int) string {
+	s = strings.TrimRight(s, "\n")
+	if i := strings.LastIndexByte(s, '\n'); i > 0 { // a command with line breaks goes in a single row
+		s = s[:1] + strings.ReplaceAll(s[1:], "\n", " ")
+	}
 	r := []rune(s)
 	if len(r) <= n {
 		return s

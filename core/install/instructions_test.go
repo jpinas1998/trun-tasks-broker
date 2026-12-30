@@ -1,11 +1,13 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"trun/core/version"
@@ -36,12 +38,13 @@ func TestHowAFileIs(t *testing.T) {
 		"the block":                         {"a\n" + block() + "\n", current, 2},
 		"the block, and his own":            {mine + block() + "\n" + mine, current, 4},
 		"the block with CRLF":               {strings.ReplaceAll("a\n"+block()+"\n", "\n", "\r\n"), current, 2},
-		"the block without spaces":          {strings.Replace(block(), "trun:start", "trun:start", 1) + "   \n", current, 1},
+		"the block without spaces":          {strings.Replace(block(), "watch modes.\n", "watch modes. \t \n", 1) + "   \n", current, 1},
 		"this text from another version":    {older("0.0.1", Instructions), current, 1},
 		"an earlier text":                   {mine + older("0.0.1", "## Old\n") + "\n" + mine, earlier, 4},
 		"a later text":                      {older("99.0.0+1", "## New\n"), current, 1},
 		"an earlier one, changed":           {strings.Replace(older("0.0.1", "## Old\n"), "Old", "Odd", 1), changed, 1},
 		"changed":                           {strings.Replace(block(), "Exit 75", "Exit 57", 1), changed, 1},
+		"a mark with too long a number":     {startMark + " 0.0.1 " + strings.Repeat("a", 70) + " x -->\nx\n" + endMark + " -->\n", changed, 1},
 		"a mark nobody understands":         {startMark + " -->\nx\n" + endMark + " -->\n", changed, 1},
 		"without the end":                   {"a\n" + strings.Replace(block(), endMark, "<!-- ", 1), broken, 2},
 		"without the start":                 {strings.Replace(block(), startMark, "<!-- ", 1), broken, strings.Count(block(), "\n") + 1},
@@ -130,7 +133,7 @@ func TestReplace(t *testing.T) {
 	real, link := filepath.Join(d, "real.md"), filepath.Join(d, "CLAUDE.md")
 	os.WriteFile(real, []byte("before"), 0o640)
 	os.Symlink(real, link)
-	mirror, err := replace(link, []byte("after"), 0o644)
+	mirror, err := replace(link, []byte("after"), 0o644, func(now string) bool { return now == "before" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +146,15 @@ func TestReplace(t *testing.T) {
 	if l, err := os.Readlink(link); err != nil || l != real {
 		t.Error("the link was replaced")
 	}
-	if m, err := replace(filepath.Join(d, "new", "x.md"), []byte("x"), 0o644); m != "" || err != nil {
+	if m, err := replace(filepath.Join(d, "new", "x.md"), []byte("x"), 0o644, func(now string) bool { return now == "" }); m != "" || err != nil {
 		t.Errorf("a new one: %q %v", m, err)
+	}
+	// R-9: what somebody else has written meanwhile is not lost.
+	if m, err := replace(link, []byte("again"), 0o644, func(now string) bool { return now == "before" }); m != "" || !errors.Is(err, errChanged) {
+		t.Errorf("one that has changed: %q %v", m, err)
+	}
+	if b, _ := os.ReadFile(real); string(b) != "after" {
+		t.Errorf("it was written: %q", b)
 	}
 }
 
@@ -168,5 +178,65 @@ func TestInstructionsAreShort(t *testing.T) {
 	}
 	if ls := strings.Split(Instructions, "\n"); slices.ContainsFunc(ls, func(l string) bool { return len(l) > 125 }) {
 		t.Error("there is a line that is too long")
+	}
+}
+
+// A file that is written while the block goes in keeps everything, and one that cannot be is said.
+func TestPut(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	d := t.TempDir()
+	path := filepath.Join(d, "CLAUDE.md")
+	at := func() *target {
+		x := &target{agent: claudeCode, path: path, real: resolved(path)}
+		x.look()
+		return x
+	}
+	os.WriteFile(path, []byte("one\n"), 0o644)
+	x := at()
+	os.WriteFile(path, []byte("one\ntwo\n"), 0o644) // after having been read
+	if _, err := x.put(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), "one\ntwo\n"+startMark) {
+		t.Errorf("%s", b)
+	}
+	os.WriteFile(path, []byte("one\n"), 0o644)
+	x = at()
+	os.WriteFile(path, []byte("one\ntrun is mine\n"), 0o644) // now it is the person's own
+	if _, err := x.put(); err == nil {
+		t.Error("it was put on top of the person's own")
+	}
+
+	// Without being able to note it down, it is there all the same, and that is what is said.
+	os.WriteFile(path, []byte("one\n"), 0o644)
+	os.Remove(memoryPath())
+	os.MkdirAll(filepath.Join(memoryPath(), "x"), 0o755)
+	if s, err := at().put(); err != nil || !strings.Contains(s, "backup in") || !strings.Contains(s, "could not be noted down") {
+		t.Errorf("%q %v", s, err)
+	}
+	os.RemoveAll(memoryPath())
+	os.WriteFile(memoryPath(), []byte("null"), 0o600)
+	if err := remember(map[string]string{"a": saidNo}); err != nil || remembered()["a"] != saidNo {
+		t.Errorf("a memory that says null: %v", err)
+	}
+
+	// The ones that cannot be changed.
+	os.WriteFile(path, []byte("one\n"), 0o644)
+	os.Link(path, filepath.Join(d, "other"))
+	if x := at(); x.err == nil || !strings.Contains(x.err.Error(), "hard link") {
+		t.Errorf("a hard link: %v", x.err)
+	}
+	os.Remove(path)
+	if err := syscall.Mkfifo(path, 0o600); err == nil {
+		if x := at(); x.err == nil {
+			t.Error("a pipe")
+		}
+	}
+	os.Remove(path)
+	os.WriteFile(path, []byte("one\n"), 0o644)
+	os.Chmod(d, 0o555)
+	defer os.Chmod(d, 0o755)
+	if x := at(); os.Getuid() != 0 && x.err == nil {
+		t.Error("a folder that cannot be written")
 	}
 }

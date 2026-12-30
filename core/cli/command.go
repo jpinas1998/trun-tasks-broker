@@ -99,7 +99,10 @@ func cancelJob(c commands.Call) int {
 	if _, err := client.Ask(daemon.Msg{T: "cancel", ID: id, Host: host}); err != nil {
 		return failure(err)
 	}
-	fmt.Printf("#%d: cancellation sent.\n", id)
+	if host != "" {
+		host += "/"
+	}
+	fmt.Printf("%s#%d: cancellation sent.\n", host, id)
 	return 0
 }
 

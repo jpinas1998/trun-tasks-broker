@@ -16,9 +16,9 @@ import (
 
 // openPanel is `trun panel` (0004, R-1): only for a person, with a code that is good once and
 // for half a minute.
-func openPanel(commands.Call) int {
+func openPanel(c commands.Call) int {
 	if !client.Person() {
-		return onlyPerson("panel")
+		return onlyPerson(c)
 	}
 	var dir string
 	if err := client.Action("panel", nil, &dir); err != nil {
@@ -28,10 +28,10 @@ func openPanel(commands.Call) int {
 	if runtime.GOOS == "darwin" {
 		opens = "open"
 	}
-	c := exec.Command(opens, dir)
-	if err := c.Start(); err == nil {
+	x := exec.Command(opens, dir)
+	if err := x.Start(); err == nil {
 		end := make(chan error, 1)
-		go func() { end <- c.Wait() }()
+		go func() { end <- x.Wait() }()
 		select {
 		case err = <-end:
 		case <-time.After(2 * time.Second): // it keeps opening it

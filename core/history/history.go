@@ -303,9 +303,9 @@ func (d *DB) Recent(n int) ([]Job, error) {
 	return d.read(`WHERE t_end IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
 
-// RecentOf are the same, of one project.
+// RecentOf are the same, of one project; a loose folder with the same name is not the project.
 func (d *DB) RecentOf(project string, n int) ([]Job, error) {
-	return d.read(`WHERE t_end IS NOT NULL AND project=? ORDER BY id DESC LIMIT ?`, project, n)
+	return d.read(`WHERE t_end IS NOT NULL AND project=? AND COALESCE(loose,0)=0 ORDER BY id DESC LIMIT ?`, project, n)
 }
 
 func (d *DB) One(id int) (*Job, error) {

@@ -77,6 +77,7 @@ func TestHelpOfEachCommand(t *testing.T) { // CA-14
 		}
 	}
 	b.trun("help").es(t, "help", 0, "Exit codes")
+	b.trun("daemon", "--help").es(t, "an internal one", 0, "is internal")
 	b.trun("help", "agents").es(t, "help agents", 0, "Guide for agents", "trun status --here", "trun logs", "75", "76", "belongs to a person")
 	b.trun("help", "nope").es(t, "help nope", 2, `no command called "nope"`)
 }
@@ -116,6 +117,7 @@ func TestUnknownOptions(t *testing.T) { // CA-16
 		"logs":                                   "needs",
 		"stats --days x":                         "invalid value for --days",
 		"--not-there true":                       "unknown option",
+		"--timeout 5m true":                      "it needs seconds, such as 300, not \"5m\"",
 		"prune --json":                           "--json goes with --dry-run",
 	} {
 		b.trun(strings.Fields(args)...).es(t, args, 2, says, "Usage: trun")

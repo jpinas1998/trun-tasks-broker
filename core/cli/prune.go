@@ -20,7 +20,7 @@ func clean(c commands.Call) int {
 		return wrong(c.Wrong("--json goes with --dry-run"))
 	}
 	if !dry && !client.Person() {
-		return onlyPerson("prune")
+		return onlyPerson(c)
 	}
 	gs, err := rubbish()
 	if err != nil {

@@ -89,7 +89,7 @@ func hasOthers() bool {
 func wrong(err error) int {
 	fmt.Fprintln(os.Stderr, "trun:", err)
 	if m := (*commands.Misuse)(nil); errors.As(err, &m) {
-		fmt.Fprintf(os.Stderr, "Usage: %s\nTry `%s`.\n", m.Command.Usage(), strings.TrimSpace("trun "+m.Command.Name+" --help"))
+		fmt.Fprintf(os.Stderr, "Usage: %s\nTry `%s`.\n", m.Command.Usage(), strings.Join(strings.Fields("trun "+m.Command.Name+" --help"), " "))
 	}
 	return commands.ExitUsage
 }
@@ -245,7 +245,7 @@ func tasks(c commands.Call) int {
 		return toJSON(p.Tasks)
 	}
 	if len(p.Tasks) == 0 {
-		fmt.Println("This repo defines no tasks in .trun.toml, nor in its section of config.toml.")
+		fmt.Println("This repo defines no tasks in .trun.toml, nor in its section of config.toml. `trun tasks --help` says how.")
 		return 0
 	}
 	var ns []string

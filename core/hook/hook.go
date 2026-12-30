@@ -81,7 +81,7 @@ If it needs something on this machine, such as a running server, say what:
 
 func Msg(corrected string) string {
 	return fmt.Sprintf(`Blocked by trun: on this machine heavy tests, builds and scripts run through
-the CPU broker. Launch the command again with the prefix `+"`trun`"+`:
+trun, which queues them. Launch the command again with the prefix `+"`trun`"+`:
 
     %s
 

@@ -17,7 +17,7 @@ type Exit struct {
 }
 
 var Exits = []Exit{
-	{ExitUsage, "wrong use of trun, or an option it does not know: nothing was run", "read the usage line it prints"},
+	{ExitUsage, "trun refused: a wrong option, something only a person can do, a command its hook stopped, or a file `trun setup --instructions` left as it was", "read what it says; repeating it will not help"},
 	{ExitRetry, "it never ran: --max-wait ran out or no machine can run it", "read why before retrying"},
 	{ExitCut, "it was cut off halfway on another machine, and it is not known whether it finished", "check it before repeating it"},
 	{ExitTimeout, "--timeout ran out and it was terminated", "raise it, or find out what hangs"},
@@ -49,7 +49,7 @@ var (
 	FilesLeft         = code("FILES_LEFT", "declare them in `outputs` or repeat with --local")
 	ForeignBinaries   = code("FOREIGN_BINARIES", "repeat with --local if it is going to run here")
 	LocalForced       = code("LOCAL_FORCED", "remove --local and trun chooses the one with room, or say with --reason what it needs from this one")
-	CommandNotFound   = code("COMMAND_NOT_FOUND", "check the name and the PATH")
+	CommandNotFound   = code("COMMAND_NOT_FOUND", "check the name and the PATH; `trun --help` lists trun's own commands")
 	ConfigInvalid     = code("CONFIG_INVALID", "fix the file; in the meantime the previous settings still apply")
 	ProjectAmbiguous  = code("PROJECT_AMBIGUOUS", "use that name in config.toml")
 	NoTestsCollected  = code("NO_TESTS_COLLECTED", "check the filter or the path")

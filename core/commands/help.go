@@ -115,7 +115,7 @@ func General() string {
 			}
 		}
 	}
-	entry(&b, "trun <command> --help", "the same help of a command", column)
+	entry(&b, "trun <command> --help", "the same as `trun help <command>`", column)
 	b.WriteString("\nExit codes, besides the command's own (128+N if signal N killed it):\n")
 	for _, x := range Exits {
 		entry(&b, fmt.Sprint(x.Code), x.Means, 8)
@@ -156,6 +156,8 @@ How it ended
   The line [trun] ■ sums up the result, with each failure and its file and line. The exit code is the
   command's, or 128+N if signal N killed it, except these of trun's own:
 
+  143     If the line [trun] ■ says "cancelled", somebody cancelled it. Do not launch it again without
+          asking.
 `)
 	for _, x := range Exits {
 		entry(&b, fmt.Sprint(x.Code), upper(x.Means)+". "+upper(x.Do)+".", 8)
@@ -163,9 +165,9 @@ How it ended
 	b.WriteString(`
 Your jobs
     trun status --here          what this project has running and queued, on every machine, and why it waits
-    trun status --here --json   the same in JSON; "id" is what the next ones take
-    trun logs 12                the output of job 12; with -f, until it ends
-    trun cancel 12              cancels it; one launched from another machine, as in mini/12
+    trun status --here --json   the same in JSON; "id" is what trun cancel takes
+    trun cancel 12              cancels job 12, or mini/12 if it was launched on another machine
+    trun logs 12                the output of job 12, launched on this machine; with -f, until it ends
 
 If something fails only on the other machine
   The first time that happens trun repeats it here on its own, and that result counts. Do not use
@@ -174,7 +176,8 @@ If something fails only on the other machine
 
 What belongs to a person
   Linking, unlinking and updating machines, opening the panel and deleting copies. If one of those is
-  needed, ask the person. trun's instructions are only added to their CLAUDE.md with their permission:
+  needed, ask the person. Pausing or resuming the queue, moving a job to the front and changing the
+  settings, the order or which machines are used affect all their work: only if they ask. trun's instructions are only added to their CLAUDE.md with their permission:
   ask them, and then ` + "`trun setup --instructions`" + `.
 
 ` + "`trun --help`" + ` lists all the commands, and ` + "`trun help logs`" + ` or ` + "`trun logs --help`" + ` explains one.

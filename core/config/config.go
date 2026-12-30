@@ -583,6 +583,12 @@ port = 7879                   # the same on every machine
 // WriteAtomic replaces a file without ever leaving it half written (RNF-09). If it is a symbolic
 // link, it writes to its target.
 func WriteAtomic(path string, data []byte, mode os.FileMode) error {
+	return WriteAtomicIf(path, data, mode, func() error { return nil })
+}
+
+// WriteAtomicIf is the same if, with everything ready and just before replacing the file, last finds
+// nothing against it.
+func WriteAtomicIf(path string, data []byte, mode os.FileMode, last func() error) error {
 	if r, err := filepath.EvalSymlinks(path); err == nil {
 		path = r
 	}
@@ -599,6 +605,9 @@ func WriteAtomic(path string, data []byte, mode os.FileMode) error {
 	}
 	if e := t.Close(); err == nil {
 		err = e
+	}
+	if err == nil {
+		err = last()
 	}
 	if err != nil {
 		return err

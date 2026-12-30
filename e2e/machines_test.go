@@ -564,6 +564,10 @@ func TestJobsOfAProject(t *testing.T) {
 	}
 	a.launches("shop", "--local", "--reason", "x", "sh", "-c", "exit 3").es(t, "one that finished", 3)
 	a.launches("other", "--local", "--reason", "x", "true").es(t, "one of the other project", 0)
+	for range 5 { // a folder without git that is called the same does not hide it
+		x := a.en("loose/shop", "--local", "--reason", "x", "true")
+		runCmd(x).es(t, "one of a loose folder", 0)
+	}
 	for _, x := range []struct {
 		e   *pc
 		dir string
@@ -612,7 +616,8 @@ func TestJobsOfAProject(t *testing.T) {
 			}
 		}
 	}
-	runCmd(a.en("shop", "status", "--here")).es(t, "as text", 0, "shop", "RUNNING", from["b running"].ID, "exit 3", "!other")
+	runCmd(a.en("shop", "status", "--here")).es(t, "as text", 0, "shop", "RUNNING", from["b running"].ID, "exit 3", "position 1", from["a queued"].Reason, "!other")
+	contains(t, a.asAgent("unlink", "b").err, "only a person can unlink machines: ask them to run `trun unlink b`")
 
 	// One of another machine is only cancelled from here; its own name is the same as nothing.
 	there, own := from["b running"].ID, from["a running"].ID
@@ -624,7 +629,7 @@ func TestJobsOfAProject(t *testing.T) {
 		a.trun(cmd, "zzz/1").es(t, cmd+" of nobody", 1, `no machine called "zzz"; there are: `)
 	}
 	a.trun("logs", "a/"+own).es(t, "logs with its name", 0)
-	a.trun("cancel", there).es(t, "cancel", 0)
+	a.trun("cancel", there).es(t, "cancel", 0, "b/#")
 	a.until("it is cancelled", 10*time.Second, func() bool { see(); return len(now.Running) == 1 })
 
 	b.shutDown()

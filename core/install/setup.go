@@ -66,7 +66,7 @@ func Setup(c commands.Call) int {
 			// A "no" to the notice, given on installing, holds until the person changes it (0013, R-8).
 			without := c.Has("--no-hook") || saidNoTo(d) && hookInPlace(d) == ""
 			if without && !c.Has("--no-hook") && !(permit == given && client.Person()) {
-				say("·", "Claude Code hook: you said no to it in %s. `trun setup --instructions` adds it", short(d))
+				say("·", "Claude Code hook: %s", refusedHook(d))
 			}
 			if !without || timeouts {
 				step(map[bool]string{false: "Claude Code hook", true: "Claude Code limits"}[without], func() (string, error) {
@@ -80,6 +80,7 @@ func Setup(c commands.Call) int {
 	code := 0
 	if failures > 0 {
 		code = 1
+		fmt.Println("\nNot finished: fix what is marked ✖ and run `trun setup` again.")
 	} else {
 		fmt.Println("\nDone. `trun doctor` checks the installation and `trun top` shows what is running.")
 	}
@@ -92,7 +93,7 @@ func Setup(c commands.Call) int {
 // copyForOthers leaves the text at hand for the agents trun does not know.
 func copyForOthers() (string, error) {
 	r := config.Path("AGENTS.md")
-	return "in " + r, os.WriteFile(r, []byte(Instructions), 0o644)
+	return short(r) + ", to paste in their instructions", os.WriteFile(r, []byte(Instructions), 0o644)
 }
 
 func createConfig() (string, error) {
@@ -255,13 +256,13 @@ func readSettings(path string) (s string, had bool, err error) {
 	return string(b), had, nil
 }
 
-// writeSettings first stores a copy of what was there.
-func writeSettings(path, s string) (remark string, err error) {
+// writeSettings first stores a copy of what was there. before is what s was made from.
+func writeSettings(path, before, s string) (remark string, err error) {
 	var stdout strings.Builder
 	if err := indent(&stdout, s); err != nil {
 		return "", err
 	}
-	mirror, err := replace(path, []byte(stdout.String()), 0o600)
+	mirror, err := replace(path, []byte(stdout.String()), 0o600, func(now string) bool { return now == before || before == "{}" && strings.TrimSpace(now) == "" })
 	if mirror != "" {
 		remark = "; backup in " + mirror
 	}
@@ -284,7 +285,7 @@ func RemoveHook(path string) error {
 	if err != nil || s == before {
 		return err
 	}
-	_, err = writeSettings(path, s)
+	_, err = writeSettings(path, before, s)
 	return err
 }
 
@@ -365,11 +366,15 @@ func adjust(path, order string, hook, timeouts bool) (string, error) {
 	if timeouts {
 		s = raise(raise(s, "env."+defaultLimit, 15*time.Minute), "env."+maxLimit, time.Hour)
 	}
-	if s == before {
-		return "it was already in " + path, nil
+	done, already := "installed in ", "it was already in "
+	if !hook {
+		done, already = "raised in ", "they were already that high in "
 	}
-	remark, err := writeSettings(path, s)
-	return "installed in " + path + remark, err
+	if s == before {
+		return already + path, nil
+	}
+	remark, err := writeSettings(path, before, s)
+	return done + path + remark, err
 }
 
 // raise sets a limit, unless the person already has a higher one (0013, R-25).

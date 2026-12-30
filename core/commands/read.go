@@ -89,8 +89,11 @@ func (c *Call) take(words []string) (n int, err error) {
 		if !together && len(words) > 1 {
 			value, n, together = words[1], 2, true
 		}
-		if !together || o.valid != nil && !o.valid(value) {
-			return 0, c.Wrong("invalid value for %s", name)
+		if !together {
+			return 0, c.Wrong("invalid value for %s: it needs %s", name, o.needs)
+		}
+		if o.valid != nil && !o.valid(value) {
+			return 0, c.Wrong("invalid value for %s: it needs %s, not %q", name, o.needs, value)
 		}
 	}
 	c.opts[name] = value
@@ -101,7 +104,9 @@ func (c *Call) take(words []string) (n int, err error) {
 func (c *Command) read(before, after []string) (*Call, error) {
 	r := &Call{Command: c, opts: map[string]string{}}
 	if c.Internal {
-		r.Args = after
+		if r.Help = len(after) == 1 && asksForHelp(after); !r.Help {
+			r.Args = after
+		}
 		return r, nil
 	}
 	words := append(append([]string{}, before...), after...)
@@ -110,7 +115,7 @@ func (c *Command) read(before, after []string) (*Call, error) {
 		case w == "-h" || w == "--help":
 			r.Help = true
 			return r, nil
-		case len(w) > 1 && w[0] == '-' && !number(w): // the trial of an environment has a negative number
+		case len(w) > 1 && w[0] == '-' && (w[1] < '0' || w[1] > '9'): // the trial of an environment has a negative number
 			n, err := r.take(words[i:])
 			if err != nil {
 				if asksForHelp(words[i:]) {

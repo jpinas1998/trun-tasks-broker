@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/term"
-
 	"trun/core/client"
 	"trun/core/commands"
 	"trun/core/daemon"
@@ -53,22 +51,17 @@ const (
 
 // keyboard reads single keys. It is closed when the terminal is put back as it was.
 type keyboard struct {
-	fd     int
-	before *term.State
-	ch     chan byte
+	shut func()
+	ch   chan byte
 }
 
 func openKeyboard() (*keyboard, error) {
-	t := &keyboard{fd: int(os.Stdin.Fd()), ch: reader()}
-	var err error
-	t.before, err = term.MakeRaw(t.fd)
+	restore, err := process.Keys(os.Stdin, func() { fmt.Print("\x1b[?25h") })
+	if err != nil {
+		return nil, err
+	}
 	fmt.Print("\x1b[?25l")
-	return t, err
-}
-
-func (t *keyboard) shut() {
-	fmt.Print("\x1b[?25h")
-	_ = term.Restore(t.fd, t.before)
+	return &keyboard{restore, reader()}, nil
 }
 
 var input chan byte

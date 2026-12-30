@@ -56,7 +56,7 @@ func here(c commands.Call) int {
 		return failure(err)
 	}
 	if k.Loose() {
-		return wrong(c.Wrong("this folder does not belong to any project: it has neither git nor a .trun.toml"))
+		return wrong(c.Wrong("this folder does not belong to any project: it has neither git nor a .trun.toml. Go to the folder of one, or use `trun status` for all of them"))
 	}
 	r, err := client.Ask(daemon.Msg{T: "status", Project: k.ID()})
 	if err != nil {
@@ -66,7 +66,7 @@ func here(c commands.Call) int {
 	if c.JSON {
 		return toJSON(p)
 	}
-	fmt.Print(p.text(len(r.All.Machines) > 1, time.Now()))
+	fmt.Print(p.text(len(r.All.Machines) > 1, r.All.Paused, time.Now()))
 	return 0
 }
 
@@ -128,7 +128,7 @@ func ranOn(t history.Job, names map[string]string, self daemon.MachineState) str
 	return cmp.Or(names[t.Key], t.Machine, self.Name)
 }
 
-func (p projectJobs) text(several bool, now time.Time) string {
+func (p projectJobs) text(several, paused bool, now time.Time) string {
 	var b strings.Builder
 	w := width()
 	line := func(f string, a ...any) { b.WriteString(trim(fmt.Sprintf(f, a...), w) + "\n") }
@@ -138,7 +138,17 @@ func (p projectJobs) text(several bool, now time.Time) string {
 		}
 		return " · on " + *j.Machine
 	}
+	id := func(j projectJob) string { // as in the reasons and in `trun status`
+		if strings.Contains(j.ID, "/") {
+			return j.ID
+		}
+		return "#" + j.ID
+	}
+	order := func(j projectJob) string { return strings.Join(strings.Fields(j.Command), " ") }
 	line("%s", p.Project)
+	if paused {
+		line("⏸ The queue is paused: nothing new starts until `trun resume`")
+	}
 	line("\nRUNNING")
 	for _, j := range p.Running {
 		since := j.QueuedAt
@@ -153,18 +163,21 @@ func (p projectJobs) text(several bool, now time.Time) string {
 		if j.Cores != nil {
 			cores = " · " + text.Plural(*j.Cores, "core", "cores")
 		}
-		line("  %-6s %-8s %s · %s%s%s%s · %s", j.ID, text.Duration(now.Sub(since)), j.Runner, j.Worktree, where(j), state, cores, j.Command)
+		line("  %-6s %-8s %s · %s%s%s%s · %s", id(j), text.Duration(now.Sub(since)), j.Runner, j.Worktree, where(j), state, cores, order(j))
 	}
 	if len(p.Running) == 0 {
 		line("  Nothing running")
 	}
 	line("\nQUEUED")
 	for _, j := range p.Queue {
-		reason := ""
-		if j.Reason != nil {
-			reason = " · " + *j.Reason
+		place := ""
+		if j.Position != nil {
+			place = fmt.Sprintf(" · position %d", *j.Position)
 		}
-		line("  %-6s %-8s %s · %s%s · %s", j.ID, text.Duration(now.Sub(j.QueuedAt)), j.Runner, j.Worktree, reason, j.Command)
+		line("  %-6s %-8s %s · %s%s · %s", id(j), text.Duration(now.Sub(j.QueuedAt)), j.Runner, j.Worktree, place, order(j))
+		if j.Reason != nil {
+			b.WriteString("         " + *j.Reason + "\n") // whole: it is what one comes here for
+		}
 	}
 	if len(p.Queue) == 0 {
 		line("  Nothing queued")
@@ -181,7 +194,7 @@ func (p projectJobs) text(several bool, now time.Time) string {
 		if j.Tests != nil {
 			tests = " · " + recounted(j.Tests)
 		}
-		line("  %-6s %-8s %s · %s%s · %s, exit %s%s · %s", j.ID, lasted, j.Runner, j.Worktree, where(j), text.State(j.State), code, tests, j.Command)
+		line("  %-6s %-8s %s · %s%s · %s, exit %s%s · %s", id(j), lasted, j.Runner, j.Worktree, where(j), text.State(j.State), code, tests, order(j))
 	}
 	if len(p.Recent) == 0 {
 		line("  Nothing yet")

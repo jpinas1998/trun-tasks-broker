@@ -14,6 +14,7 @@ type Option struct {
 	Value string
 	Help  string
 	valid func(string) bool // nil: anything goes
+	needs string            // what a valid one is
 }
 
 // Command of trun's own.
@@ -45,13 +46,14 @@ func positive(s string) bool {
 	return err == nil && n > 0
 }
 
-func number(s string) bool { _, err := strconv.Atoi(s); return err == nil }
-
-func seconds(s string) bool { return s == "0" || moreThanZero(s) }
+func seconds(s string) bool {
+	f, err := strconv.ParseFloat(s, 64)
+	return err == nil && f >= 0 && f < 1e9
+}
 
 func moreThanZero(s string) bool {
-	f, err := strconv.ParseFloat(s, 64)
-	return err == nil && f > 0 && f < 1e9
+	f, _ := strconv.ParseFloat(s, 64)
+	return seconds(s) && f > 0
 }
 
 func written(s string) bool { return strings.TrimSpace(s) != "" }
@@ -60,12 +62,12 @@ func written(s string) bool { return strings.TrimSpace(s) != "" }
 var Job = Command{
 	Args: "[VAR=value…] <command>",
 	Options: []Option{
-		{Name: "--cores", Value: "N", valid: positive, Help: "cores it asks for, and the most it gets (by default, those of its profile, and a long test that uses them up may get more)"},
-		{Name: "--timeout", Value: "S", valid: moreThanZero, Help: "terminates it after S seconds and returns 124"},
-		{Name: "--max-wait", Value: "S", valid: seconds, Help: "leaves the queue after S seconds and returns 75"},
+		{Name: "--cores", Value: "N", valid: positive, needs: "a whole number from 1", Help: "cores it asks for, and the most it gets (by default, those of its profile, and a long test that uses them up may get more)"},
+		{Name: "--timeout", Value: "S", valid: moreThanZero, needs: "seconds, such as 300", Help: "terminates it after S seconds and returns 124"},
+		{Name: "--max-wait", Value: "S", valid: seconds, needs: "seconds, such as 60", Help: "leaves the queue after S seconds and returns 75"},
 		{Name: "--local", Help: "only here, if it needs something on this machine; otherwise trun chooses"},
-		{Name: "--reason", Value: "TEXT", valid: written, Help: "with --local, what it needs from this machine; an agent has to say it"},
-		{Name: "--host", Value: "NAME", Help: "only on that machine"},
+		{Name: "--reason", Value: "TEXT", valid: written, needs: "a text", Help: "with --local, what it needs from this machine; an agent has to say it"},
+		{Name: "--host", Value: "NAME", needs: "the name of a machine", Help: "only on that machine"},
 		{Name: "--alone", Help: "with no other job of its project on that machine, to check a failure or measure times"},
 		{Name: "--no-rewrite", Help: "does not adjust the runner's workers"},
 		{Name: "--dry-run", Help: "says what it would do, without running anything"},
@@ -86,12 +88,13 @@ var All = []Command{
 	{Name: "status", Group: look, What: "what is running and what is waiting",
 		Options: []Option{{Name: "--here", Help: "only the jobs of the project of this folder"}, inJSON},
 		More: "With --here come the jobs of this project in all its worktrees, whichever of your machines launched them, and the last five that finished of those launched on this one. " +
-			"Its JSON is an object with project, running, queue, recent and unseen, the machines that do not answer; the id of a job is what `trun cancel` takes.",
+			"Its JSON is an object with project, running, queue, recent and unseen, the machines that do not answer. In each job, id is what `trun cancel` takes, from is the machine that launched it, machine the one that runs it (null while it waits), " +
+			"and position its place in the queue, which is of all the projects.",
 		Examples: []string{"trun status --here", "trun status --here --json"}},
-	{Name: "top", Group: look, What: "the same, live", More: "It needs a terminal; without one, `trun status`.", Examples: []string{"trun top"}},
-	{Name: "stats", Group: look, What: "how the split is going and what reserves the most cores",
-		Options: []Option{{Name: "--days", Value: "N", valid: positive, Help: "how many days back (7 by default)"},
-			{Name: "--summary", Help: "only how the split is going"}, inJSON},
+	{Name: "top", Group: look, What: "what is running and what is waiting, live", More: "It needs a terminal; without one, `trun status`.", Examples: []string{"trun top"}},
+	{Name: "stats", Group: look, What: "how jobs are shared out among your machines and what reserves the most cores",
+		Options: []Option{{Name: "--days", Value: "N", valid: positive, needs: "a whole number from 1", Help: "how many days back (7 by default)"},
+			{Name: "--summary", Help: "only how they are shared out"}, inJSON},
 		More:     "In --json, cpu_hours is what was reserved, cores_granted_h what was granted and cpu_used_h what was used.",
 		Examples: []string{"trun stats --days 1 --summary"}},
 	{Name: "logs", Group: look, Args: jobArg, Min: 1, Max: 1, What: "output of a job",
@@ -99,7 +102,7 @@ var All = []Command{
 		More:     "The id is the number in `[trun] ▶ #12` and in `trun status`. The output of a job is kept on the machine that launched it.",
 		Examples: []string{"trun logs 12", "trun logs 12 -f"}},
 	{Name: "tasks", Group: look, What: "tasks of this repo, which run with `trun <task>`", Options: []Option{inJSON},
-		More: "They are written in the .trun.toml of the project.", Examples: []string{"trun tasks"}},
+		More: "They are written in the .trun.toml of the project: a table [task.check] with run = \"npm run lint && npm test\".", Examples: []string{"trun tasks"}},
 	{Name: "recipe", Group: look, Args: "[prepare [<machine>]]", Max: 2, Options: []Option{inJSON},
 		What:     "what the tests of this folder need on the other machines, and how to fix it",
 		More:     "With prepare it tries it now, on all of them or on one: 0 if they are ready, 1 if one does not work and 75 if it could not be tried.",
@@ -121,23 +124,23 @@ var All = []Command{
 		Examples: []string{"trun order", "trun order mini laptop"}},
 	{Name: "drain", Group: machines, Args: machineArg, Min: 1, Max: 1, What: "stops sending jobs to a machine", More: "What it has running finishes, and it can go on sending its own.", Examples: []string{"trun drain mini"}},
 	{Name: "undrain", Group: machines, Args: machineArg, Min: 1, Max: 1, What: "sends jobs to a machine again", Examples: []string{"trun undrain mini"}},
-	{Name: "unlock", Group: machines, Args: machineArg, Min: 1, Max: 1, What: "releases the reserved cores that got stuck with a machine", Examples: []string{"trun unlock mini"}},
+	{Name: "unlock", Group: machines, Args: machineArg, Min: 1, Max: 1, What: "releases the cores still reserved for a machine that went away", Examples: []string{"trun unlock mini"}},
 	{Name: "prune", Group: machines, What: "deletes now the copies of projects that are not used and the dependencies above the maximum",
 		Options:  []Option{{Name: "--dry-run", Help: "only says which"}, {Name: "--json", Help: "with --dry-run, in JSON"}},
 		Person:   "delete them; with --dry-run, anyone can look",
 		Examples: []string{"trun prune --dry-run"}},
 
 	{Name: "setup", Group: install, What: "configuration, service, and what your agents need to use trun",
-		Options: []Option{{Name: "--no-hook", Help: "without Claude Code's hook, which stops the heavy commands launched without trun"},
+		Options: []Option{{Name: "--no-hook", Help: "does not add Claude Code's hook, which stops the heavy commands launched without trun; one already there stays"},
 			{Name: "--timeouts", Help: "raises the time limits of Claude Code's commands to 15 minutes, and 60 at most"},
-			{Name: "--instructions", Help: "adds trun's instructions to Claude Code's CLAUDE.md and Codex's AGENTS.md without asking"},
+			{Name: "--instructions", Help: "adds trun's instructions to Claude Code's CLAUDE.md and Codex's AGENTS.md without asking; launched by a person, also what they had refused, the hook included"},
 			{Name: "--no-instructions", Help: "neither asks about them nor touches those files"}},
 		More: "It can be repeated: it leaves what is already there. At the end it asks a person whether to add the instructions; an agent has to ask them and then use --instructions. " +
-			"What the person wrote, deleted or refused is not touched.",
+			"In those files, what the person wrote, deleted or refused is not touched: if --instructions finds that, it does the rest and returns 2.",
 		Examples: []string{"trun setup", "trun setup --instructions"}},
 	{Name: "doctor", Group: install, What: "checks the installation and the connection with each machine", More: "It returns 1 only if something prevents running.", Examples: []string{"trun doctor"}},
 	{Name: "install", Group: install, Max: 0, What: "puts this program on this machine: `make install` and the line of `trun link` use it",
-		Options:  []Option{{Name: "--from", Value: "FOLDER", valid: written, Help: "where the programs are"}, {Name: "--key", Value: "KEY", valid: written, Help: "of the machine that gives the line"}},
+		Options:  []Option{{Name: "--from", Value: "FOLDER", valid: written, needs: "a folder", Help: "where the programs are"}, {Name: "--key", Value: "KEY", valid: written, needs: "a key", Help: "of the machine that gives the line"}},
 		Examples: []string{"trun install --from dist"}},
 
 	{Name: "help", Group: help, Args: "[<command> | agents]", Max: 1, What: "help of a command, or the guide for agents", Examples: []string{"trun help logs", "trun help agents"}},

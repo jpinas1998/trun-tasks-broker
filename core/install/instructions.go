@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -48,10 +49,10 @@ const (
 	endMark   = "<!-- trun:end"
 )
 
-var markLine = regexp.MustCompile(`^<!-- trun:start (\S+) ([0-9a-f]+) `)
+var markLine = regexp.MustCompile(`^<!-- trun:start (\S+) ([0-9a-f]{6,64}) `)
 
 func block() string {
-	return fmt.Sprintf("%s %s %s · written by `trun setup`, which keeps it up to date. To remove it, delete up to trun:end -->\n%s%s -->",
+	return fmt.Sprintf("%s %s %s · written by `trun setup`, which keeps it up to date. To remove it, delete from here to trun:end, both lines included -->\n%s%s -->",
 		startMark, version.Full(), fingerprint(Instructions, 6), Instructions, endMark)
 }
 
@@ -185,6 +186,9 @@ func remembered() map[string]string {
 	if b, err := os.ReadFile(memoryPath()); err == nil {
 		_ = json.Unmarshal(b, &r)
 	}
+	if r == nil { // the file says null
+		return map[string]string{}
+	}
 	return r
 }
 
@@ -275,7 +279,7 @@ func targets(env []string) (ts []*target) {
 	add := func(agent, folder, name string) {
 		t := &target{agent: agent, path: filepath.Join(folder, name)}
 		t.real = resolved(t.path)
-		if slices.ContainsFunc(ts, func(o *target) bool { return o.real == t.real }) {
+		if slices.ContainsFunc(ts, func(o *target) bool { return o.real == t.real || sameFile(o.real, t.real) }) {
 			return
 		}
 		t.answered = m[t.real]
@@ -291,23 +295,42 @@ func targets(env []string) (ts []*target) {
 	return ts
 }
 
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	y, err2 := os.Stat(b)
+	return err == nil && err2 == nil && os.SameFile(x, y)
+}
+
 // look reads the file as it is now.
 func (t *target) look() {
 	t.text, t.reading, t.err = "", reading{}, nil
-	b, err := os.ReadFile(t.path)
+	st, err := os.Stat(t.path)
 	switch {
+	case err == nil && !st.Mode().IsRegular():
+		t.err = errors.New("it is not an ordinary file")
+		return
 	case err == nil:
+		b, err := os.ReadFile(t.path)
+		if err != nil {
+			t.err = err
+			return
+		}
 		t.text = string(b)
 		t.reading = read(t.text)
 		if unix.Access(t.path, unix.W_OK) != nil {
 			t.err = errors.New("it is read-only")
+		} else if x, ok := st.Sys().(*syscall.Stat_t); ok && x.Nlink > 1 {
+			t.err = errors.New("it has another name (a hard link), and changing it would separate them")
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		t.err = err
 	default:
 		if _, err := os.Lstat(t.path); err == nil {
 			t.err = errors.New("it is a link that leads nowhere")
-		} else if unix.Access(filepath.Dir(t.path), unix.W_OK) != nil {
+		}
+	}
+	for _, p := range []string{t.path, t.real} { // the copy goes next to the first, and the new one replaces the second
+		if t.err == nil && unix.Access(filepath.Dir(p), unix.W_OK) != nil {
 			t.err = errors.New("its folder is read-only")
 		}
 	}
@@ -318,46 +341,60 @@ func (t *target) missing() bool {
 	return t.kind == silent && t.answered == "" || t.kind == copied && t.answered != saidNo
 }
 
-// put leaves the block in the file, which it has just read again.
+// put leaves the block in the file. If somebody writes in it meanwhile, it starts again with what there
+// is, unless it is no longer the same case (R-9).
 func (t *target) put() (remark string, err error) {
-	if t.err != nil {
-		return "", t.err
+	was, mirror := t.kind, ""
+	for range 5 {
+		if t.err != nil {
+			return "", t.err
+		}
+		if mirror, err = replace(t.path, []byte(with(t.text, t.reading)), 0o644, func(now string) bool { return now == t.text }); !errors.Is(err, errChanged) {
+			break
+		}
+		if t.look(); t.kind != was {
+			break
+		}
 	}
-	mirror, err := replace(t.path, []byte(with(t.text, t.reading)), 0o644)
 	if err != nil {
 		return "", err
 	}
 	if t.answered = placed; mirror != "" {
 		remark = "; backup in " + short(mirror)
 	}
-	return remark, remember(map[string]string{t.real: placed})
+	if err := remember(map[string]string{t.real: placed}); err != nil {
+		remark += fmt.Sprintf(". It could not be noted down, so trun will not know if you delete them: %v", err)
+	}
+	return remark, nil
 }
 
 const backupMark = ".bak-trun-"
 
+var errChanged = errors.New("another program is writing in it: try again")
+
 // replace writes a file of the person's and leaves next to it a copy of what it had. A new one gets
-// mode; the one there was keeps its own.
-func replace(path string, data []byte, mode os.FileMode) (mirror string, err error) {
-	before, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
-	case err != nil:
+// mode; the one there was keeps its own. same says whether what it has now is what the change was
+// made from: if it is not, nothing is written.
+func replace(path string, data []byte, mode os.FileMode, same func(string) bool) (mirror string, err error) {
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
-	default:
-		if st, err := os.Stat(path); err == nil {
-			mode = st.Mode().Perm()
-		}
-		if len(before) > 0 {
-			mirror = path + backupMark + time.Now().Format("20060102-150405.000")
-			if err := os.WriteFile(mirror, before, mode); err != nil {
-				return "", err
-			}
-		}
 	}
-	return mirror, config.WriteAtomic(path, data, mode)
+	err = config.WriteAtomicIf(path, data, mode, func() error {
+		before, err := os.ReadFile(path)
+		switch {
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			return err
+		case !same(string(before)):
+			return errChanged
+		case len(before) == 0:
+			return nil
+		}
+		mirror = path + backupMark + time.Now().Format("20060102-150405.000")
+		return os.WriteFile(mirror, before, mode)
+	})
+	return mirror, err
 }
 
 // short writes a path as the person does.

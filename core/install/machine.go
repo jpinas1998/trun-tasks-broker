@@ -86,7 +86,7 @@ func Install(c commands.Call) int {
 	since, key := c.Value("--from"), c.Value("--key")
 	remote := strings.HasPrefix(since, "http://")
 	if since == "" || remote != validKey.MatchString(key) {
-		fmt.Fprintln(os.Stderr, "trun: to install on another machine use the line `trun link` gives; on this one, `make install`")
+		fmt.Fprintf(os.Stderr, "trun: to install on another machine use the line `trun link` gives; on this one, `make install`\nUsage: %s\n", c.Usage())
 		return commands.ExitUsage
 	}
 	if os.Geteuid() == 0 {
@@ -169,8 +169,9 @@ func install(since, key string, remote bool) error {
 		fmt.Printf("%s %s: %s\n", fine, p.what, d)
 	}
 	warnPATH(dest)
-	fmt.Println("\nDone. Go back to the other machine and link it with `trun link` or from its panel.")
+	fmt.Println("\nDone: trun is installed.")
 	tellAgents(dest, asksFirst, true, true)
+	fmt.Println("\nNow go back to the other machine and link this one with `trun link` or from its panel.")
 	return nil
 }
 
@@ -233,6 +234,12 @@ func warnPATH(dest string) {
 	case "bash":
 		if file = "~/.bashrc"; runtime.GOOS == "darwin" {
 			file = "~/.bash_profile"
+			for _, f := range []string{".bash_profile", ".bash_login", ".profile"} { // bash only reads the first one there is
+				if _, err := os.Stat(filepath.Join(home(os.Environ()), f)); err == nil {
+					file = "~/" + f
+					break
+				}
+			}
 		}
 	}
 	fmt.Printf("\nYour terminal cannot find `trun` yet. Paste this line and open another terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)

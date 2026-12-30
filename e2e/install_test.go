@@ -176,8 +176,8 @@ func TestInstallAsks(t *testing.T) {
 	}
 
 	e, h := installed(map[string]string{".claude/x": "", ".codex/x": ""})
-	runCmd(line(e)).es(t, "the line without a terminal", 0, "missing in ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md", "nothing stops yet the heavy commands", "Your terminal cannot find `trun` yet")
-	ended(t, "the line", e.onTerminal(line(e)).waits("~/.claude/settings.json", "").waits("stops the heavy commands", "").waits(question, "\r"), 0, "added to ~/.claude/CLAUDE.md", "added to ~/.codex/AGENTS.md")
+	runCmd(line(e)).es(t, "the line without a terminal", 0, "not added to ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md", "nothing stops yet the heavy commands", "Your terminal cannot find `trun` yet")
+	ended(t, "the line", e.onTerminal(line(e)).waits("~/.claude/settings.json", "").waits("stops the heavy commands", "").waits(question, "\r"), 0, "added to ~/.claude/CLAUDE.md", "added to ~/.codex/AGENTS.md", "Now go back to the other machine")
 	if !hook(h) || !hasBlock(text(t, filepath.Join(h, ".claude", "CLAUDE.md"))) || !hasBlock(text(t, filepath.Join(h, ".codex", "AGENTS.md"))) {
 		t.Error("something is missing after saying yes")
 	}
@@ -190,6 +190,7 @@ func TestInstallAsks(t *testing.T) {
 	}
 	e.bin = filepath.Join(h, ".local", "bin", "trun")
 	e.trun("setup").es(t, "setup after the no", 0, "you said no to it")
+	e.asAgent("setup", "--no-instructions").es(t, "setup after the no, an agent", 0, "the person said no to it", "Only they can change that")
 	e.trun("doctor").es(t, "doctor after the no", e.trun("doctor").code, "you said no to it", "!it is not in")
 	if hook(h) {
 		t.Error("the no was not respected")

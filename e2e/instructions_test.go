@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -73,10 +75,10 @@ func TestInstructionsAsked(t *testing.T) { // CA-1, CA-2, CA-3 and CA-9
 	file := filepath.Join(h, ".claude", "CLAUDE.md")
 
 	// With nobody to ask, it is only said.
-	e.trun("setup").es(t, "without a terminal", 0, "missing in ~/.claude/CLAUDE.md", "trun setup --instructions", "!Ask the person")
+	e.trun("setup").es(t, "without a terminal", 0, "not added to ~/.claude/CLAUDE.md", "trun setup --instructions", "!Ask the person")
 	x := e.cmd("setup")
 	x.Env = append(x.Env, "CLAUDECODE=1")
-	ended(t, "an agent on a terminal", e.onTerminal(x), 0, "missing in ~/.claude/CLAUDE.md", "Ask the person first", "!"+question)
+	ended(t, "an agent on a terminal", e.onTerminal(x), 0, "not added to ~/.claude/CLAUDE.md", "Ask the person first", "!"+question)
 	e.trun("setup", "--no-instructions").es(t, "without them", 0, "!CLAUDE.md")
 	if s := text(t, file); s != "# Mine\n\nBe nice" {
 		t.Fatalf("it touched the file: %q", s)
@@ -101,7 +103,7 @@ func TestInstructionsAsked(t *testing.T) { // CA-1, CA-2, CA-3 and CA-9
 	// Deleted by hand: it does not come back on its own.
 	e.write(file, mine)
 	ended(t, "deleted", e.terminal("setup"), 0, "you deleted them from ~/.claude/CLAUDE.md", "!"+question)
-	e.asAgent("setup", "--instructions").es(t, "deleted, an agent", 2, "you deleted them")
+	e.asAgent("setup", "--instructions").es(t, "deleted, an agent", 2, "the person deleted them", "Only they can change that", "!adds them")
 	e.trun("setup", "--instructions").es(t, "deleted, without a terminal", 2, "you deleted them")
 	if text(t, file) != mine {
 		t.Error("it came back")
@@ -114,9 +116,9 @@ func TestInstructionsAsked(t *testing.T) { // CA-1, CA-2, CA-3 and CA-9
 	// "No" is remembered, and what is new is still asked about.
 	e, h = person(t, map[string]string{".claude/CLAUDE.md": mine})
 	file = filepath.Join(h, ".claude", "CLAUDE.md")
-	ended(t, "no", e.terminal("setup").waits(question, "n"), 0, "it will not be asked again")
+	ended(t, "no", e.terminal("setup").waits(question, "n"), 0, "The instructions have not been added, and it will not be asked again", "Claude Code's hook stays")
 	ended(t, "after the no", e.terminal("setup"), 0, "you said no to them in ~/.claude/CLAUDE.md", "!"+question)
-	e.asAgent("setup", "--instructions").es(t, "no, an agent", 2, "you said no")
+	e.asAgent("setup", "--instructions").es(t, "no, an agent", 2, "the person said no", "Only they can change that", "!adds them")
 	e.write(filepath.Join(h, ".codex", "config.toml"), "x = 1\n")
 	ended(t, "a new Codex", e.terminal("setup").waits("Tell your agents", "").waits("~/.codex/AGENTS.md", "").waits(question, "Y"), 0, "new file", "added to ~/.codex/AGENTS.md")
 	if text(t, file) != mine || !hasBlock(text(t, filepath.Join(h, ".codex", "AGENTS.md"))) {
@@ -154,7 +156,9 @@ func TestInstructionsHisOwn(t *testing.T) { // CA-4, CA-5, CA-10 and CA-12
 	if _, q, _ := strings.Cut(s, "Tell your agents"); strings.Contains(q, ".claude/CLAUDE.md") {
 		t.Errorf("it is in the question:\n%s", q)
 	}
-	e.write(filepath.Join(e.home, "instructions.json"), `{"`+file+`": "no"}`)
+	real, _ := filepath.EvalSymlinks(file)
+	e.write(filepath.Join(e.home, "instructions.json"), `{"`+real+`": "no"}`)
+	e.asAgent("setup", "--instructions").es(t, "his own, an agent", 2, "the person's own instructions", "do not delete them", "!To use trun's") // the 2 stays after a file that goes well
 	ended(t, "his own, by --instructions", e.terminal("setup", "--instructions"), 2, "~/.claude/CLAUDE.md:3 already has your own", "they are in ~/.codex/AGENTS.md")
 	if text(t, file) != own {
 		t.Error("it was touched")
@@ -176,17 +180,25 @@ func TestInstructionsHisOwn(t *testing.T) { // CA-4, CA-5, CA-10 and CA-12
 	// The text copied by hand gives way to the block, in its place.
 	given := text(t, "../core/install/testdata/earlier.md")
 	e, h = person(t, map[string]string{".claude/CLAUDE.md": mine + "\n" + given + "\n- And trun, with care.\n"})
-	ended(t, "copied", e.terminal("setup").waits("in the place of the text you copied", "").waits(question, "\r"), 0, "added to")
+	ended(t, "copied", e.terminal("setup").waits("in the place of the text you copied", "").waits(question, "\r"), 0, "they take the place of the text you copied")
 	s = text(t, filepath.Join(h, ".claude", "CLAUDE.md"))
 	if !strings.HasPrefix(s, mine+"\n<!-- trun:start ") || !strings.HasSuffix(s, "<!-- trun:end -->\n\n- And trun, with care.\n") || !hasBlock(s) {
 		t.Errorf("%s", s)
 	}
+
+	// "No" to a copied text holds too, and doctor does not say that there is nothing (R-4, R-14).
+	e, _ = person(t, map[string]string{".claude/CLAUDE.md": given})
+	e.trun("doctor").es(t, "doctor, copied", e.trun("doctor").code, "~/.claude/CLAUDE.md:1 has a text of trun's that was copied by hand")
+	ended(t, "copied, no", e.terminal("setup").waits(question, "no\r"), 0, "it will not be asked again")
+	ended(t, "copied, after the no", e.terminal("setup"), 0, "you said no to them", "!"+question)
+	e.trun("doctor").es(t, "doctor, no", e.trun("doctor").code, "you said no to them in ~/.claude/CLAUDE.md")
 
 	// Each one that cannot be is said, and it goes on with the others.
 	e, h = person(t, map[string]string{".claude/CLAUDE.md": mine, ".codex/config.toml": ""})
 	file, link = filepath.Join(h, ".claude", "CLAUDE.md"), filepath.Join(h, ".codex", "AGENTS.md")
 	os.Chmod(file, 0o444)
 	ended(t, "read-only", e.terminal("setup", "--instructions"), 1, "~/.claude/CLAUDE.md cannot be changed: it is read-only", "added to ~/.codex/AGENTS.md")
+	e.trun("doctor").es(t, "doctor, read-only", e.trun("doctor").code, "cannot be changed: it is read-only")
 	if text(t, file) != mine || !hasBlock(text(t, link)) {
 		t.Error("the wrong one was changed")
 	}
@@ -196,6 +208,15 @@ func TestInstructionsHisOwn(t *testing.T) { // CA-4, CA-5, CA-10 and CA-12
 	os.Chmod(file, 0o644)
 	e.write(file, own)
 	ended(t, "a link that leads nowhere and his own", e.terminal("setup", "--instructions"), 1, "a link that leads nowhere", "CLAUDE.md:3 already has your own")
+	os.Remove(link) // the 1 of the first file stays after the 2 of the second (R-12)
+	e.write(link, own)
+	os.Remove(file)
+	os.Symlink(filepath.Join(h, "nowhere", "x.md"), file)
+	ended(t, "the other way round", e.terminal("setup", "--instructions"), 1, "a link that leads nowhere", "AGENTS.md:3 already has your own")
+	os.Remove(link)
+	os.Symlink(filepath.Join(h, "nowhere", "x.md"), link)
+	os.Remove(file)
+	e.write(file, own)
 	if _, err := os.Stat(filepath.Join(h, "nowhere")); err == nil || text(t, file) != own {
 		t.Error("it followed the link, or touched his own")
 	}
@@ -244,13 +265,15 @@ func TestInstructionsKept(t *testing.T) { // CA-6, CA-7, CA-13 and CA-21
 	i, _, _ = strings.Cut(i, " ")
 	untouched("the same text of another version", strings.Replace(s, i, "0.0.1+1", 1), 0, setup, "they are in")
 	untouched("a later one", mine+olderBlock("99.0.0+1", "## New\n"), 0, setup, "they are in")
+	e.trun("doctor").es(t, "doctor, a later one", doctor.code, "for Claude Code, in ~/.claude/CLAUDE.md")
 	untouched("without them", mine+olderBlock("0.0.1", "## Old\n"), 0, []string{"setup", "--no-instructions"}, "!CLAUDE.md")
 
 	hisOwn := strings.Replace(s, "Exit 75", "Exit 57", 1)
 	untouched("changed", hisOwn, 0, setup, "you changed trun's block in ~/.claude/CLAUDE.md:4")
-	untouched("changed, an agent", hisOwn, 2, []string{"setup", "--instructions"}, "you changed trun's block")
-	e.trun("doctor").es(t, "doctor, changed", doctor.code, "you changed them in ~/.claude/CLAUDE.md:4")
-	ended(t, "changed, a person", e.terminal("setup", "--instructions"), 0, "added to")
+	untouched("changed, without a terminal", hisOwn, 2, []string{"setup", "--instructions"}, "you changed trun's block")
+	e.asAgent("setup", "--instructions").es(t, "changed, an agent", 2, "the person changed trun's block", "Only they can change that")
+	e.trun("doctor").es(t, "doctor, changed", doctor.code, "you changed trun's block in ~/.claude/CLAUDE.md:4")
+	ended(t, "changed, a person", e.terminal("setup", "--instructions"), 0, "trun's text is back in")
 	if text(t, file) != s {
 		t.Error("trun's text did not come back")
 	}
@@ -262,19 +285,22 @@ func TestInstructionsKept(t *testing.T) { // CA-6, CA-7, CA-13 and CA-21
 	}
 	e.trun("doctor").es(t, "doctor, a mark is missing", doctor.code, "one of trun's two marks is missing")
 	e.write(file, "Use trun.\n")
-	e.trun("doctor").es(t, "doctor, his own", doctor.code, "your own, in ~/.claude/CLAUDE.md:1")
+	e.trun("doctor").es(t, "doctor, his own", doctor.code, "~/.claude/CLAUDE.md:1 already has your own instructions")
 	e.write(file, mine)
 	e.trun("doctor").es(t, "doctor, deleted", doctor.code, "you deleted them from ~/.claude/CLAUDE.md")
 	os.Remove(filepath.Join(e.home, "instructions.json"))
 	e.write(filepath.Join(h, ".codex", "AGENTS.md"), s)
 	e.write(filepath.Join(h, ".codex", "AGENTS.override.md"), "Other.\n")
-	e.trun("doctor").es(t, "doctor, missing", doctor.code, "missing in ~/.claude/CLAUDE.md", "Codex does not read ~/.codex/AGENTS.md")
+	e.trun("doctor").es(t, "doctor, missing", doctor.code, "not added to ~/.claude/CLAUDE.md", "Codex does not read ~/.codex/AGENTS.md")
 
 	// With a TRUN_HOME of its own, trun is being tested: nothing is touched.
 	other := newOne(t, "")
 	c := other.cmd("setup", "--instructions")
 	c.Env = append(c.Env, "HOME="+h, "TRUN_NO_SERVICE=1")
-	runCmd(c).es(t, "another TRUN_HOME", 0, "with a TRUN_HOME of its own")
+	runCmd(c).es(t, "another TRUN_HOME", 0, "with a TRUN_HOME other than ~/.trun")
+	c = other.cmd("doctor")
+	c.Env = append(c.Env, "HOME="+h)
+	runCmd(c).es(t, "doctor with another TRUN_HOME", other.trun("doctor").code, "with a TRUN_HOME other than ~/.trun", "!asks about them")
 	if text(t, file) != mine {
 		t.Error("it was touched")
 	}
@@ -285,16 +311,34 @@ func TestInstructionsUnanswered(t *testing.T) { // CA-8
 	e, h := person(t, map[string]string{".claude/CLAUDE.md": mine})
 	file := filepath.Join(h, ".claude", "CLAUDE.md")
 	for what, keys := range map[string]string{"Ctrl-C": "\x03", "Ctrl-D": "\x04", "Esc": "\x1b"} {
-		ended(t, what, e.terminal("setup").waits(question, keys), 0, "Done.", "Nothing has been added", "will ask again")
+		ended(t, what, e.terminal("setup").waits(question, keys), 0, "Done.", "have not been added", "will ask again")
 	}
 	x := e.terminal("setup").waits(question, "\x1b[A") // an arrow is not Esc
 	time.Sleep(200 * time.Millisecond)
 	x.p.Write([]byte("n"))
 	ended(t, "an arrow and n", x, 0, "it will not be asked again")
 	os.Remove(filepath.Join(e.home, "instructions.json"))
+	// Ctrl-C does not hide that the rest went wrong.
+	settings := filepath.Join(h, ".claude", "settings.json")
+	before := text(t, settings)
+	e.write(settings, "{broken")
+	ended(t, "with a failure before", e.terminal("setup").waits("Not finished", "").waits(question, "\x03"), 1, "is not valid JSON")
+	e.write(settings, before)
+	// Neither does a signal leave the terminal without echo.
+	for _, s := range []string{"TERM", "HUP", "INT"} {
+		c := exec.Command("sh", "-c", `trap : `+s+`; "$1" setup; stty -a`, "sh", e.bin)
+		c.Env, c.Dir = slices.Clone(e.env), e.dir
+		x := e.onTerminal(c).waits(question, "")
+		if o, err := exec.Command("pkill", "-"+s, "-P", strconv.Itoa(c.Process.Pid)).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, o)
+		}
+		if _, o := x.end(); strings.Contains(o, "-echo ") || strings.Contains(o, "-icanon") {
+			t.Errorf("%s leaves the terminal like this:\n%s", s, o[strings.LastIndex(o, question):])
+		}
+	}
 	c := e.cmd("setup")
 	c.Env = append(c.Env, "TRUN_TEST_PATIENCE=200ms")
-	ended(t, "nobody answers", e.onTerminal(c).waits(question, ""), 0, "Nothing has been added")
+	ended(t, "nobody answers", e.onTerminal(c).waits(question, ""), 0, "have not been added")
 	if text(t, file) != mine {
 		t.Fatal("it was added")
 	}

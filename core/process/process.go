@@ -77,6 +77,39 @@ func RawMode() (restore func()) {
 	return func() { once.Do(func() { _ = term.Restore(int(os.Stdin.Fd()), old) }) }
 }
 
+// Keys leaves a terminal giving each key as it is pressed, for a question or a menu. It is left as it
+// was with what it returns, and also if a signal ends trun meanwhile. atEnd, if any, is done in both
+// cases.
+func Keys(f *os.File, atEnd func()) (restore func(), err error) {
+	old, err := term.MakeRaw(int(f.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	killed, done := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(killed, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	var once sync.Once
+	restore = func() {
+		once.Do(func() {
+			signal.Stop(killed)
+			close(done)
+			if atEnd != nil {
+				atEnd()
+			}
+			_ = term.Restore(int(f.Fd()), old)
+		})
+	}
+	go func() {
+		select {
+		case s := <-killed:
+			restore()
+			signal.Reset(s)
+			_ = syscall.Kill(os.Getpid(), s.(syscall.Signal))
+		case <-done:
+		}
+	}()
+	return restore, nil
+}
+
 // Options of a command.
 type Options struct {
 	Argv, Env []string

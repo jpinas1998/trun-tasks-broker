@@ -19,8 +19,16 @@ import (
 	"trun/core/text"
 )
 
-func onlyPerson(what string) int {
-	fmt.Fprintf(os.Stderr, "trun: only a person can do %s: run `trun %s` yourself in a terminal, or do it in the panel.\n", what, what)
+func onlyPerson(c commands.Call) int {
+	line := strings.Join(append([]string{"trun", c.Name}, c.Args...), " ")
+	how := "run `" + line + "` yourself in a terminal"
+	if client.Agent() {
+		how = "ask them to run `" + line + "` in their terminal"
+	}
+	if c.Name != "panel" {
+		how += ", or to do it in the panel"
+	}
+	fmt.Fprintf(os.Stderr, "trun: only a person can %s: %s.\n", c.Person, how)
 	return commands.ExitUsage
 }
 
@@ -44,9 +52,9 @@ func enumerate(s []string) string {
 }
 
 // linkPeers is `trun link` (0002, R-4 to R-12).
-func linkPeers(commands.Call) int {
+func linkPeers(c commands.Call) int {
 	if !client.Person() {
-		return onlyPerson("link")
+		return onlyPerson(c)
 	}
 	fmt.Print(color(dim, "Looking for your machines…"))
 	var vs daemon.Neighbours
@@ -365,7 +373,7 @@ func updateOld() int {
 // unlink is `trun unlink <machine>` (R-16).
 func unlink(c commands.Call) int {
 	if !client.Person() {
-		return onlyPerson("unlink")
+		return onlyPerson(c)
 	}
 	e, err := snapshot()
 	if err != nil {
