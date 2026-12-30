@@ -19,7 +19,6 @@ const (
 	pairTTL      = 30 * 24 * time.Hour // what is known of a pair, and a sign that does not count
 	firstApart   = 24 * time.Hour      // the first time a pair clashes; the second one, pairTTL
 	keepOverlaps = 24 * time.Hour      // how long an overlap waits to know how the other one went
-	aloneAtMost  = 5 * time.Minute     // what it is worth waiting for to run alone (R-8)
 )
 
 // Met is another job of the project that ran at the same time.
@@ -337,7 +336,7 @@ func (d *Daemon) noGap(t *plan.Job, m *plan.Machine) string {
 		if o.Project != t.Project || o.Origin == t.Origin && o.ID == t.ID || o.Usual == 0 {
 			continue
 		}
-		if left := o.Usual - time.Since(o.Started); left > aloneAtMost {
+		if left := o.Usual - time.Since(o.Started); left > plan.AloneWait {
 			return fmt.Sprintf("%s would need some %d min more", o.Name(), int(left.Minutes()+0.5))
 		}
 	}

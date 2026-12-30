@@ -111,8 +111,12 @@ func TestNoGap(t *testing.T) {
 		t.Error("20 minutes are left")
 	}
 	m.Guests[0].Started = time.Now().Add(-26 * time.Minute)
+	if d.noGap(job, m) == "" { // 0014, R-12
+		t.Error("4 minutes are left")
+	}
+	m.Guests[0].Started = time.Now().Add(-28 * time.Minute)
 	if s := d.noGap(job, m); s != "" {
-		t.Errorf("4 minutes are left: %s", s)
+		t.Errorf("2 minutes are left: %s", s)
 	}
 	m.Guests[0].Usual, m.Guests[0].Started = 0, time.Now()
 	if s := d.noGap(job, m); s != "" {

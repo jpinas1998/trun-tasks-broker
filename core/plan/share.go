@@ -190,9 +190,11 @@ type Turn struct {
 }
 
 const (
-	turnLasts  = 10 * time.Second // without asking again: it got in somewhere else, or it is gone
-	justAsked  = time.Second      // what its machine says may be from before it asked
-	aloneHolds = 5 * time.Minute  // how long the one that has to run alone holds back the others of its project (R-8)
+	turnLasts = 10 * time.Second // without asking again: it got in somewhere else, or it is gone
+	justAsked = time.Second      // what its machine says may be from before it asked
+	// AloneWait is how long a job that has to be repeated alone waits for its turn, at most (0014, R-12).
+	AloneWait  = 3 * time.Minute
+	aloneHolds = 5 * time.Minute // how long the one that has to run alone holds back the others of its project (R-8)
 )
 
 // askAgain is how often a machine that is seen busy is asked for room, to keep the turn there.

@@ -155,7 +155,7 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			}
 			m = r.m
 		case <-alone:
-			return m, finished, e.noGap(c, "there was no gap in "+text.Duration(aloneWait))
+			return m, finished, e.noGap(c, "there was no gap in "+text.Duration(plan.AloneWait))
 		case <-limit:
 			if e.exhausted = true; e.crowded != nil {
 				return m, finished, e.noGap(c, "there was no waiting time left")

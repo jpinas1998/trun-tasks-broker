@@ -13,6 +13,7 @@ import (
 	"trun/core/daemon"
 	"trun/core/history"
 	"trun/core/outcome"
+	"trun/core/plan"
 	"trun/core/profile"
 	"trun/core/text"
 )
@@ -20,8 +21,6 @@ import (
 // Two jobs of a project that run at once may get in each other's way without anybody having said
 // so. This file decides when what came out has to be repeated alone, and what is learnt from it
 // (0006, R-7 to R-12).
-
-const aloneWait = 5 * time.Minute // to repeat it alone, at most (R-8)
 
 // around is what a run had around it.
 type around struct {
@@ -171,7 +170,7 @@ func (e *execution) repeatAlone(p *round, why string) bool {
 		e.alone = history.Unchecked
 		return false
 	}
-	e.crowded, e.ped.Alone, e.ped.Again, e.ped.Same, e.aloneUntil = p, true, true, m.Cores, time.Now().Add(aloneWait)
+	e.crowded, e.ped.Alone, e.ped.Again, e.ped.Same, e.aloneUntil = p, true, true, m.Cores, time.Now().Add(plan.AloneWait)
 	if p.away {
 		e.hostBefore, e.ped.Host = e.ped.Host, m.Key
 	} else if e.hereBefore = e.ped.Here; e.ped.Here == "" {
