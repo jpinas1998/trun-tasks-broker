@@ -394,7 +394,12 @@ None.
 
 ## Resultado
 
-_Pendiente: written on closing._
+Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
+
+- **With the real caefy** (CA-4, CA-15, CA-20 and CA-23): [docs/results/0008.md](../results/0008.md). Ten worktrees take up 1.7 GB
+  instead of 13, and a new copy has its dependencies in 5 s instead of 17.
+- **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac: `e2e/real_test.go` passes.
+- **Not checked:** on a real Linux. There was no way in to the Ubuntu; its rules were tried on the Mac, with `TRUN_TEST_CLONE=copy`.
 
 ## Registro del ciclo
 
@@ -407,3 +412,8 @@ _Pendiente: written on closing._
 | 2026-12-29 | ronda 3 | 2 serious, 3 important and 3 minor, all accepted; the approach does not change. Setting aside what is generated without its cache left a workspace uncompiled, and Prisma run again left out what other scripts compile. `depends_on` is taken out: no project of today needs it |
 | 2026-12-29 | aprobación | Joaquín, on being asked for the OK or which of three points to change: "yes, share between different apps too. 2- as you see best. 3- as you see best". D-2 changes and adds R-20 to R-22 and CA-21 to CA-23 |
 | 2026-12-29 | especificación | Measured with the real environments before writing R-20: by content, two apps have from 46 to 80 MB in common, and two lockfiles of caefy, 1.2 GB |
+| 2026-12-30 | programación | With a test for each criterion that does not need the real caefy. Two rules come from measuring it: 3 minutes to answer `trun prune`, and 400 bytes for each file of a clone |
+| 2026-12-30 | revisión 1 | Two reviewers, 21 findings, 3 of them serious, all corrected with tests |
+| 2026-12-30 | revisión 2 | Two reviewers, 28 findings, 1 serious, all corrected with tests: with `install` in the configuration, a copy could run the Python of another |
+| 2026-12-30 | revisión 3 | One reviewer, 11 findings, 3 serious, all corrected with tests: a job could run without files of git, updating trun installed everything again, and code generated from the schema of another branch was left. It was the last of the three rounds: these corrections have their tests, but nobody else has reviewed them |
+| 2026-12-30 | puerta | `harness gate feature`, on the Mac: 16 of 16 green |
