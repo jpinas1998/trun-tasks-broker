@@ -263,14 +263,15 @@ They will read this in every project:
 Add it? [Y/n]
 ```
 
-With instructions of the person's own, before the question or instead of it: "`~/.claude/CLAUDE.md` already has your own
-instructions about trun (line 5): it is not touched. To use trun's, delete yours and run `trun setup` again".
+With instructions of the person's own, before the question or instead of it: "`~/.claude/CLAUDE.md:5` already has your own
+instructions about trun, so it is not touched. To use trun's, delete yours and run `trun setup --instructions`". An agent is told
+to follow them and not to delete them.
 
 **The block.** The first mark carries the version, to know whether it is an earlier one, and a fingerprint of the text, to know
 whether somebody changed it:
 
 ```
-<!-- trun:start 0.3.0+1798700000 5f2c9a · written by `trun setup`, which keeps it up to date. To remove it, delete up to trun:end -->
+<!-- trun:start 0.3.0+1798700000 5f2c9a · written by `trun setup`, which keeps it up to date. To remove it, delete from here to trun:end, both lines included -->
 ## Heavy jobs: use trun
 
 On this machine heavy tests, builds and scripts are launched with `trun` in front: `trun pytest -n auto`,
@@ -367,7 +368,7 @@ Ubuntu, in a separate Claude Code folder.
 
 ## Impacto
 
-- **Documentation:** `docs/SPEC.md` (RF-60, RF-61, RF-74, RF-79, RF-90, a new RF-103 for R-15 to R-27, 7.1, 7.2, 7.5, which lacks
+- **Documentation:** `docs/SPEC.md` (RF-60, RF-61, RF-74, RF-79, a new RF-103 for R-15 to R-27, 7.1, 7.2, 7.5, which lacks
   some codes that already exist, and the table of changes), without going over its budget: what is added has to be made up
   for by shortening. `README.md` gains a section for agents. 0002 gets a note in its R-1. `AGENTS.md` adds `HOME` and `CODEX_HOME` to
   what a test has to set apart.
@@ -479,7 +480,11 @@ None: what was left to decide is in "Decisiones".
   `ask.go` has the question and what is said of each file. The texts given to copy before are recognised by their
   fingerprint, in `core/legacy`: that way the Spanish one is not in the repository (RNF-18).
 - **What changed on the way.** A block with Windows line breaks keeps them outside its marks. `trun cancel` goes on taking the
-  negative number of the trial of an environment, which looks like an option.
+  negative number of the trial of an environment, which looks like an option. What only a person can change is said in one
+  way to them and in another to an agent. The SPEC no longer repeats the suggestion
+  of each error code.
+- **Asked for meanwhile,** outside this spec: `internal/` is called `core/`, and `README.md` is new, with pictures of the panel
+  that `TestBrowserReadme` takes.
 
 ## Resultado
 

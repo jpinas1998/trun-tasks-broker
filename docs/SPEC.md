@@ -241,7 +241,7 @@ There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 |---|---|---|
 | RF-72 | Each finished job must be stored in a SQLite history: where it comes from, its command, machine, cores, times, exit code, test results and whether there was a local fallback (6.5). | v1 |
 | RF-73 | The full output of each job must be stored in `~/.trun/logs/` for `log_ttl_days` (7) and be available from the CLI and the panel. | v1 |
-| RF-74 | `trun status [--json]`, `trun stats` and `trun logs <id>` must show the state, the statistics (RF-100) and the output of a job; `trun status --here`, only the jobs of this project. | v1 |
+| RF-74 | `trun status [--json]`, `trun stats` and `trun logs [<machine>/]<id>` must show the state, the statistics (RF-100) and the output of a job; `trun status --here`, only the jobs of this project. | v1 |
 | RF-75 | `trun top` must show in the terminal a live view of machines, what is running and the queue. | v1 |
 | RF-76 | RAM, disk and network metrics per machine in the API and in the panel; GPU when there is one. | v1 (RAM and disk), v2 (network and GPU) |
 
@@ -569,27 +569,29 @@ Local clients (`trun`) use the Unix socket with one JSON message per line: `run`
 | 75 | It never ran: `--max-wait` ran out, no machine can or `forbid` does not let it run here. The reason is in the message. |
 | 76 | It was cut off halfway on another machine and it is not known whether it finished: a script, or a test or a build that can no longer be repeated anywhere else. |
 | 127 | Command not found. |
-| 2 | Wrong use of trun, or blocked by the hook. |
+| 2 | trun refused: wrong use, something only a person can do, a command the hook blocked, or a file `trun setup --instructions` left as it was. |
 
-| Error code | When | Suggestion shown |
-|---|---|---|
-| `DAEMON_UNAVAILABLE` | The daemon does not start or answer. | Check `~/.trun/daemon.log`; it ran locally. |
-| `QUEUE_TIMEOUT` | `--max-wait` was exceeded. | Try again or raise `--max-wait`. |
-| `NO_CAPABLE_MACHINE` | No machine meets the required capabilities (75), or the one in `--host` does not exist (2). | Run `trun doctor` or check `requires`. |
-| `FALLBACK_FORBIDDEN` | There is no other machine, or the command cannot leave, and the policy forbids the local fallback. | Wait or change the policy. |
-| `PEER_UNREACHABLE` | The machine asked for with `--host`, or the only one that can, does not answer. | Check that it is on and has a network. |
-| `VERSION_MISMATCH` | The other machine has another version of trun. `trun doctor` says so. | A person updates it, from the panel or with `trun link`. |
-| `LINK_LOST` | A job that cannot be repeated was cut off. | Check on the other machine whether it finished. |
-| `REMOTE_PATH_MISSING` | A command is missing in the remote PATH. | Install it on that machine; in the meantime, the job goes to another one. |
-| `SYNC_FAILED` | Notice: the project could not be copied to a machine, in two attempts, or what comes back could not be written here. | The job goes to another machine. |
-| `DEPS_INSTALL_FAILED` | The installation of dependencies failed on the other machine. | See the log; the job goes to another one. |
-| `FILES_LEFT` | Notice: the job created or changed files on the other machine. | Declare them in `outputs` or repeat with `--local`. |
-| `FOREIGN_BINARIES` | Notice: what has come back contains programs for another system. | Repeat with `--local` if it is going to run here. |
-| `LOCAL_FORCED` | Notice: an agent has asked for `--local` without a reason and the job could go to another machine. | Remove `--local` or give the reason with `--reason`. |
-| `COMMAND_NOT_FOUND` | The program cannot be found (127). | Check the name or the terminal's PATH. |
-| `CONFIG_INVALID` | `config.toml` or `.trun.toml` have an error. | Fix the line it says; in the meantime, the previous settings still apply. |
-| `PROJECT_AMBIGUOUS` | Notice: two projects have the same short name in `config.toml`. | Name it there as the notice says. |
-| `NO_TESTS_COLLECTED` | Notice: the runner did not run any test. | Check the filter or the path. |
+What each one suggests is in `core/commands/codes.go`.
+
+| Error code | When |
+|---|---|
+| `DAEMON_UNAVAILABLE` | The daemon does not start or answer. |
+| `QUEUE_TIMEOUT` | `--max-wait` was exceeded. |
+| `NO_CAPABLE_MACHINE` | No machine meets the required capabilities (75), or the one in `--host` does not exist (2). |
+| `FALLBACK_FORBIDDEN` | There is no other machine, or the command cannot leave, and the policy forbids the local fallback. |
+| `PEER_UNREACHABLE` | The machine asked for with `--host`, or the only one that can, does not answer. |
+| `VERSION_MISMATCH` | The other machine has another version of trun. `trun doctor` says so. |
+| `LINK_LOST` | A job that cannot be repeated was cut off. |
+| `REMOTE_PATH_MISSING` | A command is missing in the remote PATH. |
+| `SYNC_FAILED` | Notice: the project could not be copied to a machine, in two attempts, or what comes back could not be written here. |
+| `DEPS_INSTALL_FAILED` | The installation of dependencies failed on the other machine. |
+| `FILES_LEFT` | Notice: the job created or changed files on the other machine. |
+| `FOREIGN_BINARIES` | Notice: what has come back contains programs for another system. |
+| `LOCAL_FORCED` | Notice: an agent has asked for `--local` without a reason and the job could go to another machine. |
+| `COMMAND_NOT_FOUND` | The program cannot be found (127). |
+| `CONFIG_INVALID` | `config.toml` or `.trun.toml` have an error. |
+| `PROJECT_AMBIGUOUS` | Notice: two projects have the same short name in `config.toml`. |
+| `NO_TESTS_COLLECTED` | Notice: the runner did not run any test. |
 
 ## 8. Screens
 
@@ -733,19 +735,19 @@ Every change of scope, requirement or screen goes here first, with why and the I
 | 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-95, RF-102, 6.1, 6.4 |
 | 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, RF-93, 6.2, 6.3, 6.5 |
 | 29/12/2026 | 1.5.3 | Only half of the cores reserved were used. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
-| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts; what `>` writes was not seen. | RF-18 to RF-94, 6.3, 10.1 |
+| 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts; what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores: six times slower. | RF-24 |
-| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01 to RF-102, RNF-18, RNF-25, 6, 7.1, 9.1, CA-03, 10.4 |
+| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests did not leave, and one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another npm and one-day vetoes. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
 | 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there. | RF-37 |
 | 25/12/2026 | 1.4.5 | A temporary test vetoed the project's for a day. | RF-93 |
 | 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3, 6 to 8, RF-39 to RF-88, RNF-07 to RNF-21 |
+| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | What comes back neither deletes nor overwrites the person's files; its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection; configurable minimum disk. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Several equal machines, in the person's order; a channel of its own, not SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1 to 3, 6 to 10, RF-18 to RF-98, RNF-01 to RNF-21 |
-| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, menu in the console, and the panel in H2. | RF-48 to RF-92, RNF-10 to RNF-17, CA-22, P-06, 7.3, 9.1 |
+| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of its own instead of SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
+| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
 | 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |
