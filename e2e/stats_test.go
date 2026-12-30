@@ -346,8 +346,9 @@ func TestStatsReply(t *testing.T) {
 	r := a.launches("p1", "--cores", "1", "pytest")
 	c.eq["b"].wifi.freeze(false)
 	r.es(t, "it runs here", 0)
-	got := share(a.summary().Now.Causes, "reply").S
-	near(t, "reply", got-share(p.Causes, "reply").S, r.d.Seconds()-1, 1.5)
+	got, last := share(a.summary().Now.Causes, "reply").S, a.state().Recent[0]
+	ran := last.End.Sub(last.Start) // more than its second, if the machine is busy
+	near(t, "reply", got-share(p.Causes, "reply").S, (r.d - ran).Seconds(), 1.5)
 	if got < 2 {
 		t.Errorf("%.1f s of reply in %s", got, r.d)
 	}
