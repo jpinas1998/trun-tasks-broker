@@ -35,6 +35,8 @@ const (
 
 // Suite is what listens to the plugin of one run.
 type Suite struct {
+	Hooks bool // the ones of the project do not matter: it says so
+
 	dir string
 	l   net.Listener
 	mu  sync.Mutex
@@ -42,6 +44,10 @@ type Suite struct {
 	end bool
 	all sync.WaitGroup
 }
+
+// OfHook starts each reason that a hook of the project gives and that the project can say that does not
+// matter (0015, R-17).
+const OfHook = "hook "
 
 // Listener is told what the plugin says. Its functions may be called from several places at once.
 type Listener interface {
@@ -196,7 +202,7 @@ func (s *Suite) Close() {
 // Environ is the environment of the command with the plugin in it. What the person had in
 // PYTEST_ADDOPTS and PYTHONPATH still holds (R-16).
 func (s *Suite) Environ(env []string, helper bool) []string {
-	return environ(env, s.dir, map[string]any{"socket": filepath.Join(s.dir, "s"), "helper": helper})
+	return environ(env, s.dir, map[string]any{"socket": filepath.Join(s.dir, "s"), "helper": helper, "hooks": s.Hooks})
 }
 
 func environ(env []string, dir string, told map[string]any) []string {

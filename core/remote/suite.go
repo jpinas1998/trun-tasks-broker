@@ -25,7 +25,7 @@ func (e *executor) runSuite(ctx context.Context, argv []string, dir string, env 
 	}
 	says := func(x suite.Message) { _ = e.t.SendJSON(TSuite, x) }
 	if o.Helper {
-		h, err := suite.NewHelper(says)
+		h, err := suite.NewHelper(*o, says)
 		if err != nil {
 			return 0, err
 		}

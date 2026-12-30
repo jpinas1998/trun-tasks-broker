@@ -76,7 +76,7 @@ type Profile struct {
 	LocalFallback string   `toml:"local_fallback"`
 	Outputs       []string `toml:"outputs"` // nil: it does not say; empty: none
 	Repeat        *bool    `toml:"repeat"`  // a script that can be launched twice
-	Share         *bool    `toml:"share"`   // [profile.test]: false, no other machine runs part of its suites (0015, R-17)
+	Share         *bool    `toml:"share"`   // [profile.test]: false, no other machine runs part of its suites; true, not even its own hooks forbid it (0015, R-17)
 }
 
 type Task struct {

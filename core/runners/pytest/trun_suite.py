@@ -63,15 +63,10 @@ PACKAGES = frozenset(
 )
 
 # A conftest or a plugin that is not one of those packages and has one of these may write a report
-# with half of the tests, or run them in its own way.
-OWN_WAY = (
-    "pytest_sessionfinish",
-    "pytest_unconfigure",
-    "pytest_terminal_summary",
-    "pytest_runtestloop",
-    "pytest_runtest_protocol",
-    "pytest_runtest_logreport",
-)
+# with half of the tests, or run them in its own way. Of the first, the project can say that it does not
+# matter.
+SUMS_UP = ("pytest_sessionfinish", "pytest_unconfigure", "pytest_terminal_summary", "pytest_runtest_logreport")
+OWN_WAY = ("pytest_runtestloop", "pytest_runtest_protocol")
 
 
 class Line:
@@ -165,6 +160,10 @@ def plugins_of(config):
         where = getattr(plugin, "__module__", None) or getattr(plugin, "__name__", "") or type(plugin).__module__
         if str(where).split(".")[0] in roots:
             continue
+        root = str(config.rootpath) + os.sep
+        name = str(name)[len(root) :] if str(name).startswith(root) else name
+        if not HOOKS:
+            why.extend("hook %s in %s" % (hook, name) for hook in SUMS_UP if hasattr(plugin, hook))
         why.extend("%s in %s" % (hook, name) for hook in OWN_WAY if hasattr(plugin, hook))
     return why
 
@@ -348,8 +347,10 @@ def tried(told):
         Line(told["socket"]).tell(t="hello", why=[], workers=0)
 
 
+HOOKS = False  # whether the ones of the project do not matter
 try:
     if TOLD:
+        HOOKS = bool(json.loads(TOLD).get("hooks"))
         take_off(json.loads(TOLD))
         tried(json.loads(TOLD))
 except (KeyError, ValueError, OSError):

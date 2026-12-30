@@ -112,12 +112,19 @@ func run(t *testing.T, dir string, env []string, argv ...string) (out string, co
 // with runs a pytest with the plugin.
 func with(t *testing.T, h *heard, helper bool, dir string, env []string, argv ...string) (string, int) {
 	t.Helper()
+	return declares(t, h, helper, false, dir, env, argv...)
+}
+
+// declares is the same in a project that may say that its own hooks do not matter.
+func declares(t *testing.T, h *heard, helper, hooks bool, dir string, env []string, argv ...string) (string, int) {
+	t.Helper()
 	h.done = map[string]share.How{}
 	s, err := Listen(h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	s.Hooks = hooks
 	return run(t, dir, s.Environ(env, helper), argv...)
 }
 
@@ -447,6 +454,20 @@ func TestNoAnswer(t *testing.T) {
 		out, code := with(t, h, helper, dir, clean(), python, "-m", "pytest", "-n", "2", "-p", "no:cacheprovider", "-q")
 		if want := map[bool]int{false: 9, true: 0}[helper]; code != 0 || !helper && !strings.Contains(out, "7 passed, 1 skipped, 1 xfailed") || len(h.claims) > 2 || helper && len(h.done) != want {
 			t.Errorf("helper %v: exit %d, %d claims, %d tests\n%s", helper, code, len(h.claims), len(h.done), out)
+		}
+	}
+}
+
+// A project can say that what sums its tests up does not matter, and not that it runs them in its own
+// way (0015, R-17 and CA-21).
+func TestOwnHooks(t *testing.T) {
+	python := real.Python(t)
+	for hooks, want := range map[bool][]string{false: {"hook pytest_sessionfinish in t/conftest.py", "pytest_runtestloop in t/conftest.py"}, true: {"pytest_runtestloop in t/conftest.py"}} {
+		h := &heard{}
+		dir := folder(t, map[string]string{"t/test_a.py": several["t/test_a.py"], "t/conftest.py": "def pytest_sessionfinish(): pass\ndef pytest_runtestloop(): pass\n"})
+		out, _ := declares(t, h, false, hooks, dir, clean(), python, "-m", "pytest", "-n", "2", "-q", "t")
+		if got := slices.Compact(slices.Sorted(slices.Values(h.why))); !slices.Equal(got, want) {
+			t.Errorf("declared %v: %q\n%s", hooks, got, out)
 		}
 	}
 }

@@ -50,6 +50,7 @@ type Order struct {
 	Helper bool         `json:"helper,omitempty"`
 	Words  int          `json:"words"`           // how many words of the command launch pytest itself
 	Alone  bool         `json:"alone,omitempty"` // it is not shared: it is only looked at
+	Hooks  bool         `json:"hooks,omitempty"` // the project says that its own do not matter (R-17)
 	Known  share.Known  `json:"known"`
 	Limits share.Limits `json:"limits"`
 }
@@ -123,6 +124,7 @@ func NewMain(o Order, say func(Message)) (*Main, error) {
 	if m.plugin, err = pytest.Listen(m); err != nil {
 		return nil, err
 	}
+	m.plugin.Hooks = o.Hooks
 	if !o.Alone {
 		go m.asks()
 	}
@@ -341,11 +343,14 @@ type Helper struct {
 }
 
 // NewHelper listens to the run of the second machine.
-func NewHelper(say func(Message)) (*Helper, error) {
+func NewHelper(o Order, say func(Message)) (*Helper, error) {
 	h := &Helper{post: post{to: say}, waits: map[int]chan bool{}, quit: make(chan struct{})}
 	var err error
-	h.plugin, err = pytest.Listen(h)
-	return h, err
+	if h.plugin, err = pytest.Listen(h); err != nil {
+		return nil, err
+	}
+	h.plugin.Hooks = o.Hooks
+	return h, nil
 }
 
 func (h *Helper) Environ(env []string) []string { return h.plugin.Environ(env, true) }

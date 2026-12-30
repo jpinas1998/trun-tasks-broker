@@ -30,7 +30,7 @@ func play(t *testing.T, n int) *played {
 		p.files[name(i)] = share.File{Tests: 2, Digest: "d"}
 	}
 	var err error
-	if p.h, err = NewHelper(func(x Message) { p.Main.Hear(x) }); err != nil {
+	if p.h, err = NewHelper(Order{}, func(x Message) { p.Main.Hear(x) }); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.h.Close)

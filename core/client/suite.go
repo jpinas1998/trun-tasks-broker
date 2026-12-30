@@ -73,7 +73,7 @@ func (e *execution) mayShare(m daemon.Msg) *suite.Order {
 	if err != nil || r.Suite == nil {
 		return nil
 	}
-	o := &suite.Order{Words: words, Known: r.Suite.Known, Limits: suite.Limits()}
+	o := &suite.Order{Words: words, Known: r.Suite.Known, Limits: suite.Limits(), Hooks: e.class.Hooks}
 	if n := r.Suite.UsualMS; n > 0 && time.Duration(n)*time.Millisecond < o.Limits.Worth {
 		return nil
 	}
@@ -260,7 +260,7 @@ func (s *sharing) runsAway(ctx context.Context, m daemon.Msg, log io.Writer) {
 	}
 	pipe := remote.NewPipe(t, t)
 	o := e.order(s.id, m.Cores, e.final(m.Cores))
-	o.Repeats, o.WholeOnes, o.Suite = true, true, &suite.Order{Helper: true, Words: s.words}
+	o.Repeats, o.WholeOnes, o.Suite = true, true, &suite.Order{Helper: true, Words: s.words, Hooks: e.class.Hooks}
 	l := &remote.Launch{T: pipe, Peer: m.Key, Origin: e.origin, Order: o, Output: mute{log}, Error: mute{log}, Secrets: e.censor.AddSecrets, OnSuite: s.fromHelper(m), Good: s.changed}
 	s.mu.Lock()
 	s.hears = func(x suite.Message) { _ = pipe.SendJSON(remote.TSuite, x) }
@@ -294,7 +294,7 @@ func (s *sharing) runsHere(ctx context.Context, c *Connection, m daemon.Msg, log
 	if s.words > len(argv) || !pytest.Loads(ctx, argv[:s.words], env, "") || s.changed() != nil {
 		return
 	}
-	h, err := suite.NewHelper(s.fromHelper(m))
+	h, err := suite.NewHelper(suite.Order{Hooks: e.class.Hooks}, s.fromHelper(m))
 	if err != nil {
 		return
 	}
@@ -396,6 +396,9 @@ func (e *execution) joint(p *round, s *sharing) {
 		learnt.Result.Learnt[i].File = e.censor.Redact(learnt.Result.Learnt[i].File)
 	}
 	_, _ = Ask(daemon.Msg{T: "mark", Learned: &daemon.Learned{Project: e.ped.Project, Suite: &learnt}}) // if it cannot, it is learnt again next time
+	if hooks := e.censored(ownHooks(o.Why)); len(hooks) > 0 && p.lasts() > suite.Limits().Worth {
+		e.remark("It ran on a single machine, because of %s. If it does not matter that each machine sees only its part of the tests, `share = true` in [profile.test] of .trun.toml lets two run it.", list(hooks))
+	}
 	if o.Repeats == suite.Everything {
 		e.remark("The code changed while two machines ran the suite: it has been repeated whole.")
 	}
@@ -426,6 +429,20 @@ func (e *execution) joint(p *round, s *sharing) {
 		p.code, p.state = commands.ExitCut, "cut_off"
 		e.s.Error(commands.LinkLost, fmt.Sprintf("some tests of #%d have no result, neither on %s nor on %s", p.admission.ID, m.Machine, p.admission.Machine))
 	}
+}
+
+// ownHooks are the hooks of the project that do not let its suite be shared, if they are all there is.
+func ownHooks(why []string) (hs []string) {
+	for _, w := range why {
+		h, ok := strings.CutPrefix(w, pytest.OfHook)
+		if !ok {
+			return nil
+		}
+		if !slices.Contains(hs, h) {
+			hs = append(hs, h)
+		}
+	}
+	return hs
 }
 
 func (e *execution) censored(ns []string) (r []string) {

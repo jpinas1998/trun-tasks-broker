@@ -34,6 +34,7 @@ type Rule struct {
 	Outputs       []string // what it leaves in the project; nil if it does not say
 	Repeat        bool     // a script that can be launched twice
 	Whole         bool     // its test suites are not shared between machines (0015, R-17)
+	Hooks         bool     // they are, even with hooks of its own that sum the tests up
 	ownCores      bool     // the configuration says how many
 }
 
@@ -98,7 +99,7 @@ func Rules(g config.Global, p *config.Project) []Rule {
 				r.Outputs = c.Outputs
 			}
 			if c.Share != nil {
-				r.Whole = !*c.Share
+				r.Whole, r.Hooks = !*c.Share, *c.Share
 			}
 			if c.Repeat != nil {
 				r.Repeat = *c.Repeat

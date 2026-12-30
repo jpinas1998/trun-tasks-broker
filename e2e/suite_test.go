@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -135,7 +136,7 @@ func (s *shared) failed(t *testing.T, r output) {
 	}
 }
 
-// CA-1, CA-2 and CA-19: the main run here and the helper on another machine, and the other way round.
+// CA-1, CA-2 and CA-21: the main run here and the helper on another machine, and the other way round.
 func TestSuiteShared(t *testing.T) {
 	t.Parallel()
 	for _, first := range []string{"a", "b"} {
@@ -143,6 +144,9 @@ func TestSuiteShared(t *testing.T) {
 			t.Parallel()
 			s := shares(t, first, func(q string) map[string]string {
 				return map[string]string{
+					// CA-21: it sums up the tests, and says that it does not matter.
+					".trun.toml":   "[profile.test]\nshare = true\n",
+					"conftest.py":  "def pytest_sessionfinish():\n    pass\n",
 					"shop.py":      "price = 3\n",
 					"t/test_01.py": "import shop\n" + ofFile(q, "def test_price():\n    assert shop.price == 3\n"),
 					"t/test_05.py": "import sys, types\nsys.modules['shop'] = types.ModuleType('shop')\n" + ofFile(q, ""),
@@ -192,26 +196,36 @@ func (s *shared) asked() string {
 	return strings.Join(regexp.MustCompile(`(?m)^.*(helps, with|has no help).*$`).FindAllString(reads(s.a.home+"/daemon.log"), -1), "\n")
 }
 
-// CA-3 and CA-12: a suite that is not shared, because of what it carries or because somebody said so.
+// CA-3, CA-12 and CA-21: a suite that is not shared, because of what it carries or because somebody said so.
 func TestSuiteWhole(t *testing.T) {
 	t.Parallel()
+	ownHook := map[string]string{"conftest.py": "def pytest_sessionfinish():\n    pass\n"}
+	const says = "because of pytest_sessionfinish in conftest.py. If it does not matter"
 	for what, c := range map[string]struct {
 		files map[string]string
 		vars  []string
 		args  []string
 		set   bool
+		first string
+		says  string
 	}{
 		"it stops before the end":        {args: []string{"pytest", "-n", "2", "-x"}},
 		"PYTEST_ADDOPTS writes a report": {vars: []string{"PYTEST_ADDOPTS=--junitxml=/dev/null"}},
-		"the project has its own way":    {files: map[string]string{"conftest.py": "def pytest_sessionfinish():\n    pass\n"}},
+		"the project has its own way":    {files: ownHook, says: says},
+		"and it runs on the other one":   {files: ownHook, first: "b", says: says},
 		"--whole":                        {args: []string{"--whole", "pytest", "-n", "2"}},
 		"share = false":                  {files: map[string]string{".trun.toml": "[profile.test]\nshare = false\n"}},
 		"share_suites = false":           {set: true},
+		"share = true and its own loop":  {files: map[string]string{".trun.toml": "[profile.test]\nshare = true\n", "conftest.py": "def pytest_runtest_protocol():\n    pass\n"}},
 		"a single process":               {args: []string{"pytest"}},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			s := shares(t, "a", func(string) map[string]string { return c.files })
+			first, other := cmp.Or(c.first, "a"), "b"
+			if first == "b" {
+				other = "a"
+			}
+			s := shares(t, first, func(string) map[string]string { return c.files })
 			s.waits("")
 			if c.set {
 				s.a.trun("config", "set", "admission.share_suites", "false").es(t, "it is switched off", 0)
@@ -223,9 +237,9 @@ func TestSuiteWhole(t *testing.T) {
 			x := s.a.en(s.d, args...)
 			x.Env = append(x.Env, c.vars...)
 			r := runCmd(x)
-			r.es(t, "whole", 0, "48 passed", "!on 2 machines")
-			if n, asked := len(s.ran()["b"]), s.asked(); n != 0 || asked != "" {
-				t.Errorf("b runs %d tests, and it was asked: %q", n, asked)
+			r.es(t, "whole", 0, "48 passed", "!on 2 machines", c.says)
+			if n, asked := len(s.ran()[other]), s.asked(); n != 0 || asked != "" {
+				t.Errorf("%s runs %d tests, and it was asked: %q", other, n, asked)
 			}
 			s.failed(t, r)
 		})
