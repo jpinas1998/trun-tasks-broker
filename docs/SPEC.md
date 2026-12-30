@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.7 · 30/12/2026 · Joaquín
+Version 1.7.1 · 30/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -144,7 +144,7 @@ There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-15 | Admission must have two thresholds for the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
-| RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter, `tsc` and ESLint use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It must be possible to change it per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006. | v1 |
+| RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter, Go, `tsc` and ESLint use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It can be changed per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006. | v1 |
 | RF-19 | The queue of each machine must be FIFO. A job that waits must not keep back others that fit on machines that are no good for it, nor those of other projects. | v1 |
 | RF-20 | If a client disappears (process dead, connection closed), its lease must be released in less than 2 s locally. | v1 |
 | RF-99 | When `trund` restarts, the jobs under way go on and are counted again. Until all of them are back, or 5 s pass, no new one is admitted, not from another machine either. | v1 |
@@ -195,7 +195,7 @@ There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 |---|---|---|
 | RF-46 | The coordinator must discard the machines without the required capabilities: those in `requires`, those of the runner and the lockfile (with `fvm`, the version of Flutter the project pins), and macOS for what only exists there (`xcodebuild`, iOS builds). | v1 |
 | RF-47 | With "In my order" it must choose the first one on the list that can give all the cores requested and, if none can, the first one with any free. With "To the most idle one", of those that give the most, the one with the most left (0009). A job that usually takes less than `local_preference_s` (20 s) stays where it is launched, if there is room. | v1 |
-| RF-48 | trun must choose the network between two machines on its own: the local network if it answers, and Tailscale only if it does not. Both are tried at once, with a margin of 500 ms to open the port and 2 s to validate the local one, and it goes back to the local one in less than 40 s. Addresses are discovered on their own, and it is enough for one of the two to be able to open the connection. | v1 |
+| RF-48 | trun must choose the network between two machines: the local one if it answers, and Tailscale if not. Both are tried at once, with a margin of 500 ms to open the port and 2 s to validate the local one, and it goes back to the local one in less than 40 s. Addresses are discovered on their own, and it is enough if one of the two can connect. | v1 |
 | RF-49 | Jobs must run with the environment of the person's terminal on each machine, which `trund` reads on starting and every hour, with the project's tools (`.venv/bin`, `node_modules/.bin`) in front. | v1 |
 | RF-50 | Machines must send each other heartbeats every 5 s. A machine without a heartbeat for 15 s must be marked as down and left out of the choice. | v1 |
 | RF-51 | The room a machine gives to a job from another must last as long as the connection that asked for it, and be released 20 s at most after losing it. | v1 |
@@ -210,7 +210,7 @@ There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 
 | ID | Requirement | Version |
 |---|---|---|
-| RF-58 | `trun hook` must work as a `PreToolUse` hook of Claude Code. If a Bash command contains a segment of a heavy profile without `trun`, it must block it (exit 2) and return on stderr the corrected command with `trun` in front, and that trun chooses the machine: without `--local` or `--host`. It also blocks `trun --local` without `--reason` (RF-08). | v1 |
+| RF-58 | `trun hook` must work as a `PreToolUse` hook of Claude Code. If a Bash command has a segment of a heavy profile without `trun`, it must block it (exit 2) and return on stderr the corrected command with `trun` in front, and that trun chooses the machine: without `--local` or `--host`. | v1 |
 | RF-59 | The hook must parse compound commands (`&&`, `\|\|`, `;`, `\|`, line breaks, subshells) and not mistake `2>&1` for a separator. | v1 |
 | RF-60 | `trun setup` must install the hook in the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) without deleting other hooks, with a backup, and optionally extend Claude Code's Bash timeouts, never below what they were. The install line does it if the person says yes (0013). | v1 |
 | RF-61 | trun must have a block of instructions that asks for trun to be used for heavy tests, builds and scripts. `trun setup` asks whether to add it to Claude Code's `CLAUDE.md` and Codex's `AGENTS.md`, and updates it. What the person wrote, deleted or refused is not touched (0013). | v1 |
@@ -263,7 +263,7 @@ There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-91 | `trun` without arguments must open a menu if a person runs it in a terminal; with an agent or without a terminal, the help and exit 2. | v1 |
 | RF-92 | With different versions of trun, jobs must not be sent; a person must be able to update the older one from the newer one. | v1 |
 | RF-93 | The first time a test, a build or a check fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better and it had no extra cores there, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time, is checked too. Detail in 0003, 0007 and 0011. | v1 |
-| RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, files written with `>`, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device and what uses a variable of `stay_here`. | v1 |
+| RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, files written with `>`, commands that rewrite files or look at the git history, projects with submodules, the home folder, tests on a device, a Go module that is not whole there (0014) and what uses a variable of `stay_here`. | v1 |
 | RF-95 | What git ignores and the environment variables must not travel, except what `[copy]` and `[dependencies]` declare (of `.trun.toml`; the variables, also in `config.toml`) and a fixed list without secrets (language, time zone, colours). | v1 |
 | RF-96 | The order, the mode, "Use", the pause and the settings must hold for the whole group, wherever they are changed. | v1 |
 | RF-97 | The panel must show and manage what belongs to all the connected machines, whichever one it is opened on. Detail in 0004. | v1 |
@@ -392,9 +392,9 @@ stay_here = ["USE_POSTGRES"]  # with one of these, the job does not leave here
 
 | Profile | Detects | Cores | Remote | Local fallback | Outputs |
 |---|---|---|---|---|---|
-| test | pytest, py.test, vitest, jest, playwright test, flutter test, dart test, manage.py test, `npm/pnpm/yarn test*` | 2, or more (RF-14); flutter test, 4 | yes | allow | — |
+| test | pytest, py.test, vitest, jest, playwright test, flutter test, dart test, go test, manage.py test, `npm/pnpm/yarn test*` | 2, or more (RF-14); flutter test and go test, 4 | yes | allow | — |
 | build | next build, vite build, tsc, vue-tsc, flutter build, `npm/pnpm/yarn run build` | 4 | if its outputs are known | allow | declared per project, or the known ones |
-| script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; checks (eslint, flutter or dart analyze), 2 | if its outputs are known | allow | declared per project, or the known ones |
+| script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; checks (eslint, go vet, flutter or dart analyze), 2 | if its outputs are known | allow | declared per project, or the known ones |
 | interactive | next dev, vite, `--watch`, flutter run, simulators | — | never | — | — |
 | docker (v2) | docker build, docker compose build | 4 | over the channel | allow | image on the worker |
 
@@ -472,7 +472,7 @@ local_fallback = "forbid"
 
 What finished on the other machines is kept apart, without its output, in the table `digests`. What is measured about them, in `measures`; the daily use of each machine, in `usage`; and what went better with fewer cores, in `fits` (0011).
 
-**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, `test_cores_max`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, if that is the case, capabilities, projects it can do and last heartbeat.
+**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, `test_cores_max`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, capabilities, projects it can do and last heartbeat.
 
 **Lease**: machine that launches, job number, machine and cores. It lives as long as its connection.
 
@@ -513,7 +513,7 @@ The CLI, the panel, `trun top` and the menu bar icon are clients of `trund`'s AP
 
 - **Input:** the JSON of Claude Code's `PreToolUse` on stdin; trun uses `tool_name` and `tool_input.command`.
 - **Output:** exit 0 if there are no heavy segments without trun. If there are, exit 2 and on stderr the corrected command and how to use trun. Also exit 2 with a `trun --local` without `--reason` if there are other linked machines. The texts are in `core/hook/hook.go`.
-- **Installation:** an entry in `hooks.PreToolUse` of the `settings.json` of each Claude Code folder (`~/.claude` and the one in `CLAUDE_CONFIG_DIR`) with `matcher: "Bash"` and the absolute path to `trun hook`. Optionally, `BASH_DEFAULT_TIMEOUT_MS` (15 min) and `BASH_MAX_TIMEOUT_MS` (60 min) in `env`, if they were lower.
+- **Installation:** an entry in `hooks.PreToolUse` of the `settings.json` of each Claude Code folder (RF-60) with `matcher: "Bash"` and the absolute path to `trun hook`. Optionally, `BASH_DEFAULT_TIMEOUT_MS` (15 min) and `BASH_MAX_TIMEOUT_MS` (60 min) in `env`, if they were lower.
 - **Failure of the hook itself:** if the hook fails (not because of an exit 2), the command is not blocked. A failure of trun must never prevent anyone from working.
 
 ### 7.3 trund's local API
@@ -554,7 +554,7 @@ Local clients (`trun`) use the Unix socket with one JSON message per line: `run`
 
 - **Transport:** the channel of trun's own, on port 7879. TLS 1.3 with one certificate per machine and the other one's key pinned on linking. One control connection per pair, with one JSON per line, and one more for each job (with its copy), panel query or program being updated. Either of the two opens it.
 - **Linking:** only over the Tailscale address. The one that receives checks with its own Tailscale (`whois`) that the connection is from its same account, and then the public keys are exchanged.
-- **Control messages:** `heartbeat` (the machine's state, its jobs and its version; it is answered with `echo`, which says whether the other one is there and how long it takes), `group` (machines, order, settings and colours), `dial` (asks the other one to open the connection itself, if this one cannot), `message` (what one `trund` asks of or tells another: cancel, update itself, try again, clean up, release cores and the digests of what has finished), `removal` and `understood` (unlinking).
+- **Control messages:** `heartbeat` (the machine's state, jobs and version; `echo` answers it, and says whether the other one is there and how long it takes), `group` (machines, order, settings and colours), `dial` (asks the other one to open the connection itself, if this one cannot), `message` (what one `trund` asks of or tells another: cancel, update itself, try again, clean up, release cores and the digests of what has finished), `removal` and `understood` (unlinking).
 - **A job** goes over its own connection, in frames (`core/remote/frames.go`): the order, which copy is already there, the copy, the phase, the output, the keys and the size of the terminal, the signals, what comes back and the end.
 - **Synchronisation:** a git pack with what is missing, over the channel, to the mirror; from there it goes to the work directory and, if a lockfile changed, the dependencies are installed.
 - **Two ways of running (RNF-21):** `core/client` launches on this machine and `core/remote` on another; both use `core/process` for the terminal, the limits and the end of the process tree.
@@ -731,6 +731,7 @@ Every change of scope, requirement or screen goes here first, with why and the I
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
+| 30/12/2026 | 1.7.1 | `go test` counted as an unknown script; a repeat alone waited 5 minutes. | RF-18, RF-93, RF-94, 6.3 |
 | 30/12/2026 | 1.7 | Agents were told of trun by hand, and `trun pause --help` paused. | RF-60, RF-61, RF-74, RF-79, RF-103, 2, 6.1, 7 |
 | 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-95, RF-102, 6.1, 6.4 |
 | 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, RF-93, 6.2, 6.3, 6.5 |

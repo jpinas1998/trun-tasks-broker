@@ -55,7 +55,7 @@ Who waits for whom:
 
   | What runs | What it uses |
   |---|---|
-  | Vitest, Jest, pytest, `flutter test`, `dart test`, `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008 | nothing in common |
+  | Vitest, Jest, pytest, `flutter test`, `dart test`, `go test` (0014), `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008 | nothing in common |
   | Django (`manage.py test`), Playwright, `flutter test` with `integration_test` or `-d`, the other builds, scripts, the quality gate and everything trun does not know | `common` |
 
   `common` is a single resource per project: all those of the second row go one at a time among themselves, and do not
@@ -98,8 +98,8 @@ If two clash:
   The runner of a job is that of all its parts: `npm run typecheck` is `tsc`, and `tsc --noEmit && vitest run`, `tsc`
   and Vitest. `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008, alone, are neither repeated nor form a pair:
   they only read, and R-4 takes care of that.
-- **R-8** Alone means with no other job of its project on that machine, with the turn of R-6. It waits 5 minutes at
-  most, and not at all if any of those it has to wait for usually needs longer to finish (the median of 0003, R-4,
+- **R-8** Alone means with no other job of its project on that machine, with the turn of R-6. It waits 3 minutes at
+  most (0014, R-12), and not at all if any of those it has to wait for usually needs longer to finish (the median of 0003, R-4,
   minus what it has been running). If there is no gap, or `--max-wait` runs out, the last result before that counts,
   and the summary says "unchecked", what it overlapped with and the command to check it. It can be asked for with
   `trun --alone <command>`: by hand it waits as long as any other job, but after 5 minutes it no longer holds back the

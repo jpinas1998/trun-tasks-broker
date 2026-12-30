@@ -27,3 +27,4 @@ States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being 
 | [0011](0011-more-cores-for-long-suites.md) | More cores for the test suites that use them up | en desarrollo |
 | [0012](0012-shared-dependencies.md) | Dependencies installed once and reused by every copy | en desarrollo |
 | [0013](0013-setup-and-agents-cli.md) | Setup offers to tell your agents about trun, and a command line they can use without guessing | en desarrollo |
+| [0014](0014-go-tests.md) | Go tests count as tests, and repeating a job alone waits less | en desarrollo |
