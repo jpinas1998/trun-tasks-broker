@@ -185,9 +185,20 @@ def test_1():
     assert set(os.environ["PYTEST_ADDOPTS"].split()) == {"-rs"}
 `, "t/test_b.py": "def test_1(): pass\n"}
 	early := map[string]string{"conftest.py": "import socket\ndef f(*a, **k): raise RuntimeError('no network')\nsocket.socket = f\n"}
+	fails := map[string]string{"conftest.py": "import pytest, socket\ndef f(*a, **k): pytest.fail('no network')\nsocket.socket.connect = f\n"}
 	for n, s := range several {
-		early[n] = s
+		early[n], fails[n] = s, s
 	}
+	// What a conftest sees and leaves in the variables is what it would without this: each test tells it.
+	sees := func(body string) map[string]string {
+		return map[string]string{"lib/x.py": "", "t/test_a.py": "import os\ndef test_1(): assert 0, 'it sees ' + repr([os.environ.get(n) for n in ('PYTHONPATH', 'PYTEST_ADDOPTS', 'SEEN', 'TRUN_SUITE')])\n",
+			"conftest.py": "import os\nold = [os.environ.get(n) for n in ('PYTHONPATH', 'PYTEST_ADDOPTS')]\n" + body + "\n"}
+	}
+	unset := sees("os.environ['SEEN'] = repr(old)\nos.environ.setdefault('PYTHONPATH', 'lib')\nos.environ.setdefault('PYTEST_ADDOPTS', '-rs')")
+	adds := sees("os.environ['PYTHONPATH'] = 'lib:' + os.environ.get('PYTHONPATH', '')")
+	later := sees("def pytest_configure(config):\n    if not hasattr(config, 'workerinput'):\n        os.environ['SEEN'] = repr([os.environ.get(n) for n in ('PYTHONPATH', 'PYTEST_ADDOPTS')])\n        os.environ.setdefault('PYTHONPATH', 'lib')")
+	gone := sees("for n in ('PYTHONPATH', 'PYTEST_ADDOPTS'): os.environ.pop(n, None)")
+	some := []string{"PYTHONPATH=lib", "PYTEST_ADDOPTS=-q"}
 	mine := map[string]string{"conftest.py": "def pytest_addoption(parser): parser.addoption('--mine', action='store_true')\n", "pytest.ini": "[pytest]\naddopts = --mine\nfilterwarnings = error\n", "t/test_a.py": several["t/test_a.py"]}
 	for what, c := range map[string]struct {
 		files map[string]string
@@ -195,22 +206,32 @@ def test_1():
 		argv  []string
 		blind bool // that interpreter does not load it
 	}{
-		"pytest":                        {files: several, argv: []string{bin, "-n", "2", "-v"}},
-		"python -m pytest":              {files: red, argv: []string{python, "-m", "pytest", "-n", "2", "-rA"}},
-		"quiet":                         {files: red, argv: []string{python, "-m", "pytest", "-n2", "-q"}},
-		"with -I":                       {files: several, argv: []string{python, "-I", "-m", "pytest", "-n", "2", "-q"}, blind: true},
-		"PYTEST_ADDOPTS, PYTHONPATH":    {files: map[string]string{"lib/mine.py": "X = 1\n", "t/test_a.py": "import mine\ndef test_1(): assert mine.X\ndef test_2(): pass\n"}, env: []string{"PYTEST_ADDOPTS=-v -k test_1", "PYTHONPATH=lib"}, argv: []string{bin, "-n", "2"}},
-		"it launches another pytest":    {files: nested, argv: []string{bin, "-n", "2", "-q"}},
-		"the same, with PYTEST_ADDOPTS": {files: nested, env: []string{"PYTEST_ADDOPTS=-rs", "EXPECTED=-rs"}, argv: []string{bin, "-n", "2", "-q"}},
-		"with the network forbidden":    {files: forbidden, argv: []string{bin, "-n", "2", "-q"}},
-		"forbidden on being imported":   {files: early, argv: []string{bin, "-n", "2", "-q"}},
-		"a conftest sets the variables": {files: own, argv: []string{bin, "-n", "2", "-q"}},
-		"or adds to them":               {files: own, env: []string{"KEEPS=1"}, argv: []string{bin, "-n", "2", "-q"}},
-		"an option of a conftest":       {files: mine, argv: []string{bin, "-n", "2", "-q"}},
-		"the same, with pytest-socket":  {files: several, argv: []string{bin, "-n", "2", "-q", "--disable-socket"}},
-		"one that does not load":        {files: map[string]string{"t/test_a.py": "import nothing_like_this\n"}, argv: []string{bin, "-n", "2", "-q"}},
-		"no tests":                      {files: map[string]string{"t/x.py": ""}, argv: []string{bin, "-n", "2", "-q"}},
-		"in one process":                {files: several, argv: []string{bin, "-v"}},
+		"pytest":                         {files: several, argv: []string{bin, "-n", "2", "-v"}},
+		"python -m pytest":               {files: red, argv: []string{python, "-m", "pytest", "-n", "2", "-rA"}},
+		"quiet":                          {files: red, argv: []string{python, "-m", "pytest", "-n2", "-q"}},
+		"with -I":                        {files: several, argv: []string{python, "-I", "-m", "pytest", "-n", "2", "-q"}, blind: true},
+		"PYTEST_ADDOPTS, PYTHONPATH":     {files: map[string]string{"lib/mine.py": "X = 1\n", "t/test_a.py": "import mine\ndef test_1(): assert mine.X\ndef test_2(): pass\n"}, env: []string{"PYTEST_ADDOPTS=-v -k test_1", "PYTHONPATH=lib"}, argv: []string{bin, "-n", "2"}},
+		"it launches another pytest":     {files: nested, argv: []string{bin, "-n", "2", "-q"}},
+		"the same, with PYTEST_ADDOPTS":  {files: nested, env: []string{"PYTEST_ADDOPTS=-rs", "EXPECTED=-rs"}, argv: []string{bin, "-n", "2", "-q"}},
+		"with the network forbidden":     {files: forbidden, argv: []string{bin, "-n", "2", "-q"}},
+		"forbidden on being imported":    {files: early, argv: []string{bin, "-n", "2", "-q"}},
+		"forbidden in the way of pytest": {files: fails, argv: []string{bin, "-n", "2", "-q"}},
+		"it looks whether they are set":  {files: unset, argv: []string{bin, "-n", "2", "-q"}},
+		"the same, and they are":         {files: unset, env: some, argv: []string{bin, "-n", "2", "-q"}},
+		"the same, and they are empty":   {files: unset, env: []string{"PYTHONPATH=", "PYTEST_ADDOPTS="}, argv: []string{bin, "-n", "2", "-q"}},
+		"it adds a folder before":        {files: adds, argv: []string{bin, "-n", "2", "-q"}},
+		"the same, with others":          {files: adds, env: some, argv: []string{bin, "-n", "2", "-q"}},
+		"on being configured":            {files: later, argv: []string{bin, "-n", "2", "-q"}},
+		"the same, with some set":        {files: later, env: some, argv: []string{bin, "-n", "2", "-q"}},
+		"it takes them out":              {files: gone, env: some, argv: []string{bin, "-n", "2", "-q"}},
+		"in one process, too":            {files: unset, argv: []string{bin, "-q"}},
+		"a conftest sets the variables":  {files: own, argv: []string{bin, "-n", "2", "-q"}},
+		"or adds to them":                {files: own, env: []string{"KEEPS=1"}, argv: []string{bin, "-n", "2", "-q"}},
+		"an option of a conftest":        {files: mine, argv: []string{bin, "-n", "2", "-q"}},
+		"the same, with pytest-socket":   {files: several, argv: []string{bin, "-n", "2", "-q", "--disable-socket"}},
+		"one that does not load":         {files: map[string]string{"t/test_a.py": "import nothing_like_this\n"}, argv: []string{bin, "-n", "2", "-q"}},
+		"no tests":                       {files: map[string]string{"t/x.py": ""}, argv: []string{bin, "-n", "2", "-q"}},
+		"in one process":                 {files: several, argv: []string{bin, "-v"}},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()

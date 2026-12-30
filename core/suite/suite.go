@@ -353,6 +353,7 @@ func (h *Helper) Environ(env []string) []string { return h.plugin.Environ(env, t
 func (h *Helper) Hello(_ int, why []string) {
 	if len(why) > 0 { // an option of this machine: nothing it does would count
 		h.Collected(nil, why)
+		h.say(Message{T: Void}) // if a worker had already said what it collected
 	}
 }
 

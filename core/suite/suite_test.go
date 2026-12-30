@@ -249,6 +249,19 @@ func TestVoid(t *testing.T) {
 	}
 }
 
+// R-10: a reason not to share that only the helper has, and that comes after what it collected.
+func TestLateReason(t *testing.T) {
+	p := play(t, 2)
+	runs(p.Main, name(0), share.Passed)
+	p.joins(p.files)
+	runs(p.h, name(1), share.Passed)
+	p.h.Hello(2, []string{"plugin other"})
+	p.h.Over(0)
+	if o := p.End(context.Background(), 0, none, p.again(t, 0, name(1))); o.Code != 0 || o.Result.Helper.Passed != 0 || o.Result.Main.Passed != 4 {
+		t.Errorf("%+v", o)
+	}
+}
+
 // R-13: green only if each test has a result, and nothing is repeated of a job that is cancelled.
 func TestNoResult(t *testing.T) {
 	part := func(p *played) {

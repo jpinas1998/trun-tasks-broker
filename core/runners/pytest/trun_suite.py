@@ -17,9 +17,12 @@ import pytest
 
 # Taken now: a test may replace them.
 _read, _write, _poll, _now, _dumps = os.read, os.write, select.poll, time.monotonic, json.dumps
-_getpid, _socket = os.getpid, socket.socket
+_getpid, _socket, _connect = os.getpid, socket.socket, socket.socket.connect
 
 NAME = "TRUN_SUITE"
+TOLD = os.environ.get(NAME)
+HERE = os.path.dirname(os.path.abspath(__file__))
+OURS = (("PYTEST_ADDOPTS", "-p " + __name__, " "), ("PYTHONPATH", HERE, os.pathsep))
 ANSWER = 1.0  # seconds; then the main run goes on by itself, and the helper stops
 
 # Options that change nothing that matters here, by the name pytest gives them. Any other one only
@@ -77,7 +80,7 @@ class Line:
     def __init__(self, path):
         s = _socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(ANSWER)
-        s.connect(path)
+        _connect(s, path)
         s.settimeout(None)
         self.fd, self.rest, self.pid = s.detach(), b"", _getpid()
 
@@ -239,8 +242,13 @@ class Worker:
 class Results:
     """In the process that gathers the results."""
 
-    def __init__(self, line, spreads):
-        self.line, self.spreads, self.open = line, spreads, {}
+    def __init__(self, line, spreads, told):
+        self.line, self.spreads, self.told, self.open = line, spreads, told, {}
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_sessionstart(self):
+        if self.spreads:  # xdist launches its workers right after this
+            put_on(self.told)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_collection(self, session):
@@ -276,61 +284,73 @@ class Results:
         self.line.tell(t="finish", code=int(exitstatus))
 
 
-def put_back(told):
-    """The environment without this: a pytest that a test launches gets nothing of it. What a conftest
-    has already changed there stays."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    for name, ours, sep in (("PYTEST_ADDOPTS", "-p " + __name__, " "), ("PYTHONPATH", here, os.pathsep)):
-        now = os.environ.get(name)
-        if now is None:
-            continue
-        for piece in (ours + sep, sep + ours, ours):
-            if piece in now:
-                now = now.replace(piece, "", 1)
-                break
-        if now or name in told:
-            os.environ[name] = now
+def take_off(told):
+    """The environment, as whoever launched this pytest had it, before any conftest looks at it: what it
+    sets there is for its tests, and a pytest that a test launches gets nothing of this."""
+    for name, ours, sep in OURS:
+        now, old = os.environ.get(name, ""), told.get(name)
+        if now != (ours + sep + old if old else ours):  # xdist adds a folder of its own
+            for piece in (ours + sep, sep + ours, ours):
+                if piece in now:
+                    old = now.replace(piece, "", 1)
+                    break
+            else:
+                old = now or old
+        if old is None:
+            os.environ.pop(name, None)
         else:
-            del os.environ[name]
+            os.environ[name] = old
     os.environ.pop(NAME, None)
-    sys.path[:] = [p for p in sys.path if p != here]
+
+
+def put_on(told):
+    """For the workers, also the ones that take the place of one that dies, on top of what there is now."""
+    told = dict(told, parent=_getpid())
+    for name, ours, sep in OURS:
+        old = os.environ.get(name)
+        told.pop(name, None)
+        if old is not None:
+            told[name] = old
+        os.environ[name] = ours + sep + old if old else ours
+    os.environ[NAME] = json.dumps(told)
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     try:
-        told = json.loads(os.environ[NAME])
-    except (KeyError, ValueError):
+        told = json.loads(TOLD)
+    except (TypeError, ValueError):
         return
     worker = hasattr(config, "workerinput")
     spreads = not worker and config.getoption("dist", "no") != "no"
-    if not worker and "parent" in told:  # launched by the one that has it, and it is not one of its workers
-        put_back(told)
+    nested = not worker and "parent" in told  # launched by the one that has it, and it is not one of its workers
+    if nested or not spreads:  # the one that has workers keeps it: xdist gives it to them
+        sys.path[:] = [p for p in sys.path if p != HERE]
+    if nested:
         return
-    if spreads:  # its workers, also the ones that take the place of one that dies, need it
-        os.environ[NAME] = json.dumps(dict(told, parent=os.getpid()))
-    else:
-        put_back(told)
     try:
         line = Line(told["socket"])
-    except Exception:  # also what a conftest has put to forbid the network
+    except KeyboardInterrupt:
+        raise
+    except BaseException:  # also what a conftest has put to forbid the network
         line = None
     if worker:
         if line is not None or told.get("helper"):
             config.pluginmanager.register(Worker(line or Mute(), bool(told.get("helper"))), "trun-worker")
         return
-    if line is not None:
-        config.pluginmanager.register(Results(line, spreads), "trun-results")
+    if line is not None or told.get("helper"):
+        config.pluginmanager.register(Results(line or Mute(), spreads, told), "trun-results")
 
 
-def tried():
+def tried(told):
     """trun looks at whether this interpreter loads this, before adding it to a run."""
-    try:
-        told = json.loads(os.environ[NAME])
-        if told.get("tries"):
-            Line(told["socket"]).tell(t="hello", why=[], workers=0)
-    except (KeyError, ValueError, OSError):
-        pass
+    if told.get("tries"):
+        Line(told["socket"]).tell(t="hello", why=[], workers=0)
 
 
-tried()
+try:
+    if TOLD:
+        take_off(json.loads(TOLD))
+        tried(json.loads(TOLD))
+except (KeyError, ValueError, OSError):
+    pass
