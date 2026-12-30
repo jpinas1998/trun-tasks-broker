@@ -70,7 +70,7 @@ left; the result as if it were a single run; a way of switching it off.
 
 When a suite is shared:
 
-- **R-1** A pytest is shared out if all this holds. The rest run whole, as today, and nothing is said:
+- **R-1** A pytest is shared out if all this holds. The rest run whole, as today, and nothing is said but in R-19:
   - it can leave (0003, R-8), has more than one worker, and its folder is in git;
   - it was not launched with `--local`, `--host`, `--cores` nor `--alone`;
   - it uses nothing in common with others (0006, R-2, R-3 and R-5) and the project declares no `outputs` for its tests;
@@ -81,7 +81,8 @@ When a suite is shared:
   - no conftest nor plugin of the project, in the workers or in the process that gathers the results, defines
     `pytest_sessionfinish`, `pytest_unconfigure`, `pytest_terminal_summary`, `pytest_runtestloop`,
     `pytest_runtest_protocol` or `pytest_runtest_logreport`: it could write a report with half of the tests, or run them
-    in its own way;
+    in its own way. The ones that only sum up (all but `pytest_runtestloop` and `pytest_runtest_protocol`) do not count
+    if the project says `share = true` (R-17);
   - no test is collected twice;
   - if the main run is not where it was launched, that command has already passed whole on that machine.
 - **R-2** The main run is the one of today: it asks for its turn, its machine and its cores without counting on any help,
@@ -144,9 +145,12 @@ What trun adds to pytest, and switching it off:
   same interpreter has already been seen to load it; if that cannot be known, the suite runs as today. What the person had
   in `PYTEST_ADDOPTS` and `PYTHONPATH` still holds, and a pytest launched by a test gets nothing of this.
 - **R-17** `share_suites = false` in `config.toml` (all its jobs), `share = false` in the `[profile.test]` of
-  `.trun.toml` (the project), or `trun --whole …` (that time).
+  `.trun.toml` (the project), or `trun --whole …` (that time). `share = true` there says that it does not matter that the
+  hooks of the project that sum up see only a part of the tests (R-1); all the rest of R-1 still holds.
 - **R-18** `trun status`, `trun top`, the panel and the history show it as a single job on two machines, with the cores
   of each one. Cancelling it ends both.
+- **R-19** If those hooks are all that kept a suite of more than a minute from being shared, trun says so at the end, with
+  their names and the line that allows it.
 
 ## Criterios de aceptación
 
@@ -188,6 +192,8 @@ What trun adds to pytest, and switching it off:
 - **CA-19** Given a shared run that ends green, when that command runs again, then for trun it has not passed yet on the
   machine of the main run, and its usual duration has not changed.
 - **CA-20** Given a main run in red and pending files, when the code changes, then the exit code is that of the main run.
+- **CA-21** Given a conftest with `pytest_sessionfinish`, when the suite runs, then it runs whole and trun says why; with
+  `share = true` it is shared; and with `share = true` and a `pytest_runtest_protocol` it runs whole.
 
 ## Diseño
 
@@ -231,6 +237,7 @@ What trun adds to pytest, and switching it off:
 | CA-18 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-19 | `core/history/suites_test.go` |
 | CA-20 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-21 | `core/runners/pytest` (`TestOwnHooks`), and `e2e/suite_test.go` |
 
 ## Impacto
 
@@ -310,6 +317,12 @@ None: D-5 was the one left, and it is accepted.
   longer (R-3), and nothing is stored of its files (R-14).
   - Por qué: looking at whether that pytest loads the plugin takes a moment, and in a short one it is a good part of it.
   - Otras opciones: B) prepare every pytest with workers.
+- **D-16** (al programar) And a project whose conftest sums the tests up only when it is asked to? → It says `share = true`, and
+  trun tells it that it can (R-17 and R-19).
+  - Por qué: the first real suite was not shared because of two hooks that do nothing without a variable of theirs, and nothing
+    said so. trun cannot know what a hook does; the project can.
+  - Otras opciones: B) share it anyway, which leaves a report with half of the tests without saying so. C) read the code of the
+    hook, which is guessing.
 
 ## Solución
 

@@ -426,7 +426,7 @@ django = []  # nothing in common with other jobs
 
 [profile.test]
 cores = 4
-share = false  # run whole
+share = false  # whole (0015)
 local_fallback = "allow"
 
 [profile.script]
