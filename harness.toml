@@ -38,3 +38,4 @@ docs_file_exceptions = { "docs/SPEC.md" = 71201 }
 "pip.conf" = "of the projects of trun's users, not of this one"
 "card.json" = "`~/.trun/store/<key>/card.json`, on each machine"
 "dependencies.json" = "the note of what is installed in each copy, in `~/.trun/mirrors`"
+"AGENTS.override.md" = "Codex's own file, in `~/.codex` of trun's users, not of this repo"
