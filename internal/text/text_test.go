@@ -29,4 +29,9 @@ func TestCensor(t *testing.T) { // RNF-14
 	if e := "uses *** and\nAWS_SECRET_ACCESS_KEY=*** end\nHOME=/Users/x\nDB_PASSWORD=*** ok"; b.String() != e {
 		t.Errorf("%q", b.String())
 	}
+
+	c = NewCensor([]string{"PIP_INDEX_URL=https://me:" + v + "@host/simple", "PAGE=http://localhost:3000/@me"})
+	if s := c.Redact("cannot reach https://me:" + v + "@host/simple/x, nor http://localhost:3000/@me"); s != "cannot reach https***host/simple/x, nor http://localhost:3000/@me" {
+		t.Error(s)
+	}
 }

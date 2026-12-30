@@ -73,11 +73,17 @@ func NewCensor(environ []string) *Censor {
 	return c
 }
 
+// The password of an address: https://me:secret@host/simple.
+var inAddress = regexp.MustCompile(`://[^/\s:@]*:[^/\s@]+@`)
+
 // Secrets are the values of an environment that cannot be stored.
 func Secrets(environ []string) (r []string) {
 	for _, e := range environ {
 		n, v, _ := strings.Cut(e, "=")
-		if len(v) >= 8 && secretName.MatchString(n) && !slices.Contains(r, v) {
+		if !(len(v) >= 8 && secretName.MatchString(n)) {
+			v = inAddress.FindString(v)
+		}
+		if v != "" && !slices.Contains(r, v) {
 			r = append(r, v)
 		}
 	}
