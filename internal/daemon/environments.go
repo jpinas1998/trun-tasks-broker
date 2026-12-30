@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/remote"
 	"trun/internal/store"
+	"trun/internal/system"
 	"trun/internal/text"
 )
 
@@ -55,6 +57,9 @@ func environments(all []withDeps, kept []store.Env) (r []*environment) {
 		k := kept[i] // the list is another one as soon as the first of them is deleted
 		e := add(k.ID)
 		e.kept, e.used, e.bytes, e.common, e.based = &k, k.Used, k.Bytes, k.Packages, true
+		for _, l := range k.Left {
+			e.bytes += int64(l.Files) * system.PerFile
+		}
 	}
 	for _, x := range all {
 		for _, p := range x.parts {
@@ -233,6 +238,11 @@ func (d *Daemon) takeOut(e *environment) (to []string, ok bool, err error) {
 		}
 	}
 	if e.kept != nil {
+		for _, y := range d.withDeps { // one that was going to be deleted has been used
+			if !slices.ContainsFunc(e.clones, func(c clone) bool { return c.folder == y.folder }) && slices.ContainsFunc(y.parts, func(p remote.Part) bool { return p.Store == e.id }) {
+				return nil, false, nil
+			}
+		}
 		l := store.Take(e.kept.Key)
 		if l == nil {
 			return nil, false, nil
@@ -266,25 +276,19 @@ func (d *Daemon) takeOut(e *environment) (to []string, ok bool, err error) {
 	return to, true, nil
 }
 
-// freesWhole is what deleting a whole copy frees, besides its code: what it shares stays with the
-// others. Call it with d.mu held.
-func (d *Daemon) freesWhole(folder string) (raw, frees int64) {
-	es := environments(d.withDeps, d.kept)
-	t := takesUp(es)
-	for _, e := range es {
-		for _, c := range e.clones {
-			if c.folder != folder {
-				continue
-			}
-			raw += c.Bytes
-			if e.kept == nil && len(e.clones) == 1 {
-				frees += t.frees(e)
-			} else {
-				frees += c.Own
-			}
+// withoutCopy takes a whole copy out of the accounts: what is left, what it has installed and what of
+// that is freed. What it shares stays with the others, and the last one of them frees it.
+func withoutCopy(all []withDeps, kept []store.Env, folder string) (rest []withDeps, raw, frees int64, upTo bool) {
+	for _, x := range all {
+		if x.folder != folder {
+			rest = append(rest, x)
+			continue
+		}
+		for _, p := range x.parts {
+			raw, upTo = raw+p.Bytes, upTo || p.Cached
 		}
 	}
-	return raw, frees
+	return rest, raw, takesUp(environments(all, kept)).total - takesUp(environments(rest, kept)).total, upTo
 }
 
 // Shared is what is known on a machine of what a recipe installed in a copy (R-19).
@@ -356,15 +360,15 @@ type EnvironmentUse struct {
 
 const maxShown = 20
 
-// shown are the ones that take up the most. With d.mu held.
-func (d *Daemon) shown() (r []EnvironmentUse) {
+// shown are the ones that take up the most, and how many others there are. With d.mu held.
+func (d *Daemon) shown() (r []EnvironmentUse, others int) {
 	es := environments(d.withDeps, d.kept)
 	t := takesUp(es)
 	for _, e := range es {
 		r = append(r, EnvironmentUse{Name: e.name(), Copies: len(e.clones), Shared: e.kept != nil, Bytes: t.frees(e), UpTo: e.upTo()})
 	}
-	slices.SortStableFunc(r, func(a, b EnvironmentUse) int { return int(min(1, max(-1, b.Bytes-a.Bytes))) })
-	return r[:min(len(r), maxShown)]
+	slices.SortStableFunc(r, func(a, b EnvironmentUse) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	return r[:min(len(r), maxShown)], max(0, len(r)-maxShown)
 }
 
 // halfway takes out of the copies what a clone that was cut off left in them (0008, R-12). The names are
@@ -399,11 +403,15 @@ func (d *Daemon) halfway() (to []string) {
 	return to
 }
 
-// dropAside deletes what the jobs set aside: each one ends without waiting for it.
+// dropAside deletes what the jobs set aside: each one ends without waiting for it. Whoever is already
+// deleting goes on with what arrives in the meantime.
 func (d *Daemon) dropAside() {
-	if d.dropping.TryLock() {
-		defer d.dropping.Unlock()
-		remote.DropAside()
+	d.setAside.Store(true)
+	for d.setAside.Load() && d.dropping.TryLock() {
+		for d.setAside.Swap(false) {
+			remote.DropAside()
+		}
+		d.dropping.Unlock()
 	}
 }
 

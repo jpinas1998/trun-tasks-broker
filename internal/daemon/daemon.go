@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,7 +28,6 @@ import (
 	"trun/internal/plan"
 	"trun/internal/proc"
 	"trun/internal/programs"
-	"trun/internal/remote"
 	"trun/internal/repo"
 	"trun/internal/store"
 	"trun/internal/system"
@@ -148,6 +148,7 @@ type Daemon struct {
 	kept        []store.Env // what there was then in the store
 	cannotShare bool        // this disk cannot clone (0008, R-14)
 	dropping    sync.Mutex  // one deletes what was set aside
+	setAside    atomic.Bool // since then, there is more
 	lookedDeps  bool
 	makingRoom  bool
 	roomAt      time.Time
@@ -232,7 +233,7 @@ func ServeAll() error {
 		d.mu.Unlock()
 	}
 	go d.readingEnviron(ctx)
-	go remote.DropAside()
+	d.looksWhetherItShares() // before anybody asks for it
 	go d.cleaningUp(ctx)
 	go func() {
 		if err := programs.SaveOwn(); err != nil {

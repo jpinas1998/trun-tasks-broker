@@ -262,8 +262,8 @@ func (e *execution) toToml(fs []string) string {
 // recipesOf is what the command needs there: what the project declares and, for the rest, what
 // trun works out by looking at what is installed here (0007, R-1 to R-6).
 func (e *execution) recipesOf() []recipe.Recipe {
-	return recipe.Of(recipe.Asked{Argv: e.resolved(e.argv), Cwd: e.cwd, Root: e.root, Config: e.projConfig, Last: recipe.Last(e.ped.Project, e.folder()),
-		Files: e.origin.Named(context.Background(), recipe.Matters)})
+	e.named = e.origin.Named(context.Background(), recipe.Matters)
+	return recipe.Of(recipe.Asked{Argv: e.resolved(e.argv), Cwd: e.cwd, Root: e.root, Config: e.projConfig, Last: recipe.Last(e.ped.Project, e.folder()), Files: e.named})
 }
 
 // folder is the one it is launched from, inside the project.

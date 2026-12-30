@@ -239,13 +239,7 @@ func (r *FolderRecipe) sharing(e *execution, x recipe.Recipe) Sharing {
 	if e.projConfig != nil {
 		share = e.projConfig.Dependencies.Share
 	}
-	var files []string
-	for _, s := range x.Steps {
-		for _, f := range s.Files {
-			files = append(files, path.Join(filepath.ToSlash(s.Dir), f))
-		}
-	}
-	s := Sharing{Sharing: remote.ShareOf(e.root, files, x, e.ped.Project, share), Machines: []SharedOn{}}
+	s := Sharing{Sharing: remote.ShareOf(e.root, e.named, x, e.ped.Project, share), Machines: []SharedOn{}}
 	if r.shared == nil {
 		r.shared = []daemon.SharedOn{}
 		_ = Action("shared", map[string]string{"copy": e.mirrorOf()}, &r.shared) // without it, the rest is still said

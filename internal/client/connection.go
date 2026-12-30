@@ -17,6 +17,7 @@ import (
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/legacy"
+	"trun/internal/system"
 )
 
 const patience = 3 * time.Second // RF-11
@@ -163,7 +164,7 @@ func Ask(m daemon.Msg) (daemon.Msg, error) {
 }
 
 // forTrund are the variables trund is started with.
-var forTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_TEST_NETWORK", "TRUN_NO_SERVICE", "TRUN_SIN_SERVICIO", "GOCOVERDIR"}
+var forTrund = []string{"HOME", "PATH", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "TRUN_HOME", "TRUN_TAILSCALE", "TRUN_TEST_NETWORK", system.TestClone, "TRUN_NO_SERVICE", "TRUN_SIN_SERVICIO", "GOCOVERDIR"}
 
 const Service = "com.trun.trund"
 

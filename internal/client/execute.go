@@ -98,6 +98,7 @@ type execution struct {
 	staying  staying
 	quiet    bool // the input is a pipe that has not said anything yet
 	recipes  []recipe.Recipe
+	named    []string       // the files of the project that say what is installed
 	checks   []recipe.Check // how it is known there that they are any good
 	trials   trials
 	umask    int

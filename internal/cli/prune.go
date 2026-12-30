@@ -28,10 +28,7 @@ func clean(a []string, js bool) int {
 	if !dry && !client.Person() {
 		return onlyPerson("prune")
 	}
-	var gs []daemon.Garbage
-	slow := time.AfterFunc(2*time.Second, func() { fmt.Fprintln(os.Stderr, "Measuring what is installed on each machine…") })
-	err := client.Action("rubbish", nil, &gs)
-	slow.Stop()
+	gs, err := rubbish()
 	if err != nil {
 		return failure(err)
 	}
@@ -53,8 +50,8 @@ func clean(a []string, js bool) int {
 			continue
 		}
 		fmt.Printf("\n%s: what is installed for other machines takes up %s, and its maximum is %g GB.\n", g.Peer, text.Bytes(g.Bytes), g.MaxGB)
-		if rs, bytes := asked(g); len(rs) > 0 {
-			fmt.Printf("It would delete %s: %s. They are installed again when they are needed.\n", daemon.InWords(rs), text.Bytes(bytes))
+		if rs := asked(g); len(rs) > 0 {
+			fmt.Printf("It would delete %s: %s. They are installed again when they are needed.\n", daemon.InWords(rs), daemon.Frees(rs))
 		}
 		r, ok := query("Keep to that maximum from now on?", "y", "n")
 		if !ok {
@@ -81,14 +78,21 @@ func clean(a []string, js bool) int {
 	return 0
 }
 
+// rubbish asks each machine what it would delete. The first time it looks at every file.
+func rubbish() (gs []daemon.Garbage, err error) {
+	slow := time.AfterFunc(2*time.Second, func() { fmt.Fprintln(os.Stderr, "Measuring what is installed on each machine…") })
+	defer slow.Stop()
+	return gs, client.Action("rubbish", nil, &gs)
+}
+
 // asked is what waits for a person on a machine.
-func asked(g daemon.Garbage) (rs []daemon.Rubbish, bytes int64) {
+func asked(g daemon.Garbage) (rs []daemon.Rubbish) {
 	for _, x := range g.Items {
 		if x.Asks {
-			rs, bytes = append(rs, x), bytes+x.Bytes
+			rs = append(rs, x)
 		}
 	}
-	return rs, bytes
+	return rs
 }
 
 func garbage(g daemon.Garbage) string {
@@ -136,8 +140,9 @@ func unused(d time.Duration) string {
 
 // afterDeps: a lower maximum deletes, so a person confirms it (0007, R-22).
 func afterDeps() int {
-	var gs []daemon.Garbage
-	if err := client.Action("rubbish", nil, &gs); err != nil {
+	gs, err := rubbish()
+	if err != nil {
+		fmt.Println("It is not known yet what that would delete: nothing extra, until a person confirms it with `trun prune`.")
 		return 0
 	}
 	for _, g := range gs {
@@ -148,11 +153,11 @@ func afterDeps() int {
 			fmt.Println("Nothing extra will be deleted until a person confirms it with `trun prune`.")
 			return 0
 		}
-		rs, bytes := asked(g)
+		rs := asked(g)
 		if len(rs) == 0 {
 			fmt.Println("Nothing is deleted now, but from today less will be kept.")
 		} else {
-			fmt.Printf("It will delete %s: %s.\n", daemon.InWords(rs), text.Bytes(bytes))
+			fmt.Printf("It will delete %s: %s.\n", daemon.InWords(rs), daemon.Frees(rs))
 		}
 		r, ok := query("Continue?", "y", "n")
 		if !ok {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"trun/internal/config"
 	"trun/internal/plan"
 	"trun/internal/remote"
 	"trun/internal/store"
@@ -74,7 +75,7 @@ func (s *sharesIt) clone(name string, e store.Env, ago time.Duration) string {
 	if err := os.RemoveAll(filepath.Join(c, "node_modules")); err != nil {
 		s.Fatal(err)
 	}
-	if _, err := e.Give(c, func(store.Path) bool { return true }, nil); err != nil {
+	if _, err := e.Give(c, nil); err != nil {
 		s.Fatal(err)
 	}
 	s.noted(c, e)
@@ -244,8 +245,10 @@ func TestWhatIsLeftOfAnEnvironment(t *testing.T) {
 		t.Errorf("a copy that shares frees only its code: %+v", rs)
 	}
 	s.d.cleanCopies(context.Background())
-	_, waiting := s.d.delete([]Rubbish{s.d.wholeCopy(first, modTime(t, first))})
-	discard(waiting)
+	s.d.surplus("k", filepath.Base(first)) // where it came from it no longer exists
+	if installed(first) {
+		t.Fatal("the copy is still there")
+	}
 	if g := s.d.cleanCopies(context.Background()); len(g) != 0 || len(store.List()) != 1 {
 		t.Errorf("it has just been used: %+v", g)
 	}
@@ -253,9 +256,102 @@ func TestWhatIsLeftOfAnEnvironment(t *testing.T) {
 	if g := s.d.cleanCopies(context.Background()); len(g) != 1 || len(store.List()) != 0 || Summary(g) != "1 environment that no copy uses (10 MB)" {
 		t.Errorf("%s", Summary(g))
 	}
+	s.environment("k", nil, 1, s.copyWith("last", 1, time.Hour))
 	s.d.deleteCopies()
-	if es, _ := os.ReadDir(store.Dir()); len(es) != 0 {
+	if es, err := os.ReadDir(store.Dir()); len(es) != 0 || err == nil && len(store.List()) != 0 {
 		t.Errorf("%v", es)
+	}
+}
+
+// CA-15: several whole copies that share what no other has. The last one frees it, and what goes with the
+// disk short is only what it takes.
+func TestWholeCopiesThatShare(t *testing.T) {
+	s := shares(t)
+	first := s.copyWith("one", 10, 2*time.Hour)
+	e := s.environment("k", nil, 10, first)
+	s.clone("old1", e, 40*24*time.Hour)
+	s.clone("old2", e, 40*24*time.Hour)
+	s.environment("k", nil, 10, first) // from scratch
+	s.unused("k", 2*time.Hour)
+	_ = os.Chtimes(first, time.Now().Add(-2*time.Hour), time.Now().Add(-2*time.Hour))
+	other := s.copyWith("other", 10, 72*time.Hour)
+	s.max(100)
+	freeDisk = func(string) int64 { return int64(s.d.cfg.Cleanup.MinFreeGB*(1<<30)) - 5*mb } // 5 MB short
+	before := s.total()
+	g := s.d.cleanCopies(context.Background())
+	var said int64
+	for _, x := range g {
+		said += x.Bytes
+	}
+	if len(g) != 2 || g[0].Kind != WholeCopy || g[1].Kind != WholeCopy || !installed(other) || len(store.List()) != 1 {
+		t.Errorf("%+v", g)
+	}
+	s.about("what it says that it deletes", said, 10)
+	s.about("and what it takes off", before-s.total(), 10)
+}
+
+// CA-16: whoever asks for the clean-up leaves before everything is looked at, or a copy that had expired is
+// used again: nothing of what they have goes.
+func TestCleaningThatIsCutOff(t *testing.T) {
+	s := shares(t)
+	a := s.copyWith("a", 10, 40*24*time.Hour)
+	s.environment("k", nil, 10, a)
+	s.unused("k", 40*24*time.Hour)
+	s.max(1)
+	gone, end := context.WithCancel(context.Background())
+	end()
+	if g := s.d.cleanCopies(gone); len(g) != 0 || len(store.List()) != 1 || !s.d.cleaned.Last.IsZero() {
+		t.Errorf("%+v", g)
+	}
+
+	rs := s.d.rubbish(context.Background(), nil)
+	if len(rs) != 2 || rs[0].Kind != WholeCopy || !rs[1].Shared {
+		t.Fatalf("%+v", rs)
+	}
+	s.d.guests[plan.Key{Origin: "k", ID: 1}] = &guest{runs: RunningJob{Origin: "k", Folder: "k:/a/a"}}
+	g, waiting := s.d.delete(rs)
+	if discard(waiting); len(g) != 0 || len(store.List()) != 1 || !installed(a) {
+		t.Errorf("%+v", g)
+	}
+}
+
+// A job that ends while what another one set aside is being deleted leaves nothing behind either.
+func TestSetAsideTwice(t *testing.T) {
+	s := shares(t)
+	aside := func(name string, files int) {
+		d := filepath.Join(config.Path("aside"), name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i := range files {
+			put(t, filepath.Join(d, fmt.Sprint(i)), nil)
+		}
+	}
+	aside("first", 3000)
+	var both sync.WaitGroup
+	both.Go(s.d.dropAside)
+	time.Sleep(10 * time.Millisecond)
+	aside("second", 3)
+	s.d.dropAside()
+	both.Wait()
+	if es, _ := os.ReadDir(config.Path("aside")); len(es) != 0 {
+		t.Errorf("%v", es)
+	}
+}
+
+// R-15: what uv installs also stays in its cache, and that is said wherever it is announced.
+func TestUpTo(t *testing.T) {
+	s := shares(t)
+	noted := func(c string, ago time.Duration) {
+		put(t, remote.Notes(target(c)), []byte(`{"python .venv":{"fingerprint":"f","inputs":"i","cached":true,"leaves":["node_modules/"],"left":["node_modules/"]}}`))
+		_ = os.Chtimes(c, time.Now().Add(-ago), time.Now().Add(-ago))
+	}
+	noted(s.copyWith("whole", 10, 0), 40*24*time.Hour)
+	noted(s.copyWith("b", 10, 0), 3*time.Hour)
+	s.max(1)
+	rs := s.d.rubbish(context.Background(), nil)
+	if len(rs) != 2 || !rs[0].UpTo || !rs[1].UpTo || Summary(rs) != "1 copy, the dependencies of 1 copy (up to 20 MB)" {
+		t.Errorf("%s: %+v", Summary(rs), rs)
 	}
 }
 
@@ -352,6 +448,7 @@ func TestAccounts(t *testing.T) {
 		{"replaced, with no big package", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "old", 600, 1)}}, {folder: "/w/nuc-1/web@b-1", parts: []remote.Part{part("node .", "old", 600, 0)}}}, nil, 601, []int64{601}, "web@a from nuc, Node"},
 		{"the same package twice in one", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "", 100, 0, p("s", 10), p("s", 10), p("s", 10))}}}, nil, 80, []int64{80}, "web@a from nuc, Node"},
 		{"and in another one", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "", 100, 0, p("s", 10), p("s", 10))}}}, []store.Env{{ID: "k", Project: "shop", Bytes: 50 * mb, Packages: []store.Package{p("s", 10)}}}, 130, []int64{40, 80}, "shop; web@a from nuc, Node"},
+		{"many files", nil, []store.Env{{ID: "k", Project: "shop", Bytes: 50 * mb, Left: []store.Path{{Files: mb}}}}, 50 + system.PerFile, []int64{50 + system.PerFile}, "shop"},
 		{"two languages in a copy", []withDeps{{folder: "/w/nuc-1/web@a-1", parts: []remote.Part{part("node .", "", 10, 0), part("python api/.venv", "", 20, 0)}}}, nil, 30, []int64{10, 20}, "web@a from nuc, Node; web@a from nuc, Python in api"},
 	} {
 		es := environments(x.all, x.kept)
@@ -378,13 +475,17 @@ func TestAccounts(t *testing.T) {
 	}
 }
 
-// CA-16: a job that is waiting for, storing or cloning an environment never finds it halfway, and
-// neither of the two holds the other up.
+// CA-16: a job that is storing or cloning an environment as it is deleted never finds it halfway, and
+// neither of the two holds the other up. One that waits is in TestTurns, of internal/remote.
 func TestCleaningAndCloning(t *testing.T) {
 	s := shares(t)
 	from := s.copyWith("one", 1, 72*time.Hour)
 	for i := range 20 {
 		put(t, filepath.Join(from, "node_modules", fmt.Sprint(i)), []byte(rand.Text()))
+	}
+	other := filepath.Join(t.TempDir(), "other") // one that installs it again from scratch
+	if err := system.Clone(from, other); err != nil {
+		t.Fatal(err)
 	}
 	s.max(0.5)
 	slowest := time.Duration(0)
@@ -404,13 +505,24 @@ func TestCleaningAndCloning(t *testing.T) {
 		})
 		both.Go(func() {
 			time.Sleep(time.Duration(i%10) * time.Millisecond)
+			if i%4 == 0 {
+				if l := store.Take("k"); l != nil {
+					again := e
+					again.ID = store.NewID()
+					_, old, err := store.Keep(again, other)
+					if l.Release(); err != nil {
+						t.Errorf("%d: %v", i, err)
+					}
+					discard([]string{old})
+				}
+			}
 			l := store.Share("k")
 			if l == nil {
 				return // it is being deleted: it would install
 			}
 			defer l.Release()
 			if now, ok := store.Get("k"); ok {
-				if _, err := now.Give(to, func(store.Path) bool { return true }, nil); err != nil {
+				if _, err := now.Give(to, nil); err != nil {
 					t.Errorf("%d: %v", i, err)
 				}
 			}
@@ -418,6 +530,9 @@ func TestCleaningAndCloning(t *testing.T) {
 		both.Wait()
 		if es, err := os.ReadDir(filepath.Join(to, "node_modules")); err == nil && len(es) != 21 {
 			t.Fatalf("%d: halfway, with %d", i, len(es))
+		}
+		if es, err := os.ReadDir(filepath.Join(store.Dir(), "k", "files", "node_modules")); err == nil && len(es) != 21 {
+			t.Fatalf("%d: the store has it halfway, with %d", i, len(es))
 		}
 		if !installed(from) { // its clone went with it
 			if err := os.MkdirAll(filepath.Join(from, "node_modules", "x"), 0o755); err != nil {
@@ -452,7 +567,7 @@ func TestSharedIn(t *testing.T) {
 		t.Errorf("%+v", x)
 	}
 	s.d.lookDeps(context.Background())
-	if l := s.d.shown(); len(l) != 2 || l[0].Copies+l[1].Copies != 3 {
+	if l, others := s.d.shown(); len(l) != 2 || l[0].Copies+l[1].Copies != 3 || others != 0 {
 		t.Errorf("%+v", l)
 	}
 	t.Setenv(system.TestClone, "no")

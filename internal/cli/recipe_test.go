@@ -44,7 +44,7 @@ func TestGarbageAsItIsRead(t *testing.T) {
 		{Kind: daemon.Dependencies, Name: "own@main from nuc", Bytes: 1 << 30, Used: used, In: []string{"nuc/own"}},
 		{Kind: daemon.Dependencies, Name: "acme/shop, Python", Bytes: 1 << 30, Used: used, Shared: true, In: []string{"nuc/a", "nuc/b"}},
 		{Kind: daemon.Dependencies, Name: "from an earlier version", Bytes: 1 << 30, Used: used}}})
-	for _, x := range []string{"mac: the dependencies of 5 copies, 1 environment that no copy uses (5.0 GB)", "acme/shop, Node ", "  in 3 copies\n", "  in 2 copies\n", "  in no copy  up to that much: uv keeps part of it"} {
+	for _, x := range []string{"mac: the dependencies of 5 copies, 1 environment that no copy uses (up to 5.0 GB)", "acme/shop, Node ", "  in 3 copies\n", "  in 2 copies\n", "  in no copy  up to that much: uv keeps part of it"} {
 		if !strings.Contains(s, x) {
 			t.Errorf("%q is missing in:\n%s", x, s)
 		}

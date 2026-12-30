@@ -32,7 +32,10 @@ type Deps struct {
 	Asks  bool    `json:"asks,omitempty"`  // it waits for a person
 	Frees int64   `json:"frees,omitempty"` // with a "yes", now
 
+	UpTo bool `json:"up_to,omitempty"` // or less: uv keeps part of it
+
 	Environments []EnvironmentUse `json:"environments,omitempty"` // the ones that take up the most (0008, R-19)
+	Others       int              `json:"others,omitempty"`       // how many more there are
 	CannotShare  bool             `json:"cannot_share,omitempty"` // each copy installs its own (0008, R-14)
 }
 

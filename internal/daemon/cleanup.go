@@ -101,7 +101,6 @@ func (d *Daemon) cleanUpDue(now time.Time) bool {
 func (d *Daemon) cleaningUp(ctx context.Context) {
 	discard(append(store.Tidy(), d.halfway()...)) // what was left halfway when it was cut off
 	d.dropAside()
-	d.looksWhetherItShares()
 	for first := true; ; first = false {
 		select {
 		case <-ctx.Done():
@@ -145,11 +144,15 @@ func (d *Daemon) cleanCopies(ctx context.Context) []Rubbish {
 	}
 	since = since.Add(-time.Hour) // what was in use in the last one was not compacted
 
-	gone, waiting := d.delete(d.rubbish(ctx, nil))
+	rs := d.rubbish(ctx, nil)
+	if ctx.Err() != nil {
+		return nil // whoever asked for it is gone, and not everything has been looked at
+	}
+	gone, waiting := d.delete(rs)
 	waiting = append(waiting, store.Tidy()...)
 	go func() { // it may be a lot, and there is no need to wait for it
 		discard(waiting)
-		remote.DropAside()
+		d.dropAside()
 	}()
 
 	for _, c := range copiesHere() {
@@ -205,7 +208,9 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 	d.mu.Lock()
 	max := time.Duration(d.days[1]) * 24 * time.Hour
 	d.mu.Unlock()
-	d.lookDeps(ctx)
+	if d.lookDeps(ctx); ctx.Err() != nil {
+		return nil // with half of the copies looked at, one in use may seem that nobody uses it
+	}
 	for _, c := range copiesHere() {
 		if st, err := os.Stat(c); err == nil && (slices.Contains(gone, c) || time.Since(st.ModTime()) > max) {
 			r = append(r, d.wholeCopy(c, st.ModTime()))
@@ -221,9 +226,11 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 	defer d.mu.Unlock()
 	r = slices.DeleteFunc(r, func(x Rubbish) bool { return x.folder != "" && d.inUse(x.folder) })
 	all, short := slices.Clone(d.withDeps), d.lacks(freeDisk(config.Dir()))
-	for _, x := range r {
-		short -= x.Bytes
-		all = slices.DeleteFunc(all, func(y withDeps) bool { return y.folder == x.folder })
+	for i := range r { // one after another: several may share what no other has
+		if r[i].folder != "" {
+			all = r[i].shares(all, d.kept)
+		}
+		short -= r[i].Bytes
 	}
 	es := environments(all, d.kept)
 	t := takesUp(es)
@@ -260,13 +267,17 @@ func (d *Daemon) isFree(now time.Time) func(string, time.Time) bool {
 	}
 }
 
-// wholeCopy is a copy with its store. What it shares with others is not freed (0008, R-15).
+// wholeCopy is a copy with its store, without taking away yet what it shares.
 func (d *Daemon) wholeCopy(folder string, used time.Time) Rubbish {
-	n := system.Size(folder) + system.Size(storeOf(folder))
-	d.mu.Lock()
-	raw, frees := d.freesWhole(folder)
-	d.mu.Unlock()
-	return Rubbish{Kind: WholeCopy, Name: nameOf(folder), Bytes: max(0, n-raw) + frees, Used: used, folder: folder}
+	return Rubbish{Kind: WholeCopy, Name: nameOf(folder), Bytes: system.Size(folder) + system.Size(storeOf(folder)), Used: used, folder: folder}
+}
+
+// shares takes away from what a whole copy frees what others have too (0008, R-15). It returns the copies
+// that are left.
+func (x *Rubbish) shares(all []withDeps, kept []store.Env) []withDeps {
+	rest, raw, frees, upTo := withoutCopy(all, kept, x.folder)
+	x.Bytes, x.UpTo = max(0, x.Bytes-raw)+frees, upTo
+	return rest
 }
 
 // lookDeps measures what is installed in the copies that have been used since the last time. If it is cut
@@ -302,8 +313,8 @@ func (d *Daemon) lookDeps(ctx context.Context) {
 			defer func() { <-turn }()
 			if x.parts, err = remote.Installed(ctx, t); err == nil { // or it is halfway through arriving, or without its store: it expires as a whole
 				found[i] = x
-			} else if ctx.Err() != nil {
-				found[i] = y
+			} else if ok {
+				found[i] = y // the next time, again
 			}
 		})
 	}
@@ -346,10 +357,11 @@ func (d *Daemon) depsNow() *Deps {
 	if !d.lookedDeps {
 		return nil
 	}
-	r := &Deps{Bytes: d.depsBytes(), MaxGB: d.cfg.Cleanup.DepsMaxGB, Uses: d.cleaned.DepsMax, Asks: d.depsAsk(), Environments: d.shown(), CannotShare: d.cannotShare}
+	r := &Deps{Bytes: d.depsBytes(), MaxGB: d.cfg.Cleanup.DepsMaxGB, Uses: d.cleaned.DepsMax, Asks: d.depsAsk(), CannotShare: d.cannotShare}
+	r.Environments, r.Others = d.shown()
 	if r.Asks {
 		for _, x := range tooMany(environments(d.withDeps, d.kept), inBytes(r.MaxGB), d.lacks(freeDisk(config.Dir())), d.isFree(time.Now())) {
-			r.Frees += x.bytes
+			r.Frees, r.UpTo = r.Frees+x.bytes, r.UpTo || x.upTo()
 		}
 	}
 	return r
@@ -436,9 +448,15 @@ func (d *Daemon) setDepsMax(gb float64) error {
 	if gb <= 0 || gb > maxDepsGB {
 		return fmt.Errorf("it can be up to %d GB", maxDepsGB)
 	}
-	ctx, end := context.WithTimeout(context.Background(), 10*time.Second)
-	defer end()
-	d.lookAgain(ctx)
+	looked := make(chan struct{})
+	go func() {
+		d.lookAgain(context.Background())
+		close(looked)
+	}()
+	select {
+	case <-looked:
+	case <-time.After(queryDeadline / 2): // whoever asks does not wait for longer: it goes on, and then it is told
+	}
 	return d.set("cleanup.deps_max_gb", fmt.Sprint(gb))
 }
 
@@ -586,16 +604,19 @@ func (d *Daemon) surplus(key, name string) {
 	}
 	d.cleaning.Lock()
 	defer d.cleaning.Unlock()
-	_, waiting := d.delete([]Rubbish{d.wholeCopy(c, st.ModTime())})
+	x := d.wholeCopy(c, st.ModTime())
+	d.mu.Lock()
+	x.shares(d.withDeps, d.kept)
+	d.mu.Unlock()
+	_, waiting := d.delete([]Rubbish{x})
 	discard(waiting)
 }
 
 // Summary says it in one line: "2 copies and the dependencies of 1 more, 3.4 GB".
 func Summary(rs []Rubbish) string {
-	n, bytes := map[string]int{}, int64(0)
+	n := map[string]int{}
 	for _, x := range rs {
 		n[x.Kind]++
-		bytes += x.Bytes
 	}
 	var what []string
 	if c := n[WholeCopy]; c > 0 {
@@ -607,7 +628,19 @@ func Summary(rs []Rubbish) string {
 	if c := n[Sent]; c > 0 {
 		what = append(what, "what was kept to send "+text.Plural(c, "folder", "folders"))
 	}
-	return strings.Join(what, ", ") + " (" + text.Bytes(bytes) + ")"
+	return strings.Join(what, ", ") + " (" + Frees(rs) + ")"
+}
+
+// Frees is what deleting all that frees, for a person.
+func Frees(rs []Rubbish) string {
+	n, upTo := int64(0), false
+	for _, x := range rs {
+		n, upTo = n+x.Bytes, upTo || x.UpTo
+	}
+	if upTo {
+		return "up to " + text.Bytes(n)
+	}
+	return text.Bytes(n)
 }
 
 func isFolder(r string) bool {
