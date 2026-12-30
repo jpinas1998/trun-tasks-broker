@@ -44,7 +44,10 @@ flowchart LR
    own. Ten copies of `node_modules` is how disks take their own life.
 5. **It brings back the result.** The first time a test or a build fails over there, trun repeats it here before
    blaming you. Then it blames you.
-6. **It leaves no orphans.** Cancel a job or close the terminal and the whole family goes, grandchildren included.
+6. **A long suite gets help.** If a pytest with workers has more than a minute left and another machine has room that
+   nobody wants, that one joins in: each file goes to the first of the two that asks for it, and what fails over there is
+   run again next to the rest. Many hands make light work of the body. `--whole` leaves it alone.
+7. **It leaves no orphans.** Cancel a job or close the terminal and the whole family goes, grandchildren included.
 
 If trun itself dies, your command runs anyway, on your machine, unless you had forbidden it. It does not take anybody
 with it.
