@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -38,11 +39,10 @@ func files(d string) (r []string) {
 	return r
 }
 
-// CA-1 (the part about the line) and CA-16.
-func TestInstallWithOneLine(t *testing.T) {
-	t.Parallel()
-	c := freshHome(t, "a")
-	a := c.eq["a"]
+// installer is a machine that serves the installation line, and its address.
+func installer(t *testing.T) (*pc, string) {
+	t.Helper()
+	a := freshHome(t, "a").eq["a"]
 	a.trun("status")
 	url := fmt.Sprintf("http://127.0.0.1:%d", a.port)
 	a.until("it serves the line", 10*time.Second, func() bool {
@@ -54,6 +54,13 @@ func TestInstallWithOneLine(t *testing.T) {
 		_, err = os.Stat(filepath.Join(a.home, "bin", "versions.json"))
 		return r.StatusCode == 200 && err == nil
 	})
+	return a, url
+}
+
+// CA-1 (the part about the line) and CA-16.
+func TestInstallWithOneLine(t *testing.T) {
+	t.Parallel()
+	a, url := installer(t)
 
 	home, install := newHomeDir(t, nil)
 	r := install(url)
@@ -144,5 +151,61 @@ func TestInstallWithOneLine(t *testing.T) {
 	x.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if b, _ := io.ReadAll(x); len(b) != 0 {
 		t.Errorf("served over the Wi-Fi: %q", b)
+	}
+}
+
+// CA-11 and CA-22 of 0013: on installing, the person is asked too, and the notice about the terminal
+// only comes out if a new one would not find trun.
+func TestInstallAsks(t *testing.T) {
+	t.Parallel()
+	_, url := installer(t)
+	where := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/bash"}
+	line := func(e *pc) *exec.Cmd {
+		c := exec.Command("sh", "-c", "curl -fsSL "+url+"/install | sh")
+		c.Env = e.env
+		return c
+	}
+	installed := func(files map[string]string) (*pc, string) {
+		e, h := person(t, files)
+		e.env = append(e.env, where...)
+		return e, h
+	}
+	hook := func(h string) bool {
+		b, _ := os.ReadFile(filepath.Join(h, ".claude", "settings.json"))
+		return strings.Contains(string(b), "trun hook")
+	}
+
+	e, h := installed(map[string]string{".claude/x": "", ".codex/x": ""})
+	runCmd(line(e)).es(t, "the line without a terminal", 0, "missing in ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md", "nothing stops yet the heavy commands", "Your terminal cannot find `trun` yet")
+	ended(t, "the line", e.onTerminal(line(e)).waits("~/.claude/settings.json", "").waits("stops the heavy commands", "").waits(question, "\r"), 0, "added to ~/.claude/CLAUDE.md", "added to ~/.codex/AGENTS.md")
+	if !hook(h) || !hasBlock(text(t, filepath.Join(h, ".claude", "CLAUDE.md"))) || !hasBlock(text(t, filepath.Join(h, ".codex", "AGENTS.md"))) {
+		t.Error("something is missing after saying yes")
+	}
+
+	// With the person's own text, only the notice is asked about, and "no" holds.
+	e, h = installed(map[string]string{".claude/CLAUDE.md": "Use trun.\n", ".bashrc": "export PATH=$HOME/.local/bin:$PATH\n", ".bash_profile": ". ~/.bashrc\n"})
+	s := ended(t, "the line, with his own", e.onTerminal(line(e)).waits(question, "n"), 0, "~/.claude/CLAUDE.md:1 already has your own", "!Your terminal")
+	if _, q, _ := strings.Cut(s, "Tell your agents"); strings.Contains(q, "CLAUDE.md") || !strings.Contains(q, "settings.json") {
+		t.Errorf("%s", q)
+	}
+	e.bin = filepath.Join(h, ".local", "bin", "trun")
+	e.trun("setup").es(t, "setup after the no", 0, "you said no to it")
+	e.trun("doctor").es(t, "doctor after the no", e.trun("doctor").code, "you said no to it", "!it is not in")
+	if hook(h) {
+		t.Error("the no was not respected")
+	}
+	ended(t, "a person changes it", e.terminal("setup", "--instructions"), 2, "already has your own")
+	if !hook(h) {
+		t.Error("a person asked for it and it is not there")
+	}
+
+	// `make install`, with a start-up that only finds it on logging in.
+	dist := t.TempDir()
+	putProgram(t, binary, filepath.Join(dist, "trun-"+runtime.GOOS+"-"+runtime.GOARCH))
+	e, h = installed(map[string]string{".claude/x": "", ".bash_profile": "export PATH=$HOME/.local/bin:$PATH\n"})
+	again := map[string]string{"darwin": "!Your terminal", "linux": "will find `trun` when you log in again"}[runtime.GOOS]
+	ended(t, "make install", e.terminal("install", "--from", dist).waits(question, "y"), 0, "added to ~/.claude/CLAUDE.md", again)
+	if !hook(h) || !hasBlock(text(t, filepath.Join(h, ".claude", "CLAUDE.md"))) {
+		t.Error("something is missing after make install")
 	}
 }

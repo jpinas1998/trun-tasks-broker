@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -507,6 +508,9 @@ func TestUpdate(t *testing.T) {
 	a.until("it is said", 5*time.Second, func() bool { return a.relaunched("b").State == "other_version" })
 	contains(t, a.trun("status").out, "another version of trun")
 	contains(t, a.trun("doctor").out, "VERSION_MISMATCH")
+	for _, cmd := range []string{"status", "doctor"} { // CA-24 of 0013
+		a.asAgent(cmd).es(t, cmd+" for an agent", a.trun(cmd).code, "a person")
+	}
 	long := b.cmd("--cores", "1", "sh", "-c", "sleep 4; exit 9")
 	long.Start()
 	b.until("running", 5*time.Second, func() bool { return len(b.state().Running) == 1 })
@@ -544,5 +548,89 @@ func TestSettingsShared(t *testing.T) {
 	}
 	if len(a.machines()) != 2 {
 		t.Error("the group was lost")
+	}
+}
+
+// CA-17 and CA-18 of 0013: the jobs of a project, in all its folders and from all the machines, and
+// what is done with one of another machine.
+func TestJobsOfAProject(t *testing.T) {
+	t.Parallel()
+	c, a := sharing(t, "a", "b", "c")
+	b := c.eq["b"]
+	waits := map[string]string{"waits.sh": "while [ ! -f go ]; do sleep 0.1; done\n", ".trun.toml": "[project]\nname = \"shop\"\n"}
+	for _, e := range []*pc{a, b} {
+		e.git(e.project("shop", waits), "worktree", "add", "-q", filepath.Join(e.dir, "shop-two"))
+		e.project("other", map[string]string{"waits.sh": waits["waits.sh"]})
+	}
+	a.launches("shop", "--local", "--reason", "x", "sh", "-c", "exit 3").es(t, "one that finished", 3)
+	a.launches("other", "--local", "--reason", "x", "true").es(t, "one of the other project", 0)
+	for _, x := range []struct {
+		e   *pc
+		dir string
+	}{{a, "shop"}, {a, "shop-two"}, {a, "other"}, {b, "shop"}, {b, "other"}} {
+		x.e.en(x.dir, "--local", "--reason", "x", "--cores", "1", "sh", "waits.sh").Start()
+	}
+	type job struct {
+		ID, From, Machine, Worktree, State, Reason string
+		Exit                                       *int `json:"exit_code"`
+	}
+	var now struct {
+		Project                string
+		Running, Queue, Recent []job
+		Unseen                 []string
+	}
+	see := func() string {
+		r := runCmd(a.en("shop-two", "status", "--here", "--json"))
+		now.Running, now.Queue, now.Recent, now.Unseen = nil, nil, nil, nil
+		if err := json.Unmarshal([]byte(r.out), &now); err != nil {
+			t.Fatalf("%v: %+v", err, r)
+		}
+		return r.out
+	}
+	// The two of a wait for each other: they are the same script of the same project.
+	a.until("the three of the project", 15*time.Second, func() bool { see(); return len(now.Running) == 2 && len(now.Queue) == 1 })
+	raw := see()
+	var where []string
+	from := map[string]job{}
+	for _, j := range append(now.Running, now.Queue...) {
+		where = append(where, j.From+" "+j.Worktree)
+		from[j.From+" "+j.State] = j
+	}
+	slices.Sort(where)
+	if fmt.Sprint(where) != "[a main a shop-two b main]" || now.Project != "shop" || now.Queue[0].Reason == "" || now.Unseen == nil {
+		t.Errorf("%v\n%s", where, raw)
+	}
+	if len(now.Recent) != 1 || now.Recent[0].Exit == nil || *now.Recent[0].Exit != 3 || now.Recent[0].Machine != "a" {
+		t.Errorf("what finished: %s", raw)
+	}
+	var fields struct{ Running, Queue, Recent []map[string]any }
+	json.Unmarshal([]byte(raw), &fields)
+	for _, j := range slices.Concat(fields.Running, fields.Queue, fields.Recent) {
+		for _, k := range []string{"id", "from", "machine", "worktree", "runner", "command", "state", "cores", "position", "reason", "queued_at", "started_at", "ended_at", "exit_code", "tests"} {
+			if _, ok := j[k]; !ok {
+				t.Errorf("%s is missing in %v", k, j)
+			}
+		}
+	}
+	runCmd(a.en("shop", "status", "--here")).es(t, "as text", 0, "shop", "RUNNING", from["b running"].ID, "exit 3", "!other")
+
+	// One of another machine is only cancelled from here; its own name is the same as nothing.
+	there, own := from["b running"].ID, from["a running"].ID
+	if there != "b/"+strings.TrimPrefix(there, "b/") || strings.Contains(own, "/") {
+		t.Fatalf("%q and %q", there, own)
+	}
+	for _, cmd := range []string{"logs", "bump"} {
+		a.trun(cmd, there).es(t, cmd+" of another", 1, `was launched on "b"`, "trun "+cmd+" "+strings.TrimPrefix(there, "b/")+"` there")
+		a.trun(cmd, "zzz/1").es(t, cmd+" of nobody", 1, `no machine called "zzz"; there are: `)
+	}
+	a.trun("logs", "a/"+own).es(t, "logs with its name", 0)
+	a.trun("cancel", there).es(t, "cancel", 0)
+	a.until("it is cancelled", 10*time.Second, func() bool { see(); return len(now.Running) == 1 })
+
+	b.shutDown()
+	a.until("b is not seen", 25*time.Second, func() bool { see(); return slices.Contains(now.Unseen, "b") })
+	contains(t, runCmd(a.en("shop", "status", "--here")).out, "b does not answer")
+	for _, d := range []string{"shop", "shop-two", "other"} {
+		a.write(filepath.Join(a.dir, d, "go"), "")
 	}
 }

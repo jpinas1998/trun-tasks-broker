@@ -482,6 +482,11 @@ func TestCA10Setup(t *testing.T) {
 	if c, _ := filepath.Glob(filepath.Join(cfg, "*.bak-trun-*")); len(c) != 1 {
 		t.Errorf("backups: %v", c)
 	}
+	// CA-23 of 0013: a limit the person has higher is not lowered.
+	os.WriteFile(real, []byte(`{"env": {"BASH_DEFAULT_TIMEOUT_MS": "60000", "BASH_MAX_TIMEOUT_MS": "7200000"}}`), 0o600)
+	runSetup().es(t, "the limits", 0)
+	limits, _ := os.ReadFile(real)
+	contains(t, string(limits), `"BASH_DEFAULT_TIMEOUT_MS": "900000"`, `"BASH_MAX_TIMEOUT_MS": "7200000"`)
 	os.WriteFile(real, []byte("{broken"), 0o600)
 	if r := runSetup(); r.code != 1 {
 		t.Error("with a broken settings.json it must say so and not touch it")

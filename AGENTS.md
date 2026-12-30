@@ -28,7 +28,8 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 - `go test -count=1 ./e2e -run 'TestRemote'`: acceptance criteria with the real binary; each test uses its own
   `TRUN_HOME`, and `e2e/remote_test.go` plays several machines with different programs.
 - `TRUN_SCREENSHOTS=folder go test -count=1 ./e2e -run TestBrowser`: the panel in a real Chrome (`TRUN_CHROME`, or it is
-  skipped), with a picture of each screen.
+  skipped), with a picture of each screen. With `TRUN_SCREENSHOTS=$PWD/docs/images` and `TestBrowserReadme`, those of
+  `README.md`.
 - `TRUN_OLD_BIN=binary go test -count=1 ./e2e -run 'TestOldVersion|TestStatsEarlier'`: an earlier version, with its
   program.
 - `TRUN_REAL=1 go test -count=1 ./e2e -run TestReal`: preparing environments with the real pip, uv, npm, pytest, Django
@@ -38,11 +39,13 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
   (0009, CA-10) or with `--long N` that have all the cores a machine gives (0011, CA-13); the formal criterion is 30
   minutes.
 - `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux, installing nothing.
-- Never test against `~/.trun` or `~/.claude/settings.json`: use `TRUN_HOME`, `CLAUDE_CONFIG_DIR` and
+- Never test against `~/.trun`, `~/.claude` or `~/.codex`: use `TRUN_HOME`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
   `TRUN_NO_SERVICE=1`.
 
 ## Rules that are not broken
 
+- A command, an option or a code of trun is declared once, in `core/commands`, and is in section 7 of the SPEC: a test
+  compares them.
 - `docs/SPEC.md` is the source of truth: a change of scope is written there (10.6) before it is in the code.
 - The output and the exit code of the command are never altered; what trun says goes to stderr
   (`core/client/output.go`).

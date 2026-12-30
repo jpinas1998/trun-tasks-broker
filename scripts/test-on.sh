@@ -19,7 +19,10 @@ for p in "$@"; do
 	go test -c -o "$d/$p/run.test" "./$p" >/dev/null
 done
 for t in $(find . -name testdata -type d); do mkdir -p "$d/$t" && cp -R "$t/." "$d/$t/"; done
-mkdir -p "$d/docs" && cp docs/cases.md "$d/docs/" # TestMapOfCases reads it
+mkdir -p "$d/docs" "$d/core/commands" # some tests compare the code with them
+cp docs/cases.md docs/SPEC.md "$d/docs/"
+cp README.md "$d/"
+cp core/commands/codes.go "$d/core/commands/"
 COPYFILE_DISABLE=1 tar --no-xattrs -czf - -C "$d" . | ssh -o BatchMode=yes "$target" "
 	d=\$(mktemp -d /var/tmp/trun-tests.XXXXXX); trap 'rm -rf \"\$d\"' EXIT
 	tar -xzf - -C \"\$d\"; cd \"\$d\"; export TRUN_E2E_BIN=\"\$d\"; bad=0

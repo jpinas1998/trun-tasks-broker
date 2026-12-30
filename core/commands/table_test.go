@@ -208,7 +208,7 @@ func TestExamplesAreAccepted(t *testing.T) {
 			t.Errorf("%s: only %d examples have been found: %q", where, len(es), es)
 		}
 		for _, e := range es {
-			e = strings.NewReplacer("…", "true", "<command>", "true", "<task>", "true").Replace(e)
+			e = strings.NewReplacer("help <command>", "help logs", "…", "true", "<command>", "true", "<task>", "true").Replace(e)
 			w, ok := shell.Split(e)
 			if !ok {
 				t.Errorf("%s: %q cannot be read", where, e)

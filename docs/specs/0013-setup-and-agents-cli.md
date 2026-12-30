@@ -353,7 +353,7 @@ No option is removed: those that agents do not use are for the person.
 | CA-18 | `e2e/machines_test.go` |
 | CA-19 | `e2e/help_test.go` |
 | CA-20 | `core/commands/table_test.go` |
-| CA-21 | `e2e/e2e_test.go` |
+| CA-21 | `e2e/instructions_test.go` |
 | CA-22 | `e2e/install_test.go` |
 | CA-23 | `e2e/e2e_test.go` |
 | CA-24 | `e2e/machines_test.go` |
@@ -470,7 +470,16 @@ None: what was left to decide is in "Decisiones".
 
 ## Solución
 
-_Pendiente: written while developing._
+- **The command line.** `core/commands`: `table.go` (each command with its options, usage and example), `codes.go`, `read.go`
+  (understands a line, or says what is wrong with it, without doing anything) and `help.go`. `core/cli` only runs what
+  `Read` gives it; `core/client`, `core/plan` and the hook take from there the codes and the options.
+- **`status --here`.** `core/cli/here.go`. The project is `Known.ID`, in `core/repo`, which the client uses too when it launches a
+  job, so both say the same; the query `status` carries it for the last five.
+- **The instructions.** `core/install/instructions.go` reads a text and says in which row of R-3 it is, without the disk;
+  `ask.go` has the question and what is said of each file. The texts given to copy before are recognised by their
+  fingerprint, in `core/legacy`: that way the Spanish one is not in the repository (RNF-18).
+- **What changed on the way.** A block with Windows line breaks keeps them outside its marks. `trun cancel` goes on taking the
+  negative number of the trial of an environment, which looks like an option.
 
 ## Resultado
 

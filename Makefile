@@ -44,4 +44,4 @@ e2e-rest:
 
 LIMIT ?= 10m
 PANEL := ^Test(Panel|Browser)
-MACHINES := ^Test(Install|Link|Notice|OnlyA|Port|Settings|Typo|Unlink|Update|Without)
+MACHINES := ^Test(Install|Jobs|Link|Notice|OnlyA|Port|Settings|Typo|Unlink|Update|Without)
