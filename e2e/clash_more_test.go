@@ -351,7 +351,8 @@ func TestRemoteClashCancelled(t *testing.T) {
 		e.program("vitest", `exec sh ./vitest.sh "$@"`)
 	}
 	q := t.TempDir()
-	second := "[ -e " + q + "/go ] && { echo halfway; echo in > " + q + "/second; while :; do sleep 0.05; done; }\n"
+	// The trap is because sh forgets a Ctrl-C that arrives just as its sleep ends.
+	second := "[ -e " + q + "/go ] && { trap 'exit 130' INT; echo halfway; echo in > " + q + "/second; while :; do sleep 0.05; done; }\n"
 	first := "echo whole; echo EADDRINUSE; echo '2 failed in 0.01s'; exit 1\n"
 	twoOf(a, "there", map[string]string{"vitest.sh": holding(q), "pytest.sh": second + first})
 	twoOf(a, "both", map[string]string{"vitest.sh": holding(q), "pytest.sh": "[ $MACHINE = b ] && { echo from b; echo '1 failed in 0.01s'; exit 1; }\n" + second + first})
