@@ -100,9 +100,10 @@ The store:
   without installing or using the network. If not, it is installed in the copy as until now and, once everything has ended
   well and before the command starts, it is kept in the store.
 - **R-4** What is kept is everything the installation created: the dependency folders and what it generated outside them,
-  such as `src/generated/` or `.pnp.cjs`. The note of each recipe lists every path it left. Before installing or cloning, the
-  following is set aside: the dependency folders of that recipe, everything git does not track that is neither a cache nor in the
-  note of another recipe, `*.tsbuildinfo` and `.pnp.*`. So nothing of before is taken for new, and nothing says that something
+  such as `src/generated/` or `.pnp.cjs`. If it writes in a cache that was already there, what is new is not known, and it is not
+  kept. The note of each recipe lists every path it left. Before installing or cloning, the following is set aside: the
+  dependency folders of that recipe, what its previous note lists, everything git does not track that is neither a cache nor in
+  the note of another recipe, `*.tsbuildinfo` and `.pnp.*`. So nothing of before is taken for new, and nothing says that something
   that is gone is already compiled. If a recipe of the job has to install, the notes without that list, of the earlier
   version, are dropped before starting with the first one. What is cloned is noted down as installed: the next job does not
   delete it. If the installation changed a file that git tracks, it is not kept; and if in another copy git tracks one of those
@@ -114,21 +115,23 @@ What is not shared, because a copy could end up testing the code of another. It 
 
 - **R-6** An environment that points to the copy where it was made: a Python project installed inside it (`-e .` or a path),
   or a link with a whole path to the copy. In a Python environment, trun corrects its own path in `pyvenv.cfg` and in the
-  text files of its `bin`; that one does not count.
+  text files of its `bin`; that one does not count. It looks for them wherever they are, also in what a command of the
+  configuration installs. One of conda carries its path all over, and is not shared.
 - **R-7** One whose lockfile, `package.json` or requirements name a package by a path of the project (`file:`) that is not
-  installed as a link.
+  installed as a link, or take packages from a folder of the project (`--find-links ./wheels`).
 - **R-8** One in which some `package.json` that is installed, workspaces included, has installation scripts of its own
   (`preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare` or `postprepare`; `dependencies`, with its `pre` and
   its `post`, which npm runs too) or a `binding.gyp`, or that is
   installed with a command of the configuration: they may read any file of the branch. The ones made only of `husky`,
   `git config`, or `prisma generate` and `patch-package` without options that name a path, do not count, also with `|| true`.
-  `prisma generate` does if it is told `--sql`, which reads other files, or if a `.prisma` names a generator by a command or a path.
+  `prisma generate` does if it is told `--sql`, or if a `.prisma` has a generator that is not one of Prisma's: it may read other
+  files. If it is known but its script hides that it fails, it is run once more before storing it, and if it fails nothing is stored.
   For the rest, if what they do does not depend on the code of the branch, the project says it in `.trun.toml` or in its section
   of `config.toml`: `[dependencies] share = true`. With `share = false` nothing of that project is shared.
 - **R-9** In a project that is shared and whose only script that generates something is `prisma generate`, the files of
   Prisma, `.prisma` and `prisma.config.*`, those of the whole project, do not name the environment. If those of the copy are not
-  the same as those of the store, only the dependency folders are cloned and `prisma generate` is run again in the copy. If it
-  fails, even if the script hides it with `|| true`, the copy installs its own. If they change in a copy, the same is done there,
+  the same as those of the store, everything is cloned but what Prisma generated, the `output` of its generators, and `prisma
+  generate` is run again in the copy. If it fails, even if the script hides it with `|| true`, the copy installs its own. If they change in a copy, the same is done there,
   without installing again. In the other projects they count as in 0007.
 - **R-10** An order from a version of trun that does not say the project. And Dart and pnpm, always.
 
@@ -152,7 +155,7 @@ When it is used:
 Cleaning up:
 
 - **R-15** An environment of the store counts once, however many copies use it, and each copy adds only what has been written in
-  its clone since it was made. It holds for `deps_max_gb`, for what is announced and for what a whole copy frees when deleted.
+  its clone since it was made and what the disk needs to note down its files, 400 bytes for each: 30 MB in caefy. It holds for `deps_max_gb`, for what is announced and for what a whole copy frees when deleted.
   What is not shared, or what a command installed on its own (`npm ci && …`), counts whole, as until now. What uv installs is
   announced as "up to": it also keeps it in its own cache.
 - **R-16** Above the maximum, or with the disk below `min_free_gb`, the environment unused for longest goes first, with all its
@@ -288,7 +291,7 @@ Packages in common, between any projects:
   clones, or those of a copy that does not share. `tooMany` goes over groups, and of one in use it takes the idle clones.
 - `internal/daemon/guests.go`: `deleteCopies` also removes `store`. `internal/daemon/trials.go`: the time of a trial does not count what it
   waits for another.
-- Documents: `docs/SPEC.md` 1.6 (RF-43, RF-102, 7.1, 10.6) before the code; `docs/cases.md`; an ADR, "Environments are cloned,
+- Documents: `docs/SPEC.md` 1.6 (RF-43, RF-95, RF-102, 6.1, 6.4, 10.6) before the code; `docs/cases.md`; an ADR, "Environments are cloned,
   whole and one by one", with the warning of `clonefile`; 0003 (R-13) and 0007 (R-8, R-10, R-12, R-20, CA-7 and D-7) pointing here.
 
 ## Plan de pruebas
@@ -299,7 +302,7 @@ the real clone (CA-4, CA-14, CA-15, CA-20 and CA-23) is also run on the Mac befo
 
 | CA | Test |
 |---|---|
-| CA-1, CA-2, CA-3, CA-8, CA-9, CA-10 | `e2e/shared_test.go` |
+| CA-1, CA-2, CA-3, CA-8, CA-9, CA-10 | `e2e/shared_test.go` and `internal/remote/shared_test.go` (the other machine, the turns, the versions) |
 | CA-4, CA-11, CA-12, CA-13 | `internal/store/store_test.go` and `internal/remote/shared_test.go` |
 | CA-5, CA-18 | `internal/remote/shared_test.go` and, with the real pip and uv, `e2e/real_test.go` |
 | CA-6, CA-7 | `internal/remote/shareable_test.go` and `e2e/shared_test.go`; the workspace, with the real npm, `e2e/real_test.go` |

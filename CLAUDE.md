@@ -19,6 +19,7 @@ It shares the work out among one person's machines (Mac and Linux; Windows, late
 - Between machines: an encrypted connection of its own, over the local network rather than over Tailscale (`docs/adr/0001-own-channel-between-machines.md`).
 - Default concurrency: on each machine, two jobs of a project wait for each other only if they use the same thing (`docs/adr/0003-lock-by-resource.md`).
 - Copying the code to another machine: a git store of its own per folder in `~/.trun/objects`; the person's repository (or its `.git`) is never touched and nothing is pushed to GitHub (`docs/adr/0002-copy-with-its-own-git-store.md`).
+- What is installed on another machine: once in `~/.trun/store`, and each copy has a clone of its own (`docs/adr/0004-dependencies-are-cloned.md`).
 
 ## Order of work
 

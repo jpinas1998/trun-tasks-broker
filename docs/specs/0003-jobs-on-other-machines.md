@@ -102,7 +102,7 @@ The copy of the code:
   last one not with Cargo or Maven).
 - **R-13** What git ignores is not copied and the variables of your terminal do not travel, except the ones written in
   the command and a fixed list with no secrets: `LANG`, `LC_ALL`, `TZ`, `CI`, `TERM`, `COLUMNS`, `NO_COLOR`,
-  `FORCE_COLOR` and the agent's mark. The project can ask for those it needs in `.trun.toml`:
+  `FORCE_COLOR` and the agent's mark. The project can ask for those it needs in `.trun.toml` (to install, 0008, R-2):
   `[copy] include = [".env.test"]` and `variables = ["DATABASE_URL"]`; and you, in `config.toml`, `variables` for all
   projects. Which of them reach the installation, in 0008 (R-2). If a job fails there with an undeclared `.env` here, the summary says so.
 - **R-14** What the project needs is installed there first, and again if it changes. What it is, and how it is

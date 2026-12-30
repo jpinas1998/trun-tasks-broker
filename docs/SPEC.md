@@ -275,7 +275,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-92 | With different versions of trun, jobs must not be sent; a person must be able to update the older one from the newer one. | v1 |
 | RF-93 | The first time a test or a build fails on a machine where that command has never passed, trun must repeat it where it was launched. That result counts and, if it is better, the machine does not get that command for 24 hours, or until "Try again". A green one without tests, or with more skipped than the last time it was checked, is checked all the same. Detail in 0003 and 0007. | v1 |
 | RF-94 | What would go wrong on another machine must stay where it is launched: data on standard input, paths outside the project, commands that rewrite files or look at the git history, projects with submodules, the home folder and what uses a variable of `stay_here`. | v1 |
-| RF-95 | What git ignores and the environment variables must not travel, except what is declared in `[copy]` (of `.trun.toml`; the variables, also in `config.toml`, for every project) and a fixed list without secrets (language, time zone, colours). | v1 |
+| RF-95 | What git ignores and the environment variables must not travel, except what `[copy]` and `[dependencies]` declare (of `.trun.toml`; the variables, also in `config.toml`) and a fixed list without secrets (language, time zone, colours). | v1 |
 | RF-96 | The order, the mode, "Use", the pause and the settings must hold for the whole group, wherever they are changed. | v1 |
 | RF-97 | The panel must show and manage what belongs to all the connected machines, whichever one it is opened on. Detail in `docs/specs/0004-panel.md`. | v1 |
 | RF-98 | The panel must be able to put the hook on the connected machines, in each Claude Code folder they use, and remove it, when a person asks for it. | v1 |
@@ -347,7 +347,7 @@ There are two levels of configuration: the global one of each machine in `~/.tru
 | `~/.trun/notices.json`, `~/.trun/machines.json` | Notices already closed and the last thing known about each machine. |
 | `~/.trun/group.before.json`, `~/.trun/group.broken.json` | Order and settings from before joining the group, and the group that could not be read. |
 | `~/.trun/AGENTS.md` | The text for other agents. |
-| `~/.trun/mirrors/`, `~/.trun/work/` | Mirrors and work directories, per origin machine and folder. |
+| `~/.trun/mirrors/`, `~/.trun/work/`, `~/.trun/store/` | Mirrors, copies and what is installed. |
 | `~/.trun/recipes.json` | The last good recipe of each project (0007). |
 | `~/.trun/daemon.log` | The daemon's rotated log. |
 | `<repo>/.trun.toml` | The project's profiles, tasks, dependency installation and policies. |
@@ -736,7 +736,7 @@ Any change of scope, requirement or screen is added to this table before it is i
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
-| 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-102, 6.4 |
+| 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-95, RF-102, 6.1, 6.4 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores: six times slower. | RF-24 |
 | 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments and clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests did not leave, and one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
