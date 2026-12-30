@@ -80,7 +80,7 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 		if first >= 0 {
 			before = argv[n[first]:last]
 		}
-		return []part{{word: a, before: before, dir: cwd, environ: environ}}
+		return []part{{word: a, before: before, dir: goDir(a, cwd), environ: environ}}
 	}
 	extra := slices.DeleteFunc(withoutWorkspace(a, k)[k+1:], func(x string) bool { return x == "--" })
 	ps = append(ofLine(scriptOf(dir, "pre"+name), dir, prof), ofLine(line, dir, prof)...)
@@ -154,7 +154,19 @@ func option(x string) string { n, _, _ := strings.Cut(x, "="); return n }
 
 // StaysHere says why a command stays where it is launched; empty if it can leave (R-8).
 func StaysHere(argv, vars []string, cwd, root string) string {
-	for _, x := range slices.Concat(vars, argv) {
+	before, goes := argv, goParts(argv, cwd)
+	for _, o := range goes {
+		if perConn(o.dir, root) {
+			return "it names a path outside the project: " + o.dir
+		}
+		if n := len(argv) - len(o.word); goDir(o.word, "") != "" && n >= 0 && slices.Equal(argv[n:], o.word) {
+			before = argv[:n] // with its -C, its paths start from there
+		}
+		if x := goRewrites(normalize(o.word), slices.Concat(vars, o.vars)); x != "" && isGo(normalize(o.word), "test") {
+			return "it rewrites files of the project (" + x + ")"
+		}
+	}
+	for _, x := range slices.Concat(vars, before) {
 		if f := fromOutside(x, cwd, root); f != "" {
 			return "it names a path outside the project: " + f
 		}
@@ -167,7 +179,11 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 		if watches(o.word) || r == "vitest" && len(o.word) > 1 && (o.word[1] == "watch" || o.word[1] == "dev") {
 			return "it stays waiting for changes (watch mode)"
 		}
-		for _, x := range o.word[1:] {
+		ws := o.word[1:]
+		if r == "go" {
+			ws = withoutC(o.word)[1:]
+		}
+		for _, x := range ws {
 			switch n := option(x); {
 			case slices.Contains(rewrites, n), (n == "-u" || n == "--update") && slices.Contains(withU, r):
 				return "it rewrites files of the project (" + x + ")"
@@ -457,6 +473,8 @@ func Tools(argv []string, cwd, root string, install []string) (r []string) {
 			add(n)
 		case n == "python" || n == "django":
 			add("python")
+		case n == "go": // also inside a sh -c
+			add("go")
 		}
 	}
 	a, _ := withoutAssignments(argv)
@@ -629,6 +647,12 @@ func Reports(argv []string, cwd, root string) (r []string) {
 			if slices.Contains(w, "--coverage") {
 				add(cmpOr(valueOf(w, "--coverage-path"), "coverage/lcov.info"))
 			}
+		case "go":
+			goOptions(w, func(n, v string, args bool) {
+				if n == "coverprofile" && !args {
+					add(v)
+				}
+			})
 		}
 	}
 	return r

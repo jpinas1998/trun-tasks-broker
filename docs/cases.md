@@ -41,7 +41,13 @@ of the same project that use "what is common" go one after the other, and the re
 | `fvm flutter analyze` | script | wherever there is room | none | nothing in common |
 | `npx eslint --cache src` | script | here: trun does not know which files it leaves | none | what is common |
 | `npx eslint --fix src` | script | here: it rewrites files of the project | none | what is common |
-| `go test ./...` | script | here: trun does not know which files it leaves | none | what is common |
+| `go test ./...` | test | wherever there is room | none | nothing in common |
+| `go test -coverprofile=cover.out ./...` | test | wherever there is room | `cover.out` | nothing in common |
+| `go vet ./...` | script | wherever there is room | none | nothing in common |
+| `go test -c ./api` | test | here: trun does not know which files it leaves | none | what is common |
+| `go test -bench=. ./api` | test | here: it measures how long this machine takes | none | what is common |
+| `go test ./api -update` | test | here: it rewrites files of the project | none | nothing in common |
+| `go build ./...` | script | here: trun does not know which files it leaves | none | what is common |
 | `make test` | script | here: trun does not know which files it leaves | none | what is common |
 | `node scripts/task.mjs` | script | here: trun does not know which files it leaves | none | what is common |
 | `bash scripts/gate.sh` | script | here: trun does not know which files it leaves | none | what is common |
@@ -57,6 +63,9 @@ of the same project that use "what is common" go one after the other, and the re
 - Through `fvm`, "wherever there is room" is a machine with `fvm` and the version of Flutter that the `.fvmrc` of the
   project pins. Without that file, with a channel in it such as `stable`, or if git ignores it, the job stays. trun does
   not install versions: `fvm install 3.47.9` on that machine (`docs/specs/0008-known-commands.md`).
+- `go test` and `go vet` stay if their module needs a folder out of the project or a `go.work` that git ignores, or if this
+  machine has a `GOFLAGS` or a `GOWORK` of its own; and with files, or tests, for a single system or processor, they only go
+  to machines with that one (`docs/specs/0014-go-tests.md`).
 - `flutter test` asks for 4 cores and writes in its folder: two of the same one go one after the other. With `-d` or
   `integration_test` it stays where it is launched, unless `--host` says otherwise.
 - A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.

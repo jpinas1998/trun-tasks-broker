@@ -111,6 +111,8 @@ type execution struct {
 	waited         time.Duration
 	cuttings       int
 	notHere        bool   // it could not be repeated here: something is missing
+	leaves         bool   // it has to go to another machine: with --host, or because this one cannot run it
+	needsC         bool   // its module of Go has files for the compiler of C (0014, R-10)
 	crowded        *round // the one with others of its project around, that is being repeated alone (alone.go)
 	hostBefore     string // what the request said before that
 	hereBefore     string
@@ -214,7 +216,7 @@ func (e *execution) locate() {
 			}
 		}
 	}
-	e.repeats = e.class.Name == profile.Test || e.class.Name == profile.Build || e.class.Repeat || profile.Uses(e.argv, e.vars, nil, e.cwd, profile.Declares{}).Checks
+	e.repeats = e.class.Name == profile.Test && !profile.LeavesUnknown(e.argv, e.given(), e.cwd) || e.class.Name == profile.Build || e.class.Repeat || profile.Uses(e.argv, e.given(), nil, e.cwd, profile.Declares{}).Checks
 }
 
 func resolvedDir(d string) string {
@@ -409,7 +411,21 @@ func (e *execution) environ(id, n int) []string {
 		}
 		v = append(v, "VECLIB_MAXIMUM_THREADS=1")
 	}
-	return slices.Concat(os.Environ(), v, e.vars)
+	return slices.Concat(os.Environ(), v, e.varsNow(false))
+}
+
+// varsNow are the variables of the command in this run, here or on another machine: a command of Go
+// has some more (0014, R-9 to R-11).
+func (e *execution) varsNow(away bool) []string {
+	settings, lost := e.goSettings()
+	if !away {
+		settings = append(settings, lost...)
+	}
+	r := slices.Concat(e.vars, profile.GoVars(e.argv, e.vars, settings, e.cwd, e.crowded != nil || e.earlier != nil, away))
+	if away && e.needsC && !slices.ContainsFunc(e.vars, func(v string) bool { return strings.HasPrefix(v, "CGO_ENABLED=") }) {
+		r = append(r, "CGO_ENABLED=1") // with no compiler of C it fails, and does not leave tests out
+	}
+	return r
 }
 
 func (e *execution) dryRun() int {

@@ -368,6 +368,13 @@ func TestOffline(t *testing.T) {
 	if s := p.Evaluate(t0.Add(9 * time.Minute)); len(s) != 1 || s[0].Machine != "nuc" {
 		t.Errorf("%+v", s)
 	}
+	for need, says := range map[string]string{"macos": "it does not run macOS", "arm64": "it does not run arm64"} { // 0014, CA-8
+		z := tr(4, "d", 1)
+		z.Requires = []string{need}
+		if s := p.skipped(z, nil, true, &ahead{}, t0); !strings.Contains(s, says) {
+			t.Errorf("%s: %q", need, s)
+		}
+	}
 	y := tr(3, "c", 1)
 	y.Requires = []string{"docker"}
 	if q := goes(t, p, y); q != NoCapable || !strings.Contains(y.Reason, "docker") {

@@ -76,7 +76,12 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 		case slices.Contains(noCount, n):
 			continue
 		}
+		inner := goInside(slices.Concat(set[len(vars):], o.vars))
+		o.vars = slices.Concat(set, o.vars)
 		runner, kind, alone := what(o, w)
+		if inner && (isGo(w, "test") || isGo(w, "vet")) { // 0014, R-3
+			kind, alone = Script, false
+		}
 		if slices.Contains(ofShell, runner) {
 			unnamed = true
 		} else if !slices.Contains(u.Runners, runner) {
@@ -100,7 +105,7 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 			continue
 		}
 		u.Open = u.Open || !types
-		if v := OfMachine(slices.Concat(env, set, o.vars), d.Vars, nil); v != "" && !types {
+		if v := OfMachine(slices.Concat(env, o.vars), d.Vars, nil); v != "" && !types {
 			add(Common)
 			u.From = "the variable " + v
 		}
@@ -133,6 +138,12 @@ const Check = "check"
 // common with others.
 func what(o part, w []string) (runner, kind string, alone bool) {
 	n := w[0]
+	if test := isGo(w, "test"); test || isGo(w, "vet") {
+		if goLeavesFiles(w, o.vars) {
+			return n, Script, false
+		}
+		return n, map[bool]string{true: Test, false: Check}[test], true
+	}
 	sub := func(s string) bool { return len(w) > 1 && w[1] == s }
 	switch {
 	case n == "tsc" || n == "vue-tsc":

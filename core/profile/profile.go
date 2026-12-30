@@ -58,7 +58,7 @@ func baseRules() map[string]*Rule {
 			"pnpm start*", "pnpm dev*", "pnpm run start*", "pnpm run dev*", "pnpm run *watch*",
 			"yarn start*", "yarn dev*", "yarn run start*", "yarn run dev*", "yarn run *watch*"}},
 		Test: {Name: Test, Cores: 2, Remote: true, LocalFallback: "allow", base: []string{
-			"pytest", "py.test", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test",
+			"pytest", "py.test", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test", "go test",
 			"npm test*", "npm t", "npm run test*", "pnpm test*", "pnpm t", "pnpm run test*", "yarn test*", "yarn run test*"}},
 		Build: {Name: Build, Cores: 4, Remote: true, LocalFallback: "allow", base: []string{
 			"next build", "tsc", "vue-tsc", "vite build", "flutter build",
@@ -243,6 +243,9 @@ func single(argv []string, cwd string) (w []string, name string) {
 		return nil, ""
 	}
 	w, name = normalize(ps[0].Word), ps[0].Kind
+	if isGo(w, "test") { // whatever it leaves (0014, R-2)
+		return w, Test
+	}
 	if reads, _ := check(w); reads {
 		return w, Script
 	} else if name == Script {
@@ -258,7 +261,7 @@ func coresFor(rs []Rule, w []string, name string) int {
 	case r.ownCores:
 	case reads:
 		r.Cores = 2
-	case w[0] == "flutter" && name == Test:
+	case (w[0] == "flutter" || w[0] == "go") && name == Test:
 		r.Cores = 4
 	}
 	return r.Cores
@@ -434,6 +437,8 @@ func normalize(a []string) []string {
 	case "flutter", "dart":
 		k := skipOptions(w, 1, "-d", "--device-id")
 		w = append(w[:1], w[k:]...)
+	case "go":
+		w = withoutC(w)
 	}
 	return w
 }

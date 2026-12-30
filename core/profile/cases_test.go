@@ -56,10 +56,15 @@ func TestMapOfCases(t *testing.T) {
 
 // decide joins what the client looks at before sending a job (core/client/leave.go).
 func decide(argv []string, dir string) (kind, reason, comesBack string) {
+	vars, argv := Assignments(argv)
 	kind = Classify(Rules(config.Default(), nil), argv, dir).Name
-	reason = StaysHere(argv, nil, dir, dir)
+	reason = StaysHere(argv, vars, dir, dir)
 	var fs []string
-	if reason == "" && kind != Test {
+	if reason == "" && GoMeasures(argv, vars, dir) {
+		reason = "it measures how long this machine takes (-bench)"
+	} else if reason == "" && LeavesUnknown(argv, vars, dir) {
+		reason = "trun does not know which files it leaves"
+	} else if reason == "" && kind != Test {
 		knowledge := false
 		if fs, knowledge, _ = Leaves(argv, dir, dir); !knowledge {
 			reason = "trun does not know which files it leaves"

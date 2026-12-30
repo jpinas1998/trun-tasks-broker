@@ -811,7 +811,7 @@ func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, a *ahead, now t
 			break
 		}
 		why := cmp.Or(t.Avoid[m.Key], m.NotTaking, t.Missing(m))
-		if name, ok := map[string]string{"macos": "macOS", "linux": "Linux", "windows": "Windows"}[why]; ok {
+		if name, ok := map[string]string{"macos": "macOS", "linux": "Linux", "windows": "Windows", "arm64": "arm64", "amd64": "amd64"}[why]; ok {
 			why = "it does not run " + name
 		} else if why != "" && why == t.Missing(m) && why != m.NotTaking {
 			why = Lacks(why)

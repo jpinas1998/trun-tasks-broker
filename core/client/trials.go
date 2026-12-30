@@ -146,7 +146,7 @@ func (e *execution) valuesAway() []string {
 // order is what the other machine is asked for.
 func (e *execution) order(id, cores int, argv []string) remote.Order {
 	rel, _ := filepath.Rel(e.root, e.cwd)
-	o := remote.Order{ID: id, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.vars), Environ: e.whatTravels(), Values: e.valuesAway(), Umask: e.umask,
+	o := remote.Order{ID: id, Root: e.root, Copy: e.mirrorOf(), Cwd: rel, Argv: e.resolved(argv), Vars: e.resolved(e.varsNow(true)), Environ: e.whatTravels(), Values: e.valuesAway(), Umask: e.umask,
 		Cores: cores, Deps: recipe.Steps(e.recipes), Recipes: e.recipes, Project: e.ped.Project, Install: e.forInstalling()}
 	if e.projConfig != nil {
 		o.Share = e.projConfig.Dependencies.Share

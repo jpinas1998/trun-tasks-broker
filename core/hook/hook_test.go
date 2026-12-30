@@ -55,6 +55,15 @@ var cases = []struct{ cmd, a string }{
 	{"fvm flutter analyze", ""},
 	{"npx eslint src", ""},
 
+	// 0014, CA-2.
+	{"go test ./...", "trun go test ./..."},
+	{"cd api && go test ./...", "cd api && trun go test ./..."},
+	{"go -C api test ./...", "trun go -C api test ./..."},
+	{"go vet ./...", ""},
+	{"go build ./...", ""},
+	{"go version", ""},
+	{"go test -h", ""},
+
 	{"trun pytest", ""},
 	{"cd api && trun FOO=1 pytest -n auto", ""},
 	{"~/.local/bin/trun pytest", ""},

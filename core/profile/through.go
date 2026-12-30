@@ -66,6 +66,9 @@ func EnvFiles(argv []string, cwd string) (r []string) {
 // check says whether a part only reads the code to say what is wrong with it, and whether one of
 // its options makes it write something (R-6).
 func check(w []string) (is, writes bool) {
+	if isGo(w, "vet") {
+		return true, goLeavesFiles(w, nil)
+	}
 	is = w[0] == "eslint" || (w[0] == "flutter" || w[0] == "dart") && len(w) > 1 && w[1] == "analyze"
 	return is, is && slices.ContainsFunc(w[1:], func(x string) bool {
 		n := option(x)

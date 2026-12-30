@@ -83,8 +83,9 @@ func (e *execution) greet() (code int) {
 	}
 	// What this machine cannot do leaves even if it is not known what it leaves behind, as with
 	// --host.
+	e.leaves = e.o.Host != "" || r.NotHere != ""
 	e.staying = e.staysHere(r.Stays)
-	if e.staying.why != "" && !e.staying.hard && (e.o.Host != "" || r.NotHere != "") {
+	if e.staying.why != "" && !e.staying.hard && e.leaves {
 		e.blindly = true
 	} else if e.staying.why != "" {
 		switch {
@@ -166,8 +167,14 @@ func (e *execution) staysHere(stays string) staying {
 	case len(guests) > 0:
 		return staying{why: "it has another repository inside (" + guests[0] + ")", hard: true}
 	}
-	if s := e.perOutputs(ctx, stays); s.why != "" {
+	module := e.goModule(ctx)
+	if module.hard {
+		return module
+	}
+	if s := e.perOutputs(ctx, stays); s.hard || s.why != "" && module.why == "" {
 		return s
+	} else if module.why != "" {
+		return module
 	}
 	if profile.OnDevice(e.argv, e.cwd) {
 		return staying{why: "it uses a device of this machine", sayIt: true}
@@ -210,6 +217,67 @@ func (e *execution) noPin(ctx context.Context) string {
 	return ""
 }
 
+// goSettings are the GOFLAGS and the GOWORK this machine gives to a command of Go: the ones the
+// project makes travel and the ones that are lost on another machine (0014, R-9).
+func (e *execution) goSettings() (travel, lost []string) {
+	if !profile.Go(e.argv, e.cwd) {
+		return nil, nil
+	}
+	travels := e.whatTravels()
+	for _, s := range profile.GoSettings(os.Environ(), e.vars) {
+		if slices.Contains(travels, s) {
+			travel = append(travel, s)
+		} else {
+			lost = append(lost, s)
+		}
+	}
+	return travel, lost
+}
+
+// given are the variables of the command, after the settings of Go that this machine gives it.
+func (e *execution) given() []string {
+	travel, lost := e.goSettings()
+	return slices.Concat(lost, travel, e.vars)
+}
+
+// goModule says why a command of Go would not be the same on another machine: because its module is
+// not whole in the copy, because of the settings of this one or because it measures (0014, R-3 and
+// R-8 to R-10). If it has to leave, it only stays if the module is not whole (R-13).
+func (e *execution) goModule(ctx context.Context) staying {
+	travel, lost := e.goSettings()
+	vars := slices.Concat(travel, e.vars)
+	m := profile.Module(e.argv, vars, lost, e.cwd, e.root)
+	if m.Why != "" {
+		return staying{why: m.Why, hard: true, sayIt: true}
+	}
+	setting := staying{why: e.censor.Redact(m.Lost), sayIt: true}
+	if m.Lost != "" && !e.leaves {
+		return setting
+	}
+	for _, f := range m.Files {
+		rel, err := filepath.Rel(e.root, resolvedDir(f))
+		if err != nil || !filepath.IsLocal(rel) || rel == "." {
+			continue
+		}
+		if rel = filepath.ToSlash(rel); e.origin.Ignores(ctx, []string{rel}) {
+			return staying{hard: true, why: "its module needs " + rel + ", which git ignores and is not copied", how: e.include([]string{rel})}
+		}
+	}
+	if e.needsC = m.C; !e.leaves {
+		e.ped.Requires = append(e.ped.Requires, m.Needs...)
+	} else if len(m.Needs) > 0 {
+		e.remark("What its module has only for %s is left out on another kind of machine.", strings.Join(m.Needs, " and "))
+	}
+	if m.Lost != "" {
+		e.remark("I%s, and there it runs without it.", setting.why[1:])
+		return setting
+	}
+	if profile.GoMeasures(e.argv, vars, e.cwd) {
+		return staying{why: "it measures how long this machine takes (-bench)", sayIt: true}
+	}
+	return staying{}
+}
+
 // usesFromHere says which of those variables the job has set, empty if none (R-8). What the
 // command says, also inside a `sh -c`, takes precedence over the terminal.
 func usesFromHere(names, command []string) string {
@@ -248,6 +316,9 @@ func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 	}
 	if f := profile.Written(e.argv, e.cwd, e.root); f != "" && !covers(e.outputs, f) && (!declaredOnes || len(e.class.Outputs) > 0) { // with [], nothing that it leaves matters
 		return staying{why: "what it writes to " + f + " would not come back", how: e.declare(e.toToml(append(slices.Clone(e.outputs), f)))}
+	}
+	if !declaredOnes && profile.LeavesUnknown(e.argv, e.given(), e.cwd) { // 0014, R-3
+		return staying{why: "trun does not know which files it leaves", how: e.declare(`["cpu.out"]`)}
 	}
 	if e.class.Name == profile.Test {
 		return staying{}
@@ -399,8 +470,8 @@ func (e *execution) uses() {
 		d.Runners = e.projConfig.Uses
 	}
 	away := e.whatTravels()
-	e.usage = profile.Uses(e.argv, e.vars, os.Environ(), e.cwd, d)
-	e.away = profile.Uses(e.argv, e.vars, away, e.cwd, d)
+	e.usage = profile.Uses(e.argv, e.given(), os.Environ(), e.cwd, d)
+	e.away = profile.Uses(e.argv, e.given(), away, e.cwd, d)
 	e.use = &daemon.Use{Here: e.usage.Resources, Away: e.away.Resources, Says: e.usage.From == profile.Declared, Open: e.away.Open,
 		Names: profile.NamesOf(slices.Concat(away, e.vars), d.Vars), Kind: e.usage.Runner(), Types: e.usage.Types,
 		Writes: e.usage.Writes || len(e.class.Outputs) > 0 || len(profile.Reports(e.argv, e.cwd, e.root)) > 0}
