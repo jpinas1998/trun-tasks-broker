@@ -185,7 +185,7 @@ func capabilities(path string, versions bool) []string {
 		n := h.name
 		// On a Mac without Apple's tools, these programs are a prompt to install them.
 		if o := withVersion[n]; versions && o != "" && !(runtime.GOOS == "darwin" && strings.HasPrefix(f, "/usr/bin/")) {
-			if v := ask(f, o, path); v != "" {
+			if v := ask(f, o, path, 2*time.Second); v != "" {
 				n += " " + v
 			}
 		}
@@ -241,18 +241,20 @@ func Python(version, path string) string {
 		return f
 	}
 	apple := runtime.GOOS == "darwin" && strings.HasPrefix(first, "/usr/bin/") // it may be a prompt to install it
-	if first != "" && !apple && strings.HasPrefix(ask(first, "--version", path)+".", version+".") {
+	if first != "" && !apple && strings.HasPrefix(ask(first, "--version", path, 2*time.Second)+".", version+".") {
 		return first
 	}
 	return ""
 }
 
 // VersionOf a Python: that of the program, and not that of its name.
-func VersionOf(python string) string { return ask(python, "--version", os.Getenv("PATH")) }
+func VersionOf(python string) string {
+	return ask(python, "--version", os.Getenv("PATH"), 20*time.Second) // on a machine with a lot to do, too
+}
 
 // ask runs a program that says its version right away.
-func ask(program, option, path string) string {
-	ctx, end := context.WithTimeout(context.Background(), 2*time.Second)
+func ask(program, option, path string, patience time.Duration) string {
+	ctx, end := context.WithTimeout(context.Background(), patience)
 	defer end()
 	c := exec.CommandContext(ctx, program, option)
 	c.Env = append(os.Environ(), "PATH="+path)
@@ -273,8 +275,13 @@ func FreeDisk(path string) int64 {
 // count: deleting it here frees nothing.
 func Size(dir string) int64 { n, _ := Written(dir, time.Time{}); return n }
 
-// Written is that, and how much of it has been written after a clone was made. It goes by when the
-// system noted the change: uv and tar bring old dates with them.
+// PerFile is what the disk needs to note down each file of a clone, although its content is that of
+// another: with the 100,000 files of a node_modules it adds up. Measured with APFS.
+const PerFile = 400
+
+// Written is that, and how much of it is a clone's own: what has been written after it was made, and what
+// noting down its files takes. It goes by when the system noted the change: uv and tar bring old dates
+// with them.
 func Written(name string, since time.Time) (all, own int64) {
 	names := map[[2]uint64]uint64{} // how many of each file have been seen here
 	_ = filepath.WalkDir(name, func(_ string, d fs.DirEntry, err error) error {
@@ -297,12 +304,31 @@ func Written(name string, since time.Time) (all, own int64) {
 			}
 		}
 		n := int64(s.Blocks) * 512
-		if all += n; !d.IsDir() && changedAt(s).After(since) {
-			own += n
+		if all += n; !d.IsDir() {
+			if own += PerFile; changedAt(s).After(since) {
+				own += n
+			}
 		}
 		return nil
 	})
 	return all, own
+}
+
+// ChangedSince says whether something in a folder has been written since then.
+func ChangedSince(name string, since time.Time) (yes bool) {
+	_ = filepath.WalkDir(name, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if i, err := d.Info(); err == nil {
+			if s, ok := i.Sys().(*syscall.Stat_t); ok && changedAt(s).After(since) {
+				yes = true
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return yes
 }
 
 // WhoListens says which program has a TCP port open. Empty if unknown: another user's cannot

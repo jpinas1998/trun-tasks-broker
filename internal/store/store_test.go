@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-func everything(Path) bool { return true }
-
 // place makes a trun folder and a copy with these files.
 func place(t *testing.T, files map[string]string) (copy string) {
 	t.Helper()
@@ -70,7 +68,7 @@ func TestEachCopyHasItsOwn(t *testing.T) {
 	}
 	second, third := t.TempDir(), t.TempDir()
 	for _, c := range []string{second, third} {
-		if _, err := e.Give(c, everything, nil); err != nil {
+		if _, err := e.Give(c, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -97,7 +95,7 @@ func TestNothingHalfway(t *testing.T) {
 		broken := e
 		broken.Left = []Path{e.Left[0], {Name: "src/generated/", Files: 2}}
 		c := t.TempDir()
-		undone, err := broken.Give(c, everything, nil)
+		undone, err := broken.Give(c, nil)
 		if err == nil || len(undone) != 1 {
 			t.Fatalf("%v %v", undone, err)
 		}
@@ -109,7 +107,7 @@ func TestNothingHalfway(t *testing.T) {
 	})
 	t.Run("the copy already has that path", func(t *testing.T) {
 		c := another(t, map[string]string{"src/generated/client.ts": "its own"})
-		if _, err := e.Give(c, everything, nil); !errors.Is(err, os.ErrExist) {
+		if _, err := e.Give(c, nil); !errors.Is(err, os.ErrExist) {
 			t.Fatal(err)
 		}
 		if read(t, c, "src/generated/client.ts") != "its own" {
@@ -118,7 +116,7 @@ func TestNothingHalfway(t *testing.T) {
 	})
 	t.Run("what has to be fixed cannot be", func(t *testing.T) {
 		c := t.TempDir()
-		if _, err := e.Give(c, everything, func(string, Path) error { return errors.New("no") }); err == nil {
+		if _, err := e.Give(c, func(string, Path) error { return errors.New("no") }); err == nil {
 			t.Fatal("it went on")
 		}
 		if es, _ := os.ReadDir(c); len(es) != 0 {
@@ -227,5 +225,43 @@ func TestWorks(t *testing.T) {
 	}
 	if !strings.HasPrefix(Dir(), os.Getenv("TRUN_HOME")) {
 		t.Error("the store is outside trun's folder")
+	}
+}
+
+// What is known of an installation that is only good for its copy is forgotten (R-11).
+func TestApartIsForgotten(t *testing.T) {
+	place(t, nil)
+	l := Take("k")
+	l.Apart("why")
+	l.Release()
+	if Tidy(); IsApart("k") != "why" {
+		t.Error("it is too soon")
+	}
+	old := time.Now().Add(-forget - time.Hour)
+	if err := os.Chtimes(folderOf("k")+apartName, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if IsApart("k") != "" {
+		t.Error("it is still said")
+	}
+	Tidy()
+	if es, _ := os.ReadDir(Dir()); len(es) != 0 {
+		t.Errorf("%v", es)
+	}
+}
+
+// Through a link, nothing is written outside the copy, not even an empty folder.
+func TestGiveThroughALink(t *testing.T) {
+	first := place(t, map[string]string{"gen/sub/x/a.js": "a"})
+	e := keep(t, Env{Key: "k", ID: "1", Left: []Path{{Name: "gen/sub/x/"}}}, first)
+	out, c := t.TempDir(), t.TempDir()
+	if err := os.Symlink(out, filepath.Join(c, "gen")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Give(c, nil); err == nil {
+		t.Error("it has been put outside")
+	}
+	if es, _ := os.ReadDir(out); len(es) != 0 {
+		t.Errorf("%v", es)
 	}
 }

@@ -61,10 +61,10 @@ func TestSizeWithLinks(t *testing.T) {
 		}
 	}
 	all, own := Written(d, time.Now().Add(-time.Hour))
-	if n := Size(d); n != all || all < 2<<20 || all > 2<<20+64<<10 || own != 2<<20 {
+	if n := Size(d); n != all || all < 2<<20 || all > 2<<20+64<<10 || own != 2<<20+2*PerFile {
 		t.Errorf("%d and %d, of which %d are its own", n, all, own)
 	}
-	if _, own = Written(d, time.Now().Add(time.Hour)); own != 0 {
-		t.Errorf("%d written afterwards", own)
+	if _, own = Written(d, time.Now().Add(time.Hour)); own != 2*PerFile {
+		t.Errorf("%d, and nothing has been written afterwards", own)
 	}
 }

@@ -216,15 +216,15 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 		}
 	}
 	e.supersede(notes, r, w.name)
-	if err := e.setAside(ctx, r, w.name, notes); err != nil {
+	if err := e.setAside(ctx, r, w.name, notes, x.Left); err != nil {
 		return true, e.noCopy(err)
 	}
 	can := !w.sharing.apart && store.Works(e.d.Folder)
 	var turn *store.Lock
-	replace := scratch
+	broken := ""
 	if can && w.sharing.Why == "" {
 		var done bool
-		turn, done, replace = e.turn(ctx, w.key(e.o.Project), scratch, func(env store.Env) error { return e.clones(ctx, i, w, notes, env) })
+		turn, done, broken = e.turn(ctx, w.key(e.o.Project), scratch, func(env store.Env) error { return e.clones(ctx, i, w, notes, env) })
 		if done {
 			return true, nil
 		}
@@ -246,11 +246,19 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 	if err != nil {
 		return true, e.noCopy(err)
 	}
+	since := time.Now()
 	if done, err := e.runsSteps(ctx, i, w); !done {
 		if turn != nil && !e.halted() && ctx.Err() == nil {
 			turn.Failed()
 		}
 		return true, err
+	}
+	hidden := ""
+	if can && w.sharing.Why == "" && slices.ContainsFunc(w.sharing.generate, func(g step) bool { return g.hides }) && !e.generates(ctx, i, w, "") {
+		if e.halted() || ctx.Err() != nil {
+			return true, ctx.Err()
+		}
+		hidden = "its code could not be generated, and its script goes on all the same"
 	}
 	leaves, err := e.leavesOf(ctx, r, w.name, notes)
 	if err != nil {
@@ -265,19 +273,22 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 	}
 	if x = notes[w.name]; can && w.sharing.Why == "" {
 		if turn == nil { // it did not have the turn: it keeps it if nobody else has done it
-			if turn = e.takes(w.key(e.o.Project), replace); turn != nil {
+			if turn = e.takes(w.key(e.o.Project), scratch || broken != ""); turn != nil {
 				defer turn.Release()
 			}
 		}
-		w.sharing.Why, err = e.changes(ctx, altered)
+		var pythons []string
+		if w.sharing.Why, err = e.changes(ctx, altered, before, since); w.sharing.Why == "" {
+			w.sharing.Why = hidden
+		}
 		if w.sharing.Why == "" && err == nil {
-			w.sharing.Why = tied(e.folder, r, x.Left)
+			pythons, w.sharing.Why = tied(e.folder, r, x.Left)
 			turn.Apart(w.sharing.Why) // it is so for any copy, and nobody has to wait to find out
 		} else if turn.Failed(); err != nil { // whoever waits installs its own
 			return true, e.noCopy(err)
 		}
-		if _, there := store.Get(w.key(e.o.Project)); w.sharing.Why == "" && turn != nil && (replace || !there) {
-			if err := e.keeps(w, notes, turn, x.Packages); err != nil {
+		if now, there := store.Get(w.key(e.o.Project)); w.sharing.Why == "" && turn != nil && (scratch || !there || now.ID == broken) {
+			if err := e.keeps(w, notes, x.Packages, pythons); err != nil {
 				return true, e.noCopy(err)
 			}
 		}
@@ -292,12 +303,18 @@ func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files
 	return true, nil
 }
 
-// changes says whether installing has changed something of the code, which is of this copy.
-func (e *executor) changes(ctx context.Context, before []string) (why string, err error) {
+// changes says whether installing has changed something that was already there: of the code, which is of
+// this copy, or in a folder that would not go with the rest.
+func (e *executor) changes(ctx context.Context, altered, before []string, since time.Time) (why string, err error) {
 	now, err := e.d.Altered(ctx)
 	for _, n := range now {
-		if !slices.Contains(before, n) {
+		if !slices.Contains(altered, n) {
 			return "installing it changes " + n + ", which is in git", err
+		}
+	}
+	for _, n := range before {
+		if mirror.IsCache(n) && system.ChangedSince(filepath.Join(e.d.Folder, filepath.FromSlash(n)), since) {
+			return "installing it writes in " + n + ", which was already there", err
 		}
 	}
 	return "", err
@@ -433,9 +450,9 @@ func (e *executor) versionOfNode(dir string) string {
 	if n == "" {
 		return ""
 	}
-	ctx, end := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, end := context.WithTimeout(context.Background(), 20*time.Second) // a machine with a lot to do
 	defer end()
-	c := exec.CommandContext(ctx, n, "--version")
+	c := exec.CommandContext(ctx, n, "-p", "process.version + process.arch")
 	c.Dir, c.Env = dir, env
 	b, _ := c.Output()
 	return strings.TrimSpace(string(b))
@@ -486,8 +503,9 @@ func isLoose(l string) bool {
 }
 
 // setAside removes the note and takes out of the way what that installation left, so that nobody
-// takes it for good. Renaming is immediate; deleting it goes on while the new one is installed.
-func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, notes map[string]doneTask) error {
+// takes it for good, whatever its name. Renaming is immediate; deleting it goes on while the new one is
+// installed.
+func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, notes map[string]doneTask, left []string) error {
 	delete(notes, name)
 	if err := e.noteDown(notes); err != nil {
 		return err
@@ -504,7 +522,8 @@ func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, n
 	if err != nil {
 		return err
 	}
-	for _, d := range append(ds, more...) {
+	left = slices.DeleteFunc(slices.Clone(left), func(n string) bool { return claimed(notes, name, n) })
+	for _, d := range slices.Concat(ds, more, left) {
 		if err := SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(d))); err != nil {
 			return err
 		}

@@ -47,7 +47,7 @@ func (e *executor) giveBack(ctx context.Context) error {
 		if !filepath.IsLocal(p) {
 			return
 		}
-		present, _ := filepath.Glob(filepath.Join(literalGlob(e.folder), filepath.FromSlash(p)))
+		present, _ := filepath.Glob(filepath.Join(mirror.Literal(e.folder), filepath.FromSlash(p)))
 		if len(present) == 0 {
 			e.end.StillMissing = append(e.end.StillMissing, pattern)
 		}
@@ -106,10 +106,6 @@ func (e *executor) giveBack(ctx context.Context) error {
 
 func insideOf(path, folder string) bool {
 	return path == folder || strings.HasPrefix(path, folder+"/")
-}
-
-func literalGlob(n string) string {
-	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(n)
 }
 
 func (e *executor) pack(w *tar.Writer, root string, reports []string, equal, deps map[string]bool) error {
@@ -249,7 +245,7 @@ func Look(root string, patterns []string) Before {
 		if !filepath.IsLocal(p) {
 			continue
 		}
-		present, _ := filepath.Glob(filepath.Join(literalGlob(root), filepath.FromSlash(strings.TrimSuffix(p, "/"))))
+		present, _ := filepath.Glob(filepath.Join(mirror.Literal(root), filepath.FromSlash(strings.TrimSuffix(p, "/"))))
 		for _, h := range present {
 			_ = filepath.WalkDir(h, func(path string, d fs.DirEntry, err error) error {
 				if err != nil || d.IsDir() {
@@ -300,7 +296,7 @@ func collect(root string, roots []string, whole bool, before Before, stillGoing 
 		return collected, err
 	}
 	defer base.Close()
-	remains, _ := filepath.Glob(filepath.Join(literalGlob(root), ".trun-[0-9]*"))
+	remains, _ := filepath.Glob(filepath.Join(mirror.Literal(root), ".trun-[0-9]*"))
 	for _, x := range remains { // what one that died halfway may have left
 		name := filepath.Base(x)
 		pid, _, _ := strings.Cut(strings.TrimPrefix(name, ".trun-"), "-")

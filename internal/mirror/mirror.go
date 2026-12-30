@@ -421,7 +421,7 @@ func (o Origin) byForce(ctx context.Context) (map[string]bool, error) {
 		if p = filepath.FromSlash(p); !filepath.IsLocal(p) || slices.Contains(strings.Split(p, string(filepath.Separator)), ".git") {
 			continue // from outside the project, or from the repository: never
 		}
-		present, err := filepath.Glob(filepath.Join(literalGlob(o.Root), p))
+		present, err := filepath.Glob(filepath.Join(Literal(o.Root), p))
 		if err != nil {
 			return nil, fmt.Errorf("[copy] include: %q is not a valid pattern", p)
 		}
@@ -513,7 +513,8 @@ func literal(n string) string {
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `).Replace(n)
 }
 
-func literalGlob(n string) string {
+// Literal is a path in which nothing means anything else to Glob.
+func Literal(n string) string {
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(n)
 }
 

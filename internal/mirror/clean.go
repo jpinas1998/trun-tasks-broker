@@ -155,7 +155,7 @@ func (f Card) save(path string) error {
 
 // Cards are the stores there are in a folder.
 func Cards(dir string) (r []Card) {
-	fs, _ := filepath.Glob(filepath.Join(literalGlob(dir), "*.json"))
+	fs, _ := filepath.Glob(filepath.Join(Literal(dir), "*.json"))
 	for _, f := range fs {
 		r = append(r, readCard(f))
 	}

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -10,8 +11,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"trun/internal/mirror"
 	"trun/internal/recipe"
 	"trun/internal/shell"
 )
@@ -24,13 +27,15 @@ type Sharing struct {
 	Why  string `json:"why,omitempty"`  // not, because of this
 	Line string `json:"line,omitempty"` // what changes it, in [dependencies]
 
-	apart    bool   // nor are its packages compared (R-21)
-	generate []step // what each copy generates from its own Prisma files (R-9)
+	apart    bool     // nor are its packages compared (R-21)
+	generate []step   // what each copy generates from its own Prisma files (R-9)
+	outputs  []string // and where it leaves it
 }
 
 type step struct {
-	dir  string
-	argv []string
+	dir   string
+	argv  []string
+	hides bool // the script goes on although it fails
 }
 
 // ShareOf looks at the files of a project without installing anything. files are its paths.
@@ -76,32 +81,55 @@ func ShareOf(root string, files []string, r recipe.Recipe, project string, share
 			s.generate = append(s.generate, gs...)
 		}
 	}
-	if n, by := ownGenerator(root, files); len(s.generate) > 0 && n != "" {
-		if !said {
-			return Sharing{Why: fmt.Sprintf("%s generates with a program of its own (%s)", n, by), Line: line}
+	if len(s.generate) > 0 {
+		outputs, why := generators(root, files)
+		if why != "" && !said {
+			return Sharing{Why: why, Line: line}
 		}
-		declared = true
+		s.outputs, declared = outputs, declared || why != ""
 	}
 	if declared {
-		s.generate = nil
+		s.generate, s.outputs = nil, nil
 	}
 	return s
 }
 
-var reGenerator = regexp.MustCompile(`(?ms)^\s*generator\s+\w+\s*\{[^}]*?^\s*provider\s*=\s*"([^"]*[\s/][^"]*)"`)
+var (
+	reGenerator = regexp.MustCompile(`(?m)^[ \t]*generator[ \t]+[^\s{]+[ \t]*\{`)
+	reSettings  = regexp.MustCompile(`(?m)^[ \t]*(provider|output)[ \t]*=[ \t]*(.*?)[ \t\r]*$`)
+	reComment   = regexp.MustCompile(`(?m)(^|[ \t])//.*$`)
+	ofPrisma    = []string{"prisma-client", "prisma-client-js"}
+)
 
-// ownGenerator is a Prisma file that names a command or a path instead of a published generator: what
-// that generates depends on more than the Prisma files.
-func ownGenerator(root string, files []string) (name, provider string) {
+// generators are the folders where Prisma leaves the code it makes from its files, and why that code may
+// depend on something else: any other generator may read files that trun does not know.
+func generators(root string, files []string) (outputs []string, why string) {
 	for _, f := range files {
-		if strings.HasSuffix(f, ".prisma") {
-			b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
-			if m := reGenerator.FindSubmatch(b); m != nil {
-				return f, string(m[1])
+		if !strings.HasSuffix(f, ".prisma") {
+			continue
+		}
+		b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		s := reComment.ReplaceAllString(string(b), "")
+		for _, at := range reGenerator.FindAllStringIndex(s, -1) {
+			block, _, _ := strings.Cut(s[at[1]:], "}")
+			provider := ""
+			for _, m := range reSettings.FindAllStringSubmatch(block, -1) {
+				v, err := strconv.Unquote(m[2])
+				switch {
+				case m[1] == "provider":
+					provider = cmp.Or(v, m[2])
+				case err != nil || filepath.IsAbs(v):
+					return nil, fmt.Sprintf("%s generates its code in a folder that is not known (%s)", f, m[2])
+				default:
+					outputs = append(outputs, path.Join(path.Dir(f), filepath.ToSlash(v)))
+				}
+			}
+			if !slices.Contains(ofPrisma, provider) {
+				return nil, fmt.Sprintf("%s generates with something that is not of Prisma (%s)", f, provider)
 			}
 		}
 	}
-	return "", ""
+	return outputs, ""
 }
 
 // npmLock is what matters here of a package-lock.json: its keys are the folders of what it installs.
@@ -124,12 +152,12 @@ func readLock(dir string, s recipe.Step) (l npmLock, ok bool) {
 
 // A path of the project, as each package manager writes it.
 var local = map[string]*regexp.Regexp{
-	"uv.lock":      regexp.MustCompile(`(?m)source = \{ ((?:editable|directory|path) = "[^"]*")`),
+	"uv.lock":      regexp.MustCompile(`(?m)source = \{ ((?:editable|directory|path|registry) = "[^"]*")`),
 	"poetry.lock":  regexp.MustCompile(`(?m)^(type = "(?:directory|file)")`),
 	"Pipfile.lock": regexp.MustCompile(`("(?:path|file)": "[^"]*")`),
 	"yarn.lock":    regexp.MustCompile(`(?m)^"?(\S+@file:[^",:#]*)`),   // it copies them; the ones with link: or portal: are links
 	"package.json": regexp.MustCompile(`"[^"]+"\s*:\s*"(file:[^"]*)"`), // with no lockfile
-	".txt":         regexp.MustCompile(`(?m)^\s*((?:-e|--editable)[ =].*|\.{0,2}/.*|\.|\S+\s*@\s*file:.*|file:.*)$`),
+	".txt":         regexp.MustCompile(`(?m)^\s*((?:-e|--editable|-f|--find-links|-i|--index-url|--extra-index-url)[ =].*|\.{0,2}/.*|\.|\S+\s*@\s*file:.*|file:.*)$`),
 }
 
 // localIn is the package that a lockfile takes from a path and would be left copied, or pointing to
@@ -231,7 +259,8 @@ func scriptsOf(root, dir string) (why string, generate []step) {
 			return fmt.Sprintf("%s runs a script of its own when it is installed (%s: %s)", name, n, s), nil
 		}
 		for _, g := range gs {
-			generate = append(generate, step{dir, g})
+			g.dir = dir
+			generate = append(generate, g)
 		}
 	}
 	return "", generate
@@ -245,12 +274,13 @@ var harmless = map[string][]string{
 
 // knownScript says whether a script does not read the code of the project; and, of what it runs,
 // what generates code from the Prisma files.
-func knownScript(line string) (generate [][]string, ok bool) {
+func knownScript(line string) (generate []step, ok bool) {
 	for part := range strings.SplitSeq(line, "&&") {
 		part = strings.TrimSpace(part)
+		hides := false
 		for _, whatever := range []string{"|| true", "|| :", "|| exit 0"} {
 			if x, had := strings.CutSuffix(part, whatever); had {
-				part = strings.TrimSpace(x)
+				part, hides = strings.TrimSpace(x), true
 				break
 			}
 		}
@@ -272,7 +302,7 @@ func knownScript(line string) (generate [][]string, ok bool) {
 		switch {
 		case ws[0] == "husky", ws[0] == "git" && len(ws) > 1 && ws[1] == "config", ws[0] == "patch-package" && only(ws[1:]):
 		case ws[0] == "prisma" && len(ws) > 1 && ws[1] == "generate" && only(ws[2:]):
-			generate = append(generate, ws)
+			generate = append(generate, step{argv: ws, hides: hides})
 		default:
 			return nil, false
 		}
@@ -282,22 +312,33 @@ func knownScript(line string) (generate [][]string, ok bool) {
 
 // tied says why what has just been installed in a copy is no good for another: it points to it, or
 // it carries inside something of its code (R-6 and R-7). folder is the copy, without links.
-func tied(folder string, r recipe.Recipe, left []string) string {
-	why := ""
+//
+// pythons are the Python environments there are, whoever made them: `install` of the configuration may
+// have, and nothing says it before.
+func tied(folder string, r recipe.Recipe, left []string) (pythons []string, why string) {
 	for _, n := range left {
 		_ = filepath.WalkDir(filepath.Join(folder, filepath.FromSlash(n)), func(f string, d fs.DirEntry, err error) error {
-			if err != nil || d.Type()&fs.ModeSymlink == 0 {
+			if err != nil {
 				return nil
 			}
-			if to, err := os.Readlink(f); err == nil && filepath.IsAbs(to) && inside(folder, to) {
-				rel, _ := filepath.Rel(folder, f)
-				why = rel + " is a link with the whole path of its copy"
+			rel, _ := filepath.Rel(folder, f)
+			switch {
+			case d.Name() == "pyvenv.cfg":
+				pythons = append(pythons, path.Dir(filepath.ToSlash(rel)))
+			case d.Name() == "conda-meta" && d.IsDir():
+				why = filepath.Dir(rel) + " is an environment of conda, which carries the path of its copy"
+			case d.Type()&fs.ModeSymlink != 0:
+				if to, err := os.Readlink(f); err == nil && filepath.IsAbs(to) && inside(folder, to) {
+					why = rel + " is a link with the whole path of its copy"
+				}
+			}
+			if why != "" {
 				return filepath.SkipAll
 			}
 			return nil
 		})
 		if why != "" {
-			return why
+			return nil, why
 		}
 	}
 	for _, s := range r.Steps {
@@ -305,17 +346,27 @@ func tied(folder string, r recipe.Recipe, left []string) string {
 			for _, k := range sortedKeys(l.Packages) {
 				st, err := os.Lstat(filepath.Join(folder, filepath.FromSlash(s.Dir), filepath.FromSlash(k)))
 				if l.Packages[k].Link && err == nil && st.Mode()&fs.ModeSymlink == 0 {
-					return k + " is a copy of a folder of the project"
+					return nil, k + " is a copy of a folder of the project"
 				}
 			}
 		}
 	}
-	if r.Python == nil {
-		return ""
+	all := pythons
+	if r.Python != nil && !slices.Contains(all, path.Clean(r.Python.Path)) {
+		all = append(slices.Clone(all), path.Clean(r.Python.Path))
 	}
-	environ := filepath.Join(folder, filepath.FromSlash(r.Python.Path))
+	for _, p := range all {
+		if why := tiedPython(folder, p); why != "" {
+			return nil, why
+		}
+	}
+	return pythons, ""
+}
+
+func tiedPython(folder, python string) string {
+	environ := filepath.Join(folder, filepath.FromSlash(python))
 	for _, pattern := range []string{"*.pth", "*.egg-link", "*.dist-info/direct_url.json"} {
-		fs, _ := filepath.Glob(filepath.Join(literal(environ), "lib", "python*", "site-packages", pattern))
+		fs, _ := filepath.Glob(filepath.Join(mirror.Literal(environ), "lib", "python*", "site-packages", pattern))
 		for _, f := range fs {
 			b, _ := os.ReadFile(f)
 			if path.Base(pattern) == "direct_url.json" && bytes.Contains(b, []byte(`"file:`)) || bytes.Contains(b, []byte(folder)) {
@@ -330,7 +381,7 @@ func tied(folder string, r recipe.Recipe, left []string) string {
 	es, _ := os.ReadDir(filepath.Join(environ, "bin"))
 	for _, x := range es {
 		if b, err := readBin(filepath.Join(environ, "bin"), x); err == nil && bytes.Contains(b, []byte(folder)) && isBinary(b) {
-			return path.Join(r.Python.Path, "bin", x.Name()) + " carries inside the path of its copy"
+			return path.Join(python, "bin", x.Name()) + " carries inside the path of its copy"
 		}
 	}
 	return ""
@@ -342,11 +393,6 @@ func inside(folder, p string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// literal is a path in which nothing means anything else to Glob.
-func literal(p string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(p)
-}
-
 func isBinary(b []byte) bool { return bytes.IndexByte(b, 0) >= 0 }
 
 func readBin(dir string, x fs.DirEntry) ([]byte, error) {
@@ -356,17 +402,37 @@ func readBin(dir string, x fs.DirEntry) ([]byte, error) {
 	return os.ReadFile(filepath.Join(dir, x.Name()))
 }
 
-// rehome makes a Python environment that was made in one copy that of another: it carries its own
-// path in its settings and in the programs of its bin (R-6).
-func rehome(environ, from, to string) error {
-	files := []string{filepath.Join(environ, "pyvenv.cfg")}
-	es, err := os.ReadDir(filepath.Join(environ, "bin"))
-	if err != nil {
-		return err
+// rehome makes the Python environments that were made in one copy those of another: each carries its own
+// path in its settings and in the programs of its bin (R-6). at is where name is now, one of the paths
+// that were left; git may track something in there, and then the environment comes in several.
+func rehome(at, name string, pythons []string, from, to string) error {
+	var files []string
+	place := func(n string) string {
+		if rel, err := filepath.Rel(path.Clean(name), n); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join(at, rel)
+		}
+		return ""
 	}
-	for _, x := range es {
-		if x.Type().IsRegular() {
-			files = append(files, filepath.Join(environ, "bin", x.Name()))
+	for _, p := range pythons {
+		if f := place(path.Join(p, "pyvenv.cfg")); f != "" {
+			files = append(files, f)
+		}
+		bin := path.Join(p, "bin")
+		if path.Dir(path.Clean(name)) == bin {
+			if st, err := os.Lstat(at); err == nil && st.Mode().IsRegular() {
+				files = append(files, at)
+			}
+		}
+		if d := place(bin); d != "" {
+			es, err := os.ReadDir(d)
+			if err != nil && !os.IsNotExist(err) { // it comes in another of the paths
+				return err
+			}
+			for _, x := range es {
+				if x.Type().IsRegular() {
+					files = append(files, filepath.Join(d, x.Name()))
+				}
+			}
 		}
 	}
 	for _, f := range files {

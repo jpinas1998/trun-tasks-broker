@@ -50,11 +50,15 @@ func TestShareOf(t *testing.T) {
 		"prisma":                      {r: npm("."), files: script(`"postinstall":"prisma generate"`), generates: ". prisma generate"},
 		"prisma, whatever happens":    {r: npm("."), files: script(`"postinstall":"npx prisma generate --no-hints || true && husky"`), generates: ". prisma generate --no-hints"},
 		"prisma with its queries":     {r: npm("."), files: script(`"postinstall":"prisma generate --sql"`), why: "--sql", line: true},
-		"prisma, its own generator":   {r: npm("."), files: map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "prisma/schema.prisma": "generator a {\n  provider = \"prisma-client\"\n}\n\ngenerator b {\n  output = \"x\"\n  provider = \"ts-node ./gen.ts\"\n}\n"}, why: "prisma/schema.prisma generates with a program of its own (ts-node ./gen.ts)", line: true},
-		"prisma, a published one":     {r: npm("."), files: map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "a.prisma": "generator a {\n  provider = \"prisma-zod-generator\"\n  output = \"../src/x\"\n}\n"}, generates: ". prisma generate"},
+		"prisma, with the official":   {r: npm("."), files: map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "prisma/schema.prisma": "// generator old {\n//  provider = \"x\"\ngenerator my-client { // {a: b}\n  provider = \"prisma-client\"\n  output   = \"../src/generated\" // here\n}\nmodel A {\n  generator String\n}\n"}, generates: ". prisma generate"},
+		"prisma, folder not known":    {r: npm("."), files: map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "a.prisma": "generator a {\n  provider = \"prisma-client\"\n  output = env(\"OUT\")\n}\n"}, why: `not known (env("OUT"))`, line: true},
+		"prisma, its own generator":   {r: npm("."), files: map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "prisma/schema.prisma": "generator a {\n  provider = \"prisma-client\"\n}\n\ngenerator b {\n  output = \"x\"\n  provider = \"ts-node ./gen.ts\"\n}\n"}, why: "prisma/schema.prisma generates with something that is not of Prisma (ts-node ./gen.ts)", line: true},
+		"prisma, a published one":     {r: npm("."), files: map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "a.prisma": "generator a-b {\n  provider = \"prisma-zod-generator\"\n  config = \"./zod.json\"\n}\n"}, why: "not of Prisma (prisma-zod-generator)", line: true},
 		"after changing node_modules": {r: npm("."), files: script(`"dependencies":"tsc -b"`), why: "dependencies: tsc -b", line: true},
 		"a copied one, no lockfile":   {r: with(npm("."), func(r *recipe.Recipe) { r.Steps[0].Lockfiles = []string{"package.json"} }), files: map[string]string{"package.json": `{"dependencies":{"x":"1", "lib": "file:./vendor/lib.tgz"}}`}, why: "package.json installs a path of the project: file:./vendor/lib.tgz"},
 		"one of a repository":         {r: requirements, files: map[string]string{"requirements.txt": "-e git+https://someone:the-token@host/r.git#egg=x\n"}},
+		"wheels of the project":       {r: requirements, files: map[string]string{"requirements.txt": "--find-links https://host/wheels\n--find-links ./wheels\nmine==1.0\n"}, why: "--find-links ./wheels"},
+		"uv, an index of the project": {r: with(requirements, func(r *recipe.Recipe) { r.Steps[0].Lockfiles = []string{"uv.lock"} }), files: map[string]string{"uv.lock": "source = { registry = \"https://pypi.org/simple\" }\nsource = { registry = \"wheels\" }\n"}, why: `registry = "wheels"`},
 		"and one of the project":      {r: requirements, files: map[string]string{"requirements.txt": "-e git+https://host/r.git\n-e file:///x/y\n"}, why: "-e file:///x/y"},
 		"prisma with a path":          {r: npm("."), files: script(`"postinstall":"prisma generate --schema=other"`), why: "--schema=other", line: true},
 		"prisma with a variable":      {r: npm("."), files: script(`"postinstall":"A=1 prisma generate"`), why: "A=1", line: true},
@@ -120,6 +124,8 @@ func TestTied(t *testing.T) {
 		"from a repository":  {r: py, files: map[string]string{site + "other-1.dist-info/direct_url.json": `{"url":"https://github.com/x"}`}, left: ".venv/"},
 		"a .pth":             {r: py, files: map[string]string{site + "__editable__.pth": "COPY/src\n"}, left: ".venv/", why: "__editable__.pth"},
 		"a binary":           {r: py, files: map[string]string{".venv/bin/tool": "\x00COPY\x00"}, left: ".venv/", why: ".venv/bin/tool"},
+		"conda":              {r: npm("."), files: map[string]string{"env/conda-meta/history": ""}, left: "env/", why: "env is an environment of conda"},
+		"one nobody named":   {r: npm("."), files: map[string]string{"tools/.venv/pyvenv.cfg": "", "tools/.venv/lib/python3.13/site-packages/mine.pth": "COPY/src\n"}, left: "tools/", why: "mine.pth"},
 		"a program":          {r: py, files: map[string]string{".venv/bin/pytest": "#!COPY/.venv/bin/python\n"}, left: ".venv/"},
 	} {
 		copy, _ := filepath.EvalSymlinks(t.TempDir())
@@ -134,7 +140,7 @@ func TestTied(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got := tied(copy, x.r, []string{x.left}); (got == "") != (x.why == "") || !strings.Contains(got, x.why) {
+		if _, got := tied(copy, x.r, []string{x.left}); (got == "") != (x.why == "") || !strings.Contains(got, x.why) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
@@ -152,7 +158,7 @@ func TestRehome(t *testing.T) {
 	if err := os.Symlink("/usr/bin/python3", filepath.Join(d, "bin/python")); err != nil {
 		t.Fatal(err)
 	}
-	if err := rehome(d, from, to); err != nil {
+	if err := rehome(d, ".venv/", []string{".venv"}, from, to); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"pyvenv.cfg", "bin/pytest", "bin/activate"} {

@@ -43,8 +43,9 @@ type Env struct {
 	Dir      string    `json:"dir"`
 	Folder   string    `json:"folder"` // of the copy where it was made: Python writes it inside
 	Left     []Path    `json:"left"`
-	Prisma   string    `json:"prisma,omitempty"` // fingerprint of the files its code was generated from (R-9)
-	Cached   bool      `json:"cached,omitempty"` // uv keeps the same files in its cache: deleting it may free less (R-15)
+	Prisma   string    `json:"prisma,omitempty"`  // fingerprint of the files its code was generated from (R-9)
+	Pythons  []string  `json:"pythons,omitempty"` // the Python environments there are: they carry the path of Folder
+	Cached   bool      `json:"cached,omitempty"`  // uv keeps the same files in its cache: deleting it may free less (R-15)
 	Bytes    int64     `json:"bytes"`
 	Packages []Package `json:"packages,omitempty"`
 
@@ -131,15 +132,11 @@ func Keep(e Env, copy string) (kept Env, old string, err error) {
 	return e, old, os.Rename(half, to)
 }
 
-// Give puts in a copy a clone of what there is of an environment, or only of some of its paths. fix
-// gets each one before it takes its name. If anything fails, nothing of it stays: undone are the
+// Give puts in a copy a clone of what there is of an environment. fix gets each path before it takes its name. If anything fails, nothing of it stays: undone are the
 // folders that have to be deleted.
-func (e Env) Give(copy string, which func(Path) bool, fix func(folder string, p Path) error) (undone []string, err error) {
+func (e Env) Give(copy string, fix func(folder string, p Path) error) (undone []string, err error) {
 	var placed []string
 	for _, p := range e.Left {
-		if !which(p) {
-			continue
-		}
 		to := filepath.Join(copy, filepath.FromSlash(path.Clean(p.Name)))
 		if err = e.giveOne(p, copy, to, fix); err != nil {
 			break
@@ -167,11 +164,15 @@ func (e Env) giveOne(p Path, copy, to string, fix func(string, Path) error) (err
 			_ = mirror.Remove(half)
 		}
 	}()
+	there := filepath.Dir(to)
+	for _, err := os.Stat(there); err != nil && there != copy; _, err = os.Stat(there) {
+		there = filepath.Dir(there)
+	}
+	if !within(copy, there) { // through a link, it would be written in the person's folders
+		return fmt.Errorf("%s is outside the copy, through a link", p.Name)
+	}
 	if err := errors.Join(mirror.Remove(half), os.MkdirAll(filepath.Dir(to), 0o777)); err != nil {
 		return err
-	}
-	if !within(copy, filepath.Dir(to)) { // through a link, it would be written in the person's folders
-		return fmt.Errorf("%s is outside the copy, through a link", p.Name)
 	}
 	if err := system.Clone(filepath.Join(folderOf(e.Key), files, filepath.FromSlash(p.Name)), half); err != nil {
 		return fmt.Errorf("%s: %w", p.Name, err)
@@ -246,6 +247,12 @@ func Tidy() (waiting []string) {
 	es, _ := os.ReadDir(Dir())
 	for _, x := range es {
 		n := x.Name()
+		if key, ok := strings.CutSuffix(n, apartName); ok {
+			if IsApart(key) == "" {
+				_ = os.Remove(filepath.Join(Dir(), n))
+			}
+			continue
+		}
 		key, isLock := strings.CutSuffix(n, lockName)
 		if half, ok := strings.CutSuffix(n, Halfway); ok {
 			key = half
@@ -259,9 +266,6 @@ func Tidy() (waiting []string) {
 		if isLock {
 			_ = os.Remove(filepath.Join(Dir(), n))
 			_ = os.Remove(filepath.Join(Dir(), key+failedName))
-			if st, err := os.Stat(filepath.Join(Dir(), key+apartName)); err == nil && time.Since(st.ModTime()) > forget {
-				_ = os.Remove(filepath.Join(Dir(), key+apartName))
-			}
 		} else if a, err := Aside(filepath.Join(Dir(), n)); err == nil && a != "" {
 			waiting = append(waiting, a)
 		}
@@ -343,8 +347,12 @@ func (l *Lock) Apart(why string) {
 	}
 }
 
-// IsApart says why an installation with that name is only good for its copy; empty if not known.
+// IsApart says why an installation with that name is only good for its copy; empty if not known, or if it
+// was found out so long ago that it has to be seen again.
 func IsApart(key string) string {
+	if st, err := os.Stat(folderOf(key) + apartName); err != nil || time.Since(st.ModTime()) > forget {
+		return ""
+	}
 	b, _ := os.ReadFile(folderOf(key) + apartName)
 	return string(b)
 }

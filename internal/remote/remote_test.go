@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -30,6 +31,7 @@ type bench struct {
 	bad     bytes.Buffer
 	phases  []Phase
 	secrets []string
+	peer    string   // whoever sends it; mac-1a if nothing is said
 	ent     []string // environment of the machine that runs it
 	limit   system.Limit
 	cut     func() // closes the connection
@@ -79,7 +81,7 @@ func (b *bench) runs(argv ...string) (End, Collected, error) {
 	}()
 	b.cut = func() { w1.Close(); r2.Close() }
 	b.pipe = NewPipe(r2, w1)
-	if err := b.pipe.SendJSON(THost, HostInfo{Peer: "mac-1a", Limit: b.limit, Threads: true, Environ: b.ent}); err != nil {
+	if err := b.pipe.SendJSON(THost, HostInfo{Peer: cmp.Or(b.peer, "mac-1a"), Limit: b.limit, Threads: true, Environ: b.ent}); err != nil {
 		b.Fatal(err)
 	}
 	l := &Launch{T: b.pipe, Order: b.o, Origin: b.or, Peer: "x", Output: &b.stdout, Error: &b.bad, OnPhase: func(f Phase) {

@@ -78,7 +78,7 @@ func ofLanguage(l, file string) bool {
 	case "uv.toml", "poetry.toml", "pip.conf", ".python-version":
 		return l != recipe.Node
 	}
-	return l != recipe.Python3 && strings.HasPrefix("/"+path.Dir(file)+"/", "/patches/") || l != recipe.Python3 && strings.Contains("/"+file, "/patches/")
+	return l != recipe.Python3 && strings.Contains("/"+file, "/patches/")
 }
 
 func isPrisma(file string) bool {
@@ -114,8 +114,12 @@ func (e *executor) wants(r recipe.Recipe, python string, files []string) wanted 
 		}
 		fmt.Fprintf(h, "%q %s", r.Python.Path, v)
 	}
-	if r.Language == recipe.Node {
-		fmt.Fprintf(h, "node %s", e.versionOfNode(filepath.Join(e.folder, filepath.FromSlash(r.Dir))))
+	in := filepath.Join(e.folder, filepath.FromSlash(r.Dir))
+	if r.Language != recipe.Python3 {
+		fmt.Fprintf(h, "node %s", e.versionOfNode(in))
+	}
+	if r.Language == "" { // `install` of the configuration: it is not known what it uses
+		fmt.Fprintf(h, "python %s", system.VersionOf(process.Find("python3", in, e.forInstalling())))
 	}
 	for _, v := range translate(e.o.Install, e.o.Root, ".") { // the folder of each copy does not tell them apart
 		fmt.Fprintf(h, "%q", v)
@@ -155,7 +159,7 @@ func (w wanted) onlyGenerates(x doneTask) bool {
 	return len(w.sharing.generate) > 0 && x.Inputs == w.inputs && x.Prisma != w.prisma && x.Left != nil
 }
 
-// shareRoot says whether one of two paths is inside the other; folders end in /.
+// nested says whether one of two paths is inside the other; folders end in /.
 func nested(a, b string) bool {
 	a, b = strings.TrimSuffix(a, "/")+"/", strings.TrimSuffix(b, "/")+"/"
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
@@ -194,8 +198,8 @@ func (e *executor) says(what string, waits bool) {
 
 // turn gets what a recipe needs from the store, or the turn to install it. With neither, it is
 // installed in the copy without waiting any more: another one failed, or has been at it for too long
-// (R-11). replace says that the one in the store is no good.
-func (e *executor) turn(ctx context.Context, key string, scratch bool, give func(store.Env) error) (l *store.Lock, done, replace bool) {
+// (R-11). broken is the one in the store that is no good.
+func (e *executor) turn(ctx context.Context, key string, scratch bool, give func(store.Env) error) (l *store.Lock, done bool, broken string) {
 	t0, waits := time.Now(), false
 	for {
 		if !scratch {
@@ -208,12 +212,15 @@ func (e *executor) turn(ctx context.Context, key string, scratch bool, give func
 					s.Release()
 					if err != nil {
 						e.log("what is in the store could not be used: %v", err)
+						if !errors.Is(err, os.ErrExist) && !errors.Is(err, errGenerate) {
+							broken = env.ID
+						}
 					}
-					return nil, err == nil, err != nil && !errors.Is(err, os.ErrExist) && !errors.Is(err, errGenerate)
+					return nil, err == nil, broken
 				}
 			}
 			if store.IsApart(key) != "" {
-				return nil, false, false
+				return nil, false, ""
 			}
 		}
 		if l = store.Take(key); l != nil {
@@ -222,17 +229,17 @@ func (e *executor) turn(ctx context.Context, key string, scratch bool, give func
 				continue
 			}
 			l.Installing()
-			return l, false, scratch
+			return l, false, ""
 		}
 		if e.halted() || ctx.Err() != nil {
-			return nil, false, scratch
+			return nil, false, ""
 		}
 		since := store.Since(key)
 		if since.IsZero() {
 			since = t0
 		}
 		if store.FailedAfter(key, t0) || time.Since(since) > tooLong {
-			return nil, false, scratch
+			return nil, false, ""
 		}
 		if !waits && time.Since(t0) > askTurn {
 			waits = true
@@ -248,7 +255,7 @@ func (e *executor) log(format string, args ...any) {
 
 var errGenerate = errors.New("its code could not be generated")
 
-// receive clones in the copy what the store has, and generates what depends on its Prisma files.
+// clones puts in the copy what the store has, and generates what depends on its Prisma files.
 func (e *executor) clones(ctx context.Context, i int, w wanted, notes map[string]doneTask, env store.Env) error {
 	e.says(saysReuses, false)
 	before, err := e.d.New(ctx)
@@ -256,29 +263,22 @@ func (e *executor) clones(ctx context.Context, i int, w wanted, notes map[string
 		return err
 	}
 	whole := len(w.sharing.generate) == 0 || env.Prisma == w.prisma
-	undone, err := env.Give(e.folder, func(p store.Path) bool { return whole || p.Deps }, func(folder string, p store.Path) error {
-		if py := w.recipe.Python; py != nil && inside(path.Clean(p.Name), path.Clean(py.Path)) { // or in a folder with nothing in git
-			rel, _ := filepath.Rel(path.Clean(p.Name), path.Clean(py.Path))
-			return rehome(filepath.Join(folder, rel), env.Folder, e.folder)
-		}
-		return nil
+	undone, err := env.Give(e.folder, func(at string, p store.Path) error {
+		return rehome(at, p.Name, env.Pythons, env.Folder, e.folder)
 	})
 	drop(undone)
 	if err != nil {
 		return err
 	}
 	x := doneTask{Fingerprint: w.fingerprint, Inputs: w.inputs, Prisma: w.prisma, Store: env.ID, Key: env.Key, Cloned: time.Now(), Bytes: env.Bytes, Packages: env.Packages, Cached: env.Cached}
-	if !whole && !e.generates(ctx, i, w) {
-		for _, p := range env.Left {
-			if p.Deps {
-				_ = SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(p.Name)))
-			}
-		}
-		return errGenerate
-	}
 	for _, p := range env.Left {
-		if p.Deps {
+		if x.Left = append(x.Left, p.Name); p.Deps {
 			x.Leaves = append(x.Leaves, p.Name)
+		}
+	}
+	if !whole {
+		if err := e.clears(x.Left, w.sharing.outputs); err != nil || !e.generates(ctx, i, w, saysReuses+" · ") {
+			return errors.Join(errGenerate, err, e.undoes(ctx, before)) // also what it has generated halfway
 		}
 	}
 	if err := e.notesWhat(ctx, w.name, notes, x, before); err != nil {
@@ -305,12 +305,40 @@ func (e *executor) notesWhat(ctx context.Context, name string, notes map[string]
 	return e.noteDown(notes)
 }
 
-// generates runs again what makes code from the Prisma files. The error does not stop the job: the
-// copy installs its own.
-func (e *executor) generates(ctx context.Context, i int, w wanted) bool {
+// clears sets aside what Prisma generated from other files: what it no longer makes would stay. The rest
+// that an installation left is not of Prisma, and nothing would make it again.
+func (e *executor) clears(left, outputs []string) error {
+	for _, o := range outputs {
+		for _, l := range left {
+			if l = path.Clean(l); inside(l, o) {
+				l = o
+			} else if !inside(o, l) {
+				continue
+			}
+			if err := SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(l))); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// undoes sets aside everything that is new since before.
+func (e *executor) undoes(ctx context.Context, before []string) error {
+	after, err := e.d.New(ctx)
+	for _, n := range after {
+		if !slices.Contains(before, n) {
+			err = errors.Join(err, SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(n))))
+		}
+	}
+	return err
+}
+
+// generates runs again what makes code from the Prisma files. The error does not stop the job.
+func (e *executor) generates(ctx context.Context, i int, w wanted, says string) bool {
 	env := e.forInstalling()
 	for j, g := range w.sharing.generate {
-		e.says(saysReuses+" · "+strings.Join(g.argv, " "), false)
+		_ = e.t.SendJSON(TPhase, Phase{Phase: PhaseInstalling, TextLine: says + strings.Join(g.argv, " "), Reuses: says != "", SyncMS: e.end.SyncMS})
 		bin := filepath.Join(e.folder, filepath.FromSlash(g.dir), "node_modules", ".bin")
 		x := append(slices.Clone(env), "PATH="+bin+":"+process.ValueOf(env, "PATH"))
 		done, err := e.step(ctx, fmt.Sprintf("-generate%d-%d", i, j), g.dir, g.argv, strings.Join(g.argv, " "), x)
@@ -332,22 +360,18 @@ func (e *executor) regenerates(ctx context.Context, i int, w wanted, notes map[s
 	if err := e.noteDown(notes); err != nil {
 		return false, err
 	}
-	for _, n := range x.Left {
-		if !slices.Contains(x.Leaves, n) && !slices.ContainsFunc(x.Leaves, func(l string) bool { return nested(l, n) }) {
-			if err := SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(n))); err != nil {
-				return false, err
-			}
-		}
+	if err := e.clears(x.Left, w.sharing.outputs); err != nil {
+		return false, err
 	}
 	before, err := e.d.New(ctx)
 	if err != nil {
 		return false, err
 	}
-	if !e.generates(ctx, i, w) {
-		return false, nil
+	before = slices.DeleteFunc(before, func(n string) bool { return slices.Contains(x.Left, n) })
+	if !e.generates(ctx, i, w, saysReuses+" · ") {
+		return false, e.undoes(ctx, before)
 	}
 	x.Fingerprint, x.Prisma = w.fingerprint, w.prisma
-	before = slices.DeleteFunc(before, func(n string) bool { return slices.Contains(x.Leaves, n) })
 	return true, e.notesWhat(ctx, w.name, notes, x, before)
 }
 
@@ -360,13 +384,13 @@ func (e *executor) compares(leaves []string) []store.Package {
 
 // keeps stores what has just been installed, for the other copies (R-3). That it cannot does not
 // stop the job.
-func (e *executor) keeps(w wanted, notes map[string]doneTask, l *store.Lock, ps []store.Package) error {
+func (e *executor) keeps(w wanted, notes map[string]doneTask, ps []store.Package, pythons []string) error {
 	x := notes[w.name]
 	if len(x.Left) == 0 {
 		return nil // nothing to give: each copy finds out as fast
 	}
 	env := store.Env{Key: w.key(e.o.Project), ID: store.NewID(), Project: e.o.Project, Language: w.recipe.Language, Dir: w.recipe.Dir,
-		Folder: e.folder, Prisma: w.prisma, Packages: ps, Cached: x.Cached}
+		Folder: e.folder, Prisma: w.prisma, Packages: ps, Pythons: pythons, Cached: x.Cached}
 	for _, n := range x.Left {
 		env.Left = append(env.Left, store.Path{Name: n, Deps: slices.ContainsFunc(x.Leaves, func(l string) bool { return nested(l, n) })})
 	}

@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -106,6 +107,12 @@ func note(b *sharedBench, tree string) doneTask {
 func TestSharedEnvironment(t *testing.T) {
 	b := sharing(t, nil)
 	b.expect("one", nil, "with 1", "npm")
+	b.peer = "another machine"
+	b.expect("sent from there", nil, "with 1")
+	if _, err := os.Stat(config.Path("work", b.peer, "sent from there", "node_modules")); err != nil {
+		t.Error(err)
+	}
+	b.peer = ""
 	b.expect("two", nil, "with 1")
 	if !b.said(saysReuses) {
 		t.Errorf("%+v", b.phases)
@@ -154,30 +161,204 @@ func TestSharedWithPnP(t *testing.T) {
 // CA-3: each copy generates its own code from its Prisma files, over the same dependencies.
 func TestSharedWithPrisma(t *testing.T) {
 	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate || true"}}`, "schema.prisma": "s1"})
-	b.expect("one", nil, "with 1\ns1", "npm", "prisma")
+	b.expect("one", nil, "with 1\ns1", "npm", "prisma", "prisma") // the second time, because its script hides whether it fails
 	b.expect("two", map[string]string{"schema.prisma": "s2"}, "with 1\ns2", "prisma")
 	b.expect("two", nil, "with 1\ns2")
 	b.expect("one", map[string]string{"schema.prisma": "s1"}, "with 1\ns1")
 	b.expect("three", nil, "with 1\ns1")
 	b.expect("one", map[string]string{"schema.prisma": "s3"}, "with 1\ns3", "prisma") // only its schema changes
-	b.expect("one", map[string]string{"package-lock.json": "2"}, "with 2\ns3", "npm", "prisma")
+	b.expect("one", map[string]string{"package-lock.json": "2"}, "with 2\ns3", "npm", "prisma", "prisma")
 	b.expect("two", map[string]string{"schema.prisma": "s2"}, "with 2\ns2", "prisma")
 	b.o.FromScratch = true
-	b.expect("two", nil, "with 2\ns2", "npm", "prisma")
+	b.expect("two", nil, "with 2\ns2", "npm", "prisma", "prisma")
 	b.o.FromScratch = false
 	b.expect("four", nil, "with 2\ns2")
 	if n := len(store.List()); n != 2 {
 		t.Errorf("%d environments", n)
 	}
 	// If it cannot be generated, the copy installs its own, although the script hides it.
-	b.expect("five", map[string]string{"schema.prisma": "broken"}, "with 2", "prisma", "npm", "prisma")
+	b.expect("five", map[string]string{"schema.prisma": "broken"}, "with 2", "prisma", "npm", "prisma", "prisma")
 	if x := note(b, "five"); x.Store != "" {
 		t.Errorf("%+v", x)
 	}
 
 	// In a copy where git tracks what is generated, it installs its own too.
 	writes(t, b.o.Root, map[string]string{".gitignore": "node_modules\n", "schema.prisma": "s2"})
-	b.expect("six", map[string]string{"src/generated/client.ts": "s0"}, "with 2\ns2", "npm", "prisma")
+	b.expect("six", map[string]string{"src/generated/client.ts": "s0"}, "with 2\ns2", "npm", "prisma", "prisma")
+}
+
+// path puts these programs before the others.
+func (b *sharedBench) path(programs map[string]string) {
+	bin := b.TempDir()
+	writes(b.T, bin, programs)
+	was, _ := strings.CutPrefix(b.ent[len(b.ent)-1], "PATH=")
+	b.ent = append(b.ent, "PATH="+bin+":"+was)
+}
+
+func (b *sharedBench) reads(tree, what string, fs map[string]string) (out string, ran []string) {
+	b.Helper()
+	return b.in(tree, fs, "/bin/sh", "-c", "cat "+what+" 2>&1; true")
+}
+
+// R-9: with other Prisma files, only what Prisma generates is made again. What a package leaves outside
+// node_modules, or Yarn, would not come back.
+func TestOnlyWhatPrismaGenerates(t *testing.T) {
+	schema := func(s string) string {
+		return "generator a {\n  provider = \"prisma-client\"\n  output = \"./src/generated\"\n}\n// " + s
+	}
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "schema.prisma": schema("s1"), "public/index.html": "x",
+		".gitignore": "node_modules\nsrc/generated\npublic/worker.js\n.pnp.cjs\n"})
+	b.path(map[string]string{"npm": strings.Replace(installer, "exit 0\n", "echo worker > public/worker.js; echo loads > .pnp.cjs\nexit 0\n", 1),
+		"prisma": "#!/bin/sh\necho prisma >> \"$LOG\"\nmkdir -p src/generated; tail -1 schema.prisma > src/generated/client.ts; echo > \"src/generated/$(tail -1 schema.prisma | cut -c4-)\"\n"})
+	const all = "public/worker.js .pnp.cjs src/generated/client.ts; ls src/generated"
+	for _, x := range []struct {
+		tree, schema string
+		ran          []string
+	}{{"one", "s1", []string{"npm", "prisma"}}, {"two", "s2", []string{"prisma"}}, {"one", "s3", []string{"prisma"}}, {"one", "s3", nil}} {
+		if out, ran := b.reads(x.tree, all, map[string]string{"schema.prisma": schema(x.schema)}); out != "worker\nloads\n// "+x.schema+"client.ts\n"+x.schema || !slices.Equal(ran, x.ran) {
+			t.Errorf("%s with %s: %q with %q", x.tree, x.schema, out, ran)
+		}
+	}
+}
+
+// R-8: what fails in a script that goes on all the same does not reach the others.
+func TestHiddenFailure(t *testing.T) {
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate || true"}}`, "schema.prisma": "s1"})
+	mark := filepath.Join(t.TempDir(), "mark")
+	b.path(map[string]string{"prisma": strings.Replace(generator, "grep -q broken schema.prisma && exit 1", "[ -e "+mark+" ] && exit 1", 1)})
+	writes(t, filepath.Dir(mark), map[string]string{"mark": ""})
+	b.expect("one", nil, "with 1", "npm", "prisma", "prisma")
+	if x := note(b, "one"); !strings.Contains(x.Why, "could not be generated") || len(store.List()) != 0 {
+		t.Errorf("%+v", x)
+	}
+	if err := os.Remove(mark); err != nil {
+		t.Fatal(err)
+	}
+	b.expect("two", nil, "with 1\ns1", "npm", "prisma", "prisma")
+	b.expect("three", nil, "with 1\ns1")
+}
+
+// What is generated halfway over the dependencies of others does not stay without an owner.
+func TestGeneratedHalfway(t *testing.T) {
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate"}}`, "schema.prisma": "s1", "r.txt": "1"})
+	b.python("3.12")
+	b.ent[len(b.ent)-1] += ":" + strings.TrimPrefix(b.ent[len(b.ent)-2], "PATH=")
+	mark := filepath.Join(t.TempDir(), "mark")
+	b.path(map[string]string{"prisma": generator + "[ -e " + mark + " ] && rm " + mark + " && exit 1\nexit 0\n"})
+	b.o.Recipes = append(b.o.Recipes, pip(".", ".venv", "3.12", "r.txt"))
+	b.in("one", nil, "/bin/echo")
+	writes(t, filepath.Dir(mark), map[string]string{"mark": ""})
+	if out, ran := b.reads("two", "src/generated/client.ts", map[string]string{"schema.prisma": "s2"}); out != "s2" || !slices.Equal(ran, []string{"prisma", "npm", "prisma"}) {
+		t.Errorf("%q with %q", out, ran)
+	}
+	if out, _ := b.reads("two", "src/generated/client.ts", map[string]string{"r.txt": "2"}); out != "s2" {
+		t.Errorf("installing for Python has taken it away: %q", out)
+	}
+}
+
+// CA-5 and CA-6: `install` of the configuration may make a Python environment, and nothing says so.
+func TestPythonOfTheConfiguration(t *testing.T) {
+	yes := true
+	b := sharing(t, map[string]string{"uv.lock": "1"})
+	const makes = "#!/bin/sh\necho uv >> \"$LOG\"\nmkdir -p .venv/bin .venv/lib/python3.12/site-packages\nprintf \"#!/bin/sh\\necho $PWD/.venv\\n\" > .venv/bin/where; chmod +x .venv/bin/where\necho \"home = $PWD\" > .venv/pyvenv.cfg\n"
+	b.path(map[string]string{"uv": makes, "python3": "#!/bin/sh\necho Python 3.12.1\n"})
+	b.o.Share = &yes
+	b.o.Recipes = []recipe.Recipe{{Dir: ".", From: "`install` in the configuration", Steps: []recipe.Step{{Dir: ".", Lockfiles: []string{"uv.lock"}, Install: []string{"/bin/sh", "-c", "uv sync --frozen"}}}}}
+	for i, tree := range []string{"one", "two"} {
+		if _, ran := b.in(tree, nil, "/bin/echo"); len(ran) != 1-i {
+			t.Errorf("%s: %q", tree, ran)
+		}
+		for _, f := range []string{"bin/where", "pyvenv.cfg"} {
+			if s, _ := os.ReadFile(filepath.Join(target(tree).Folder, ".venv", f)); !strings.Contains(string(s), target(tree).Folder) {
+				t.Errorf("%s: %s", tree, s)
+			}
+		}
+	}
+
+	// Another Python, or another Node, installs its own (R-1).
+	b.path(map[string]string{"python3": "#!/bin/sh\necho Python 3.13.1\n"})
+	if _, ran := b.in("three", nil, "/bin/echo"); len(ran) != 1 {
+		t.Error("with another Python")
+	}
+	b.path(map[string]string{"node": "#!/bin/sh\necho v99\n"})
+	if _, ran := b.in("four", nil, "/bin/echo"); len(ran) != 1 {
+		t.Error("with another Node")
+	}
+
+	// And one with something installed from the copy is not shared.
+	b.path(map[string]string{"uv": makes + "echo \"$PWD/src\" > .venv/lib/python3.12/site-packages/mine.pth\n"})
+	for _, tree := range []string{"five", "six"} {
+		if _, ran := b.in(tree, map[string]string{"uv.lock": "2"}, "/bin/echo"); len(ran) != 1 {
+			t.Errorf("%s: %q", tree, ran)
+		}
+	}
+}
+
+// R-6: git may track something inside the environment, and then it arrives in several pieces.
+func TestSharedPythonInPieces(t *testing.T) {
+	b := sharing(t, map[string]string{"r.txt": "1", ".gitignore": "venv/*\n!venv/.gitkeep\n", "venv/.gitkeep": ""})
+	b.o.Recipes = []recipe.Recipe{pip(".", "venv", "3.12", "r.txt")}
+	b.or.Include = []string{"venv/.gitkeep"}
+	b.python("3.12")
+	dir, _, _ := strings.Cut(b.ent[len(b.ent)-1], ":")
+	made := strings.TrimPrefix(dir, "PATH=") + "/python3.12"
+	was, _ := os.ReadFile(made)
+	writes(t, filepath.Dir(made), map[string]string{"python3.12": string(was) + "printf \"#!/bin/sh\\necho $PWD/$3\\n\" > \"$3/bin/where\"; chmod +x \"$3/bin/where\"; echo \"home = $PWD\" >> \"$3/pyvenv.cfg\"\n"})
+	for _, tree := range []string{"one", "two"} {
+		_, _ = b.in(tree, nil, "/bin/echo")
+		for _, f := range []string{"bin/where", "pyvenv.cfg"} {
+			if s, _ := os.ReadFile(filepath.Join(target(tree).Folder, "venv", f)); !strings.Contains(string(s), target(tree).Folder) {
+				t.Errorf("%s: %s", tree, s)
+			}
+		}
+	}
+	if !b.said(saysReuses) {
+		t.Errorf("%+v", b.phases)
+	}
+}
+
+// R-4: what an installation leaves in a folder with the name of a cache is of the installation.
+func TestLeftInACache(t *testing.T) {
+	yes := true
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"prepare":"tsc -b"}}`, ".gitignore": "node_modules\ndist\n.cache\npublic/vendor\n", "public/index.html": "x"})
+	b.path(map[string]string{"npm": "#!/bin/sh\necho npm >> \"$LOG\"\nmkdir -p node_modules .cache public/vendor; cat package-lock.json > public/vendor/v\n[ -e .cache/x.tsbuildinfo ] || { mkdir dist; echo c > dist/out.js; echo done > .cache/x.tsbuildinfo; }\n"})
+	b.o.Share = &yes
+	for _, x := range []struct {
+		tree, lock string
+		ran        int
+	}{{"one", "1", 1}, {"one", "2", 1}, {"two", "2", 0}} {
+		if out, ran := b.reads(x.tree, "public/vendor/v dist/out.js", map[string]string{"package-lock.json": x.lock}); out != x.lock+"c" || len(ran) != x.ran {
+			t.Errorf("%s with %s: %q with %q", x.tree, x.lock, out, ran)
+		}
+	}
+
+	// If it was there before, of a job, what is new is not known: that copy gives nothing.
+	b.in("three", nil, "/bin/echo")
+	if err := os.Remove(Notes(target("three"))); err != nil {
+		t.Fatal(err)
+	}
+	b.in("three", map[string]string{"package-lock.json": "3"}, "/bin/echo")
+	if x := note(b, "three"); !strings.Contains(x.Why, "public/vendor/") {
+		t.Errorf("%+v", x)
+	}
+	if out, ran := b.reads("four", "public/vendor/v dist/out.js", nil); out != "3c" || len(ran) != 1 {
+		t.Errorf("%q with %q", out, ran)
+	}
+}
+
+// Several copies find the same broken one: the first that installs replaces it, and the others keep that.
+func TestBrokenIsReplacedOnce(t *testing.T) {
+	b := sharing(t, nil)
+	b.expect("one", nil, "with 1", "npm")
+	e := store.List()[0]
+	give := func(store.Env) error { return errors.New("a file is missing") }
+	x := &executor{o: Order{Copy: "two"}}
+	if l, done, broken := x.turn(t.Context(), e.Key, false, give); l != nil || done || broken != e.ID {
+		t.Errorf("%v %v %q", l, done, broken)
+	}
+	if _, _, broken := x.turn(t.Context(), e.Key, false, func(store.Env) error { return errGenerate }); broken != "" {
+		t.Error("it is not the one in the store that fails")
+	}
 }
 
 // CA-6 and CA-7: what a copy compiled with its code does not reach another.

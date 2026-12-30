@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 
+	"trun/internal/mirror"
 	"trun/internal/system"
 )
 
@@ -60,7 +61,7 @@ func tops(folder, dep string) (r []string) {
 	in := []string{dep}
 	if path.Base(dep) != "node_modules" {
 		in = nil
-		sites, _ := filepath.Glob(filepath.Join(literal(filepath.Join(folder, filepath.FromSlash(dep))), "lib", "python*", "site-packages"))
+		sites, _ := filepath.Glob(filepath.Join(mirror.Literal(filepath.Join(folder, filepath.FromSlash(dep))), "lib", "python*", "site-packages"))
 		for _, s := range sites {
 			if rel, err := filepath.Rel(folder, s); err == nil {
 				in = append(in, filepath.ToSlash(rel))
@@ -82,11 +83,6 @@ func tops(folder, dep string) (r []string) {
 		}
 	}
 	return r
-}
-
-// literal is a path in which nothing means anything else to Glob.
-func literal(p string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(p)
 }
 
 // look gets the fingerprint of a package: its files, with their content, their links and whether
