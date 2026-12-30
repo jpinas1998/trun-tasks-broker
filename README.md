@@ -133,3 +133,6 @@ but it has more time than you.
 
 `AGENTS.md` says how we work, and `docs/SPEC.md`, what trun does and why. The tests kill a lot of processes. None of
 them felt a thing.
+
+To send a change, [CONTRIBUTING](.github/CONTRIBUTING.md). If you find a hole, [SECURITY](.github/SECURITY.md) before
+anybody falls in.
