@@ -399,7 +399,8 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 - **With the real caefy** (CA-4, CA-15, CA-20 and CA-23): [docs/results/0012-shared-dependencies.md](../results/0012-shared-dependencies.md). Ten worktrees take up 1.7 GB
   instead of 13, and a new copy has its dependencies in 5 s instead of 17.
 - **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac: `e2e/real_test.go` passes.
-- **Not checked:** on a real Linux. There was no way in to the Ubuntu; its rules were tried on the Mac, with `TRUN_TEST_CLONE=copy`.
+- **On the Ubuntu,** joined with 0008 to 0011: `scripts/test-on.sh` passes, with the e2e in groups. There each copy installs its own
+  (D-4). A test needed the `npm` of the machine, and no longer does.
 
 ## Registro del ciclo
 
@@ -418,3 +419,4 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 | 2026-12-30 | revisión 3 | One reviewer, 11 findings, 3 serious, all corrected with tests: a job could run without files of git, updating trun installed everything again, and code generated from the schema of another branch was left. It was the last of the three rounds: these corrections have their tests, but nobody else has reviewed them |
 | 2026-12-30 | puerta | `harness gate feature`, on the Mac: 16 of 16 green |
 | 2026-12-30 | unión | It was 0008 until it met `feat/more-capacity`, made on the Ubuntu at the same time, which brings 0008 to 0011. Eight conflicts; an installation is not touched if the Flutter it asks for is missing (0008, R-4) |
+| 2026-12-30 | puerta | Again on the joined branch, `harness gate feature` on the Mac: 16 of 16 green |
