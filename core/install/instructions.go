@@ -28,18 +28,19 @@ import (
 // `trun help agents`.
 const Instructions = `## Heavy jobs: use trun
 
-On this machine heavy tests, builds and scripts are launched with ` + "`trun`" + ` in front: ` + "`trun pytest -n auto`" + `,
-` + "`trun npm test`, `trun next build`" + `. It waits its turn, chooses the machine and returns the same output and exit code.
+On this machine heavy tests, builds and scripts are launched with ` + "`trun`" + ` in front, as in
+` + "`trun pytest -n auto`, `trun npm test` or `trun next build`" + `. It waits its turn, chooses the
+machine and returns the same output and exit code.
 
 - It may have to queue: give it the longest timeout you can, or launch it in the background.
-- Do not add ` + "`--local` or `--host`. `--local`" + ` is only for what needs something on this machine, such as a running
-  server, and it has to say what: ` + "`trun --local --reason \"uses localhost:3000\" …`" + `.
+- Do not add ` + "`--local` or `--host`. `--local`" + ` is only for what needs something on this machine,
+  such as a running server, and it has to say what: ` + "`trun --local --reason \"uses localhost:3000\" …`" + `.
 - In your scripts, put ` + "`trun`" + ` before each heavy command, not before the whole script.
-- Exit 75: it never ran; read why before retrying. Exit 76: it was cut off halfway; check whether it finished before
-  repeating it.
+- Exit 75: it never ran; read why before retrying. Exit 76: it was cut off halfway; check whether
+  it finished before repeating it.
 - The ` + "`[trun] ■`" + ` line at the end sums up the result and the failures with their file and line.
 - Not for development servers or watch modes.
-- ` + "`trun status --here` shows the jobs of this project; `trun help agents`" + ` explains everything else.
+- ` + "`trun status --here` shows the jobs of this project; `trun help agents`" + ` explains the rest.
 `
 
 // The two marks the text goes between in the person's file. Claude Code does not give comments to the
@@ -47,6 +48,7 @@ On this machine heavy tests, builds and scripts are launched with ` + "`trun`" +
 const (
 	startMark = "<!-- trun:start"
 	endMark   = "<!-- trun:end"
+	closed    = "-->"
 )
 
 var markLine = regexp.MustCompile(`^<!-- trun:start (\S+) ([0-9a-f]{6,64}) `)
@@ -121,7 +123,15 @@ func read(s string) reading {
 			return reading{kind: broken, line: slices.Min(append(starts, ends...)) + 1}
 		}
 		a, b := ls[starts[0]], ls[ends[0]]
-		r := reading{kind: changed, line: starts[0] + 1, from: a.from, to: b.to}
+		n := strings.Index(s[b.from:b.to], closed)
+		if n < 0 {
+			return reading{kind: broken, line: ends[0] + 1}
+		}
+		// What somebody wrote after the last mark, in its same line, is outside the block.
+		r := reading{kind: changed, line: starts[0] + 1, from: a.from, to: b.from + n + len(closed)}
+		if !strings.HasSuffix(a.text, closed) { // and after the first one, inside: it is not lost without asking
+			return r
+		}
 		body := s[a.next:b.from]
 		m := markLine.FindStringSubmatch(a.text)
 		switch {
@@ -303,37 +313,44 @@ func sameFile(a, b string) bool {
 
 // look reads the file as it is now.
 func (t *target) look() {
-	t.text, t.reading, t.err = "", reading{}, nil
-	st, err := os.Stat(t.path)
+	t.text, t.reading, t.err = "", reading{}, untouchable(t.path)
+	if st, err := os.Stat(t.path); err != nil || !st.Mode().IsRegular() {
+		return
+	}
+	b, err := os.ReadFile(t.path)
+	if err != nil {
+		t.err = err
+		return
+	}
+	t.text = string(b)
+	t.reading = read(t.text)
+}
+
+// untouchable says why a file of the person's is not going to be replaced (R-12).
+func untouchable(path string) error {
+	st, err := os.Stat(path)
 	switch {
 	case err == nil && !st.Mode().IsRegular():
-		t.err = errors.New("it is not an ordinary file")
-		return
+		return errors.New("it is not an ordinary file")
+	case err == nil && unix.Access(path, unix.W_OK) != nil:
+		return errors.New("it is read-only")
 	case err == nil:
-		b, err := os.ReadFile(t.path)
-		if err != nil {
-			t.err = err
-			return
-		}
-		t.text = string(b)
-		t.reading = read(t.text)
-		if unix.Access(t.path, unix.W_OK) != nil {
-			t.err = errors.New("it is read-only")
-		} else if x, ok := st.Sys().(*syscall.Stat_t); ok && x.Nlink > 1 {
-			t.err = errors.New("it has another name (a hard link), and changing it would separate them")
+		if x, ok := st.Sys().(*syscall.Stat_t); ok && x.Nlink > 1 {
+			return errors.New("it has another name (a hard link), and changing it would separate them")
 		}
 	case !errors.Is(err, fs.ErrNotExist):
-		t.err = err
+		return err
 	default:
-		if _, err := os.Lstat(t.path); err == nil {
-			t.err = errors.New("it is a link that leads nowhere")
+		if _, err := os.Lstat(path); err == nil {
+			return errors.New("it is a link that leads nowhere")
 		}
 	}
-	for _, p := range []string{t.path, t.real} { // the copy goes next to the first, and the new one replaces the second
-		if t.err == nil && unix.Access(filepath.Dir(p), unix.W_OK) != nil {
-			t.err = errors.New("its folder is read-only")
+	for _, p := range []string{path, resolved(path)} { // the copy goes next to the first, and the new one replaces the second
+		if err := unix.Access(filepath.Dir(p), unix.W_OK); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return errors.New("its folder is read-only")
 		}
 	}
+	return nil
 }
 
 // missing says whether it is worth asking about: nobody has said anything of that file yet.

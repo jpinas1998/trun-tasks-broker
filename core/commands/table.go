@@ -67,7 +67,7 @@ var Job = Command{
 		{Name: "--max-wait", Value: "S", valid: seconds, needs: "seconds, such as 60", Help: "leaves the queue after S seconds and returns 75"},
 		{Name: "--local", Help: "only here, if it needs something on this machine; otherwise trun chooses"},
 		{Name: "--reason", Value: "TEXT", valid: written, needs: "a text", Help: "with --local, what it needs from this machine; an agent has to say it"},
-		{Name: "--host", Value: "NAME", needs: "the name of a machine", Help: "only on that machine"},
+		{Name: "--host", Value: "NAME", valid: written, needs: "the name of a machine", Help: "only on that machine"},
 		{Name: "--alone", Help: "with no other job of its project on that machine, to check a failure or measure times"},
 		{Name: "--no-rewrite", Help: "does not adjust the runner's workers"},
 		{Name: "--dry-run", Help: "says what it would do, without running anything"},
@@ -127,7 +127,7 @@ var All = []Command{
 	{Name: "unlock", Group: machines, Args: machineArg, Min: 1, Max: 1, What: "releases the cores still reserved for a machine that went away", Examples: []string{"trun unlock mini"}},
 	{Name: "prune", Group: machines, What: "deletes now the copies of projects that are not used and the dependencies above the maximum",
 		Options:  []Option{{Name: "--dry-run", Help: "only says which"}, {Name: "--json", Help: "with --dry-run, in JSON"}},
-		Person:   "delete them; with --dry-run, anyone can look",
+		Person:   "delete them (anyone can look, with --dry-run)",
 		Examples: []string{"trun prune --dry-run"}},
 
 	{Name: "setup", Group: install, What: "configuration, service, and what your agents need to use trun",
@@ -136,7 +136,7 @@ var All = []Command{
 			{Name: "--instructions", Help: "adds trun's instructions to Claude Code's CLAUDE.md and Codex's AGENTS.md without asking; launched by a person, also what they had refused, the hook included"},
 			{Name: "--no-instructions", Help: "neither asks about them nor touches those files"}},
 		More: "It can be repeated: it leaves what is already there. At the end it asks a person whether to add the instructions; an agent has to ask them and then use --instructions. " +
-			"In those files, what the person wrote, deleted or refused is not touched: if --instructions finds that, it does the rest and returns 2.",
+			"The person's own text about trun is never touched, and what they deleted, changed or refused, only if they launch --instructions themselves: if it finds something it cannot touch, it does the rest and returns 2.",
 		Examples: []string{"trun setup", "trun setup --instructions"}},
 	{Name: "doctor", Group: install, What: "checks the installation and the connection with each machine", More: "It returns 1 only if something prevents running.", Examples: []string{"trun doctor"}},
 	{Name: "install", Group: install, Max: 0, What: "puts this program on this machine: `make install` and the line of `trun link` use it",

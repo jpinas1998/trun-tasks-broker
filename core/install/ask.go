@@ -107,9 +107,9 @@ func tellAgents(exe string, p permission, line, hooks bool) (code int) {
 			say("✖", "%s: it could not be noted down, so it will be asked again: %v", title, err)
 			return 0
 		}
-		fmt.Println(nothingAdded + ", and it will not be asked again. If you change your mind: `trun setup --instructions`.")
+		fmt.Println(nothingAdded + ", and it will not be asked again.\nIf you change your mind: `trun setup --instructions`.")
 		if len(o.hooks) == 0 && slices.ContainsFunc(claudeUsed(env), func(d string) bool { return hookInPlace(d) != "" }) {
-			fmt.Println("Claude Code's hook stays: it stops the heavy commands launched without trun. The panel takes it off, in Settings.")
+			fmt.Println("Claude Code's hook stays: it stops the heavy commands launched without trun. \nThe panel takes it off, in Settings (\"Notice in Claude Code\").")
 		}
 	default:
 		fmt.Println(nothingAdded + ". `trun setup` will ask again.")
@@ -318,7 +318,7 @@ func (o offer) show() {
 	for _, r := range rs {
 		fmt.Printf("  %-12s  %-*s  %s\n", r.agent, wide, r.path, r.how)
 	}
-	fmt.Print("\nA copy of each file is kept next to it.\n")
+	fmt.Print("\nA copy of each file that already has something is kept next to it.\n")
 	if len(o.files) > 0 {
 		fmt.Print("\nThey will read this in every project:\n\n")
 		for l := range strings.Lines(Instructions) {

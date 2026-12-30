@@ -51,6 +51,7 @@ func top(c commands.Call) int {
 	}
 	end := make(chan os.Signal, 1)
 	signal.Notify(end, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(end) // the menu goes on after it
 	fmt.Print("\x1b[?1049h\x1b[?25l")
 	defer fmt.Print("\x1b[?25h\x1b[?1049l")
 	for {
@@ -78,10 +79,11 @@ func width() int {
 	return 160
 }
 
+var inARow = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
+
 func trim(s string, n int) string {
-	s = strings.TrimRight(s, "\n")
-	if i := strings.LastIndexByte(s, '\n'); i > 0 { // a command with line breaks goes in a single row
-		s = s[:1] + strings.ReplaceAll(s[1:], "\n", " ")
+	if s = strings.TrimRight(s, "\n"); s != "" { // a command with line breaks goes in a single row; a title starts with one
+		s = s[:1] + inARow.Replace(s[1:])
 	}
 	r := []rune(s)
 	if len(r) <= n {

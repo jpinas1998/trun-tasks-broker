@@ -137,7 +137,7 @@ Launching
     trun npm test
     trun DEBUG=1 npx vitest run src/api
 
-  The output and the exit code are the command's. What trun says goes to stderr and starts with [trun].
+  The output and the exit code are the command's. What trun says goes to stderr, after [trun].
   It may have to queue: give it the longest timeout you can, or launch it in the background.
   In a script, put ` + "`trun`" + ` before each heavy command, not before the whole script.
   Not for development servers or watch modes.
@@ -153,32 +153,33 @@ Which machine
   --no-rewrite is only if changing the number of workers alters what you are testing.
 
 How it ended
-  The line [trun] ■ sums up the result, with each failure and its file and line. The exit code is the
-  command's, or 128+N if signal N killed it, except these of trun's own:
+  The line [trun] ■ sums up the result, with each failure and its file and line. The exit code is
+  the command's, or 128+N if signal N killed it. A 143 with "cancelled" in that line is somebody
+  who cancelled it: do not launch it again without asking. A 2 with that line is the command's too,
+  as when make fails. The rest are trun's own:
 
-  143     If the line [trun] ■ says "cancelled", somebody cancelled it. Do not launch it again without
-          asking.
 `)
 	for _, x := range Exits {
 		entry(&b, fmt.Sprint(x.Code), upper(x.Means)+". "+upper(x.Do)+".", 8)
 	}
 	b.WriteString(`
 Your jobs
-    trun status --here          what this project has running and queued, on every machine, and why it waits
+    trun status --here          what this project has running and queued, and why it waits
     trun status --here --json   the same in JSON; "id" is what trun cancel takes
     trun cancel 12              cancels job 12, or mini/12 if it was launched on another machine
-    trun logs 12                the output of job 12, launched on this machine; with -f, until it ends
+    trun logs 12                its output, if it was launched here; with -f, until it ends
 
 If something fails only on the other machine
-  The first time that happens trun repeats it here on its own, and that result counts. Do not use
-  --local to avoid it. ` + "`trun recipe`" + ` says what that machine lacks and the line that fixes it, and
-  ` + "`trun recipe prepare`" + ` tries it now.
+  The first time a test, a build or a check fails there, trun repeats it here on its own, and that
+  result counts; a script is not repeated. Do not use --local to avoid it. ` + "`trun recipe`" + ` says what
+  that machine lacks and the line that fixes it, and ` + "`trun recipe prepare`" + ` tries it now.
 
 What belongs to a person
-  Linking, unlinking and updating machines, opening the panel and deleting copies. If one of those is
-  needed, ask the person. Pausing or resuming the queue, moving a job to the front and changing the
-  settings, the order or which machines are used affect all their work: only if they ask. trun's instructions are only added to their CLAUDE.md with their permission:
-  ask them, and then ` + "`trun setup --instructions`" + `.
+  Linking, unlinking and updating machines, opening the panel and deleting copies: if one of those
+  is needed, ask the person. Pausing or resuming the queue, moving a job to the front and changing
+  the settings, the order or which machines are used affect all their work: only if they ask.
+  trun's instructions are only added to their CLAUDE.md with their permission: ask them, and then
+  ` + "`trun setup --instructions`" + `.
 
 ` + "`trun --help`" + ` lists all the commands, and ` + "`trun help logs`" + ` or ` + "`trun logs --help`" + ` explains one.
 `)

@@ -90,12 +90,12 @@ func Keys(f *os.File, atEnd func()) (restore func(), err error) {
 	var once sync.Once
 	restore = func() {
 		once.Do(func() {
-			signal.Stop(killed)
-			close(done)
 			if atEnd != nil {
 				atEnd()
 			}
 			_ = term.Restore(int(f.Fd()), old)
+			signal.Stop(killed) // after restoring: a second signal would end it halfway
+			close(done)
 		})
 	}
 	go func() {

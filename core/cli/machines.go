@@ -21,14 +21,14 @@ import (
 
 func onlyPerson(c commands.Call) int {
 	line := strings.Join(append([]string{"trun", c.Name}, c.Args...), " ")
-	how := "run `" + line + "` yourself in a terminal"
+	how, panel := "run `"+line+"` yourself in a terminal", ", or do it in the panel"
 	if client.Agent() {
-		how = "ask them to run `" + line + "` in their terminal"
+		how, panel = "ask them to run `"+line+"` in their terminal", ", or to do it in the panel"
 	}
-	if c.Name != "panel" {
-		how += ", or to do it in the panel"
+	if c.Name == "panel" || c.Name == "prune" { // the panel cannot do these
+		panel = ""
 	}
-	fmt.Fprintf(os.Stderr, "trun: only a person can %s: %s.\n", c.Person, how)
+	fmt.Fprintf(os.Stderr, "trun: only a person can %s: %s%s.\n", c.Person, how, panel)
 	return commands.ExitUsage
 }
 

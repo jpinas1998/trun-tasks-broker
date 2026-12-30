@@ -187,18 +187,20 @@ func TestInstructionsHisOwn(t *testing.T) { // CA-4, CA-5, CA-10 and CA-12
 	}
 
 	// "No" to a copied text holds too, and doctor does not say that there is nothing (R-4, R-14).
-	e, _ = person(t, map[string]string{".claude/CLAUDE.md": given})
-	e.trun("doctor").es(t, "doctor, copied", e.trun("doctor").code, "~/.claude/CLAUDE.md:1 has a text of trun's that was copied by hand")
+	e, h = person(t, map[string]string{".claude/CLAUDE.md": mine})
+	fine := e.trun("doctor").code // none of this changes it
+	e.write(filepath.Join(h, ".claude", "CLAUDE.md"), given)
+	e.trun("doctor").es(t, "doctor, copied", fine, "~/.claude/CLAUDE.md:1 has a text of trun's that was copied by hand")
 	ended(t, "copied, no", e.terminal("setup").waits(question, "no\r"), 0, "it will not be asked again")
 	ended(t, "copied, after the no", e.terminal("setup"), 0, "you said no to them", "!"+question)
-	e.trun("doctor").es(t, "doctor, no", e.trun("doctor").code, "you said no to them in ~/.claude/CLAUDE.md")
+	e.trun("doctor").es(t, "doctor, no", fine, "you said no to them in ~/.claude/CLAUDE.md")
 
 	// Each one that cannot be is said, and it goes on with the others.
 	e, h = person(t, map[string]string{".claude/CLAUDE.md": mine, ".codex/config.toml": ""})
 	file, link = filepath.Join(h, ".claude", "CLAUDE.md"), filepath.Join(h, ".codex", "AGENTS.md")
 	os.Chmod(file, 0o444)
 	ended(t, "read-only", e.terminal("setup", "--instructions"), 1, "~/.claude/CLAUDE.md cannot be changed: it is read-only", "added to ~/.codex/AGENTS.md")
-	e.trun("doctor").es(t, "doctor, read-only", e.trun("doctor").code, "cannot be changed: it is read-only")
+	e.trun("doctor").es(t, "doctor, read-only", fine, "cannot be changed: it is read-only")
 	if text(t, file) != mine || !hasBlock(text(t, link)) {
 		t.Error("the wrong one was changed")
 	}
@@ -293,11 +295,20 @@ func TestInstructionsKept(t *testing.T) { // CA-6, CA-7, CA-13 and CA-21
 	e.write(filepath.Join(h, ".codex", "AGENTS.override.md"), "Other.\n")
 	e.trun("doctor").es(t, "doctor, missing", doctor.code, "not added to ~/.claude/CLAUDE.md", "Codex does not read ~/.codex/AGENTS.md")
 
+	e.write(filepath.Join(h, ".codex", "AGENTS.md"), "# Mine\n")
+	e.asAgent("setup", "--instructions").es(t, "added, and Codex does not read it", 0, "added to ~/.codex/AGENTS.md", "Codex does not read ~/.codex/AGENTS.md")
+	e.write(filepath.Join(h, ".codex", "AGENTS.md"), s)
+	os.Remove(filepath.Join(e.home, "instructions.json"))
+	e.write(file, mine)
+
 	// With a TRUN_HOME of its own, trun is being tested: nothing is touched.
 	other := newOne(t, "")
 	c := other.cmd("setup", "--instructions")
 	c.Env = append(c.Env, "HOME="+h, "TRUN_NO_SERVICE=1")
 	runCmd(c).es(t, "another TRUN_HOME", 0, "with a TRUN_HOME other than ~/.trun")
+	c = other.cmd("setup", "--no-instructions")
+	c.Env = append(c.Env, "HOME="+h, "TRUN_NO_SERVICE=1")
+	runCmd(c).es(t, "another TRUN_HOME, without them", 0, "with a TRUN_HOME other than ~/.trun")
 	c = other.cmd("doctor")
 	c.Env = append(c.Env, "HOME="+h)
 	runCmd(c).es(t, "doctor with another TRUN_HOME", other.trun("doctor").code, "with a TRUN_HOME other than ~/.trun", "!asks about them")
@@ -322,6 +333,7 @@ func TestInstructionsUnanswered(t *testing.T) { // CA-8
 	settings := filepath.Join(h, ".claude", "settings.json")
 	before := text(t, settings)
 	e.write(settings, "{broken")
+	contains(t, e.trun("doctor").out, "is not valid JSON; it is not touched. Fix it and run `trun setup`")
 	ended(t, "with a failure before", e.terminal("setup").waits("Not finished", "").waits(question, "\x03"), 1, "is not valid JSON")
 	e.write(settings, before)
 	// Neither does a signal leave the terminal without echo.
@@ -336,7 +348,26 @@ func TestInstructionsUnanswered(t *testing.T) { // CA-8
 			t.Errorf("%s leaves the terminal like this:\n%s", s, o[strings.LastIndex(o, question):])
 		}
 	}
-	c := e.cmd("setup")
+	// Two in a row do not catch it halfway either, and the shell does not get the rest of a word.
+	for range 5 {
+		c := exec.Command("sh", "-c", `trap : TERM HUP; "$1" setup; stty -a`, "sh", e.bin)
+		c.Env, c.Dir = slices.Clone(e.env), e.dir
+		x := e.onTerminal(c).waits(question, "")
+		p := strconv.Itoa(c.Process.Pid)
+		exec.Command("sh", "-c", "k=$(pgrep -P "+p+"); kill -TERM $k; kill -HUP $k").Run()
+		if _, o := x.end(); strings.Contains(o, "-echo ") || strings.Contains(o, "-icanon") {
+			t.Fatalf("two signals leave the terminal like this:\n%s", o[strings.LastIndex(o, question):])
+		}
+	}
+	c := exec.Command("sh", "-c", `"$1" setup; stty -icanon min 0 time 3; echo "left=[$(dd bs=10 count=1 2>/dev/null)]"`, "sh", e.bin)
+	c.Env, c.Dir = slices.Clone(e.env), e.dir
+	x = e.onTerminal(c).waits(question, "n")
+	time.Sleep(100 * time.Millisecond)
+	x.p.Write([]byte("o\r"))
+	ended(t, "the rest of the word", x, 0, "it will not be asked again", "left=[]")
+	os.Remove(filepath.Join(e.home, "instructions.json"))
+
+	c = e.cmd("setup")
 	c.Env = append(c.Env, "TRUN_TEST_PATIENCE=200ms")
 	ended(t, "nobody answers", e.onTerminal(c).waits(question, ""), 0, "have not been added")
 	if text(t, file) != mine {

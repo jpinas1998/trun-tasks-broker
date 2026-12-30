@@ -233,16 +233,20 @@ func warnPATH(dest string) {
 		file = "~/.zshrc"
 	case "bash":
 		if file = "~/.bashrc"; runtime.GOOS == "darwin" {
-			file = "~/.bash_profile"
-			for _, f := range []string{".bash_profile", ".bash_login", ".profile"} { // bash only reads the first one there is
-				if _, err := os.Stat(filepath.Join(home(os.Environ()), f)); err == nil {
-					file = "~/" + f
-					break
-				}
-			}
+			file = bashFile(home(os.Environ()))
 		}
 	}
 	fmt.Printf("\nYour terminal cannot find `trun` yet. Paste this line and open another terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)
+}
+
+// bashFile is the one bash reads in a new terminal of a Mac: only the first of these there is.
+func bashFile(home string) string {
+	for _, f := range []string{".bash_profile", ".bash_login", ".profile"} {
+		if _, err := os.Stat(filepath.Join(home, f)); err == nil {
+			return "~/" + f
+		}
+	}
+	return "~/.bash_profile"
 }
 
 func inPATH(env []string, dir string) bool {

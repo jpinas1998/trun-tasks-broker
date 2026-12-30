@@ -226,7 +226,8 @@ func init() {
 		if err != nil {
 			return err
 		}
-		var bad []error // one folder failing must not leave the others without it
+		var bad []error              // one folder failing must not leave the others without it
+		noted := map[string]string{} // what the person says here holds for the next `trun setup` (0013, R-8)
 		for _, d := range claudeFolders(env, false) {
 			r := filepath.Join(d, settings)
 			if yes {
@@ -234,9 +235,12 @@ func init() {
 			} else {
 				err = RemoveHook(r)
 			}
+			if err == nil {
+				noted[hookKey(d)] = map[bool]string{true: placed, false: saidNo}[yes]
+			}
 			bad = append(bad, err)
 		}
-		return errors.Join(bad...)
+		return errors.Join(append(bad, remember(noted))...)
 	}
 }
 
@@ -258,6 +262,9 @@ func readSettings(path string) (s string, had bool, err error) {
 
 // writeSettings first stores a copy of what was there. before is what s was made from.
 func writeSettings(path, before, s string) (remark string, err error) {
+	if err := untouchable(path); err != nil {
+		return "", fmt.Errorf("%s cannot be changed: %w", path, err)
+	}
 	var stdout strings.Builder
 	if err := indent(&stdout, s); err != nil {
 		return "", err

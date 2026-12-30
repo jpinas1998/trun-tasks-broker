@@ -258,6 +258,7 @@ func TestRead(t *testing.T) {
 		"trun --nope pytest":                       "unknown option: --nope",
 		"trun --cores 0 pytest":                    "invalid value for --cores: it needs a whole number from 1, not \"0\"",
 		"trun --max-wait 0.0 pytest":               "job pytest",
+		"trun --host= pytest":                      "invalid value for --host: it needs the name of a machine, not \"\"",
 		"trun --timeout 0 pytest":                  "invalid value for --timeout: it needs seconds, such as 300, not \"0\"",
 		"trun config set a -0.5":                   "config set a -0.5",
 		"trun daemon --help":                       "daemon help",
@@ -286,6 +287,21 @@ func TestRead(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: %q and not %q", line, got, want)
+		}
+	}
+}
+
+// The help and the guide fit in a terminal of 100 columns.
+func TestWidth(t *testing.T) {
+	all := []string{commands.General(), commands.Guide()}
+	for _, c := range commands.All {
+		all = append(all, c.Text())
+	}
+	for _, x := range all {
+		for l := range strings.Lines(x) {
+			if n := len([]rune(strings.TrimRight(l, "\n"))); n > 100 {
+				t.Errorf("%d: %s", n, l)
+			}
 		}
 	}
 }

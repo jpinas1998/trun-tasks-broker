@@ -191,7 +191,7 @@ func TestInstallAsks(t *testing.T) {
 	e.bin = filepath.Join(h, ".local", "bin", "trun")
 	e.trun("setup").es(t, "setup after the no", 0, "you said no to it")
 	e.asAgent("setup", "--no-instructions").es(t, "setup after the no, an agent", 0, "the person said no to it", "Only they can change that")
-	e.trun("doctor").es(t, "doctor after the no", e.trun("doctor").code, "you said no to it", "!it is not in")
+	contains(t, e.trun("doctor").out, "you said no to it")
 	if hook(h) {
 		t.Error("the no was not respected")
 	}

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"testing"
 
+	"trun/core/daemon"
 	"trun/core/version"
 )
 
@@ -46,6 +47,9 @@ func TestHowAFileIs(t *testing.T) {
 		"changed":                           {strings.Replace(block(), "Exit 75", "Exit 57", 1), changed, 1},
 		"a mark with too long a number":     {startMark + " 0.0.1 " + strings.Repeat("a", 70) + " x -->\nx\n" + endMark + " -->\n", changed, 1},
 		"a mark nobody understands":         {startMark + " -->\nx\n" + endMark + " -->\n", changed, 1},
+		"something after the last mark":     {older("0.0.1", "## Old\n") + "- never push to main\n", earlier, 1},
+		"something after the first mark":    {strings.Replace(older("0.0.1", "## Old\n"), "-->\n", "--> never push\n", 1), changed, 1},
+		"the last mark, half written":       {strings.TrimSuffix(block(), " -->"), broken, strings.Count(block(), "\n") + 1},
 		"without the end":                   {"a\n" + strings.Replace(block(), endMark, "<!-- ", 1), broken, 2},
 		"without the start":                 {strings.Replace(block(), startMark, "<!-- ", 1), broken, strings.Count(block(), "\n") + 1},
 		"twice":                             {block() + "\n" + block(), broken, 1},
@@ -74,6 +78,7 @@ func TestTheRestStaysTheSame(t *testing.T) {
 		{"# Mine\n\nBe nice.\n", "", ""},
 		{"# Mine\r\n\r\n- Use trun with care.\r\n", older("0.0.1", "## Old\n"), "\r\n- And trun here too.  \r\n\r\n"},
 		{"one\n", older("0.0.1", "## Old\n"), ""},
+		{"one\n", older("0.0.1", "## Old\n"), "- never push to main\nlast"},
 		{"one\n\n", Instructions[:len(Instructions)-1], "\n\n## Mine\n\ntrun\n"},
 		{"", strings.Replace(block(), "Exit 75", "Exit 57", 1), "\nlast, without line break"},
 	} {
@@ -238,5 +243,100 @@ func TestPut(t *testing.T) {
 	defer os.Chmod(d, 0o755)
 	if x := at(); os.Getuid() != 0 && x.err == nil {
 		t.Error("a folder that cannot be written")
+	}
+}
+
+// Taking the notice off in the panel is a "no" too: the next setup does not put it back (R-8).
+func TestTheNoticeInThePanel(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	h := t.TempDir()
+	d := filepath.Join(h, ".claude")
+	os.MkdirAll(d, 0o755)
+	os.WriteFile(filepath.Join(d, settings), []byte(`{"model":"x"}`), 0o600)
+	if _, err := PutHook(filepath.Join(d, settings), "/bin/trun hook", false); err != nil || hookInPlace(d) == "" {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + h}
+	if err := daemon.PutNotice(env, false); err != nil || hookInPlace(d) != "" || !saidNoTo(d) {
+		t.Errorf("taken off: %v %q %v", err, hookInPlace(d), saidNoTo(d))
+	}
+	if err := daemon.PutNotice(env, true); err != nil || saidNoTo(d) {
+		t.Errorf("put back: %v %v", err, saidNoTo(d))
+	}
+}
+
+// The question fits in a terminal of 100 columns.
+func TestWidth(t *testing.T) {
+	for l := range strings.Lines(Instructions) {
+		if n := len([]rune(strings.TrimSpace(l))); n > 98 {
+			t.Errorf("%d: %s", n, l)
+		}
+	}
+}
+
+// Claude Code's settings.json has the same protections, also when the panel changes it (R-12).
+func TestSettingsThatCannotBeChanged(t *testing.T) {
+	d := t.TempDir()
+	path := filepath.Join(d, settings)
+	fails := func(what, why string) {
+		t.Helper()
+		before, _ := os.ReadFile(path)
+		if _, err := PutHook(path, "/bin/trun hook", false); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v", what, err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != string(before) {
+			t.Errorf("%s: it was changed: %s", what, b)
+		}
+	}
+	os.Symlink(filepath.Join(d, "nowhere.json"), path)
+	fails("a link that leads nowhere", "leads nowhere")
+	os.Remove(path)
+	os.WriteFile(path, []byte(`{"model":"x"}`), 0o444)
+	if os.Getuid() != 0 {
+		fails("read-only", "read-only")
+	}
+	os.Chmod(path, 0o644)
+	os.Link(path, filepath.Join(d, "other"))
+	fails("a hard link", "hard link")
+	os.Remove(filepath.Join(d, "other"))
+	if _, err := writeSettings(path, `{"model":"old"}`, `{}`); !errors.Is(err, errChanged) {
+		t.Errorf("somebody has changed it meanwhile: %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != `{"model":"x"}` {
+		t.Errorf("it was lost: %s", b)
+	}
+}
+
+// Two agents with the same file, by another name, are one file.
+func TestTheSameFileTwice(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	h := t.TempDir()
+	for _, d := range []string{".claude", ".codex"} {
+		os.MkdirAll(filepath.Join(h, d), 0o755)
+		os.WriteFile(filepath.Join(h, d, "history.jsonl"), nil, 0o600)
+	}
+	file := filepath.Join(h, ".claude", "CLAUDE.md")
+	os.WriteFile(file, []byte("x\n"), 0o644)
+	if n := len(targets([]string{"HOME=" + h})); n != 2 {
+		t.Fatalf("%d files, and not 2", n)
+	}
+	os.Link(file, filepath.Join(h, ".codex", "AGENTS.md"))
+	if n := len(targets([]string{"HOME=" + h})); n != 1 {
+		t.Errorf("%d files, and not 1", n)
+	}
+}
+
+func TestBashFile(t *testing.T) {
+	h := t.TempDir()
+	for _, f := range []string{"", ".profile", ".bash_login", ".bash_profile"} { // each one wins over those before
+		want := "~/" + f
+		if f == "" {
+			want = "~/.bash_profile"
+		} else {
+			os.WriteFile(filepath.Join(h, f), nil, 0o600)
+		}
+		if got := bashFile(h); got != want {
+			t.Errorf("with %q: %s", f, got)
+		}
 	}
 }
