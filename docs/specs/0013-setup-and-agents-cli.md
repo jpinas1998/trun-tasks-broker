@@ -494,7 +494,10 @@ None: what was left to decide is in "Decisiones".
 
 ## Resultado
 
-_Pendiente: written on closing._
+Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
+
+The 24 criteria have their test and pass on the Mac and on the Ubuntu. Of the check by hand, one half is missing:
+[docs/results/0013-setup-and-agents-cli.md](../results/0013-setup-and-agents-cli.md).
 
 ## Registro del ciclo
 
@@ -506,3 +509,8 @@ _Pendiente: written on closing._
 | 2026-12-30 | ronda 2 | 1 serious, 5 important and 8 minor, all confirmed in the code and accepted. Serious: whoever deleted the block by hand, as the block itself explains, could get it back from an agent. An agent over SSH counted as a person, a rule of the person's under the block froze it, an Enter typed while it installs would have answered "yes", and each build would have rewritten `CLAUDE.md` with the same text. What is done with each file is now a table. Because of the serious one there is a third round |
 | 2026-12-30 | ronda 3 | No serious ones, 2 important and 5 minor, all accepted; the approach does not change. A "no" to Claude Code's notice left `trun doctor` asking for something that did nothing, and it was not said which row of the table wins when two fit. Left out as unnecessary: new JSON for `doctor` and `config`, and a change in `stats` |
 | 2026-12-30 | aprobación | Joaquín: "si dale completo", in answer to "do you give me the OK to spec 0013 to start programming it, or do I change any of the five points?", after a summary with the five delicate decisions (D-1 to D-5). None changes |
+| 2026-12-30 | programación | With a test for each criterion |
+| 2026-12-30 | revisión 1 | Three reviewers: 4 serious, all of them texts, 27 important and many minor. Corrected with tests, except what was there before and is out of scope |
+| 2026-12-30 | revisión 2 | Two reviewers: 1 serious, 4 important and 16 minor, corrected |
+| 2026-12-30 | revisión 3 | One reviewer: nothing serious or important, 4 minor, corrected with tests |
+| 2026-12-30 | puerta | `harness gate feature`, on the Mac: 16 of 16 green, after correcting three tests that failed with the machine busy |
