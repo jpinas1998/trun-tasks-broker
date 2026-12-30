@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"slices"
 	"strings"
 
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/profile"
 	"trun/internal/repo"
@@ -44,9 +44,6 @@ func Review(cmd string, rs []profile.Rule, cwd string) (corrected string, block 
 	return b.String(), true
 }
 
-// withValue are the trun options that take their value in the next word.
-var withValue = []string{"--cores", "--timeout", "--max-wait", "--host", "--reason"}
-
 // NoReason says whether the command launches a job with --local and does not explain why
 // (RF-08).
 func NoReason(cmd string) bool {
@@ -65,7 +62,7 @@ func onlyLocal(ops []string) bool {
 	local, reason := false, false
 	for i := 0; i < len(ops) && strings.HasPrefix(ops[i], "-") && ops[i] != "--"; i++ {
 		n, v, together := strings.Cut(ops[i], "=")
-		if !together && slices.Contains(withValue, n) && i+1 < len(ops) {
+		if !together && commands.TakesValue(n) && i+1 < len(ops) {
 			i++
 			v = ops[i]
 		}
@@ -75,7 +72,7 @@ func onlyLocal(ops []string) bool {
 	return local && !reason
 }
 
-const localMessage = `Blocked by trun: --local keeps the job on this machine even if another one is free.
+const LocalMsg = `Blocked by trun: --local keeps the job on this machine even if another one is free.
 Remove it and trun will choose the machine; if something cannot leave, it already stays on its own.
 If it needs something on this machine, such as a running server, say what:
 
@@ -89,7 +86,7 @@ the CPU broker. Launch the command again with the prefix `+"`trun`"+`:
     %s
 
 trun waits its turn, adjusts the workers and returns the real output and exit code.
-It may take a while to start if there are other jobs in the queue: use a generous timeout.
+It may have to queue: give it the longest timeout you can, or launch it in the background.
 Do not add --local or --host: trun chooses the machine with room. --local is only for what
 needs something on this machine, such as a running server. In your scripts, put `+"`trun`"+` before
 each heavy command, not before the whole script.
@@ -130,7 +127,7 @@ func Execute(input io.Reader, stderr io.Writer, hasOthers func() bool) (code int
 		if yes {
 			fmt.Fprintln(stderr)
 		}
-		fmt.Fprint(stderr, localMessage)
+		fmt.Fprint(stderr, LocalMsg)
 		code = 2
 	}
 	return code

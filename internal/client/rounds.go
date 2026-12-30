@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/history"
 	"trun/internal/outcome"
@@ -35,7 +36,7 @@ func (e *execution) enqueue() int {
 			c, m, err = AskFor(e.petitionMsg("run"))
 		}
 		if err != nil {
-			e.s.Notice("DAEMON_UNAVAILABLE", err.Error())
+			e.s.Notice(commands.DaemonUnavailable, err.Error())
 			return e.noDaemon()
 		}
 		e.lost = false
@@ -76,7 +77,7 @@ func (e *execution) rounds(c *Connection, m daemon.Msg) (code int, end bool) {
 		case finished:
 			return code, true
 		case broken:
-			e.s.Notice("DAEMON_UNAVAILABLE", m.Error)
+			e.s.Notice(commands.DaemonUnavailable, m.Error)
 			return e.noDaemon(), true
 		}
 		e.stage("wait", daemon.Msg{}, waits, "")
@@ -162,9 +163,9 @@ func (e *execution) await(c *Connection, ch <-chan response, m daemon.Msg) (daem
 			if e.earlier != nil { // there is no time to check it: the one there counts (R-29)
 				return m, finished, e.unchecked(c, "there was no waiting time left to repeat it here")
 			}
-			_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: ExitRetry, Job: e.gone()})
-			e.s.Error("QUEUE_TIMEOUT", fmt.Sprintf("#%d is still queued after %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
-			return m, finished, ExitRetry
+			_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: commands.ExitRetry, Job: e.gone()})
+			e.s.Error(commands.QueueTimeout, fmt.Sprintf("#%d is still queued after %s: %s", e.id, text.Duration(e.o.MaxWait), reason))
+			return m, finished, commands.ExitRetry
 		case s := <-e.signalsOf:
 			return m, finished, e.giveUp(c, "cancelled", 128+int(s.(syscall.Signal)))
 		}
@@ -323,7 +324,7 @@ func (e *execution) putInto(p *round, ya bool) bool {
 		return true
 	}
 	p.collected.Discard()
-	e.s.Notice("SYNC_FAILED", "the files it leaves could not be written here: "+err.Error())
+	e.s.Notice(commands.SyncFailed, "the files it leaves could not be written here: "+err.Error())
 	if e.earlier == nil && e.canRepeat() {
 		e.because(history.CopyFailed)
 		e.ped.Here = "the files it left could not be written here, from " + p.admission.Machine
@@ -377,13 +378,13 @@ func (e *execution) cutOff(p *round) bool {
 	switch {
 	case !e.repeats && p.startMark:
 		p.output.show()
-		p.code, p.state = ExitCut, "cut_off"
-		e.s.Error("LINK_LOST", fmt.Sprintf("the connection with %s was cut off halfway through #%d, and it is not known whether it finished: a script is not repeated on its own", m.Machine, m.ID))
+		p.code, p.state = commands.ExitCut, "cut_off"
+		e.s.Error(commands.LinkLost, fmt.Sprintf("the connection with %s was cut off halfway through #%d, and it is not known whether it finished: a script is not repeated on its own", m.Machine, m.ID))
 		return true
 	case e.cuttings > 0 && (e.o.Host != "" || e.ped.Forbid):
 		p.output.show()
-		p.code, p.state = ExitCut, "cut_off"
-		e.s.Error("LINK_LOST", fmt.Sprintf("the connection has been cut off twice, the last time with %s", m.Machine))
+		p.code, p.state = commands.ExitCut, "cut_off"
+		e.s.Error(commands.LinkLost, fmt.Sprintf("the connection has been cut off twice, the last time with %s", m.Machine))
 		return true
 	case e.cuttings > 0:
 		e.ped.Here = "it has been cut off twice on other machines"
@@ -404,7 +405,7 @@ func (e *execution) cutOff(p *round) bool {
 // no difference.
 func (e *execution) noCopy(p *round, detail string, here bool) bool {
 	m := p.admission
-	e.s.Notice("SYNC_FAILED", fmt.Sprintf("the project could not be copied to %s: %s", m.Machine, detail))
+	e.s.Notice(commands.SyncFailed, fmt.Sprintf("the project could not be copied to %s: %s", m.Machine, detail))
 	e.stage("copy", m, time.Since(p.began), "it failed: "+detail)
 	if here && (e.o.Host != "" || e.ped.Forbid) {
 		p.code, p.state = 1, "failed"
@@ -425,12 +426,12 @@ func (e *execution) noCopy(p *round, detail string, here bool) bool {
 func (e *execution) missing(p *round) {
 	m := p.admission
 	p.ended.Missing, p.ended.Detail = e.censor.Redact(p.ended.Missing), e.censor.Redact(p.ended.Detail) // they come from what it wrote, and are stored
-	code, reason := "REMOTE_PATH_MISSING", plan.Lacks(p.ended.Missing)
+	code, reason := commands.RemotePathMissing, plan.Lacks(p.ended.Missing)
 	if p.ended.Missing == "" {
 		reason = "it lacks some program"
 	}
 	if p.ended.Stage == remote.StageDeps {
-		code, reason = "DEPS_INSTALL_FAILED", "the dependencies do not install ("+p.ended.Detail+")"
+		code, reason = commands.DepsInstallFailed, "the dependencies do not install ("+p.ended.Detail+")"
 	}
 	says := ""
 	if u := lastLine(p.ended.Output); u != "" && p.ended.Stage == remote.StageDeps {
@@ -481,15 +482,15 @@ func (e *execution) noRoom(c *Connection, m daemon.Msg) int {
 	case plan.NotInstalled:
 		return e.didNotInstall(c, m)
 	case plan.NoProgram:
-		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound, Job: e.gone()})
-		e.s.Error("COMMAND_NOT_FOUND", fmt.Sprintf("#%d could not run: %s", e.id, m.Reason))
-		return ExitNotFound
+		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: commands.ExitNotFound, Job: e.gone()})
+		e.s.Error(commands.CommandNotFound, fmt.Sprintf("#%d could not run: %s", e.id, m.Reason))
+		return commands.ExitNotFound
 	}
-	code, why := ExitRetry, m.Code
-	if why == plan.NoOther {
-		why = "LINK_LOST"
-		if code = ExitCut; e.ped.Forbid {
-			why, code = plan.NoFallback, ExitRetry
+	code, why := commands.ExitRetry, commands.CodeOf(m.Code)
+	if m.Code == plan.NoOther {
+		why = commands.LinkLost
+		if code = commands.ExitCut; e.ped.Forbid {
+			why, code = commands.FallbackForbidden, commands.ExitRetry
 		}
 	}
 	_ = c.Send(daemon.Msg{T: "done", State: "abandoned", Exit: code, Job: e.gone()})
@@ -514,15 +515,15 @@ func (e *execution) here(c *Connection, ch *<-chan response, m daemon.Msg, waits
 		if e.crowded != nil {
 			return e.noGap(c, e.argv[0]+" is no longer there"), true
 		}
-		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: ExitNotFound, Job: &history.Job{Measures: e.measures(process.Used{})}})
+		_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: commands.ExitNotFound, Job: &history.Job{Measures: e.measures(process.Used{})}})
 		if e.earlier.show(); e.earlier != nil {
 			e.earlier.collected.Discard()
 		}
 		for _, n := range e.remarks { // why it could not be somewhere else
 			e.s.phase("notice", fields{"detail": n}, "⚠ %s", n)
 		}
-		e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
-		return ExitNotFound, true
+		e.s.Error(commands.CommandNotFound, "command not found: "+e.argv[0])
+		return commands.ExitNotFound, true
 	}
 	equal := true
 	var changed []string
@@ -825,7 +826,7 @@ func (e *execution) remarksFromAway(p *round, checks bool) {
 		return
 	}
 	if n := p.leftBehind(e, e.blindly); len(n) > 0 {
-		e.s.Notice("FILES_LEFT", fmt.Sprintf("the job created or changed files on %s that have not come back: %s", where, list(n)))
+		e.s.Notice(commands.FilesLeft, fmt.Sprintf("the job created or changed files on %s that have not come back: %s", where, list(n)))
 	}
 	if len(p.collected.LeftAlone) > 0 {
 		e.remark("%s has not been overwritten: git tracks it.", list(p.collected.LeftAlone))
@@ -834,7 +835,7 @@ func (e *execution) remarksFromAway(p *round, checks bool) {
 		e.remark("%s has not been overwritten: it changed here in the meantime.", list(p.collected.Touched))
 	}
 	if p.collected.Guest != "" {
-		e.s.Notice("FOREIGN_BINARIES", fmt.Sprintf("what came back from %s has programs of another system, such as %s", where, p.collected.Guest))
+		e.s.Notice(commands.ForeignBinaries, fmt.Sprintf("what came back from %s has programs of another system, such as %s", where, p.collected.Guest))
 	}
 	if p.state != "failed" {
 		return

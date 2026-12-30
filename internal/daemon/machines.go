@@ -372,7 +372,7 @@ func (d *Daemon) machines() []MachineState {
 			}
 			switch {
 			case s.Guest:
-				e.Notice = "it does not know this machine: link it again with `trun link`, or unlink it"
+				e.Notice = "it does not know this machine: a person has to link it again with `trun link`, or unlink it"
 			case d.updateFailures[m.Key] != "" && e.State != Down:
 				e.Notice = "could not update: " + d.updateFailures[m.Key]
 			case d.updating[m.Key] && e.State == OtherVersion:

@@ -3,11 +3,10 @@ package cli
 import (
 	"fmt"
 	"os"
-	"slices"
-	"strconv"
 	"strings"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/environ"
 	"trun/internal/group"
@@ -16,24 +15,13 @@ import (
 )
 
 // order is `trun order [machine…] [--free]` (0003, R-1).
-func order(a []string, js bool) int {
-	freePort := slices.Contains(a, "--free")
-	ns := slices.DeleteFunc(slices.Clone(a), func(s string) bool { return s == "--free" })
-	for _, n := range ns {
-		if strings.HasPrefix(n, "-") {
-			return usage("usage: `trun order [machine…] [--free]`")
-		}
-	}
-	if len(a) > 0 {
+func order(c commands.Call) int {
+	if len(c.Args) > 0 || c.Has("--free") {
 		mode := group.InOrder
-		if freePort {
+		if c.Has("--free") {
 			mode = group.ToFreest
 		}
-		var peers []string // nil: it only changes the mode
-		if len(ns) > 0 {
-			peers = ns
-		}
-		if err := client.Action("order", map[string]any{"peers": peers, "mode": mode}, nil); err != nil {
+		if err := client.Action("order", map[string]any{"peers": c.Args, "mode": mode}, nil); err != nil { // without machines, it only changes the mode
 			return failure(err)
 		}
 	}
@@ -41,7 +29,7 @@ func order(a []string, js bool) int {
 	if err != nil {
 		return failure(err)
 	}
-	if js {
+	if c.JSON {
 		var r []string
 		for _, m := range e.Machines {
 			r = append(r, m.Name)
@@ -54,7 +42,7 @@ func order(a []string, js bool) int {
 
 func orderText(e *daemon.State) string {
 	if len(e.Machines) < 2 {
-		return "This is the only machine. Link another one with `trun link` and choose the order here."
+		return "This is the only machine. A person can link another one with `trun link`, and choose the order here."
 	}
 	var b strings.Builder
 	if e.Mode == group.ToFreest {
@@ -73,11 +61,9 @@ func orderText(e *daemon.State) string {
 }
 
 // use is `trun drain` and `trun undrain` (R-5).
-func use(yes bool) func([]string, bool) int {
-	return func(a []string, _ bool) int {
-		if len(a) != 1 {
-			return usage("usage: `trun " + map[bool]string{true: "undrain", false: "drain"}[yes] + " <machine>`")
-		}
+func use(yes bool) func(commands.Call) int {
+	return func(c commands.Call) int {
+		a := c.Args
 		if err := client.Action("use", map[string]any{"peer": a[0], "yes": yes}, nil); err != nil {
 			return failure(err)
 		}
@@ -91,11 +77,8 @@ func use(yes bool) func([]string, bool) int {
 }
 
 // unstick is `trun unlock <machine>` (RF-56).
-func unstick(a []string, _ bool) int {
-	if len(a) != 1 {
-		return usage("usage: `trun unlock <machine>`")
-	}
-	var n int
+func unstick(c commands.Call) int {
+	a, n := c.Args, 0
 	if err := client.Action("release", map[string]any{"peer": a[0]}, &n); err != nil {
 		return failure(err)
 	}
@@ -108,17 +91,10 @@ func unstick(a []string, _ bool) int {
 }
 
 // cancelJob accepts a job of this machine (12) or of another (NucBox/12).
-func cancelJob(a []string, _ bool) int {
-	if len(a) == 0 {
-		return usage("the job number is missing")
-	}
-	host, num, ok := strings.Cut(a[0], "/")
-	if !ok {
-		host, num = "", a[0]
-	}
-	id, err := strconv.Atoi(strings.TrimPrefix(num, "#"))
+func cancelJob(c commands.Call) int {
+	host, id, err := jobOf(c)
 	if err != nil {
-		return usage(fmt.Sprintf("%q is not a job number", a[0]))
+		return wrong(err)
 	}
 	if _, err := client.Ask(daemon.Msg{T: "cancel", ID: id, Host: host}); err != nil {
 		return failure(err)
@@ -128,7 +104,7 @@ func cancelJob(a []string, _ bool) int {
 }
 
 // executor is the internal command trund runs a job from another machine with.
-func executor([]string, bool) int {
+func executor(commands.Call) int {
 	if err := remote.Execute(os.Stdin, os.Stdout, client.Around); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -136,11 +112,11 @@ func executor([]string, bool) int {
 	return 0
 }
 
-func readEnviron(a []string, _ bool) int {
-	if len(a) != 1 {
-		return client.ExitUsage
+func readEnviron(c commands.Call) int {
+	if len(c.Args) != 1 {
+		return commands.ExitUsage
 	}
-	if err := environ.WriteFile(a[0]); err != nil {
+	if err := environ.WriteFile(c.Args[0]); err != nil {
 		return 1
 	}
 	return 0

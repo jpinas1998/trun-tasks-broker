@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/history"
@@ -39,11 +40,6 @@ import (
 )
 
 const (
-	ExitTimeout   = 124
-	ExitRetry     = 75
-	ExitCut       = 76
-	ExitNotFound  = 127
-	ExitUsage     = 2
 	exitCancelled = 128 + int(syscall.SIGTERM)
 
 	envJob   = "TRUN_JOB"
@@ -146,21 +142,21 @@ func Execute(o Options, args []string) int {
 	e.cwd, _ = os.Getwd()
 	var err error
 	if e.cfg, err = config.Load(); err != nil {
-		e.s.Notice("CONFIG_INVALID", err.Error())
+		e.s.Notice(commands.ConfigInvalid, err.Error())
 	}
 	known, err := repo.Load(e.cwd, e.cfg)
 	if e.projConfig = known.Config; err != nil {
-		e.s.Notice("CONFIG_INVALID", err.Error())
+		e.s.Notice(commands.ConfigInvalid, err.Error())
 	}
 	if known.Notice != "" {
-		e.s.Notice("PROJECT_AMBIGUOUS", known.Notice)
+		e.s.Notice(commands.ProjectAmbiguous, known.Notice)
 	}
 	e.original = shell.Join(args)
 	e.relaunched = history.Relaunch{Args: append(o.args(), args...), Cwd: e.cwd}
 	e.vars, e.argv = profile.Assignments(args)
 	if len(e.argv) == 0 {
 		fmt.Fprintln(os.Stderr, "trun: the command is missing")
-		return ExitUsage
+		return commands.ExitUsage
 	}
 	rules := profile.Rules(e.cfg, e.projConfig)
 	if e.projConfig != nil {
@@ -247,7 +243,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 	vars, argv := profile.Assignments(argv)
 	if len(argv) == 0 {
 		fmt.Fprintf(os.Stderr, "trun: task %q has no command\n", name)
-		return ExitUsage
+		return commands.ExitUsage
 	}
 	e.vars, e.argv = append(e.vars, vars...), argv
 	if err := os.Chdir(e.projConfig.Root); err == nil {
@@ -427,7 +423,7 @@ func (e *execution) dryRun() int {
 	}
 	r, err := Ask(e.petitionMsg("dry"))
 	if err != nil {
-		e.s.Error("DAEMON_UNAVAILABLE", err.Error())
+		e.s.Error(commands.DaemonUnavailable, err.Error())
 		return 1
 	}
 	mach, when := r.Machine, "it would start now"
@@ -503,8 +499,8 @@ func (e *execution) nested() int {
 	if e.o.Timeout == 0 {
 		signal.Reset()
 		if err := process.ReplaceSelf(argv, e.environ(id, n)); err != nil {
-			e.s.Error("COMMAND_NOT_FOUND", err.Error())
-			return ExitNotFound
+			e.s.Error(commands.CommandNotFound, err.Error())
+			return commands.ExitNotFound
 		}
 	}
 	code, _, _ := e.runCmd(argv, e.environ(id, n), live(io.Discard), nil, nil)
@@ -517,7 +513,7 @@ func (e *execution) interactive() int {
 	if e.o.Host != "" && !strings.EqualFold(e.o.Host, system.Name()) {
 		if r, err := Ask(daemon.Msg{T: "hello", Host: e.o.Host}); err != nil || r.Away {
 			fmt.Fprintln(os.Stderr, "trun: a development server or a watch mode does not go to another machine")
-			return ExitUsage
+			return commands.ExitUsage
 		}
 	}
 	if code := e.missingHere(); code != 0 {
@@ -534,9 +530,9 @@ func (e *execution) interactive() int {
 		return code
 	}
 	if err := process.ReplaceSelf(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars)); err != nil {
-		e.s.Error("COMMAND_NOT_FOUND", err.Error())
+		e.s.Error(commands.CommandNotFound, err.Error())
 	}
-	return ExitNotFound
+	return commands.ExitNotFound
 }
 
 type response struct {
@@ -689,8 +685,8 @@ func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan str
 	p, err := process.Spawn(process.Options{Argv: argv, Env: env, Terminal: e.terminal, Inherited: input,
 		Output: io.MultiWriter(to.stdout, mute{to.log}), Error: io.MultiWriter(to.stderr, mute{to.log})})
 	if err != nil {
-		e.s.Error("COMMAND_NOT_FOUND", err.Error())
-		return ExitNotFound, "failed", used
+		e.s.Error(commands.CommandNotFound, err.Error())
+		return commands.ExitNotFound, "failed", used
 	}
 	if t := e.terminal; t.Output || t.Error {
 		if t.Input {
@@ -713,7 +709,7 @@ func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan str
 			switch {
 			case state == "timeout":
 				proc.Terminate(p.Cmd.Process.Pid, 0) // grandchildren that outlived their parent
-				return ExitTimeout, state, used
+				return commands.ExitTimeout, state, used
 			case state != "":
 				proc.Terminate(p.Cmd.Process.Pid, 0)
 				return code, state, used
@@ -815,7 +811,7 @@ func (e *execution) digest(p *round) {
 		return
 	}
 	if r.Zero() && state != "timeout" && state != "cancelled" {
-		e.s.Notice("NO_TESTS_COLLECTED", "the runner did not run any test")
+		e.s.Notice(commands.NoTestsCollected, "the runner did not run any test")
 	}
 	if e.s.JSON || e.s.Quiet {
 		return
@@ -841,11 +837,11 @@ func (e *execution) noDaemon() int {
 	}
 	switch {
 	case e.o.Host != "" && e.ped.Here == "":
-		e.s.Error("DAEMON_UNAVAILABLE", "without trund it cannot be sent to "+e.o.Host)
-		return ExitRetry
+		e.s.Error(commands.DaemonUnavailable, "without trund it cannot be sent to "+e.o.Host)
+		return commands.ExitRetry
 	case e.ped.Forbid && e.ped.Here == "":
-		e.s.Error(plan.NoFallback, "without trund it cannot be sent to another machine, and `local_fallback = \"forbid\"` does not let it run here")
-		return ExitRetry
+		e.s.Error(commands.FallbackForbidden, "without trund it cannot be sent to another machine, and `local_fallback = \"forbid\"` does not let it run here")
+		return commands.ExitRetry
 	}
 	if e.earlier != nil {
 		e.earlier.collected.Discard()

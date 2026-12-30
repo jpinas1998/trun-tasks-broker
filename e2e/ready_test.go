@@ -339,7 +339,7 @@ func TestReadyRecipe(t *testing.T) {
 	}
 	a.launches("dj", "pytest", "one").es(t, "it goes straight there", 0, "runs on b", "with only-for-tests")
 	in("recipe", "prepare", "nobody").es(t, "another one", 1, "no other machine called")
-	in("recipe", "x").es(t, "a mistake", 2, "usage")
+	in("recipe", "x").es(t, "a mistake", 2, "Usage: trun recipe")
 	c.eq["b"].trun("config", "set", "cleanup.min_free_gb", "1000000")
 	a.until("b is full", 10*time.Second, func() bool { return strings.Contains(a.trun("status").out, "low on disk") })
 	in("recipe").es(t, "it cannot now", 0, "b: ready (it is low on disk")

@@ -10,25 +10,18 @@ import (
 	"time"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/history"
 	"trun/internal/plan"
 	"trun/internal/text"
 )
 
-func stats(a []string, js bool) int {
-	days := 7
-	for i := range a {
-		if a[i] == "--days" && i+1 < len(a) {
-			n, err := strconv.Atoi(a[i+1])
-			if err != nil || n < 1 {
-				return usage("invalid value for --days")
-			}
-			days = n
-		}
+func stats(c commands.Call) int {
+	days, js, only := 7, c.JSON, c.Has("--summary")
+	if c.Has("--days") {
+		days, _ = strconv.Atoi(c.Value("--days"))
 	}
-	js = js || slices.Contains(a, "--json")
-	only := slices.Contains(a, "--summary")
 	r, err := client.Ask(daemon.Msg{T: "stats", Days: days, SumUp: only || !js})
 	if err != nil {
 		return failure(err)
@@ -39,7 +32,7 @@ func stats(a []string, js bool) int {
 	case js && only:
 		return toJSON(r.Summary)
 	case js:
-		return toJSON(r.Rows)
+		return toJSON(append([]history.Row{}, r.Rows...))
 	}
 	if r.Summary != nil {
 		fmt.Print(summary(r.Summary))

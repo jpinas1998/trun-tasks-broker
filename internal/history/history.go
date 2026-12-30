@@ -303,6 +303,11 @@ func (d *DB) Recent(n int) ([]Job, error) {
 	return d.read(`WHERE t_end IS NOT NULL ORDER BY id DESC LIMIT ?`, n)
 }
 
+// RecentOf are the same, of one project.
+func (d *DB) RecentOf(project string, n int) ([]Job, error) {
+	return d.read(`WHERE t_end IS NOT NULL AND project=? ORDER BY id DESC LIMIT ?`, project, n)
+}
+
 func (d *DB) One(id int) (*Job, error) {
 	ts, err := d.read(`WHERE id=?`, id)
 	if err != nil || len(ts) == 0 {

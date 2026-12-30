@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -17,6 +18,25 @@ import (
 // Person says whether there is someone in front: a real terminal and no agent (0002, R-6).
 func Person() bool {
 	return origin() == "terminal" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+// Agent says whether a known agent launched this.
+func Agent() bool { return strings.HasPrefix(origin(), "agent: ") }
+
+// Keyboard is where the person in front types; nil if there is nobody. With taken, the standard input
+// is something else, as in `curl … | sh`, and the terminal itself is opened.
+func Keyboard(taken bool) *os.File {
+	if Person() {
+		return os.Stdin
+	}
+	if !taken || origin() != "terminal" || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return nil
+	}
+	t, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return nil
+	}
+	return t
 }
 
 // open connects to trund and starts it if needed.
@@ -99,9 +119,9 @@ func Warn(notices []link.Notice) {
 
 // WhatToDo says how a notice is answered from the terminal.
 func WhatToDo(a link.Notice) string {
-	return map[string]string{link.NoticeRequest: "Type `trun` to answer.",
-		link.NoticeLinked:   "Type `trun` to dismiss it or undo it.",
-		link.NoticeUnlinked: "Type `trun` to dismiss it."}[a.Kind]
+	return map[string]string{link.NoticeRequest: "A person answers it by typing `trun`.",
+		link.NoticeLinked:   "A person dismisses it or undoes it by typing `trun`.",
+		link.NoticeUnlinked: "A person dismisses it by typing `trun`."}[a.Kind]
 }
 
 // NoticeText says in words what has happened.

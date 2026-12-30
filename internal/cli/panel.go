@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	_ "trun/internal/panel" // the screens trund serves
 	"trun/internal/text"
@@ -15,10 +16,7 @@ import (
 
 // openPanel is `trun panel` (0004, R-1): only for a person, with a code that is good once and
 // for half a minute.
-func openPanel(a []string, _ bool) int {
-	if len(a) > 0 {
-		return usage("`trun panel` takes no arguments")
-	}
+func openPanel(commands.Call) int {
 	if !client.Person() {
 		return onlyPerson("panel")
 	}

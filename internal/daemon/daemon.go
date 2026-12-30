@@ -937,7 +937,7 @@ func (d *Daemon) shut(t *job, state string) error {
 func (d *Daemon) reply(m Msg) Msg {
 	switch m.T {
 	case "status":
-		return Msg{T: "ok", All: d.state()}
+		return Msg{T: "ok", All: d.state(m.Project)}
 	case "dry":
 		if m.Request == nil {
 			break
@@ -1030,7 +1030,8 @@ func (d *Daemon) reply(m Msg) Msg {
 	return Msg{T: "error", Error: "unknown request: " + m.T}
 }
 
-func (d *Daemon) state() *State {
+// state is the snapshot; with a project, what finished lately is only its own (0013, R-20).
+func (d *Daemon) state(project string) *State {
 	e := &State{Version: version.Full(), PID: os.Getpid(), Paused: d.plan.Paused, Running: append([]history.Job{}, d.runningJobs()...), Queue: []InQueue{},
 		Machines: d.machines(), Config: d.configError}
 	if d.network != nil {
@@ -1042,7 +1043,11 @@ func (d *Daemon) state() *State {
 	for i, p := range d.plan.Queue {
 		e.Queue = append(e.Queue, InQueue{d.jobs[p.ID].reg, i + 1, p.Reason})
 	}
-	if d.hist != nil {
+	switch {
+	case d.hist == nil:
+	case project != "":
+		e.Recent, _ = d.hist.RecentOf(project, 5)
+	default:
 		e.Recent, _ = d.hist.Recent(5)
 	}
 	return e

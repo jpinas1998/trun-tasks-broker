@@ -11,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/group"
 	"trun/internal/link"
@@ -192,8 +193,8 @@ func cutVisible(s string, max int) string {
 // shortMenu is plain `trun` (0002, R-25).
 func shortMenu() int {
 	if !client.Person() {
-		fmt.Print(helpText)
-		return client.ExitUsage
+		fmt.Print(commands.General())
+		return commands.ExitUsage
 	}
 	answerNotices()
 	sel := 0
@@ -242,9 +243,9 @@ func shortMenu() int {
 		t.shut()
 		switch chosen {
 		case 0:
-			top(nil, false)
+			top(menuCall("top"))
 		case 1:
-			if n := linkPeers(nil, false); n == client.ExitUsage {
+			if n := linkPeers(menuCall("link")); n == commands.ExitUsage {
 				return n
 			}
 			keyPause()
@@ -264,12 +265,14 @@ func shortMenu() int {
 			}
 			l.erase()
 		case 4:
-			return openPanel(nil, false)
+			return openPanel(menuCall("panel"))
 		default:
 			return 0
 		}
 	}
 }
+
+func menuCall(name string) commands.Call { return commands.Call{Command: commands.Find(name)} }
 
 func keyPause() {
 	fmt.Print(color(dim, "\nPress Enter to go back"))
@@ -342,7 +345,7 @@ func stateText(m daemon.MachineState) string {
 		}
 		return "offline since " + t.Format("15:04")
 	case daemon.OtherVersion:
-		return "has another version of trun: run `trun link` again to update the older one"
+		return "has another version of trun: a person has to run `trun link` again to update the older one"
 	case daemon.HeldBack:
 		return "CPU busy: waiting"
 	case daemon.SwitchedOff:

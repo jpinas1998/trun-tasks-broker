@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/mirror"
 	"trun/internal/plan"
@@ -226,7 +227,7 @@ func (e *execution) didNotInstall(c *Connection, m daemon.Msg) int {
 	os.Stderr.Write(x.Output)
 	code := max(1, x.Code)
 	_ = c.Send(daemon.Msg{T: "done", State: "failed", Exit: code, Job: e.gone()})
-	e.s.Error(m.Code, m.Reason+when)
+	e.s.Error(commands.CodeOf(m.Code), m.Reason+when)
 	e.s.phase("result", fields{"id": e.id, "state": "failed", "exit_code": code}, "■ #%d exit %d: what it needs could not be installed%s", e.id, code, when)
 	return code
 }

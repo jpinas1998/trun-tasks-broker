@@ -14,19 +14,20 @@ import (
 	"time"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/plan"
 	"trun/internal/text"
 )
 
 // showRecipe is `trun recipe [prepare [machine]]` (0007, R-24). An agent can use both.
-func showRecipe(a []string, js bool) int {
-	a = slices.DeleteFunc(slices.Clone(a), func(x string) bool { js = js || x == "--json"; return x == "--json" })
-	prepares, peer := len(a) > 0 && a[0] == "prepare", ""
-	switch {
-	case prepares && len(a) == 2:
+func showRecipe(c commands.Call) int {
+	a, peer := c.Args, ""
+	prepares := len(a) > 0
+	if prepares && a[0] != "prepare" {
+		return wrong(c.Wrong("`trun recipe` does not take %q", a[0]))
+	}
+	if len(a) == 2 {
 		peer = a[1]
-	case len(a) > 0 && !prepares || len(a) > 2 || strings.HasPrefix(peer, "-"):
-		return usage("usage: `trun recipe [--json]` or `trun recipe prepare [machine] [--json]`")
 	}
 	r, err := client.Recipe()
 	if err != nil {
@@ -45,7 +46,7 @@ func showRecipe(a []string, js bool) int {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "trun:", err)
 			if code = 1; errors.Is(err, client.ErrNotPrepared) {
-				code = client.ExitRetry
+				code = commands.ExitRetry
 			}
 		} else if slices.ContainsFunc(r.Runners, func(s client.RunnerState) bool {
 			return slices.ContainsFunc(s.Machines, func(m client.MachineReady) bool {
@@ -55,7 +56,7 @@ func showRecipe(a []string, js bool) int {
 			code = 1
 		}
 	}
-	if js {
+	if c.JSON {
 		toJSON(r)
 	} else {
 		fmt.Print(recipeText(r, time.Now()))

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,8 +13,10 @@ import (
 	"golang.org/x/term"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/history"
+	"trun/internal/outcome"
 	"trun/internal/plan"
 	"trun/internal/text"
 )
@@ -28,12 +29,15 @@ func snapshot() (*daemon.State, error) {
 	return r.All, nil
 }
 
-func status(a []string, js bool) int {
+func status(c commands.Call) int {
+	if c.Has("--here") {
+		return here(c)
+	}
 	e, err := snapshot()
 	if err != nil {
 		return failure(err)
 	}
-	if js || slices.Contains(a, "--json") {
+	if c.JSON {
 		return toJSON(e)
 	}
 	fmt.Print(paint(e, width()))
@@ -41,9 +45,9 @@ func status(a []string, js bool) int {
 }
 
 // top is the live view (RF-75).
-func top([]string, bool) int {
+func top(c commands.Call) int {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
-		return usage("`trun top` needs a terminal; use `trun status`")
+		return wrong(c.Wrong("`trun top` needs a terminal; use `trun status`"))
 	}
 	end := make(chan os.Signal, 1)
 	signal.Notify(end, os.Interrupt, syscall.SIGTERM)
@@ -217,5 +221,7 @@ func recount(t history.Job) string {
 	if t.Tests == nil {
 		return ""
 	}
-	return fmt.Sprintf(" · %s, %s", text.Plural(t.Tests.OK, "passed", "passed"), text.Plural(t.Tests.Failed, "failed", "failed"))
+	return " · " + recounted(t.Tests)
 }
+
+func recounted(t *outcome.Digest) string { return fmt.Sprintf("%d passed, %d failed", t.OK, t.Failed) }

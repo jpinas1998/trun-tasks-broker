@@ -7,23 +7,17 @@ import (
 	"time"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/text"
 )
 
 // clean is `trun prune` (0003, R-15; 0007, R-23). It deletes, so a person asks for it; what it would
 // delete, anybody.
-func clean(a []string, js bool) int {
-	dry := false
-	for _, x := range a {
-		switch x {
-		case "--dry-run":
-			dry = true
-		case "--json":
-			js = true
-		default:
-			return usage("usage: `trun prune [--dry-run [--json]]`")
-		}
+func clean(c commands.Call) int {
+	dry := c.Has("--dry-run")
+	if c.Has("--json") && !dry {
+		return wrong(c.Wrong("--json goes with --dry-run"))
 	}
 	if !dry && !client.Person() {
 		return onlyPerson("prune")
@@ -32,8 +26,8 @@ func clean(a []string, js bool) int {
 	if err != nil {
 		return failure(err)
 	}
-	if dry && js {
-		return toJSON(gs)
+	if dry && c.JSON {
+		return toJSON(append([]daemon.Garbage{}, gs...))
 	}
 	for _, g := range gs {
 		fmt.Print(garbage(g))

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/link"
@@ -20,7 +21,7 @@ import (
 
 func onlyPerson(what string) int {
 	fmt.Fprintf(os.Stderr, "trun: only a person can do %s: run `trun %s` yourself in a terminal, or do it in the panel.\n", what, what)
-	return client.ExitUsage
+	return commands.ExitUsage
 }
 
 func situation(v link.Neighbour) string {
@@ -43,10 +44,7 @@ func enumerate(s []string) string {
 }
 
 // linkPeers is `trun link` (0002, R-4 to R-12).
-func linkPeers(a []string, _ bool) int {
-	if len(a) > 0 {
-		return usage("`trun link` takes no arguments: machines are chosen from the list")
-	}
+func linkPeers(commands.Call) int {
 	if !client.Person() {
 		return onlyPerson("link")
 	}
@@ -365,10 +363,7 @@ func updateOld() int {
 }
 
 // unlink is `trun unlink <machine>` (R-16).
-func unlink(a []string, _ bool) int {
-	if len(a) != 1 || a[0] == "" {
-		return usage("usage: `trun unlink <machine>`")
-	}
+func unlink(c commands.Call) int {
 	if !client.Person() {
 		return onlyPerson("unlink")
 	}
@@ -376,19 +371,14 @@ func unlink(a []string, _ bool) int {
 	if err != nil {
 		return failure(err)
 	}
-	i := slices.IndexFunc(e.Machines, func(m daemon.MachineState) bool { return strings.EqualFold(m.Name, a[0]) })
-	if i < 0 {
-		var ns []string
-		for _, m := range e.Machines {
-			ns = append(ns, m.Name)
-		}
-		return failure(fmt.Errorf("there is no machine called %q; there are: %s", a[0], strings.Join(ns, ", ")))
+	m, err := peerCalled(e, c.Args[0])
+	if err != nil {
+		return failure(err)
 	}
 	if len(e.Machines) < 2 {
 		fmt.Println("This machine is not linked to any other.")
 		return 0
 	}
-	m := e.Machines[i]
 	if m.Self {
 		fmt.Printf("\"%s\" is this machine: it will leave the group and stay on its own, with its settings. The others stay together.\n", m.Name)
 	} else {

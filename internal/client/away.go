@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"trun/internal/commands"
 	"trun/internal/daemon"
 	"trun/internal/history"
 	"trun/internal/outcome"
@@ -219,7 +220,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			}
 		case <-deadline:
 			deadline = nil
-			terminate("timeout", ExitTimeout)
+			terminate("timeout", commands.ExitTimeout)
 		case present := <-data:
 			if data = nil; !present {
 				if closedOne = true; runs { // before the order, it would not be understood there
@@ -236,7 +237,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 			restore()
 			switch {
 			case p.state == "timeout":
-				p.code, p.err = ExitTimeout, nil
+				p.code, p.err = commands.ExitTimeout, nil
 			case p.state != "":
 				if p.code, p.err = p.ended.Code, nil; p.code == 0 {
 					p.code = forced

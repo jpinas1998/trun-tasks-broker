@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"trun/internal/commands"
 )
 
 // Key identifies a job across machines: the one that launched it ("" = this one) and its number
@@ -190,14 +192,17 @@ type Thresholds struct {
 }
 
 // Codes a job ends with when it never ran.
-const (
-	NoCapable    = "NO_CAPABLE_MACHINE"
-	NoReply      = "PEER_UNREACHABLE"
-	NoFallback   = "FALLBACK_FORBIDDEN"
-	NoProgram    = "COMMAND_NOT_FOUND"   // a program is missing on all of them (0007, R-16)
-	NotInstalled = "DEPS_INSTALL_FAILED" // on the machine of At
-	NoOther      = "NO_OTHER"            // nowhere left to repeat it: what there is counts
+var (
+	NoCapable    = commands.NoCapableMachine.Name
+	NoReply      = commands.PeerUnreachable.Name
+	NoFallback   = commands.FallbackForbidden.Name
+	NoProgram    = commands.CommandNotFound.Name   // a program is missing on all of them (0007, R-16)
+	NotInstalled = commands.DepsInstallFailed.Name // on the machine of At
 )
+
+// NoOther is between trund and whoever launched the job, and is not shown: there is nowhere left to
+// repeat it, so what there is counts.
+const NoOther = "NO_OTHER"
 
 type Plan struct {
 	U            Thresholds

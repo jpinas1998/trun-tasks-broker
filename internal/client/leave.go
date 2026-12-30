@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/mirror"
@@ -19,6 +20,7 @@ import (
 	"trun/internal/profile"
 	"trun/internal/recipe"
 	"trun/internal/remote"
+	"trun/internal/repo"
 	"trun/internal/system"
 )
 
@@ -47,8 +49,8 @@ func (e *execution) greet() (code int) {
 	r, err := Ask(daemon.Msg{T: "hello", Host: e.o.Host, Request: &e.ped})
 	if err != nil {
 		if r.Code != "" {
-			e.s.Error(r.Code, err.Error())
-			return ExitUsage
+			e.s.Error(commands.CodeOf(r.Code), err.Error())
+			return commands.ExitUsage
 		}
 		if e.o.Local || strings.EqualFold(e.o.Host, system.Name()) { // without trund, which one this machine is is still known
 			e.ped.Here = onlyWithHost
@@ -73,7 +75,7 @@ func (e *execution) greet() (code int) {
 	if e.ped.Here != "" || e.others == 0 {
 		if e.o.Local && e.o.Reason == "" && e.agent && e.others > 0 { // RF-08
 			if e.staysHere(r.Stays).why == "" {
-				e.s.Notice("LOCAL_FORCED", "it stays on this machine because it has --local, and it could go to another one")
+				e.s.Notice(commands.LocalForced, "it stays on this machine because it has --local, and it could go to another one")
 			}
 			e.quiet, e.outputs, e.known = false, nil, false // it runs here just as if it had not been asked
 		}
@@ -88,10 +90,10 @@ func (e *execution) greet() (code int) {
 		switch {
 		case e.o.Host != "":
 			fmt.Fprintf(os.Stderr, "trun: it cannot go to another machine: %s\n", e.staying.why)
-			return ExitUsage
+			return commands.ExitUsage
 		case e.ped.Forbid:
-			e.s.Error(plan.NoFallback, "it cannot leave ("+e.staying.why+"), and `local_fallback = \"forbid\"` does not let it run here")
-			return ExitRetry
+			e.s.Error(commands.FallbackForbidden, "it cannot leave ("+e.staying.why+"), and `local_fallback = \"forbid\"` does not let it run here")
+			return commands.ExitRetry
 		}
 		e.ped.Here = e.censor.Redact(e.staying.why)
 		return e.missingHere()
@@ -125,8 +127,8 @@ func (e *execution) missingHere() int {
 	if exists(e.argv[0], e.vars) {
 		return 0
 	}
-	e.s.Error("COMMAND_NOT_FOUND", "command not found: "+e.argv[0])
-	return ExitNotFound
+	e.s.Error(commands.CommandNotFound, "command not found: "+e.argv[0])
+	return commands.ExitNotFound
 }
 
 // staysHere applies R-8 and R-9.
@@ -376,19 +378,16 @@ func mask() int {
 
 // request is what trund needs to choose a machine.
 func (e *execution) request() daemon.Request {
-	concurrency, name := e.cfg.Admission.Concurrency, ""
-	if e.projConfig != nil {
-		name = e.projConfig.Project.Name
-		if e.projConfig.Project.Concurrency != nil {
-			concurrency = e.projConfig.Project.Concurrency
-		}
+	concurrency, known := e.cfg.Admission.Concurrency, repo.Known{Repo: e.repo, Config: e.projConfig}
+	if e.projConfig != nil && e.projConfig.Project.Concurrency != nil {
+		concurrency = e.projConfig.Project.Concurrency
 	}
 	mode, n, _ := config.Concurrency(concurrency)
 	e.uses()
 	rel, _ := filepath.Rel(e.root, e.cwd)
-	return daemon.Request{Project: e.repo.Project(name), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Most: e.most(), Runner: e.class.Runner,
+	return daemon.Request{Project: known.ID(), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Most: e.most(), Runner: e.class.Runner,
 		OwnMode: e.projConfig != nil && e.projConfig.Project.Concurrency != nil, Alone: e.o.Alone, Use: e.use, Toml: e.toml(),
-		Loose: (e.projConfig == nil || !e.projConfig.File) && !e.repo.HasGit(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
+		Loose: known.Loose(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
 		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
 }
 

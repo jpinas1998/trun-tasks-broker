@@ -20,6 +20,7 @@ import (
 	"github.com/tidwall/sjson"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/process"
@@ -27,35 +28,16 @@ import (
 	"trun/internal/version"
 )
 
-// Instructions is the block for CLAUDE.md and AGENTS.md (RF-61).
-const Instructions = `## Heavy jobs: use trun
-
-On this machine heavy tests, builds and scripts are launched with ` + "`trun`" + ` in front:
-` + "`trun pytest -n auto`, `trun npm test`, `trun next build`" + `. It waits its turn, adjusts the workers and
-returns the same output and the same exit code.
-
-- It may take a while to start if there is a queue: use a generous timeout (15 minutes or more).
-- Do not add ` + "`--local` or `--host`" + `: trun chooses the machine with room. ` + "`--local`" + ` is only for what needs something on
-  this machine, such as a running server, and it has to be said: ` + "`trun --local --reason \"uses localhost:3000\" …`" + `.
-- In your scripts, put ` + "`trun`" + ` before each heavy command, not before the whole script.
-- Exit 75: it never ran (queue timed out or no machine available); read the reason before retrying.
-- Exit 76: it was cut off halfway on another machine and it is not known whether it finished; check before repeating it.
-- The ` + "`[trun] ■`" + ` line at the end sums up the result and the failures with their file and line.
-- Do not use it for development servers or watch modes.
-`
-
-func Setup(args []string, _ bool) int {
-	withHook, timeouts := true, false
-	for _, a := range args {
-		switch a {
-		case "--no-hook":
-			withHook = false
-		case "--timeouts":
-			timeouts = true
-		default:
-			fmt.Fprintf(os.Stderr, "trun: unknown setup option: %s\n", a)
-			return client.ExitUsage
-		}
+func Setup(c commands.Call) int {
+	permit := asksFirst
+	switch {
+	case c.Has("--instructions") && c.Has("--no-instructions"):
+		fmt.Fprintf(os.Stderr, "trun: --instructions and --no-instructions cannot be used together\nUsage: %s\n", c.Usage())
+		return commands.ExitUsage
+	case c.Has("--instructions"):
+		permit = given
+	case c.Has("--no-instructions"):
+		permit = refused
 	}
 	exe, err := os.Executable()
 	if err == nil {
@@ -79,20 +61,38 @@ func Setup(args []string, _ bool) int {
 	if runtime.GOOS == "linux" {
 		step("Without an open session", followNoSession)
 	}
-	if withHook {
-		for _, c := range claudeFolders(os.Environ(), true) {
-			step("Claude Code hook", func() (string, error) { return PutHook(filepath.Join(c, settings), exe+" hook", timeouts) })
+	if timeouts := c.Has("--timeouts"); !c.Has("--no-hook") || timeouts {
+		for _, d := range claudeFolders(os.Environ(), true) {
+			// A "no" to the notice, given on installing, holds until the person changes it (0013, R-8).
+			without := c.Has("--no-hook") || saidNoTo(d) && hookInPlace(d) == ""
+			if without && !c.Has("--no-hook") && !(permit == given && client.Person()) {
+				say("·", "Claude Code hook: you said no to it in %s. `trun setup --instructions` adds it", short(d))
+			}
+			if !without || timeouts {
+				step(map[bool]string{false: "Claude Code hook", true: "Claude Code limits"}[without], func() (string, error) {
+					return adjust(filepath.Join(d, settings), exe+" hook", !without, timeouts)
+				})
+			}
 		}
 	}
-	step("Instructions for agents", func() (string, error) {
-		r := config.Path("AGENTS.md")
-		return "copy them from " + r + " to your CLAUDE.md and your AGENTS.md", os.WriteFile(r, []byte(Instructions), 0o644)
-	})
+	step("Text for other agents", copyForOthers)
+	warnPATH(exe)
+	code := 0
 	if failures > 0 {
-		return 1
+		code = 1
+	} else {
+		fmt.Println("\nDone. `trun doctor` checks the installation and `trun top` shows what is running.")
 	}
-	fmt.Println("\nDone. `trun doctor` checks the installation and `trun top` shows what is running.")
-	return 0
+	if n := tellAgents(exe, permit, false, !c.Has("--no-hook")); code == 0 {
+		code = n
+	}
+	return code
+}
+
+// copyForOthers leaves the text at hand for the agents trun does not know.
+func copyForOthers() (string, error) {
+	r := config.Path("AGENTS.md")
+	return "in " + r, os.WriteFile(r, []byte(Instructions), 0o644)
 }
 
 func createConfig() (string, error) {
@@ -192,11 +192,7 @@ const settings = "settings.json"
 // person's terminal says (0004, R-16). Only those that exist; with someOne, if there is none,
 // the one that should be created.
 func claudeFolders(env []string, atLeastOne bool) (r []string) {
-	hisOne := process.ValueOf(env, "CLAUDE_CONFIG_DIR")
-	h := process.ValueOf(env, "HOME")
-	if h == "" {
-		h, _ = os.UserHomeDir()
-	}
+	hisOne, h := process.ValueOf(env, "CLAUDE_CONFIG_DIR"), home(env)
 	for _, c := range []string{hisOne, filepath.Join(h, ".claude")} {
 		if st, err := os.Stat(c); c != "" && err == nil && st.IsDir() && !slices.ContainsFunc(r, func(o string) bool {
 			x, err := os.Stat(o)
@@ -260,29 +256,16 @@ func readSettings(path string) (s string, had bool, err error) {
 }
 
 // writeSettings first stores a copy of what was there.
-func writeSettings(path, s string, had bool) (remark string, err error) {
+func writeSettings(path, s string) (remark string, err error) {
 	var stdout strings.Builder
 	if err := indent(&stdout, s); err != nil {
 		return "", err
 	}
-	mode := os.FileMode(0o600)
-	if had {
-		if st, err := os.Stat(path); err == nil {
-			mode = st.Mode().Perm()
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		mirror := path + ".bak-trun-" + time.Now().Format("20060102-150405.000")
-		if err := os.WriteFile(mirror, b, mode); err != nil {
-			return "", err
-		}
+	mirror, err := replace(path, []byte(stdout.String()), 0o600)
+	if mirror != "" {
 		remark = "; backup in " + mirror
-	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
 	}
-	return remark, config.WriteAtomic(path, []byte(stdout.String()), mode)
+	return remark, err
 }
 
 // ofTrun recognises trun's notice among the others.
@@ -293,49 +276,68 @@ func ofTrun(order string) bool {
 
 // RemoveHook leaves settings.json as if trun had never been there.
 func RemoveHook(path string) error {
-	s, had, err := readSettings(path)
+	before, had, err := readSettings(path)
 	if err != nil || !had {
 		return err
 	}
+	s, err := withoutHook(before)
+	if err != nil || s == before {
+		return err
+	}
+	_, err = writeSettings(path, s)
+	return err
+}
+
+func withoutHook(s string) (string, error) {
 	const where = "hooks.PreToolUse"
-	before := s
+	before, err := s, error(nil)
 	gs := gjson.Get(s, where).Array()
 	for i := len(gs) - 1; i >= 0; i-- { // from the end to the start: that way the ones left do not move
 		hs, removedAll := gs[i].Get("hooks").Array(), 0
 		for j := len(hs) - 1; j >= 0; j-- {
 			if ofTrun(hs[j].Get("command").String()) {
 				if s, err = sjson.Delete(s, fmt.Sprintf("%s.%d.hooks.%d", where, i, j)); err != nil {
-					return err
+					return s, err
 				}
 				removedAll++
 			}
 		}
 		if removedAll > 0 && removedAll == len(hs) {
 			if s, err = sjson.Delete(s, fmt.Sprintf("%s.%d", where, i)); err != nil {
-				return err
+				return s, err
 			}
 		}
 	}
 	if s == before {
-		return nil
+		return s, nil
 	}
 	for _, k := range []string{where, "hooks"} {
 		if v := gjson.Get(s, k); v.Exists() && len(v.Array()) == 0 || v.IsObject() && len(v.Map()) == 0 {
 			if s, err = sjson.Delete(s, k); err != nil {
-				return err
+				return s, err
 			}
 		}
 	}
-	_, err = writeSettings(path, s, true)
-	return err
+	return s, nil
 }
 
 // PutHook adds the hook to settings.json keeping the order and the other hooks, and leaves a
 // backup if it changes anything (RF-60).
 func PutHook(path, order string, timeouts bool) (string, error) {
+	return adjust(path, order, true, timeouts)
+}
+
+// The limits of Claude Code's commands.
+const (
+	defaultLimit = "BASH_DEFAULT_TIMEOUT_MS"
+	maxLimit     = "BASH_MAX_TIMEOUT_MS"
+)
+
+// adjust puts the hook in settings.json, the time limits of Claude Code's commands, or both.
+func adjust(path, order string, hook, timeouts bool) (string, error) {
 	parts := strings.TrimSuffix(order, " hook")
 	order = shell.Quote(parts) + " hook"
-	before, had, err := readSettings(path)
+	before, _, err := readSettings(path)
 	if err != nil {
 		return "", err
 	}
@@ -353,7 +355,7 @@ func PutHook(path, order string, timeouts bool) (string, error) {
 		})
 		return true
 	})
-	if !placed {
+	if !placed && hook {
 		s, err = sjson.Set(s, "hooks.PreToolUse.-1", map[string]any{"matcher": "Bash",
 			"hooks": []any{map[string]any{"type": "command", "command": order}}})
 		if err != nil {
@@ -361,14 +363,22 @@ func PutHook(path, order string, timeouts bool) (string, error) {
 		}
 	}
 	if timeouts {
-		s, _ = sjson.Set(s, "env.BASH_DEFAULT_TIMEOUT_MS", "900000")
-		s, _ = sjson.Set(s, "env.BASH_MAX_TIMEOUT_MS", "3600000")
+		s = raise(raise(s, "env."+defaultLimit, 15*time.Minute), "env."+maxLimit, time.Hour)
 	}
 	if s == before {
 		return "it was already in " + path, nil
 	}
-	remark, err := writeSettings(path, s, had)
+	remark, err := writeSettings(path, s)
 	return "installed in " + path + remark, err
+}
+
+// raise sets a limit, unless the person already has a higher one (0013, R-25).
+func raise(s, key string, to time.Duration) string {
+	if n, err := strconv.ParseInt(gjson.Get(s, key).String(), 10, 64); err == nil && n >= to.Milliseconds() {
+		return s
+	}
+	s, _ = sjson.Set(s, key, strconv.FormatInt(to.Milliseconds(), 10))
+	return s
 }
 
 func indent(w *strings.Builder, s string) error {

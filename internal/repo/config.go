@@ -21,6 +21,17 @@ type Known struct {
 	Notice string          // what the person has to be told
 }
 
+// ID is the name by which two folders are the same project (0003, R-28).
+func (k Known) ID() string {
+	if k.Config == nil {
+		return k.Project("")
+	}
+	return k.Project(k.Config.Project.Name)
+}
+
+// Loose says whether the folder does not belong to any project: neither git nor .trun.toml.
+func (k Known) Loose() bool { return (k.Config == nil || !k.Config.File) && !k.HasGit() }
+
 // Load reads the project of a folder: its .trun.toml and, below it, its section in config.toml.
 // With an error, Config is what could be read.
 func Load(dir string, g config.Global) (k Known, err error) {

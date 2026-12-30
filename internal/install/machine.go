@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -15,9 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/daemon"
+	"trun/internal/environ"
+	"trun/internal/process"
 	"trun/internal/programs"
 	"trun/internal/shell"
 	"trun/internal/system"
@@ -79,20 +82,12 @@ func Target() string {
 
 // Install puts this same program in ~/.local/bin with its service. It is called by another
 // machine's script (--from http://…) or `make install` (--from folder).
-func Install(args []string, _ bool) int {
-	since, key := "", ""
-	for i := 0; i+1 < len(args); i += 2 {
-		switch args[i] {
-		case "--from":
-			since = args[i+1]
-		case "--key":
-			key = args[i+1]
-		}
-	}
+func Install(c commands.Call) int {
+	since, key := c.Value("--from"), c.Value("--key")
 	remote := strings.HasPrefix(since, "http://")
-	if since == "" || len(args)%2 != 0 || remote != validKey.MatchString(key) {
+	if since == "" || remote != validKey.MatchString(key) {
 		fmt.Fprintln(os.Stderr, "trun: to install on another machine use the line `trun link` gives; on this one, `make install`")
-		return client.ExitUsage
+		return commands.ExitUsage
 	}
 	if os.Geteuid() == 0 {
 		fmt.Fprintln(os.Stderr, "trun: it is not installed as root: repeat with your user, without sudo")
@@ -142,11 +137,10 @@ func install(since, key string, remote bool) error {
 	} else {
 		// On the first machine, `trun setup` does the rest, with the agents' notice.
 		c := exec.Command(dest, "setup")
-		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := c.Run(); err != nil {
 			return errors.New("`trun setup` did not finish well")
 		}
-		warnPATH(dest)
 		return nil
 	}
 	steps := []struct {
@@ -159,6 +153,10 @@ func install(since, key string, remote bool) error {
 			f    func() (string, error)
 		}{"Without an open session", followNoSession})
 	}
+	steps = append(steps, struct {
+		what string
+		f    func() (string, error)
+	}{"Text for other agents", copyForOthers})
 	for _, p := range steps {
 		d, err := p.f()
 		if err != nil {
@@ -172,6 +170,7 @@ func install(since, key string, remote bool) error {
 	}
 	warnPATH(dest)
 	fmt.Println("\nDone. Go back to the other machine and link it with `trun link` or from its panel.")
+	tellAgents(dest, asksFirst, true, true)
 	return nil
 }
 
@@ -206,19 +205,41 @@ func versionOf(exe string) string {
 	return strings.TrimPrefix(strings.TrimSpace(string(b)), "trun ")
 }
 
+// warnPATH says it only if a new terminal would not find trun: the one that installs, over SSH, may not
+// have read the start-up of the person's shell (0013, R-24).
 func warnPATH(dest string) {
 	dir := filepath.Dir(dest)
-	if slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
+	if resolved(dest) != resolved(Target()) || inPATH(os.Environ(), dir) {
+		return
+	}
+	finds := func(flags string) bool {
+		env, err := environ.Read(context.Background(), dest, flags)
+		return err == nil && inPATH(env, dir)
+	}
+	login := finds("-ilc")
+	switch {
+	case login && runtime.GOOS == "darwin": // there every new terminal is one of login
+		return
+	case runtime.GOOS != "darwin" && finds("-ic"):
+		return
+	case login:
+		fmt.Print("\nYour terminal will find `trun` when you log in again.\n")
 		return
 	}
 	file := "~/.profile"
-	switch filepath.Base(os.Getenv("SHELL")) {
+	switch filepath.Base(environ.Shell()) {
 	case "zsh":
 		file = "~/.zshrc"
 	case "bash":
-		file = "~/.bashrc"
+		if file = "~/.bashrc"; runtime.GOOS == "darwin" {
+			file = "~/.bash_profile"
+		}
 	}
 	fmt.Printf("\nYour terminal cannot find `trun` yet. Paste this line and open another terminal:\n\n  echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> %s\n", file)
+}
+
+func inPATH(env []string, dir string) bool {
+	return slices.ContainsFunc(filepath.SplitList(process.ValueOf(env, "PATH")), func(d string) bool { return filepath.Clean(d) == dir })
 }
 
 // followNoSession makes the Linux service stay alive without an open session (R-3).

@@ -68,7 +68,7 @@ func newOne(t *testing.T, cfg string) *bench {
 	}
 	b := &bench{t: t, home: h, dir: t.TempDir(), bin: binary}
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "TRUN_") && !strings.HasPrefix(e, "CLAUDE") && !strings.HasPrefix(e, "HOME=") {
+		if !strings.HasPrefix(e, "TRUN_") && !strings.HasPrefix(e, "CLAUDE") && !strings.HasPrefix(e, "CODEX") && !strings.HasPrefix(e, "HOME=") {
 			b.env = append(b.env, e)
 		}
 	}

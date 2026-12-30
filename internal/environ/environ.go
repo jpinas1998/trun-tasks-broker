@@ -36,11 +36,15 @@ func WriteFile(mark string) error {
 }
 
 // Load opens a shell like the terminal's and returns its variables.
-func Load(ctx context.Context, trun string) ([]string, error) {
+func Load(ctx context.Context, trun string) ([]string, error) { return Read(ctx, trun, "-ilc") }
+
+// Read is the same with a shell opened in another way: "-ic" does not read what is only read on
+// logging in.
+func Read(ctx context.Context, trun, flags string) ([]string, error) {
 	ctx, end := context.WithTimeout(ctx, deadline)
 	defer end()
 	mark := "trun-" + rand.Text()
-	c := exec.CommandContext(ctx, Shell(), "-ilc", shell.Join([]string{trun, "environ", mark}))
+	c := exec.CommandContext(ctx, Shell(), flags, shell.Join([]string{trun, "environ", mark}))
 	var stdout bytes.Buffer
 	c.Stdout = &stdout
 	c.Dir = "/"

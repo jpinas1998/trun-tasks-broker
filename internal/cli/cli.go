@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"trun/internal/client"
+	"trun/internal/commands"
 	"trun/internal/config"
 	"trun/internal/daemon"
 	"trun/internal/hook"
@@ -23,161 +24,60 @@ import (
 	"trun/internal/version"
 )
 
-const helpText = `trun runs heavy jobs when there is free CPU.
-
-Usage:
-  trun [options] [VAR=value…] <command>     runs a command
-  trun [options] <task> [args] [-- flags]   runs a task from .trun.toml
-
-Options:
-  --cores N        cores it asks for, and the most it gets (by default, those of its
-                   profile, and a long test that uses them up may get more)
-  --timeout S      terminates it after S seconds and returns 124
-  --max-wait S     leaves the queue after S seconds and returns 75
-  --local          only here, if it needs something on this machine; otherwise trun chooses
-  --reason TEXT    with --local, what it needs from this machine; an agent has to say it
-  --host NAME      only on that machine
-  --alone          with no other job of its project on that machine, to check a failure or measure times
-  --no-rewrite     does not adjust the runner's workers
-  --dry-run        says what it would do, without running anything
-  --json           trun's messages in JSON, on stderr
-  --quiet          no trun messages, except notices and errors
-
-Look:
-  trun status [--json]   what is running and what is waiting
-  trun top               the same, live
-  trun stats [--days N] [--summary] [--json]
-                         how the split is going and what reserves the most cores; with
-                         --summary, only the first. In --json, cpu_hours is what was
-                         reserved, cores_granted_h what was granted and cpu_used_h
-                         what was used
-  trun logs <id> [-f]    output of a job
-  trun tasks             tasks of this repo
-  trun recipe            what the tests of this folder need on the other machines, and
-                         how to fix it; trun recipe prepare [machine] tries it now
-  trun panel             opens the panel in the browser
-
-Control:
-  trun cancel <id>       cancels a job; one from another machine, <machine>/<id>
-  trun bump <id>         puts it at the front of the queue
-  trun pause | resume    pauses or resumes the queue
-  trun config [get [key] | set <key> <value>]
-
-Your machines:
-  trun link              links other machines of your Tailscale account
-  trun unlink <machine>  removes it from all of them
-  trun order [machine…]  shows or changes where jobs go first; --free, to the most idle one
-  trun drain <machine>   stops sending it jobs; undrain sends them again
-  trun unlock <machine>  releases reserved cores that got stuck
-  trun prune [--dry-run] deletes now the copies of projects that are not used and the
-                         dependencies above the maximum; --dry-run only says which
-
-Install:
-  trun setup [--no-hook] [--timeouts]   configuration, service and agents' hook
-  trun doctor                           diagnosis
-`
-
 func Main(args []string) int {
 	if filepath.Base(args[0]) == "trund" {
 		return serveAll()
 	}
-	args = args[1:]
-	o := client.Options{JSON: os.Getenv("TRUN_FORMAT") == "json", MaxWait: -1}
-	i := 0
-	for ; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
-		name, value, together := strings.Cut(args[i], "=")
-		take := func() (string, bool) {
-			if together {
-				return value, true
-			}
-			if i+1 < len(args) {
-				i++
-				return args[i], true
-			}
-			return "", false
+	l, err := commands.Read(args[1:])
+	js := os.Getenv("TRUN_FORMAT") == "json"
+	switch {
+	case err != nil:
+		return wrong(err)
+	case l.Help:
+		fmt.Print(commands.General())
+		return 0
+	case l.Version:
+		if len(l.Rest) > 0 && (l.Rest[0] == "--full" || l.Rest[0] == "--completa") { // the second is how an earlier version asks
+			fmt.Println("trun " + version.Full())
+		} else {
+			fmt.Println("trun " + version.Short(version.Full()))
 		}
-		seconds := func() (time.Duration, bool) {
-			v, ok := take()
-			f, err := strconv.ParseFloat(v, 64)
-			return time.Duration(f * float64(time.Second)), ok && err == nil && f >= 0
-		}
-		ok := true
-		switch name {
-		case "--":
-			o.CommandLine = true
-		case "-h", "--help":
-			fmt.Print(helpText)
-			return 0
-		case "--version":
-			if len(args) > i+1 && (args[i+1] == "--full" || args[i+1] == "--completa") { // the second is how an earlier version asks
-				fmt.Println("trun " + version.Full())
-			} else {
-				fmt.Println("trun " + version.Short(version.Full()))
-			}
-			return 0
-		case "--cores":
-			var v string
-			if v, ok = take(); ok {
-				n, err := strconv.Atoi(v)
-				o.Cores, ok = n, err == nil && n > 0
-			}
-		case "--timeout":
-			o.Timeout, ok = seconds()
-			ok = ok && o.Timeout > 0
-		case "--max-wait":
-			o.MaxWait, ok = seconds()
-		case "--host":
-			o.Host, ok = take()
-		case "--local":
-			o.Local = true
-		case "--reason":
-			o.Reason, ok = take()
-			o.Reason = strings.TrimSpace(o.Reason)
-			ok = ok && o.Reason != ""
-		case "--alone":
-			o.Alone = true
-		case "--no-rewrite":
-			o.NoRewrite = true
-		case "--dry-run":
-			o.DryRun = true
-		case "--json":
-			o.JSON = true
-		case "--quiet":
-			o.Quiet = true
-		default:
-			return usage("unknown option: " + args[i])
-		}
-		if !ok {
-			return usage("invalid value for " + name)
-		}
-		if o.CommandLine {
-			i++
-			break
-		}
+		return 0
+	case l.Call != nil && l.Call.Help:
+		fmt.Print(l.Call.Text())
+		return 0
+	case l.Call != nil:
+		l.Call.JSON = l.Call.JSON || js
+		return run[l.Call.Name](*l.Call)
+	case len(l.Rest) == 0 && len(args) == 1:
+		return shortMenu()
+	case len(l.Rest) == 0:
+		return wrong(commands.Job.Wrong("the command is missing"))
 	}
-	args = args[i:]
-	if len(args) == 0 {
-		if o == (client.Options{MaxWait: -1}) {
-			return shortMenu()
-		}
-		fmt.Print(helpText)
-		return client.ExitUsage
+	o := options(l.Job)
+	o.JSON, o.CommandLine = o.JSON || js, l.Bare
+	switch {
+	case o.Local && o.Host != "":
+		return wrong(commands.Job.Wrong("--local and --host cannot be used together"))
+	case o.Reason != "" && !o.Local:
+		return wrong(commands.Job.Wrong("--reason says why --local is used, and --local is missing here"))
 	}
-	if o.Local && o.Host != "" {
-		return usage("--local and --host cannot be used together")
+	return client.Execute(o, l.Rest)
+}
+
+// options are the ones of a job. The table has already checked their values.
+func options(c commands.Call) client.Options {
+	seconds := func(name string) time.Duration {
+		f, _ := strconv.ParseFloat(c.Value(name), 64)
+		return time.Duration(f * float64(time.Second))
 	}
-	if o.Reason != "" && !o.Local {
-		return usage("--reason says why --local is used, and --local is missing here")
+	o := client.Options{MaxWait: -1, Timeout: seconds("--timeout"), Host: c.Value("--host"), Local: c.Has("--local"), Reason: strings.TrimSpace(c.Value("--reason")),
+		Alone: c.Has("--alone"), NoRewrite: c.Has("--no-rewrite"), DryRun: c.Has("--dry-run"), JSON: c.JSON, Quiet: c.Has("--quiet")}
+	o.Cores, _ = strconv.Atoi(c.Value("--cores"))
+	if c.Has("--max-wait") {
+		o.MaxWait = seconds("--max-wait")
 	}
-	if !o.CommandLine {
-		if o.DryRun && args[0] == "prune" { // it must not delete because of where the option goes
-			args = append(args, "--dry-run")
-		}
-		if f, ok := commands[args[0]]; ok {
-			return f(args[1:], o.JSON)
-		}
-	}
-	return client.Execute(o, args)
+	return o
 }
 
 func hasOthers() bool {
@@ -185,9 +85,13 @@ func hasOthers() bool {
 	return err == nil && r.Others > 0
 }
 
-func usage(s string) int {
-	fmt.Fprintf(os.Stderr, "trun: %s\nTry `trun --help`.\n", s)
-	return client.ExitUsage
+// wrong says what trun has not understood, and how it is written (0013, R-17).
+func wrong(err error) int {
+	fmt.Fprintln(os.Stderr, "trun:", err)
+	if m := (*commands.Misuse)(nil); errors.As(err, &m) {
+		fmt.Fprintf(os.Stderr, "Usage: %s\nTry `%s`.\n", m.Command.Usage(), strings.TrimSpace("trun "+m.Command.Name+" --help"))
+	}
+	return commands.ExitUsage
 }
 
 func failure(err error) int {
@@ -195,11 +99,12 @@ func failure(err error) int {
 	return 1
 }
 
-var commands map[string]func([]string, bool) int
+// run is what each command of the table does.
+var run map[string]func(commands.Call) int
 
 func init() {
-	action := func(t, doneCh string) func([]string, bool) int {
-		return func([]string, bool) int {
+	action := func(t, doneCh string) func(commands.Call) int {
+		return func(commands.Call) int {
 			if _, err := client.Ask(daemon.Msg{T: t}); err != nil {
 				return failure(err)
 			}
@@ -207,25 +112,12 @@ func init() {
 			return 0
 		}
 	}
-	about := func(t, doneCh string) func([]string, bool) int {
-		return func(a []string, _ bool) int {
-			id, err := idOf(a)
-			if err != nil {
-				return usage(err.Error())
-			}
-			if _, err := client.Ask(daemon.Msg{T: t, ID: id}); err != nil {
-				return failure(err)
-			}
-			fmt.Printf(doneCh+"\n", id)
-			return 0
-		}
-	}
-	commands = map[string]func([]string, bool) int{
+	run = map[string]func(commands.Call) int{
 		"status": status, "top": top, "stats": stats, "logs": logs, "tasks": tasks, "config": configure,
 		"pause":    action("pause", "Queue paused: what is running finishes and nothing new starts."),
 		"resume":   action("resume", "Queue resumed."),
 		"cancel":   cancelJob,
-		"bump":     about("bump", "#%d moves to the front of the queue."),
+		"bump":     bump,
 		"link":     linkPeers,
 		"unlink":   unlink,
 		"order":    order,
@@ -241,10 +133,26 @@ func init() {
 		"setup":    install.Setup,
 		"doctor":   install.Doctor,
 		"install":  install.Install,
-		"hook":     func([]string, bool) int { return hook.Execute(os.Stdin, os.Stderr, hasOthers) },
-		"daemon":   func([]string, bool) int { return serveAll() },
-		"help":     func([]string, bool) int { fmt.Print(helpText); return 0 },
+		"hook":     func(commands.Call) int { return hook.Execute(os.Stdin, os.Stderr, hasOthers) },
+		"daemon":   func(commands.Call) int { return serveAll() },
+		"help":     explain,
 	}
+}
+
+func explain(c commands.Call) int {
+	switch {
+	case len(c.Args) == 0:
+		fmt.Print(commands.General())
+	case c.Args[0] == "agents":
+		fmt.Print(commands.Guide())
+	default:
+		x := commands.Find(c.Args[0])
+		if x == nil {
+			return wrong(c.Wrong("trun has no command called %q", c.Args[0]))
+		}
+		fmt.Print(x.Text())
+	}
+	return 0
 }
 
 func serveAll() int {
@@ -254,15 +162,62 @@ func serveAll() int {
 	return 0
 }
 
-func idOf(a []string) (int, error) {
-	if len(a) == 0 {
-		return 0, errors.New("the job number is missing")
+// jobOf reads a job as `trun status` writes it: 12, #12 or, of another machine, mini/12.
+func jobOf(c commands.Call) (host string, id int, err error) {
+	host, num, ok := strings.Cut(c.Args[0], "/")
+	if !ok {
+		host, num = "", c.Args[0]
 	}
-	n, err := strconv.Atoi(strings.TrimPrefix(a[0], "#"))
+	if id, err = strconv.Atoi(strings.TrimPrefix(num, "#")); err != nil || id == 0 || ok && host == "" {
+		return "", 0, c.Wrong("%q is not a job number", c.Args[0])
+	}
+	return host, id, nil
+}
+
+// jobHere is the same for what is only done on the machine that launched the job (0013, R-21).
+func jobHere(c commands.Call) (id int, code int) {
+	host, id, err := jobOf(c)
 	if err != nil {
-		return 0, fmt.Errorf("%q is not a job number", a[0])
+		return 0, wrong(err)
 	}
-	return n, nil
+	if host == "" {
+		return id, 0
+	}
+	e, err := snapshot()
+	if err != nil {
+		return 0, failure(err)
+	}
+	m, err := peerCalled(e, host)
+	if err != nil {
+		return 0, failure(err)
+	}
+	if !m.Self {
+		return 0, failure(fmt.Errorf("#%d was launched on %q: run `trun %s %d` there, or a person can do it in the panel", id, m.Name, c.Name, id))
+	}
+	return id, 0
+}
+
+func peerCalled(e *daemon.State, name string) (daemon.MachineState, error) {
+	var ns []string
+	for _, m := range e.Machines {
+		if strings.EqualFold(m.Name, name) {
+			return m, nil
+		}
+		ns = append(ns, m.Name)
+	}
+	return daemon.MachineState{}, fmt.Errorf("there is no machine called %q; there are: %s", name, strings.Join(ns, ", "))
+}
+
+func bump(c commands.Call) int {
+	id, code := jobHere(c)
+	if code != 0 {
+		return code
+	}
+	if _, err := client.Ask(daemon.Msg{T: "bump", ID: id}); err != nil {
+		return failure(err)
+	}
+	fmt.Printf("#%d moves to the front of the queue.\n", id)
+	return 0
 }
 
 func toJSON(v any) int {
@@ -272,7 +227,7 @@ func toJSON(v any) int {
 	return 0
 }
 
-func tasks(_ []string, js bool) int {
+func tasks(c commands.Call) int {
 	cwd, _ := os.Getwd()
 	g, _ := config.Load()
 	k, err := repo.Load(cwd, g)
@@ -280,12 +235,18 @@ func tasks(_ []string, js bool) int {
 		return failure(err)
 	}
 	p := k.Config
-	if p == nil || len(p.Tasks) == 0 {
+	if p == nil {
+		p = &config.Project{}
+	}
+	if c.JSON {
+		if p.Tasks == nil {
+			return toJSON(struct{}{})
+		}
+		return toJSON(p.Tasks)
+	}
+	if len(p.Tasks) == 0 {
 		fmt.Println("This repo defines no tasks in .trun.toml, nor in its section of config.toml.")
 		return 0
-	}
-	if js {
-		return toJSON(p.Tasks)
 	}
 	var ns []string
 	width := 0
@@ -301,8 +262,8 @@ func tasks(_ []string, js bool) int {
 	return 0
 }
 
-func configure(a []string, _ bool) int {
-	switch {
+func configure(c commands.Call) int {
+	switch a := c.Args; {
 	case len(a) == 0 || a[0] == "get" && len(a) == 1:
 		b, err := os.ReadFile(config.Path("config.toml"))
 		if os.IsNotExist(err) {
@@ -313,7 +274,7 @@ func configure(a []string, _ bool) int {
 		}
 		fmt.Print(string(b))
 		return 0
-	case a[0] == "get":
+	case a[0] == "get" && len(a) == 2:
 		v, err := config.ValueOf(a[1])
 		if err != nil {
 			return failure(err)
@@ -340,16 +301,15 @@ func configure(a []string, _ bool) int {
 		}
 		return 0
 	}
-	return usage("usage: `trun config get [key]` or `trun config set <key> <value>`")
+	return wrong(c.Wrong("it is `trun config get [<key>]` or `trun config set <key> <value>`"))
 }
 
-func logs(a []string, _ bool) int {
-	follow := slices.Contains(a, "-f")
-	a = slices.DeleteFunc(slices.Clone(a), func(s string) bool { return s == "-f" })
-	id, err := idOf(a)
-	if err != nil {
-		return usage(err.Error())
+func logs(c commands.Call) int {
+	id, code := jobHere(c)
+	if code != 0 {
+		return code
 	}
+	follow := c.Has("-f")
 	r, err := client.Ask(daemon.Msg{T: "job", ID: id})
 	if err != nil {
 		return failure(err)

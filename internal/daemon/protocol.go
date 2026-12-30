@@ -80,6 +80,7 @@ type Msg struct {
 
 	// status and stats
 	Days    int              `json:"days,omitempty"`
+	Project string           `json:"project,omitempty"` // status: what finished lately, only of this one
 	All     *State           `json:"all,omitempty"`
 	Rows    []history.Row    `json:"rows,omitempty"`
 	SumUp   bool             `json:"sum_up,omitempty"` // also the summary (0005, R-8)
