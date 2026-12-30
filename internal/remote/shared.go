@@ -115,11 +115,14 @@ func (e *executor) wants(r recipe.Recipe, python string, files []string) wanted 
 		fmt.Fprintf(h, "%q %s", r.Python.Path, v)
 	}
 	in := filepath.Join(e.folder, filepath.FromSlash(r.Dir))
-	if r.Language != recipe.Python3 {
-		fmt.Fprintf(h, "node %s", e.versionOfNode(in))
+	if r.Language != recipe.Python3 { // of this machine, and not one that is installed in the copy
+		fmt.Fprintf(h, "node %s", e.versionOfNode(in, append(e.forInstalling(), "PATH="+e.pathOfHere()), "-p", "process.version + process.arch"))
 	}
 	if r.Language == "" { // `install` of the configuration: it is not known what it uses
-		fmt.Fprintf(h, "python %s", system.VersionOf(process.Find("python3", in, e.forInstalling())))
+		fmt.Fprintf(h, "python %s", system.VersionOf(system.Python("", e.pathOfHere())))
+	}
+	for _, o := range w.sharing.outputs { // with another one, what was generated in this one would stay
+		fmt.Fprintf(h, "output %q", o)
 	}
 	for _, v := range translate(e.o.Install, e.o.Root, ".") { // the folder of each copy does not tell them apart
 		fmt.Fprintf(h, "%q", v)
@@ -212,7 +215,7 @@ func (e *executor) turn(ctx context.Context, key string, scratch bool, give func
 					s.Release()
 					if err != nil {
 						e.log("what is in the store could not be used: %v", err)
-						if !errors.Is(err, os.ErrExist) && !errors.Is(err, errGenerate) {
+						if !errors.Is(err, store.ErrOfCopy) && !errors.Is(err, errGenerate) {
 							broken = env.ID
 						}
 					}
@@ -277,7 +280,7 @@ func (e *executor) clones(ctx context.Context, i int, w wanted, notes map[string
 		}
 	}
 	if !whole {
-		if err := e.clears(x.Left, w.sharing.outputs); err != nil || !e.generates(ctx, i, w, saysReuses+" · ") {
+		if err := e.clears(ctx, w, notes, x.Left); err != nil || !e.generates(ctx, i, w, saysReuses+" · ") {
 			return errors.Join(errGenerate, err, e.undoes(ctx, before)) // also what it has generated halfway
 		}
 	}
@@ -307,20 +310,22 @@ func (e *executor) notesWhat(ctx context.Context, name string, notes map[string]
 
 // clears sets aside what Prisma generated from other files: what it no longer makes would stay. The rest
 // that an installation left is not of Prisma, and nothing would make it again.
-func (e *executor) clears(left, outputs []string) error {
-	for _, o := range outputs {
+func (e *executor) clears(ctx context.Context, w wanted, notes map[string]doneTask, left []string) error {
+	var generated []string
+	for _, o := range w.sharing.outputs {
 		for _, l := range left {
-			if l = path.Clean(l); inside(l, o) {
-				l = o
-			} else if !inside(o, l) {
-				continue
-			}
-			if err := SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(l))); err != nil {
-				return err
+			if l = path.Clean(l); o != "" && inside(l, o) {
+				generated = append(generated, o)
+			} else if o != "" && inside(o, l) {
+				generated = append(generated, l)
 			}
 		}
 	}
-	return nil
+	own, err := e.ownOf(ctx, w.name, notes, generated)
+	for _, n := range own {
+		err = errors.Join(err, SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(n))))
+	}
+	return err
 }
 
 // undoes sets aside everything that is new since before.
@@ -360,7 +365,7 @@ func (e *executor) regenerates(ctx context.Context, i int, w wanted, notes map[s
 	if err := e.noteDown(notes); err != nil {
 		return false, err
 	}
-	if err := e.clears(x.Left, w.sharing.outputs); err != nil {
+	if err := e.clears(ctx, w, notes, x.Left); err != nil {
 		return false, err
 	}
 	before, err := e.d.New(ctx)

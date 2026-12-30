@@ -313,7 +313,7 @@ func (e *executor) changes(ctx context.Context, altered, before []string, since 
 		}
 	}
 	for _, n := range before {
-		if mirror.IsCache(n) && system.ChangedSince(filepath.Join(e.d.Folder, filepath.FromSlash(n)), since) {
+		if system.ChangedSince(filepath.Join(e.d.Folder, filepath.FromSlash(n)), since) {
 			return "installing it writes in " + n + ", which was already there", err
 		}
 	}
@@ -430,7 +430,7 @@ func (e *executor) fingerprint(r recipe.Recipe, python string) string {
 		fmt.Fprintf(h, "%q %q %s", r.Python.Path, python, r.Python.Version)
 	}
 	if r.Language == recipe.Node {
-		fmt.Fprintf(h, "node %s", e.versionOfNode(filepath.Join(e.folder, filepath.FromSlash(r.Dir))))
+		fmt.Fprintf(h, "node %s", e.versionOfNode(filepath.Join(e.folder, filepath.FromSlash(r.Dir)), e.forInstalling(), "--version")) // as the notes of an earlier version say it
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
@@ -444,15 +444,14 @@ func (e *executor) addFile(h hash.Hash, f string) {
 }
 
 // versionOfNode is that of the one that installs, which may not be the one the command uses.
-func (e *executor) versionOfNode(dir string) string {
-	env := e.forInstalling()
+func (e *executor) versionOfNode(dir string, env []string, asks ...string) string {
 	n := process.Find("node", dir, env)
 	if n == "" {
 		return ""
 	}
 	ctx, end := context.WithTimeout(context.Background(), 20*time.Second) // a machine with a lot to do
 	defer end()
-	c := exec.CommandContext(ctx, n, "-p", "process.version + process.arch")
+	c := exec.CommandContext(ctx, n, asks...)
 	c.Dir, c.Env = dir, env
 	b, _ := c.Output()
 	return strings.TrimSpace(string(b))
@@ -522,13 +521,60 @@ func (e *executor) setAside(ctx context.Context, r recipe.Recipe, name string, n
 	if err != nil {
 		return err
 	}
-	left = slices.DeleteFunc(slices.Clone(left), func(n string) bool { return claimed(notes, name, n) })
+	left, err = e.ownOf(ctx, name, notes, left)
+	if err != nil {
+		return err
+	}
 	for _, d := range slices.Concat(ds, more, left) {
 		if err := SetAside(filepath.Join(e.d.Folder, filepath.FromSlash(d))); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ownOf is what there is of a recipe in some paths of the copy: in another branch, git may have something
+// in there, and so may another recipe.
+func (e *executor) ownOf(ctx context.Context, name string, notes map[string]doneTask, paths []string) (r []string, err error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	var others []string
+	for k, x := range notes {
+		if k != name {
+			others = slices.Concat(others, x.Left, x.Leaves)
+		}
+	}
+	var without func(n string)
+	without = func(n string) {
+		has := false
+		for _, o := range others {
+			if o = path.Clean(o); inside(o, n) {
+				return
+			}
+			has = has || inside(n, o)
+		}
+		if !has {
+			r = append(r, n)
+			return
+		}
+		es, _ := os.ReadDir(filepath.Join(e.d.Folder, filepath.FromSlash(n)))
+		for _, x := range es {
+			without(path.Join(n, x.Name()))
+		}
+	}
+	ns, err := e.d.New(ctx)
+	for _, n := range ns {
+		n = path.Clean(n)
+		for _, p := range paths {
+			if p = path.Clean(p); inside(p, n) {
+				without(n)
+			} else if inside(n, p) && !e.lacks(p) {
+				without(p)
+			}
+		}
+	}
+	return r, err
 }
 
 // SetAside renames a folder out of its copy and starts to delete it. That it is not there is not

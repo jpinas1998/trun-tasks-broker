@@ -154,9 +154,13 @@ func (e Env) Give(copy string, fix func(folder string, p Path) error) (undone []
 	return undone, err
 }
 
+// ErrOfCopy says that something cannot be put in a copy because of what the copy has: nothing is wrong
+// with the environment.
+var ErrOfCopy = errors.New("the copy has something else there")
+
 func (e Env) giveOne(p Path, copy, to string, fix func(string, Path) error) (err error) {
 	if _, err := os.Lstat(to); err == nil { // git tracks it in this copy (R-4)
-		return fmt.Errorf("%s: %w", p.Name, os.ErrExist)
+		return fmt.Errorf("%s: %w", p.Name, ErrOfCopy)
 	}
 	half := to + Halfway
 	defer func() {
@@ -169,7 +173,7 @@ func (e Env) giveOne(p Path, copy, to string, fix func(string, Path) error) (err
 		there = filepath.Dir(there)
 	}
 	if !within(copy, there) { // through a link, it would be written in the person's folders
-		return fmt.Errorf("%s is outside the copy, through a link", p.Name)
+		return fmt.Errorf("%s is outside it, through a link: %w", p.Name, ErrOfCopy)
 	}
 	if err := errors.Join(mirror.Remove(half), os.MkdirAll(filepath.Dir(to), 0o777)); err != nil {
 		return err

@@ -101,7 +101,8 @@ var (
 	ofPrisma    = []string{"prisma-client", "prisma-client-js"}
 )
 
-// generators are the folders where Prisma leaves the code it makes from its files, and why that code may
+// generators are the folders where Prisma leaves the code it makes from its files, empty for the one it
+// uses if nothing is said, in node_modules; and why that code may
 // depend on something else: any other generator may read files that trun does not know.
 func generators(root string, files []string) (outputs []string, why string) {
 	for _, f := range files {
@@ -112,7 +113,7 @@ func generators(root string, files []string) (outputs []string, why string) {
 		s := reComment.ReplaceAllString(string(b), "")
 		for _, at := range reGenerator.FindAllStringIndex(s, -1) {
 			block, _, _ := strings.Cut(s[at[1]:], "}")
-			provider := ""
+			provider, output := "", ""
 			for _, m := range reSettings.FindAllStringSubmatch(block, -1) {
 				v, err := strconv.Unquote(m[2])
 				switch {
@@ -121,9 +122,10 @@ func generators(root string, files []string) (outputs []string, why string) {
 				case err != nil || filepath.IsAbs(v):
 					return nil, fmt.Sprintf("%s generates its code in a folder that is not known (%s)", f, m[2])
 				default:
-					outputs = append(outputs, path.Join(path.Dir(f), filepath.ToSlash(v)))
+					output = path.Join(path.Dir(f), filepath.ToSlash(v))
 				}
 			}
+			outputs = append(outputs, output)
 			if !slices.Contains(ofPrisma, provider) {
 				return nil, fmt.Sprintf("%s generates with something that is not of Prisma (%s)", f, provider)
 			}
@@ -302,9 +304,12 @@ func knownScript(line string) (generate []step, ok bool) {
 		switch {
 		case ws[0] == "husky", ws[0] == "git" && len(ws) > 1 && ws[1] == "config", ws[0] == "patch-package" && only(ws[1:]):
 		case ws[0] == "prisma" && len(ws) > 1 && ws[1] == "generate" && only(ws[2:]):
-			generate = append(generate, step{argv: ws, hides: hides})
+			generate = append(generate, step{argv: ws})
 		default:
 			return nil, false
+		}
+		for i := range generate { // `a && b || true` also hides that a fails
+			generate[i].hides = generate[i].hides || hides
 		}
 	}
 	return generate, true

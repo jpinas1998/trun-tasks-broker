@@ -107,7 +107,7 @@ func TestNothingHalfway(t *testing.T) {
 	})
 	t.Run("the copy already has that path", func(t *testing.T) {
 		c := another(t, map[string]string{"src/generated/client.ts": "its own"})
-		if _, err := e.Give(c, nil); !errors.Is(err, os.ErrExist) {
+		if _, err := e.Give(c, nil); !errors.Is(err, ErrOfCopy) {
 			t.Fatal(err)
 		}
 		if read(t, c, "src/generated/client.ts") != "its own" {
@@ -258,8 +258,8 @@ func TestGiveThroughALink(t *testing.T) {
 	if err := os.Symlink(out, filepath.Join(c, "gen")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Give(c, nil); err == nil {
-		t.Error("it has been put outside")
+	if _, err := e.Give(c, nil); !errors.Is(err, ErrOfCopy) {
+		t.Errorf("it has been put outside: %v", err)
 	}
 	if es, _ := os.ReadDir(out); len(es) != 0 {
 		t.Errorf("%v", es)

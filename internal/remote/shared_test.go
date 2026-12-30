@@ -223,9 +223,15 @@ func TestOnlyWhatPrismaGenerates(t *testing.T) {
 
 // R-8: what fails in a script that goes on all the same does not reach the others.
 func TestHiddenFailure(t *testing.T) {
-	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"prisma generate || true"}}`, "schema.prisma": "s1"})
+	for _, s := range []string{"prisma generate || true", "prisma generate && husky || true"} {
+		t.Run(s, func(t *testing.T) { hiddenFailure(t, s) })
+	}
+}
+
+func hiddenFailure(t *testing.T, script string) {
+	b := sharing(t, map[string]string{"package.json": `{"scripts":{"postinstall":"` + script + `"}}`, "schema.prisma": "s1"})
 	mark := filepath.Join(t.TempDir(), "mark")
-	b.path(map[string]string{"prisma": strings.Replace(generator, "grep -q broken schema.prisma && exit 1", "[ -e "+mark+" ] && exit 1", 1)})
+	b.path(map[string]string{"prisma": strings.Replace(generator, "grep -q broken schema.prisma && exit 1", "[ -e '"+mark+"' ] && exit 1", 1)})
 	writes(t, filepath.Dir(mark), map[string]string{"mark": ""})
 	b.expect("one", nil, "with 1", "npm", "prisma", "prisma")
 	if x := note(b, "one"); !strings.Contains(x.Why, "could not be generated") || len(store.List()) != 0 {
@@ -611,8 +617,10 @@ func TestNothingFromBefore(t *testing.T) {
 // CA-18: what an earlier version installed is still good, and does not enter the store.
 func TestNotesOfAnEarlierVersion(t *testing.T) {
 	b := sharing(t, nil)
+	b.path(map[string]string{"node": "#!/bin/sh\necho v22.1.0\n"}) // the earlier version only asked for that
 	b.expect("one", nil, "with 1", "npm")
 	x := note(b, "one")
+	b.path(map[string]string{"node": "#!/bin/sh\n[ \"$1\" = --version ] && echo v22.1.0 || echo v22.1.0arm64\n"})
 	if err := os.WriteFile(Notes(target("one")), fmt.Appendf(nil, `{"node .":{"fingerprint":%q,"leaves":["node_modules/"]}}`, x.Fingerprint), 0o600); err != nil {
 		t.Fatal(err)
 	}
