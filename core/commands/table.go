@@ -127,7 +127,7 @@ var All = []Command{
 	{Name: "unlock", Group: machines, Args: machineArg, Min: 1, Max: 1, What: "releases the cores still reserved for a machine that went away", Examples: []string{"trun unlock mini"}},
 	{Name: "prune", Group: machines, What: "deletes now the copies of projects that are not used and the dependencies above the maximum",
 		Options:  []Option{{Name: "--dry-run", Help: "only says which"}, {Name: "--json", Help: "with --dry-run, in JSON"}},
-		Person:   "delete them (anyone can look, with --dry-run)",
+		Person:   "delete copies and dependencies (anyone can look, with --dry-run)",
 		Examples: []string{"trun prune --dry-run"}},
 
 	{Name: "setup", Group: install, What: "configuration, service, and what your agents need to use trun",

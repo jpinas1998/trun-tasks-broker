@@ -334,6 +334,11 @@ func TestInstructionsUnanswered(t *testing.T) { // CA-8
 	before := text(t, settings)
 	e.write(settings, "{broken")
 	contains(t, e.trun("doctor").out, "is not valid JSON; it is not touched. Fix it and run `trun setup`")
+	e.write(settings, "{}")
+	os.Chmod(settings, 0o444)
+	contains(t, e.trun("doctor").out, "cannot be changed: it is read-only. Fix it")
+	os.Chmod(settings, 0o644)
+	e.write(settings, "{broken")
 	ended(t, "with a failure before", e.terminal("setup").waits("Not finished", "").waits(question, "\x03"), 1, "is not valid JSON")
 	e.write(settings, before)
 	// Neither does a signal leave the terminal without echo.

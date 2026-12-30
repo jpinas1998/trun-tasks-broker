@@ -109,7 +109,7 @@ func tellAgents(exe string, p permission, line, hooks bool) (code int) {
 		}
 		fmt.Println(nothingAdded + ", and it will not be asked again.\nIf you change your mind: `trun setup --instructions`.")
 		if len(o.hooks) == 0 && slices.ContainsFunc(claudeUsed(env), func(d string) bool { return hookInPlace(d) != "" }) {
-			fmt.Println("Claude Code's hook stays: it stops the heavy commands launched without trun. \nThe panel takes it off, in Settings (\"Notice in Claude Code\").")
+			fmt.Println("Claude Code's hook stays: it stops the heavy commands launched without trun.\nThe panel takes it off, in Settings (\"Notice in Claude Code\").")
 		}
 	default:
 		fmt.Println(nothingAdded + ". `trun setup` will ask again.")

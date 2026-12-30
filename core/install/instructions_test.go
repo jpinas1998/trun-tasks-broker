@@ -32,35 +32,37 @@ func TestHowAFileIs(t *testing.T) {
 		kind kind
 		line int
 	}{
-		"empty":                             {"", silent, 0},
-		"without trun":                      {"# Mine\n\nBe nice.\n", silent, 0},
-		"trunk, truncate and strun":         {"Work on trunk, truncate and strun.\nx_trun trun2\n", silent, 0},
-		"his own":                           {"# Mine\n\nUse **Trun**.\n", own, 3},
-		"the block":                         {"a\n" + block() + "\n", current, 2},
-		"the block, and his own":            {mine + block() + "\n" + mine, current, 4},
-		"the block with CRLF":               {strings.ReplaceAll("a\n"+block()+"\n", "\n", "\r\n"), current, 2},
-		"the block without spaces":          {strings.Replace(block(), "watch modes.\n", "watch modes. \t \n", 1) + "   \n", current, 1},
-		"this text from another version":    {older("0.0.1", Instructions), current, 1},
-		"an earlier text":                   {mine + older("0.0.1", "## Old\n") + "\n" + mine, earlier, 4},
-		"a later text":                      {older("99.0.0+1", "## New\n"), current, 1},
-		"an earlier one, changed":           {strings.Replace(older("0.0.1", "## Old\n"), "Old", "Odd", 1), changed, 1},
-		"changed":                           {strings.Replace(block(), "Exit 75", "Exit 57", 1), changed, 1},
-		"a mark with too long a number":     {startMark + " 0.0.1 " + strings.Repeat("a", 70) + " x -->\nx\n" + endMark + " -->\n", changed, 1},
-		"a mark nobody understands":         {startMark + " -->\nx\n" + endMark + " -->\n", changed, 1},
-		"something after the last mark":     {older("0.0.1", "## Old\n") + "- never push to main\n", earlier, 1},
-		"something after the first mark":    {strings.Replace(older("0.0.1", "## Old\n"), "-->\n", "--> never push\n", 1), changed, 1},
-		"the last mark, half written":       {strings.TrimSuffix(block(), " -->"), broken, strings.Count(block(), "\n") + 1},
-		"without the end":                   {"a\n" + strings.Replace(block(), endMark, "<!-- ", 1), broken, 2},
-		"without the start":                 {strings.Replace(block(), startMark, "<!-- ", 1), broken, strings.Count(block(), "\n") + 1},
-		"twice":                             {block() + "\n" + block(), broken, 1},
-		"the other way round":               {endMark + " -->\nx\n" + startMark + " 1 a -->\n", broken, 1},
-		"a mark in the middle of a line":    {"Delete `" + startMark + "` if you want.\n", own, 1},
-		"the copied text":                   {"a\n\n" + Instructions + "\n- Use trun with care.\n", copied, 3},
-		"the copied one of before":          {given, copied, 1},
-		"the copied one, and his own":       {mine + "\n" + given + "\n" + mine, copied, 5},
-		"the copied one with CRLF":          {strings.ReplaceAll(given, "\n", "\r\n"), copied, 1},
-		"the copied one without line break": {strings.TrimSuffix(given, "\n"), copied, 1},
-		"the copied one, changed":           {strings.Replace(given, "trun", "TRUN", 3), own, 1},
+		"empty":                                      {"", silent, 0},
+		"without trun":                               {"# Mine\n\nBe nice.\n", silent, 0},
+		"trunk, truncate and strun":                  {"Work on trunk, truncate and strun.\nx_trun trun2\n", silent, 0},
+		"his own":                                    {"# Mine\n\nUse **Trun**.\n", own, 3},
+		"the block":                                  {"a\n" + block() + "\n", current, 2},
+		"the block, and his own":                     {mine + block() + "\n" + mine, current, 4},
+		"the block with CRLF":                        {strings.ReplaceAll("a\n"+block()+"\n", "\n", "\r\n"), current, 2},
+		"the block without spaces":                   {strings.Replace(block(), "watch modes.\n", "watch modes. \t \n", 1) + "   \n", current, 1},
+		"this text from another version":             {older("0.0.1", Instructions), current, 1},
+		"an earlier text":                            {mine + older("0.0.1", "## Old\n") + "\n" + mine, earlier, 4},
+		"a later text":                               {older("99.0.0+1", "## New\n"), current, 1},
+		"an earlier one, changed":                    {strings.Replace(older("0.0.1", "## Old\n"), "Old", "Odd", 1), changed, 1},
+		"changed":                                    {strings.Replace(block(), "Exit 75", "Exit 57", 1), changed, 1},
+		"a mark with too long a number":              {startMark + " 0.0.1 " + strings.Repeat("a", 70) + " x -->\nx\n" + endMark + " -->\n", changed, 1},
+		"a mark nobody understands":                  {startMark + " -->\nx\n" + endMark + " -->\n", changed, 1},
+		"something after the last mark":              {older("0.0.1", "## Old\n") + "- never push to main\n", earlier, 1},
+		"something after the first mark":             {strings.Replace(older("0.0.1", "## Old\n"), "-->\n", "--> never push\n", 1), changed, 1},
+		"between the first mark and another comment": {strings.Replace(older("0.0.1", "## Old\n"), "-->\n", "--> never push <!-- mine -->\n", 1), changed, 1},
+		"something inside the last mark":             {strings.Replace(older("0.0.1", "## Old\n"), endMark, endMark+" never push", 1), changed, 1},
+		"the last mark, half written":                {strings.TrimSuffix(block(), " -->"), broken, strings.Count(block(), "\n") + 1},
+		"without the end":                            {"a\n" + strings.Replace(block(), endMark, "<!-- ", 1), broken, 2},
+		"without the start":                          {strings.Replace(block(), startMark, "<!-- ", 1), broken, strings.Count(block(), "\n") + 1},
+		"twice":                                      {block() + "\n" + block(), broken, 1},
+		"the other way round":                        {endMark + " -->\nx\n" + startMark + " 1 a -->\n", broken, 1},
+		"a mark in the middle of a line":             {"Delete `" + startMark + "` if you want.\n", own, 1},
+		"the copied text":                            {"a\n\n" + Instructions + "\n- Use trun with care.\n", copied, 3},
+		"the copied one of before":                   {given, copied, 1},
+		"the copied one, and his own":                {mine + "\n" + given + "\n" + mine, copied, 5},
+		"the copied one with CRLF":                   {strings.ReplaceAll(given, "\n", "\r\n"), copied, 1},
+		"the copied one without line break":          {strings.TrimSuffix(given, "\n"), copied, 1},
+		"the copied one, changed":                    {strings.Replace(given, "trun", "TRUN", 3), own, 1},
 	} {
 		if r := read(x.text); r.kind != x.kind || r.line != x.line {
 			t.Errorf("%s: %d in line %d, and not %d in %d", what, r.kind, r.line, x.kind, x.line)
@@ -268,7 +270,7 @@ func TestTheNoticeInThePanel(t *testing.T) {
 // The question fits in a terminal of 100 columns.
 func TestWidth(t *testing.T) {
 	for l := range strings.Lines(Instructions) {
-		if n := len([]rune(strings.TrimSpace(l))); n > 98 {
+		if n := len([]rune(strings.TrimRight(l, "\n"))); n > 98 {
 			t.Errorf("%d: %s", n, l)
 		}
 	}

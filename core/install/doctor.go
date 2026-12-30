@@ -95,6 +95,10 @@ func Doctor(commands.Call) int {
 				notice("Hook", "%v. Fix it and run `trun setup`", err)
 				break
 			}
+			if err := untouchable(filepath.Join(c, settings)); err != nil {
+				notice("Hook", "it is not in %s, which cannot be changed: %v. Fix it and run `trun setup`", filepath.Join(c, settings), err)
+				break
+			}
 			notice("Hook", "it is not in %s: run `trun setup`", filepath.Join(c, settings))
 		}
 	}

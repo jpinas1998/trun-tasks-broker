@@ -281,7 +281,8 @@ machine and returns the same output and exit code.
 
 - It may have to queue: give it the longest timeout you can, or launch it in the background.
 - Do not add `--local` or `--host`. `--local` is only for what needs something on this machine,
-  such as a running server, and it has to say what: `trun --local --reason "uses localhost:3000" …`.
+  such as a running server, and it has to say what:
+  `trun --local --reason "uses localhost:3000" …`.
 - In your scripts, put `trun` before each heavy command, not before the whole script.
 - Exit 75: it never ran; read why before retrying. Exit 76: it was cut off halfway; check whether
   it finished before repeating it.
