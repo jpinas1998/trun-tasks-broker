@@ -161,7 +161,8 @@ For the result to be trusted:
   notice. `--timeout` counts for each run. Every failure elsewhere ends with how to check it:
   `trun --local …`, or fewer cores (0011).
 - **R-21** If a tool is missing there or the dependencies do not install, the job goes on to the next machine and that
-  one gets no more of them, with the reason, until what 0007 says (R-13 to R-16) or "Try again" is pressed.
+  one gets no more of that project (if it is a tool, only of that runner), with the reason, until what 0007 says (R-13
+  to R-16) or "Try again" is pressed.
 - **R-22** If the copy fails, it is sent again whole and, if that fails, the job goes on to the next machine.
 
 If it is cut off halfway:

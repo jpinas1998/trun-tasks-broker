@@ -299,6 +299,13 @@ func TestToolsAndMarks(t *testing.T) {
 	if y := tr(7, "a", 1); !mk.holds(y, nil, t0) || mk.holds(y, map[string]string{"uv": ""}, t0) {
 		t.Error("mark of a tool")
 	}
+	// And it only holds back the ones that use it (0003, R-21).
+	mk.Runner = "vue-cli-service"
+	y, z := tr(8, "a", 1), tr(9, "a", 1)
+	y.Runner, z.Runner = "vue-cli-service", "go"
+	if !mk.holds(y, nil, t0) || mk.holds(z, nil, t0) {
+		t.Error("mark of a tool, by runner")
+	}
 }
 
 func TestVersions(t *testing.T) { // RF-46

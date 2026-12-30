@@ -36,6 +36,13 @@ func TestKnows(t *testing.T) {
 	if !s.trial(p).Past || len(s.Marks) != 2 {
 		t.Errorf("%+v", s.Marks)
 	}
+	// What is missing says nothing of what passed there.
+	s.note(Learned{Project: "api", Fingerprint: "y1", Runner: "vite", Good: true}, now)
+	s.note(Learned{Project: "api", Runner: "vite", Mark: &plan.Mark{Project: "api", Runner: "vite", Missing: "vite"}}, now)
+	if !s.trial(&Request{Project: "api", Fingerprint: "y1"}).Past {
+		t.Error("a program that is missing forgets what passed")
+	}
+	s.tryIt("api")
 	// A mark deletes what was known about that runner, expires in a day and is stored on disk.
 	s.note(Learned{Project: "web", Runner: "pytest", Mark: &plan.Mark{Project: "web", Runner: "pytest", Reason: "it fails"}}, now)
 	s.note(Learned{Project: "web", Mark: &plan.Mark{Project: "web", Missing: "flutter", Reason: "it does not have flutter"}}, now)

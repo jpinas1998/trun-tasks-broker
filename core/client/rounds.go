@@ -443,12 +443,23 @@ func (e *execution) missing(p *round) {
 		e.note(daemon.Learned{Peer: m.Key, NotInstalled: &daemon.NotInstalled{Ready: plan.Ready{Recipe: p.ended.Recipe, Runners: plan.RunnersOf(e.ped.Needs, p.ended.Recipe), Missing: p.ended.Missing}, Code: p.ended.Code,
 			Output: []byte(e.censor.Redact(string(p.ended.Output)))}})
 	} else {
-		e.note(daemon.Learned{Peer: m.Key, Mark: &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: p.ended.Missing, Lock: e.ped.Lock}})
+		e.note(daemon.Learned{Peer: m.Key, Mark: e.lacksThere(p.ended.Missing, reason)})
 	}
 	e.avoid(m.Key, reason)
 	e.ped.WasMissing = true
 	e.because(history.LackedThere)
 	e.pending = p
+}
+
+// lacksThere is the mark of what is missing on another machine. A program only holds back the ones
+// that use it: a front end without its bundler does not keep here the tests of the back end. What
+// does not install, everything (R-21).
+func (e *execution) lacksThere(program, reason string) *plan.Mark {
+	k := &plan.Mark{Project: e.ped.Project, Reason: reason, Missing: program, Lock: e.ped.Lock}
+	if program != "" {
+		k.Runner = e.class.Runner
+	}
+	return k
 }
 
 func lastLine(b []byte) string {

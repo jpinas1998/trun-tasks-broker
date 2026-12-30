@@ -126,9 +126,10 @@ func TestRemoteMarks(t *testing.T) {
 	for _, n := range []string{"a", "c"} {
 		c.eq[n].program("review", `echo "reviews on $MACHINE"`)
 	}
-	a.project("lint", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n"})
+	a.project("lint", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n", "pytest.sh": "echo passes on $MACHINE; echo '1 passed in 0.01s'\n"})
 	a.launches("lint", "review").es(t, "missing on b", 0, "reviews on c", "it does not have review")
 	a.launches("lint", "review").es(t, "marked", 0, "reviews on c")
+	a.launches("lint", "pytest").es(t, "one that does not use it", 0, "passes on b")
 	b.program("review", `echo "reviews on $MACHINE"`)
 	a.launches("lint", "--host", "b", "review").es(t, "it is there now", 0, "reviews on b")
 	a.until("b is no longer marked", 5*time.Second, func() bool { return !strings.Contains(a.trun("status").out, "takes no") })

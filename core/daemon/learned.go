@@ -120,7 +120,7 @@ func (s *knowledge) note(a Learned, now time.Time) {
 		s.Marks = append(slices.DeleteFunc(s.Marks, func(o plan.Mark) bool {
 			return o.Project == m.Project && o.Runner == m.Runner && (o.Missing == "") == (m.Missing == "") && (!m.Only || o.Only && o.Fingerprint == m.Fingerprint)
 		}), *m)
-		if m.Runner != "" { // the next one counts again as the first
+		if m.Runner != "" && m.Missing == "" { // the next one counts again as the first
 			for k, p := range s.PastOnes {
 				if p.Project == m.Project && p.Runner == m.Runner && (!m.Only || a.Forget || k == ofCommand(m.Project, m.Fingerprint)) {
 					delete(s.PastOnes, k)
