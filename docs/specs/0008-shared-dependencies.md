@@ -100,9 +100,9 @@ The store:
   without installing or using the network. If not, it is installed in the copy as until now and, once everything has ended
   well and before the command starts, it is kept in the store.
 - **R-4** What is kept is everything the installation created: the dependency folders and what it generated outside them,
-  such as `src/generated/` or `.pnp.cjs`. If it writes in a cache that was already there, what is new is not known, and it is not
+  such as `src/generated/` or `.pnp.cjs`. If it writes in a folder that was already there, what is new is not known, and it is not
   kept. The note of each recipe lists every path it left. Before installing or cloning, the following is set aside: the
-  dependency folders of that recipe, what its previous note lists, everything git does not track that is neither a cache nor in
+  dependency folders of that recipe, what its previous note lists (but for what git has there now), everything git does not track that is neither a cache nor in
   the note of another recipe, `*.tsbuildinfo` and `.pnp.*`. So nothing of before is taken for new, and nothing says that something
   that is gone is already compiled. If a recipe of the job has to install, the notes without that list, of the earlier
   version, are dropped before starting with the first one. What is cloned is noted down as installed: the next job does not
@@ -131,7 +131,7 @@ What is not shared, because a copy could end up testing the code of another. It 
 - **R-9** In a project that is shared and whose only script that generates something is `prisma generate`, the files of
   Prisma, `.prisma` and `prisma.config.*`, those of the whole project, do not name the environment. If those of the copy are not
   the same as those of the store, everything is cloned but what Prisma generated, the `output` of its generators, and `prisma
-  generate` is run again in the copy. If it fails, even if the script hides it with `|| true`, the copy installs its own. If they change in a copy, the same is done there,
+  generate` is run again in the copy (with another `output`, it is another environment). If it fails, even if the script hides it with `|| true`, the copy installs its own. If they change in a copy, the same is done there,
   without installing again. In the other projects they count as in 0007.
 - **R-10** An order from a version of trun that does not say the project. And Dart and pnpm, always.
 
@@ -161,7 +161,7 @@ Cleaning up:
 - **R-16** Above the maximum, or with the disk below `min_free_gb`, the environment unused for longest goes first, with all its
   clones. It counts as used when any of its copies is. It is not deleted if one of them is in use or was used in the last hour,
   nor while a job installs it, waits for it or clones it; then, only the clones of its idle copies can go, if they free 1 MB
-  or more: what was written in them. Only what is installed by that recipe is deleted: with Node's, Python's stays. The code of the copies
+  or more (R-15). Only what is installed by that recipe is deleted: with Node's, Python's stays. The code of the copies
   stays (0007, R-20 and R-21).
 - **R-17** Deleting a copy does not delete the environment it used. One that no copy uses any more is deleted after
   `work_ttl_days` without use, or earlier by R-16. The store keeps when each one was last used. Deleting the copies of the other
