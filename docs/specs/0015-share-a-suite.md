@@ -1,6 +1,6 @@
 # 0015 · A long pytest suite is run by several machines at once
 
-**Estado:** borrador
+**Estado:** en desarrollo
 **Asked by:** Joaquín, in the conversation · **Date:** 2026-12-30 · **Branch:** `feat/share-a-suite`
 
 ## Análisis
@@ -231,8 +231,8 @@ What trun adds to pytest, and switching it off:
 
 ## Impacto
 
-- `docs/SPEC.md`: RF-83 to RF-85 are rewritten and go to v1; `--whole` in 7.1, `share_suites` in 7.4 and `share` in 7.3;
-  10.6. It has 6 bytes left up to its limit, so something is shortened.
+- `docs/SPEC.md`: RF-83 to RF-85 are rewritten and go to v1; `share_suites` in 6.2, `share` in 6.4 and `--whole` in 7.1;
+  9.1 and 10.6.
 - The rule "the output and the exit code are never altered" (`AGENTS.md`) gets one exception, written down: in a shared
   suite the counts of pytest are those of its part, the total is given by trun, and a main run in green ends in red if the
   repeat fails (D-5).
@@ -244,7 +244,7 @@ What trun adds to pytest, and switching it off:
 
 ## Preguntas abiertas
 
-- [ ] Whether the count of pytest being only that of its part is acceptable in the output that an agent reads (D-5).
+None: D-5 was the one left, and it is accepted.
 
 ## Decisiones
 
@@ -265,7 +265,7 @@ What trun adds to pytest, and switching it off:
   (R-12).
   - Por qué: a red has to be a real one, and it costs only those files.
   - Otras opciones: B) take it as good: it would give false reds of that machine; C) repeat the whole suite.
-- **D-5** (al escribirla, delicada) What does the person read? → The output of the main run, and the total in the line of
+- **D-5** (la persona, delicada) What does the person read? → The output of the main run, and the total in the line of
   trun (R-15).
   - Por qué: what pytest writes is not touched, and two outputs mixed cannot be read.
   - Otras opciones: B) both outputs, one after the other; C) one made up by trun, which would no longer be that of pytest.
@@ -297,3 +297,4 @@ _Pendiente: written on closing._
 | 2026-12-30 | análisis | Measured on both machines and simulated: a helper that joins in saves more than pieces decided beforehand, and does not depend on the load |
 | 2026-12-30 | ronda 1 | A reviewer without context: 5 serious, 8 medium and 2 minor, with small tests of their own. Two could end in a false green (what a skipped test leaves without tearing down, and a repeat with other code). All taken in, but guessing the length of new commands and a second helper, which are left out |
 | 2026-12-30 | ronda 2 | The same reviewer: 1 serious, proved (a failure on being torn down is put on the wrong file and could end in green), and 3 medium. All taken in. Tearing down on skipping, tried with four ways of sharing out and fixtures of every scope: right in 27 runs |
+| 2026-12-30 | aprobación | Asked whether to start, with D-5 told (pytest shows only the tests of its part and trun gives the total at the end): "si dale perfecto" |

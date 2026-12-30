@@ -48,7 +48,7 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
   compares them.
 - `docs/SPEC.md` is the source of truth: a change of scope is written there (10.6) before it is in the code.
 - The output and the exit code of the command are never altered; what trun says goes to stderr
-  (`core/client/output.go`).
+  (`core/client/output.go`). One exception: a shared suite (0015, R-13 and R-15).
 - A failure of trun cannot stop anyone from working: with no daemon it runs locally, and the hook lets through if it
   fails.
 - Linking, unlinking and deleting belong to a person: no new path leaves them to an agent (0002, R-6).

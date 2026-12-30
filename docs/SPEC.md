@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.7.1 · 30/12/2026 · Joaquín
+Version 1.8 · 30/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -116,7 +116,7 @@ The coordinator evaluates it every 0.5 s and each time a job arrives or ends, fo
 
 ## 4. Functional requirements
 
-There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 are retired. Section 9 says how to verify them. "Must" means mandatory in the version shown.
+There are 103 requirements: 95 belong to v1 (RF-76 only in part), 6 to v2 and 2 are retired. Section 9 says how to verify them. "Must" means mandatory in the version shown.
 
 ### 4.1 Client and execution
 
@@ -277,9 +277,9 @@ There are 103 requirements: 92 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 
 | ID | Requirement | Version |
 |---|---|---|
-| RF-83 | It must be possible to split a suite into N pieces with the runner's native split: Jest, Vitest and Playwright `--shard=i/N`; Flutter `--total-shards N --shard-index i`; pytest by directories or with a splitting plugin. | v2 |
-| RF-84 | Each piece must go through normal admission. The combined result must be a single exit code (failure if one piece fails) and a joint summary. | v2 |
-| RF-85 | Options per compound job: stop at the first failure, maximum number of pieces at once and pin pieces to machines. | v2 |
+| RF-83 | When a pytest with workers has a lot left and another machine has room nobody wants, that one must help: each file goes to the first that asks. Detail in 0015. | v1 |
+| RF-84 | It must end as a single job, each test counted once: what the helper fails or leaves in doubt is run again next to the rest. | v1 |
+| RF-85 | It must be possible to switch it off: always, by project or once. | v1 |
 
 ## 5. Non-functional requirements
 
@@ -352,7 +352,8 @@ cpu_low = 70  # % total CPU: admits again
 admit_spacing_s = 1.5
 concurrency = "resource"  # resource | repo | worktree | N
 reserve = "used"  # what a job takes from the budget: used | asked
-test_cores_max = 8  # for the long tests that use up theirs: 2 | 4 | 8
+test_cores_max = 8  # for long tests that use up theirs: 2 | 4 | 8
+share_suites = true  # a long pytest on two machines
 free_ram_pct = 15  # with less, and something running, it admits no more
 local_preference_s = 20
 machine_wait_s = 600  # for the only machine that can, if it takes no jobs right now
@@ -425,6 +426,7 @@ django = []  # nothing in common with other jobs
 
 [profile.test]
 cores = 4
+share = false  # run whole
 local_fallback = "allow"
 
 [profile.script]
@@ -484,7 +486,7 @@ The CLI, the panel, `trun top` and the menu bar icon are clients of `trund`'s AP
 
 | Command | What it does | RF |
 |---|---|---|
-| `trun [opts] [VAR=v…] <cmd>` | Runs a job. Options: `--cores N`, `--timeout S`, `--max-wait S`, `--local`, `--reason "reason"`, `--host H`, `--alone`, `--no-rewrite`, `--dry-run`, `--json`, `--quiet`. | RF-01 to RF-12 |
+| `trun [opts] [VAR=v…] <cmd>` | Runs a job. Options: `--cores N`, `--timeout S`, `--max-wait S`, `--local`, `--reason "reason"`, `--host H`, `--alone`, `--whole`, `--no-rewrite`, `--dry-run`, `--json`, `--quiet`. | RF-01 to RF-12, RF-85 |
 | `trun <task> [args] [-- flags]` | Runs a task from `.trun.toml`. | RF-33 |
 | `trun tasks [--json]` | The tasks of the repo. | RF-33 |
 | `trun status [--here] [--json]` | State: machines, what is running, queue; `--here`, only this project. | RF-74 |
@@ -633,10 +635,10 @@ v1 is delivered in milestones. Each one is closed only when all its acceptance c
 |---|---|---|
 | H1 · Local core on the Mac | Client and execution, admission and queue, OS limits, adjustment of runners, profiles and tasks, hook and `AGENTS.md`, output for agents, history and query CLI, `trun setup` and `trun doctor`. RF-01 to RF-33, RF-58 to RF-61, RF-63 to RF-67, RF-72 to RF-75, RF-77, RF-79, RF-99. | CA-01 to CA-10, CA-17, CA-18, CA-23 |
 | H2 · Several machines and panel | Link machines and choose the network (`0002`); order, copy of the code, running on other machines and what happens if something fails (`0003`); panel P-01, P-02 and P-04 to P-08 (`0004`), on Mac and Linux. RF-35 to RF-56, RF-76, RF-80, RF-86 to RF-98. | CA-11 to CA-16, CA-21, CA-22, CA-24 and those of specs 0002, 0003 and 0004 |
-| H2c · Performance | Measure the split (`0005`), what runs at once (`0006`) and ready environments (`0007`). RF-100 to RF-102, RNF-25. | Those of these three specs |
-| H2b · Windows | The same as H1 and H2 on Windows 11: service, limits, terminating processes and installer. It needs a machine to test it on. | The criteria of H1 and H2, on Windows |
+| H2c · Performance | Measure the split (`0005`), what runs at once (`0006`) and ready environments (`0007`), shared suites (`0015`). RF-83 to RF-85, RF-100 to RF-102, RNF-25. | Those of these specs |
+| H2b · Windows | The same as H1 and H2 on Windows 11: service, limits, terminating processes and installer. It needs a machine. | The criteria of H1 and H2, on Windows |
 | H3 · Watchdog and menu bar | Processes outside trun in P-01 and P-04, and the menu bar icon (P-03). RF-69, RF-70. | CA-19, CA-20 |
-| v2 | Docker, Claude Code plugin, more parsers, rule in one click, provision, update, compound jobs. | It will be specified in a revision of this document. |
+| v2 | Docker, Claude Code plugin, more parsers, rule in one click, provision, update. | In a revision of this document. |
 
 ### 9.2 Acceptance criteria
 
@@ -727,10 +729,11 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 
 ### 10.6 Change control
 
-Every change of scope, requirement or screen goes here first, with why and the IDs affected.
+Every change of scope, requirement or screen goes here first, with why and the IDs.
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
+| 30/12/2026 | 1.8 | A long pytest left other machines idle. | RF-83 to RF-85, 6.2, 6.4, 7.1, 9.1 |
 | 30/12/2026 | 1.7.1 | `go test` counted as an unknown script; a repeat alone waited 5 minutes. | RF-18, RF-93, RF-94, 6.3 |
 | 30/12/2026 | 1.7 | Agents were told of trun by hand, and `trun pause --help` paused. | RF-60, RF-61, RF-74, RF-79, RF-103, 2, 6.1, 7 |
 | 29/12/2026 | 1.6 | Each copy installed its own dependencies: 18 GB for what takes up 4. | RF-43, RF-95, RF-102, 6.1, 6.4 |
@@ -739,16 +742,15 @@ Every change of scope, requirement or screen goes here first, with why and the I
 | 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts; what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
 | 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores: six times slower. | RF-24 |
 | 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
-| 26/12/2026 | 1.4.8 | Django tests did not leave, and one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
+| 26/12/2026 | 1.4.8 | Django tests did not leave; one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another npm and one-day vetoes. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
-| 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there. | RF-37 |
-| 25/12/2026 | 1.4.5 | A temporary test vetoed the project's for a day. | RF-93 |
+| 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there; a temporary one vetoed the project's for a day. | RF-37, RF-93 |
 | 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
 | 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | What comes back neither deletes nor overwrites the person's files; its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
 | 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection; configurable minimum disk. | RF-51, RF-56, 6.2 |
 | 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of its own instead of SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
-| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, menu in the console, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
-| 15/11/2026 | 1.2 | trun is written in Go, as a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
+| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, console menu, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
+| 15/11/2026 | 1.2 | trun is written in Go, a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |
