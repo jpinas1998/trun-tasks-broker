@@ -382,6 +382,8 @@ type Launched struct {
 	Peer        string      `json:"peer,omitempty"` // where it runs
 	Cores       int         `json:"cores,omitempty"`
 	Takes       plan.Tenths `json:"cores_taken,omitempty"`
+	Helper      string      `json:"helper,omitempty"` // and the one that runs some of its files meanwhile (0015, R-18)
+	HelperCores int         `json:"helper_cores,omitempty"`
 	Position    int         `json:"position,omitempty"`
 	Reason      string      `json:"reason,omitempty"` // why it waits
 	QueuedAt    time.Time   `json:"queued_at"`

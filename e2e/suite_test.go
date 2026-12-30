@@ -149,7 +149,14 @@ func TestSuiteShared(t *testing.T) {
 					"t/test_05.py": "import sys, types\nsys.modules['shop'] = types.ModuleType('shop')\n" + ofFile(q, ""),
 				}
 			})
-			r := s.a.agent(s.d, "pytest", "-n", "2")
+			x := s.a.en(s.d, "pytest", "-n", "2")
+			x.Env = append(x.Env, "CLAUDECODE=1")
+			l := s.a.starts(x)
+			other := map[string]string{"a": "b", "b": "a"}[first]
+			s.b.until("b sees one job on both", time.Minute, func() bool {
+				return strings.Contains(s.b.trun("status").out, "2 cores, and 2 cores on "+other+" · pytest -n 2")
+			})
+			r := l.ends(t)
 			r.es(t, "shared", 0, "49 passed on 2 machines: ", " helps with it", "0 failed", "!NO_TESTS")
 			s.once(t)
 			id := s.last(t)

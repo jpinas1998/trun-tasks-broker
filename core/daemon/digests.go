@@ -148,7 +148,11 @@ func (d *Daemon) launched() []Launched {
 	}
 	for _, t := range d.jobs {
 		if t.plan.Granted > 0 && !t.plan.Reserving {
-			r = append(r, one(t))
+			l := one(t)
+			if h := t.help; h != nil && h.plan != nil && h.plan.Granted > 0 {
+				l.Helper, l.HelperCores = h.plan.Machine, h.plan.Granted
+			}
+			r = append(r, l)
 		}
 	}
 	for i, p := range d.plan.Queue {

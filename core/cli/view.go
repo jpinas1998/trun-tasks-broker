@@ -141,13 +141,17 @@ func paint(e *daemon.State, w int) string {
 		where = func(m string) string { return " · " + m }
 	}
 	for _, t := range e.Running {
-		line("  #%-5d %-8s %s%s · %s · %s · %s · %s", t.ID, text.Duration(time.Since(t.StartedAt)), who(t), where(t.Machine),
-			coresOf(t.CoresGranted, t.Taken), t.OSLimit, t.Origin, t.CmdOriginal)
+		helper := ""
+		if h := t.Help; h != nil && h.End.IsZero() {
+			helper = helped(h.Machine, h.Cores)
+		}
+		line("  #%-5d %-8s %s%s · %s%s · %s · %s · %s", t.ID, text.Duration(time.Since(t.StartedAt)), who(t), where(t.Machine),
+			coresOf(t.CoresGranted, t.Taken), helper, t.OSLimit, t.Origin, t.CmdOriginal)
 	}
 	guests := ofOthers(e)
 	for _, c := range guests {
-		line("  %s %-8s %s · %s@%s · %s · %s · %s", c.id, text.Duration(time.Since(c.StartedAt)), c.Runner, c.Repo, c.Worktree, c.en,
-			coresOf(c.Cores, c.Takes), c.CommandLine)
+		line("  %s %-8s %s · %s@%s · %s · %s%s · %s", c.id, text.Duration(time.Since(c.StartedAt)), c.Runner, c.Repo, c.Worktree, c.en,
+			coresOf(c.Cores, c.Takes), c.helper, c.CommandLine)
 	}
 	if len(e.Running)+len(guests) == 0 {
 		line("  Nothing running")
@@ -170,13 +174,23 @@ func paint(e *daemon.State, w int) string {
 			if !t.StartedAt.IsZero() {
 				d = text.Duration(t.End.Sub(t.StartedAt))
 			}
-			line("  #%-5d %-8s %s%s · %s, exit %s%s", t.ID, d, who(t), where(t.Machine), text.State(t.State), code, recount(t))
+			on := t.Machine
+			if t.Help != nil {
+				on += " and " + t.Help.Machine
+			}
+			line("  #%-5d %-8s %s%s · %s, exit %s%s", t.ID, d, who(t), where(on), text.State(t.State), code, recount(t))
 		}
 	}
 	return b.String()
 }
 
-// ofOthers are the running jobs that were not launched from here, wherever they run.
+// helped says that a second machine runs some files of a job (0015, R-18).
+func helped(machine string, cores int) string {
+	return fmt.Sprintf(", and %s on %s", text.Plural(cores, "core", "cores"), machine)
+}
+
+// ofOthers are the running jobs that were not launched from here, wherever they run. One that two
+// machines share is a single one.
 func ofOthers(e *daemon.State) (r []guest) {
 	self := ""
 	for _, m := range e.Machines {
@@ -184,15 +198,21 @@ func ofOthers(e *daemon.State) (r []guest) {
 			self = m.Key
 		}
 	}
+	helpers := map[string]string{}
 	for _, m := range e.Machines {
 		if m.State == daemon.Down {
 			continue
 		}
 		for _, c := range m.RunningJobs {
-			if c.Origin != self {
-				r = append(r, guest{c, fmt.Sprintf("%s/%d", c.Since, c.ID), m.Name})
+			if id := fmt.Sprintf("%s/%d", c.Since, c.ID); c.Helps {
+				helpers[id] = helped(m.Name, c.Cores)
+			} else if c.Origin != self {
+				r = append(r, guest{RunningJob: c, id: id, en: m.Name})
 			}
 		}
+	}
+	for i := range r {
+		r[i].helper = helpers[r[i].id]
 	}
 	return r
 }
@@ -200,6 +220,7 @@ func ofOthers(e *daemon.State) (r []guest) {
 type guest struct {
 	daemon.RunningJob
 	id, en string // with the id it can be cancelled from here
+	helper string
 }
 
 // viaNetwork says how another machine is being talked to (0002, R-24).
