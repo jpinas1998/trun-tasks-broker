@@ -138,9 +138,15 @@ func freePort(t *testing.T) int {
 	// it between choosing it and trund opening it.
 	for range 2000 {
 		p := 20000 + (portRange()*500+int(lastPort.Add(1)))%12000
-		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
-		if err == nil {
+		free := true
+		for _, a := range []string{"", "127.0.0.1", "[::1]"} { // a Mac gives the first one even if a trund left by a run that was cut has the second
+			l, err := net.Listen("tcp", fmt.Sprintf("%s:%d", a, p))
+			if free = err == nil; !free {
+				break
+			}
 			l.Close()
+		}
+		if free {
 			return p
 		}
 	}
