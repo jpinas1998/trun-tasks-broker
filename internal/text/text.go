@@ -80,11 +80,14 @@ var inAddress = regexp.MustCompile(`://[^/\s:@]*:[^/\s@]+@`)
 func Secrets(environ []string) (r []string) {
 	for _, e := range environ {
 		n, v, _ := strings.Cut(e, "=")
-		if !(len(v) >= 8 && secretName.MatchString(n)) {
-			v = inAddress.FindString(v)
+		found := inAddress.FindAllString(v, -1)
+		if len(v) >= 8 && secretName.MatchString(n) {
+			found = append([]string{v}, found...)
 		}
-		if v != "" && !slices.Contains(r, v) {
-			r = append(r, v)
+		for _, x := range found {
+			if !slices.Contains(r, x) {
+				r = append(r, x)
+			}
 		}
 	}
 	return r

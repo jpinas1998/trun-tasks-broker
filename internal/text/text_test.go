@@ -34,4 +34,8 @@ func TestCensor(t *testing.T) { // RNF-14
 	if s := c.Redact("cannot reach https://me:" + v + "@host/simple/x, nor http://localhost:3000/@me"); s != "cannot reach https***host/simple/x, nor http://localhost:3000/@me" {
 		t.Error(s)
 	}
+	c = NewCensor([]string{"PIP_EXTRA_INDEX_URL=https://me:first-one@a/x https://me:second-one@b/x", "KEYCLOAK_URL=postgres://kc:third-one@db/kc?sslmode=disable"})
+	if s := c.Redact("https://me:second-one@b/y and postgres://kc:third-one@db/kc"); s != "https***b/y and postgres***db/kc" {
+		t.Error(s)
+	}
 }
