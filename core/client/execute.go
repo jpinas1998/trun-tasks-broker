@@ -54,6 +54,7 @@ type Options struct {
 	Reason      string // why --local (RF-08)
 	Host        string
 	Alone       bool // with no other job of its project on that machine
+	Whole       bool // no other machine helps with it (0015, R-17)
 	NoRewrite   bool
 	DryRun      bool
 	JSON        bool
@@ -372,6 +373,9 @@ func (o Options) args() (r []string) {
 	if o.Alone {
 		r = append(r, "--alone")
 	}
+	if o.Whole {
+		r = append(r, "--whole")
+	}
 	if o.NoRewrite {
 		r = append(r, "--no-rewrite")
 	}
@@ -519,7 +523,7 @@ func (e *execution) nested() int {
 			return commands.ExitNotFound
 		}
 	}
-	code, _, _ := e.runCmd(argv, e.environ(id, n), live(io.Discard), nil, nil)
+	code, _, _ := e.runCmd(argv, e.environ(id, n), live(io.Discard), nil, e.o.Timeout, nil)
 	return code
 }
 
@@ -542,7 +546,7 @@ func (e *execution) interactive() int {
 	e.s.phase("run", fields{"profile": e.class.Name, "os_limit": l.TextLine}, "▶ interactive · no queue · %s", l.TextLine)
 	signal.Reset()
 	if e.o.Timeout > 0 {
-		code, _, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), live(io.Discard), nil, nil)
+		code, _, _ := e.runCmd(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars), live(io.Discard), nil, e.o.Timeout, nil)
 		return code
 	}
 	if err := process.ReplaceSelf(append(l.Prefix, e.argv...), slices.Concat(os.Environ(), e.vars)); err != nil {
@@ -600,16 +604,34 @@ func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, wa
 		stdout, stderr = e.hold(p)
 		e.saysHeld(m.ID)
 	}
-	p.code, p.state, p.used = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), e.environ(m.ID, m.Cores), channels{stdout, stderr, reg}, cancelJob, func(pid int) {
+	env := e.environ(m.ID, m.Cores)
+	s := e.sharesHere(m, argv, env, p.began)
+	if s != nil {
+		env = s.main.Environ(env)
+	}
+	defer s.close()
+	p.code, p.state, p.used = e.runCmd(append(slices.Clone(m.Limit.Prefix), argv...), env, channels{stdout, stderr, reg}, cancelJob, e.o.Timeout, func(pid int) {
 		_ = c.Send(daemon.Msg{T: "phase", Phase: "running", PID: pid, CmdFinal: p.cmd, Log: path})
 		conn.request.PID = pid
 		go conn.watch()
 	})
+	if s != nil && (p.state == "ok" || p.state == "failed") {
+		s.finish(p, cancelJob, func(left time.Duration) (int, string) {
+			code, state, used := e.runCmd(append(system.Again(m.Limit.Prefix, "-again"), argv...), env, channels{stdout, stderr, reg}, cancelJob, left, conn.runs)
+			p.used.Add(used)
+			p.used.RanMS += used.RanMS
+			return code, state
+		})
+	}
 	p.end = time.Now()
 	e.ran(p)
 	shut()
 	p.res, p.fingerprint = e.parse(m.ID)
 	conn.shut()
+	if s != nil {
+		s.close()
+		e.joint(p, s)
+	}
 	return p
 }
 
@@ -632,6 +654,7 @@ type conn struct {
 	request   *daemon.Msg
 	cancelJob chan struct{}
 	end       chan struct{} // the command ended
+	mu        sync.Mutex    // c and request, if the command is launched again
 	released  chan struct{} // watch no longer uses c nor ch
 }
 
@@ -662,14 +685,27 @@ func (l *conn) watch() {
 			if err != nil {
 				continue
 			}
+			l.mu.Lock()
 			l.request.Adopt = true
-			if c.Send(*l.request) == nil {
+			back := c.Send(*l.request) == nil
+			if back {
 				*l.c, *l.ch = *c, l.e.listen(c) // whoever launched it goes on with the same connection
+			}
+			l.mu.Unlock()
+			if back {
 				break
 			}
 			c.Close()
 		}
 	}
+}
+
+// runs says which process is the job's now.
+func (l *conn) runs(pid int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.request.PID = pid
+	_ = l.c.Send(daemon.Msg{T: "phase", Phase: "running", PID: pid})
 }
 
 // shut leaves the connection to whoever launched the job.
@@ -688,7 +724,7 @@ func live(log io.Writer) channels { return channels{os.Stdout, os.Stderr, log} }
 
 // runCmd launches the command and waits for it to end, attending to signals, timeout and
 // cancellation.
-func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan struct{}, onStart func(int)) (code int, state string, used process.Used) {
+func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan struct{}, limit time.Duration, onStart func(int)) (code int, state string, used process.Used) {
 	restore := func() {}
 	defer func() { restore() }()
 	input := os.Stdin
@@ -714,8 +750,8 @@ func (e *execution) runCmd(argv, env []string, to channels, cancelJob <-chan str
 		onStart(p.Cmd.Process.Pid)
 	}
 	var deadline <-chan time.Time
-	if e.o.Timeout > 0 {
-		deadline = time.After(e.o.Timeout)
+	if limit > 0 {
+		deadline = time.After(limit)
 	}
 	terminate := func() { go p.Terminate(10 * time.Second) }
 	for {
@@ -809,7 +845,11 @@ func (e *execution) digest(p *round) {
 		if r.Zero() {
 			parts = append(parts, "0 tests run")
 		} else {
-			parts = append(parts, text.Plural(r.OK, "passed", "passed"), text.Plural(r.Failed, "failed", "failed"))
+			passed := text.Plural(r.OK, "passed", "passed")
+			if p.help != nil {
+				passed, c["machines"] = p.onBoth(), p.machines()
+			}
+			parts = append(parts, passed, text.Plural(r.Failed, "failed", "failed"))
 		}
 		if r.Skipped > 0 || !r.Zero() {
 			parts = append(parts, text.Plural(r.Skipped, "skipped", "skipped"))
@@ -893,7 +933,7 @@ func (e *execution) noDaemon() int {
 	e.s.phase("run", fields{"id": t.ID, "profile": e.class.Name, "machine": t.Machine, "cores": n, "os_limit": l.TextLine, "command_line": t.CmdFinal},
 		"▶ #%d %s · %s · %s · %s · no queue", t.ID, e.class.Name, t.Machine, text.Plural(n, "core", "cores"), l.TextLine)
 	reg, shut := e.openLog(t.Log)
-	code, state, used := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), live(reg), nil, nil)
+	code, state, used := e.runCmd(append(slices.Clone(l.Prefix), argv...), e.environ(t.ID, n), live(reg), nil, e.o.Timeout, nil)
 	e.spent.Add(used)
 	shut()
 	res, _ := e.parse(t.ID)

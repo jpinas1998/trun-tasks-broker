@@ -151,6 +151,18 @@ func (s *Suite) serve(c net.Conn, to Listener) {
 	}
 }
 
+// Settle waits for what a run that has ended had told and is still to be read.
+func (s *Suite) Settle() {
+	for limit := time.Now().Add(2 * time.Second); time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		n := len(s.cs)
+		s.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
+}
+
 // Close waits a moment for what is still being told and removes everything.
 func (s *Suite) Close() {
 	s.l.Close()

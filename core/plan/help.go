@@ -15,7 +15,7 @@ func (p *Plan) Helpers(t *Job, now time.Time) (r []*Machine) {
 	x.Host, x.Forbid = "", false
 	ms, _, _ := p.candidates(&x, now)
 	for _, m := range ms {
-		if m.Key == t.Machine || m.Self && t.NotHere != "" || !m.takes() || x.mark(m, now) != nil {
+		if m.Key == t.Machine || !m.Self && !m.ByFile || m.Self && t.NotHere != "" || !m.takes() || x.mark(m, now) != nil {
 			continue
 		}
 		if state, _ := x.Stage(m, now); !m.Self && len(x.Needs) > 0 && state != Prepared {

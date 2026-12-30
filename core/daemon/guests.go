@@ -97,6 +97,10 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 				r.Reason, r.Cause = neverPassed, plan.Wait{Cause: plan.CauseMachine}
 				break
 			}
+			if helps && len(p.Uses) > 0 {
+				r.Reason, r.Cause = "it uses what others use there", plan.Wait{Cause: plan.CauseMachine}
+				break
+			}
 			cede := d.plan.Cede
 			if helps {
 				cede = d.plan.Help

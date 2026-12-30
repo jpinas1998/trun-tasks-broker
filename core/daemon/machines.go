@@ -157,7 +157,7 @@ func (d *Daemon) heartbeat() MachineState {
 // myState with d.mu held.
 func (d *Daemon) myState() MachineState {
 	e := MachineState{Name: d.local.Name, System: network.System(), CPU: d.local.CPU, InUse: d.local.Taken().Up(), Taken: d.local.Taken(), ByUse: d.local.ByUse, TestCores: d.local.TestCores, Budget: d.local.Budget,
-		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full(), ByResource: true, ByRecipe: true}
+		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full(), ByResource: true, ByRecipe: true, ByFile: true}
 	e.Key, e.Marks, e.Apart = d.local.Key, d.knowledge.marks(time.Now()), d.knowledge.keptApart(time.Now())
 	e.Recipes = d.recipes(time.Now())
 	if d.local.HeldBack {

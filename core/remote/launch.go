@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"trun/core/mirror"
+	"trun/core/suite"
 )
 
 // ErrLost: the other machine was lost before it said how it ended.
@@ -36,6 +37,8 @@ type Launch struct {
 	Secrets func([]string)                           // those of the environment there, so as not to store them
 	OnPhase func(Phase)
 	Tracked func(paths []string) ([]string, error) // what git tracks is not overwritten
+	OnSuite func(suite.Message)                    // what a run of a shared suite says (0015)
+	Good    func() error                           // whether the copy just taken is any good; nil if any is
 
 	Snapshot mirror.Snapshot // the one that was sent
 	before   Before
@@ -51,6 +54,11 @@ func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err err
 	l.Snapshot, err = l.Origin.TakeSnapshot(ctx)
 	if hush(); err != nil {
 		return end, collected, ErrHere{err}
+	}
+	if l.Good != nil {
+		if err = l.Good(); err != nil {
+			return end, collected, ErrHere{err}
+		}
 	}
 	read := time.Since(t0).Milliseconds() // it is part of the copy, not of the command
 	if err = l.T.SendJSON(TOrder, l.Order); err != nil {
@@ -94,6 +102,11 @@ func (l *Launch) Run(ctx context.Context) (end End, collected Collected, err err
 			var ss []string
 			if json.Unmarshal(b, &ss) == nil && l.Secrets != nil {
 				l.Secrets(ss)
+			}
+		case TSuite:
+			var x suite.Message
+			if json.Unmarshal(b, &x) == nil && l.OnSuite != nil {
+				l.OnSuite(x)
 			}
 		case TStdout:
 			if _, err := l.Output.Write(b); err != nil {

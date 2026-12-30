@@ -33,6 +33,7 @@ type Rule struct {
 	LocalFallback string
 	Outputs       []string // what it leaves in the project; nil if it does not say
 	Repeat        bool     // a script that can be launched twice
+	Whole         bool     // its test suites are not shared between machines (0015, R-17)
 	ownCores      bool     // the configuration says how many
 }
 
@@ -95,6 +96,9 @@ func Rules(g config.Global, p *config.Project) []Rule {
 			}
 			if c.Outputs != nil {
 				r.Outputs = c.Outputs
+			}
+			if c.Share != nil {
+				r.Whole = !*c.Share
 			}
 			if c.Repeat != nil {
 				r.Repeat = *c.Repeat
@@ -750,6 +754,15 @@ func hasWorkers(runner string, a []string) bool {
 		}
 	}
 	return false
+}
+
+// Workers says whether it is a pytest that trun launches directly, with its workers written in the command,
+// and how many words of it launch pytest itself (0015, R-1).
+func (c Class) Workers(argv []string) (words int, ok bool) {
+	if c.Runner != "pytest" || c.idx < 0 || c.inNPM > 0 || c.idx >= len(argv) || base(argv[c.idx]) != c.Runner {
+		return 0, false
+	}
+	return c.idx + 1, hasWorkers(c.Runner, argv[c.idx+1:])
 }
 
 // read recognises the workers flag in a[i]. together says that the value is in the same word.

@@ -69,6 +69,7 @@ var Job = Command{
 		{Name: "--reason", Value: "TEXT", valid: written, needs: "a text", Help: "with --local, what it needs from this machine; an agent has to say it"},
 		{Name: "--host", Value: "NAME", valid: written, needs: "the name of a machine", Help: "only on that machine"},
 		{Name: "--alone", Help: "with no other job of its project on that machine, to check a failure or measure times"},
+		{Name: "--whole", Help: "a long pytest runs on a single machine, without another one helping"},
 		{Name: "--no-rewrite", Help: "does not adjust the runner's workers"},
 		{Name: "--dry-run", Help: "says what it would do, without running anything"},
 		{Name: "--json", Help: "trun's messages in JSON, on stderr"},

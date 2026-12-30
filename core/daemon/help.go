@@ -32,7 +32,8 @@ type helping struct {
 // SuiteFiles is what is known of the test files of a project on a machine, for a command.
 type SuiteFiles struct {
 	share.Known
-	Not []string `json:"not,omitempty"` // they failed there and passed where the main run was (R-15)
+	UsualMS int64    `json:"usual_ms,omitempty"` // how long the command usually takes on any machine; 0, it is not known
+	Not     []string `json:"not,omitempty"`      // they failed there and passed where the main run was (R-15)
 }
 
 // suiteFiles looks it up. Without d.mu: a history may take a moment.
@@ -46,7 +47,8 @@ func (d *Daemon) suiteFiles(p *Request, key string) (*SuiteFiles, error) {
 		return nil, err
 	}
 	not, err := d.hist.Banned(p.Project, key, now)
-	return &SuiteFiles{Known: k, Not: not}, err
+	lasts, _ := d.hist.Usual(p.Project, p.Fingerprint)
+	return &SuiteFiles{Known: k, Not: not, UsualMS: lasts.Milliseconds()}, err
 }
 
 // hasPassed says whether a runner has ever passed on this machine in a project. With d.mu held.

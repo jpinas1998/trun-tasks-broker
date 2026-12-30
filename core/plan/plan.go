@@ -157,6 +157,7 @@ type Machine struct {
 	Capabilities map[string]string // what it has, with its version if known
 	Marks        []Mark
 	ByRecipe     bool    // it tries recipes before taking jobs (0007)
+	ByFile       bool    // it can run some files of a suite of another machine (0015)
 	Recipes      []Ready // the ones it has tried
 	Guests       []*Job  // what runs there and was not launched from here
 	lastAt       time.Time

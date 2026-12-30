@@ -12,6 +12,7 @@ import (
 
 	"trun/core/process"
 	"trun/core/recipe"
+	"trun/core/suite"
 	"trun/core/system"
 )
 
@@ -35,6 +36,7 @@ const (
 	TSecrets    = 'q' // executor → whoever launches: those of its environment, so that they are not stored here
 	TEnd        = 'Z' // executor → whoever launches: End
 	TBye        = 'z' // whoever launches: I have it all
+	TSuite      = 'S' // what the two runs of a test suite tell each other (0015): suite.Message
 
 	chunk    = 64 << 10
 	maxFrame = 32 << 20
@@ -141,6 +143,8 @@ type Order struct {
 	Project string   `json:"project,omitempty"`
 	Share   *bool    `json:"share,omitempty"`   // what the project says of it
 	Install []string `json:"install,omitempty"` // variables that reach the installation: the command does not get them from here
+
+	Suite *suite.Order `json:"suite,omitempty"` // another machine may run part of it, or this one runs part of what another does (0015)
 }
 
 // Copy announces which snapshot is to be put in place. Without HasData, the executor already has
@@ -206,4 +210,6 @@ type End struct {
 	Used process.Used `json:"used,omitzero"` // by the command, without the installation
 
 	Around json.RawMessage `json:"around,omitempty"` // what trund knows of the ones it ran next to (0006, R-7)
+
+	Suite *suite.Outcome `json:"suite,omitempty"` // nil if nothing was added to the command
 }

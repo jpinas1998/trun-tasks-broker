@@ -21,6 +21,7 @@ import (
 	"trun/core/process"
 	"trun/core/remote"
 	"trun/core/shell"
+	"trun/core/suite"
 	"trun/core/text"
 )
 
@@ -54,6 +55,10 @@ type round struct {
 	met         *around  // nil if it is not known, or it does not matter
 	fingerprint string   // of the output, to compare two without a parser
 	names       []string // of the files of the project when it started, if the cores may be to blame (0011, R-7)
+
+	suite   *suite.Outcome // of a pytest that another machine may have helped with (0015)
+	help    *history.Help  // that machine, if what it ran counts
+	sharing *sharing
 
 	joined *daemon.Msg  // what it registers again with, if trund restarts
 	used   process.Used // zero if it could not be measured
@@ -116,6 +121,11 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	defer stop()
 	order := e.order(m.ID, m.Cores, argv)
 	order.Terminal, order.Quiet, order.ComesBack, order.Reports, order.WholeOnes, order.Repeats = e.terminal, e.quiet, e.outputs, e.reports, e.known, e.repeats
+	var s *sharing
+	if order.Suite = e.mayShare(m); order.Suite != nil {
+		s = e.sharing(m, order.Suite, p.began)
+		s.to = func(x suite.Message) { _ = pipe.SendJSON(remote.TSuite, x) }
+	}
 	starts := make(chan struct{})
 	var said time.Duration
 	l := &remote.Launch{T: pipe, Peer: m.Key, Origin: e.origin, Output: io.MultiWriter(stdout, mute{reg}), Error: io.MultiWriter(bad, mute{reg}),
@@ -153,13 +163,20 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 				close(starts)
 			}
 		}}
+	if s != nil {
+		l.OnSuite = s.hear
+	}
+	defer func() {
+		s.close()
+		p.sharing = s
+	}()
 	doneCh := make(chan struct{})
 	go func() {
 		if err := e.origin.Note(ctx, m.Key, l.Order.Copy); err != nil { // to be able to delete it there when it is surplus
 			e.s.phase("notice", fields{"id": m.ID, "detail": err.Error()}, "")
 		}
 		p.ended, p.collected, p.err = l.Run(ctx)
-		p.commit = l.Snapshot.Commit
+		p.commit, p.suite = l.Snapshot.Commit, p.ended.Suite
 		close(doneCh)
 	}()
 

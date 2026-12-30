@@ -26,6 +26,7 @@ func TestHelpers(t *testing.T) {
 		"the other two, in order":            {func(*Plan, *Job, *Machine, *Machine, *Machine) {}, "pc mac "},
 		"one takes no jobs":                  {func(_ *Plan, _ *Job, _, c, _ *Machine) { c.NotTaking = "offline" }, "mac "},
 		"one is not used":                    {func(_ *Plan, _ *Job, _, c, _ *Machine) { c.SwitchedOff = true }, "mac "},
+		"one is of an earlier version":       {func(_ *Plan, _ *Job, _, c, _ *Machine) { c.ByFile = false }, "mac "},
 		"one lacks a program":                {func(_ *Plan, x *Job, _, _, _ *Machine) { x.Tools = []string{"flutter"} }, "pc "},
 		"it is no good there":                {func(_ *Plan, x *Job, _, c, _ *Machine) { c.Marks = []Mark{{Project: x.Project, Runner: "pytest"}} }, "mac "},
 		"it has already failed there":        {func(_ *Plan, x *Job, _, _, _ *Machine) { x.Avoid = map[string]string{"pc": "cut off"} }, "mac "},
@@ -50,6 +51,7 @@ func TestHelpers(t *testing.T) {
 		if goes(t, p, x) != "nuc" {
 			t.Fatal(what, x.Machine)
 		}
+		n.ByFile, pc.ByFile = true, true
 		c.change(p, x, n, pc, m)
 		if got := keys(p.Helpers(x, t0)); got != c.want {
 			t.Errorf("%s: %q", what, got)

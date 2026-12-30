@@ -278,7 +278,7 @@ func (e *execution) settle(v, q *round, equal bool) {
 
 // wentWell counts in favour of the ones it overlapped with.
 func (e *execution) wentWell(p *round) {
-	if p.state == "ok" && p.met != nil && len(p.met.with) > 0 {
+	if p.state == "ok" && p.help == nil && p.met != nil && len(p.met.with) > 0 {
 		e.note(daemon.Learned{Peer: p.admission.Key, Together: &daemon.Together{ID: p.admission.ID, How: daemon.WentWell}})
 	}
 }

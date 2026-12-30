@@ -72,7 +72,7 @@ func options(c commands.Call) client.Options {
 		return time.Duration(f * float64(time.Second))
 	}
 	o := client.Options{MaxWait: -1, Timeout: seconds("--timeout"), Host: c.Value("--host"), Local: c.Has("--local"), Reason: strings.TrimSpace(c.Value("--reason")),
-		Alone: c.Has("--alone"), NoRewrite: c.Has("--no-rewrite"), DryRun: c.Has("--dry-run"), JSON: c.JSON, Quiet: c.Has("--quiet")}
+		Alone: c.Has("--alone"), Whole: c.Has("--whole"), NoRewrite: c.Has("--no-rewrite"), DryRun: c.Has("--dry-run"), JSON: c.JSON, Quiet: c.Has("--quiet")}
 	o.Cores, _ = strconv.Atoi(c.Value("--cores"))
 	if c.Has("--max-wait") {
 		o.MaxWait = seconds("--max-wait")

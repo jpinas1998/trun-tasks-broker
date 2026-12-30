@@ -30,6 +30,7 @@ type Admission struct {
 	Reserve         string  `toml:"reserve"`        // what a job takes from the budget: "used", what it is expected to use | "asked"
 	TestCoresMax    int     `toml:"test_cores_max"` // for a long test suite that uses up the ones it gets: 2, 4 or 8 (0011, R-9)
 	FreeRAMPct      float64 `toml:"free_ram_pct"`   // with less available, no other job gets in; 0, it is not looked at
+	ShareSuites     bool    `toml:"share_suites"`   // a second machine with room helps with a long pytest (0015, R-17)
 	LocalPreference float64 `toml:"local_preference_s"`
 	MachineWaitS    float64 `toml:"machine_wait_s"` // for a machine that is not taking jobs and is the only one that can
 }
@@ -75,6 +76,7 @@ type Profile struct {
 	LocalFallback string   `toml:"local_fallback"`
 	Outputs       []string `toml:"outputs"` // nil: it does not say; empty: none
 	Repeat        *bool    `toml:"repeat"`  // a script that can be launched twice
+	Share         *bool    `toml:"share"`   // [profile.test]: false, no other machine runs part of its suites (0015, R-17)
 }
 
 type Task struct {
@@ -191,7 +193,7 @@ func Path(parts ...string) string { return filepath.Join(append([]string{Dir()},
 
 func Default() Global {
 	return Global{
-		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", TestCoresMax: 8, FreeRAMPct: 15, LocalPreference: 20, MachineWaitS: 600},
+		Admission: Admission{Budget: 0.75, CPUHigh: 85, CPULow: 70, AdmitSpacingS: 1.5, Concurrency: "resource", Reserve: "used", TestCoresMax: 8, FreeRAMPct: 15, ShareSuites: true, LocalPreference: 20, MachineWaitS: 600},
 		OS:        OS{MacPolicy: "auto", MacBackgroundAbove: 60, LinuxPolicy: "auto", Nice: 10, OneBlasThread: true},
 		Cleanup:   Cleanup{EveryDays: 1, WorkTTLDays: 30, DepsMaxGB: 10, LogTTLDays: 7, MinFreeGB: 5},
 		Watchdog: Watchdog{Active: true, WatchCPUPct: 200, WatchSeconds: 60,
@@ -550,6 +552,7 @@ concurrency = "resource"      # resource | repo | worktree | N
 reserve = "used"              # used | asked: a job takes what its last runs used, or all it is granted
 test_cores_max = 8            # the most for a test of over a minute that uses up its cores: 4, 8, or 2 for never more
 free_ram_pct = 15             # with less memory available, no other job gets in
+share_suites = true           # another machine with room that nobody wants helps with a long pytest
 local_preference_s = 20
 machine_wait_s = 600          # for the only machine that can, if it takes no jobs now
 

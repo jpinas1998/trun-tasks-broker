@@ -25,6 +25,8 @@ import (
 	"trun/core/mirror"
 	"trun/core/proc"
 	"trun/core/process"
+	"trun/core/suite"
+	"trun/core/system"
 	"trun/core/text"
 )
 
@@ -60,6 +62,9 @@ type executor struct {
 	copies  chan Copy
 	bye     chan struct{}
 	goOn    chan struct{}
+
+	hears func(suite.Message) // the run of a shared suite, if there is one (0015)
+	cut   func()              // it stops waiting for the helper
 }
 
 // Execute serves a job over standard input and output (`trun executor`). around asks trund what the
@@ -98,7 +103,7 @@ func Execute(input io.Reader, output io.Writer, around func(key string, id int) 
 	if err := e.job(ctx); err != nil {
 		return err
 	}
-	if e.end.Stage == "" && around != nil && e.o.Trial == nil {
+	if e.end.Stage == "" && around != nil && e.o.Trial == nil && !e.helps() {
 		e.end.Around = around(e.a.Key, e.o.ID)
 	}
 	if err := e.t.SendJSON(TEnd, e.end); err != nil {
@@ -145,6 +150,14 @@ func (e *executor) listen(stop func()) {
 			return
 		case TCloseInput:
 			e.closeInput()
+		case TSuite:
+			var x suite.Message
+			e.mu.Lock()
+			hears := e.hears
+			e.mu.Unlock()
+			if json.Unmarshal(b, &x) == nil && hears != nil {
+				hears(x)
+			}
 		case TKeys, TSize, TSignal:
 			e.mu.Lock()
 			p := e.p
@@ -168,7 +181,9 @@ func (e *executor) listen(stop func()) {
 func (e *executor) terminate(m time.Duration) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.stopped, e.grace = true, m
+	if e.stopped, e.grace = true, m; e.cut != nil {
+		e.cut()
+	}
 	if e.p != nil {
 		go e.p.Terminate(m)
 	}
@@ -412,13 +427,7 @@ func (e *executor) missing(prog string) error {
 
 // limit is the prefix that sets this machine's limits.
 func (e *executor) limit(suffix string) []string {
-	p := slices.Clone(e.a.Limit.Prefix)
-	for i, x := range p {
-		if strings.HasPrefix(x, "--unit=") {
-			p[i] = x + suffix
-		}
-	}
-	return p
+	return system.Again(e.a.Limit.Prefix, suffix)
 }
 
 // launch runs a command and waits for it to end, leaving nothing behind.
@@ -478,9 +487,16 @@ func (e *executor) runCmd(ctx context.Context) error {
 		return err
 	}
 	notes, whole := e.installsItself(argv, dir)
-	code, err := e.launch(ctx, process.Options{Argv: append(e.limit(""), argv...), Dir: dir, Env: slices.Concat(e.env, e.o.Values), Inherited: enters, Output: stdout, Error: bad, Terminal: e.o.Terminal})
+	run := func(suffix string, env []string) (int, error) {
+		return e.launch(ctx, process.Options{Argv: append(e.limit(suffix), argv...), Dir: dir, Env: env, Inherited: enters, Output: stdout, Error: bad, Terminal: e.o.Terminal})
+	}
+	code, err := e.runSuite(ctx, argv, dir, slices.Concat(e.env, e.o.Values), run)
 	if e.closeInput(); enters != nil {
 		enters.Close()
+	}
+	if errors.Is(err, errNoHelp) {
+		e.end.Stage, e.end.Detail, e.end.Code = StageMissing, err.Error(), 1
+		return nil
 	}
 	if err != nil {
 		return err

@@ -356,6 +356,7 @@ type MachineState struct {
 	Clock        int64      `json:"clock,omitempty"`       // its time, to compare its times with the one here
 	ByResource   bool       `json:"by_resource,omitempty"` // it understands concurrency = "resource" (0006, R-16)
 	ByRecipe     bool       `json:"by_recipe,omitempty"`   // it tries recipes before taking jobs (0007, R-8)
+	ByFile       bool       `json:"by_file,omitempty"`     // it can run some files of a suite of another one (0015)
 
 	Taken plan.Tenths `json:"cores_taken"`      // from its budget, by its jobs (0009, R-8)
 	ByUse bool        `json:"by_use,omitempty"` // reserve = "used": a job takes there what it is expected to use

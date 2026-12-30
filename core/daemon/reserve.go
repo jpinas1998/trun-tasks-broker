@@ -263,7 +263,7 @@ func (d *Daemon) setMachines() {
 			continue
 		}
 		m.Budget, m.CPU, m.HeldBack, m.NotTaking, m.Marks, m.Capabilities, m.Apart = e.Budget, e.CPU, e.HeldBack, e.NotTaking, e.Marks, capabilities(e.Capabilities), apartOnes(e.Apart)
-		m.ByRecipe, m.Recipes, m.ByUse, m.TestCores = e.ByRecipe, e.Recipes, e.ByUse, e.TestCores
+		m.ByRecipe, m.ByFile, m.Recipes, m.ByUse, m.TestCores = e.ByRecipe, e.ByFile, e.Recipes, e.ByUse, e.TestCores
 		m.Offline = false
 		switch e.State {
 		case Down:

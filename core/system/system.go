@@ -385,3 +385,14 @@ var (
 	reLsof = regexp.MustCompile(`(?m)^p(?P<pid>\d+)\nc(?P<name>.+)$`)
 	reSs   = regexp.MustCompile(`\(\("(?P<name>[^"]+)",pid=(?P<pid>\d+)`)
 )
+
+// Again is the prefix of a limit for another command of the same job: two units cannot be called the same.
+func Again(prefix []string, suffix string) []string {
+	p := slices.Clone(prefix)
+	for i, x := range p {
+		if strings.HasPrefix(x, "--unit=") {
+			p[i] = x + suffix
+		}
+	}
+	return p
+}

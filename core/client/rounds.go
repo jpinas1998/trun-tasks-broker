@@ -279,6 +279,7 @@ func (e *execution) afterAway(p *round) bool {
 		e.note(daemon.Learned{Peer: m.Key, DidInstall: true})
 	}
 	p.res, p.fingerprint = e.parse(p.admission.ID)
+	e.joint(p, p.sharing)
 	e.stage("run", m, p.lasts(), fmt.Sprintf("exit %d", p.code))
 	e.look(p)
 	wasAlone := e.crowded != nil
@@ -301,7 +302,7 @@ func (e *execution) afterAway(p *round) bool {
 	if holds {
 		if doubt != "" {
 			e.remark("First time on %s, unchecked: %s.", m.Machine, doubt)
-		} else if p.state == "ok" {
+		} else if p.state == "ok" && p.help == nil { // a shared one only says how its files are (0015, R-13)
 			e.remembers()
 			e.note(daemon.Learned{Peer: m.Key, Good: true, Skipped: trial(p).Skipped, Uses: e.programs()})
 		}
@@ -610,6 +611,10 @@ func (e *execution) compare(there, here *round, equal bool) {
 		good.Skipped = there.res.Skipped
 	}
 	digest := fmt.Sprintf("there %s and here %s", there.went(), here.went())
+	if there.help != nil { // a part of it ran on another machine: it says nothing of the command there (0015, R-13)
+		e.remark("Repeated here whole: %s.", digest)
+		return
+	}
 	better, knowledge, stays := e.betterHere(there, here)
 	if equal && there.state == "failed" {
 		e.failedThere(there)
@@ -775,9 +780,14 @@ func (e *execution) remark(f string, a ...any) { e.remarks = append(e.remarks, f
 
 // finish closes the job with the result that counts.
 func (e *execution) finish(c *Connection, p *round) int {
-	if checks := e.byCores(p); p.away {
+	if p.help != nil {
+		if p.away {
+			e.remarksFromAway(p, false)
+		}
+	} else if checks := e.byCores(p); p.away {
 		e.remarksFromAway(p, checks)
 	}
+	p.withHelp()
 	end := daemon.Msg{T: "done", State: p.state, Exit: p.code, Tests: p.res, Job: e.doneCh(p)}
 	if c == nil || !c.Terminate(end) {
 		defer p.note(end)
@@ -827,7 +837,7 @@ func (e *execution) doneCh(p *round) *history.Job {
 	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores, Taken: m.Takes,
 		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.ended.SyncMS, DepsMS: p.ended.DepsMS, SnapshotID: p.commit, LocalFallback: e.fallback,
 		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey,
-		Measures: e.measures(p.used)}
+		Measures: e.measures(p.used), Help: p.help}
 }
 
 // remarksFromAway tells what has to be known about a result that comes from another machine.
