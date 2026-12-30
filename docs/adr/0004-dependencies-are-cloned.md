@@ -1,6 +1,6 @@
 # 0004 · Dependencies are installed once and each copy has a clone
 
-**State:** accepted · **Date:** 2026-12-29 · **Spec:** [0008](../specs/0008-shared-dependencies.md)
+**State:** accepted · **Date:** 2026-12-29 · **Spec:** [0012](../specs/0012-shared-dependencies.md)
 
 ## Context
 

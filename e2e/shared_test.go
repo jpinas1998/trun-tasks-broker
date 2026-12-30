@@ -11,7 +11,7 @@ import (
 )
 
 // What is installed on a machine is reused by the other copies of the project
-// (docs/specs/0008-shared-dependencies.md). npm is a false one that notes down where it runs, and its
+// (docs/specs/0012-shared-dependencies.md). npm is a false one that notes down where it runs, and its
 // vitest says with which lockfile it was installed.
 
 const falseNpm = `[ "$1" = --version ] && { echo 11.0.0; exit; }

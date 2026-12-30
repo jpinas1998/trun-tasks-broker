@@ -20,7 +20,7 @@ import (
 	"trun/internal/text"
 )
 
-// This file counts what is installed for the other machines when several copies share it (0008, R-15
+// This file counts what is installed for the other machines when several copies share it (0012, R-15
 // to R-17 and R-22). What is deleted is an environment with all its clones: deleting the clone of a
 // single copy would free almost nothing.
 
@@ -371,7 +371,7 @@ func (d *Daemon) shown() (r []EnvironmentUse, others int) {
 	return r[:min(len(r), maxShown)], max(0, len(r)-maxShown)
 }
 
-// halfway takes out of the copies what a clone that was cut off left in them (0008, R-12). The names are
+// halfway takes out of the copies what a clone that was cut off left in them (0012, R-12). The names are
 // those of the store: what else a copy has is not looked at.
 func (d *Daemon) halfway() (to []string) {
 	names := map[string]bool{}

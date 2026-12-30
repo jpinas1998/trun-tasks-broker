@@ -21,7 +21,7 @@ func with(r recipe.Recipe, change func(*recipe.Recipe)) recipe.Recipe {
 	return r
 }
 
-// 0008, CA-6, CA-7 and CA-9: what is shared, and why not.
+// 0012, CA-6, CA-7 and CA-9: what is shared, and why not.
 func TestShareOf(t *testing.T) {
 	yes, no := true, false
 	requirements := with(recipe.Recipe{Language: recipe.Python3, Dir: ".", Python: &recipe.Python{Path: ".venv"}}, func(r *recipe.Recipe) {

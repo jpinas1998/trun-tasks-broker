@@ -11,7 +11,7 @@ import (
 	"trun/internal/remote"
 )
 
-// 0008, CA-19: whether what is installed is shared, with how many, or why not and what changes it.
+// 0012, CA-19: whether what is installed is shared, with how many, or why not and what changes it.
 func TestSharingAsItIsRead(t *testing.T) {
 	const line = "    If what it installs does not depend on the code of the branch, share it, in .trun.toml:\n      [dependencies]\n      share = true\n"
 	on := func(s daemon.Shared) []client.SharedOn { return []client.SharedOn{{Peer: "mac", Shared: s}} }

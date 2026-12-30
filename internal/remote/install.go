@@ -35,7 +35,7 @@ type doneTask struct {
 	Fingerprint string   `json:"fingerprint"`
 	Leaves      []string `json:"leaves,omitempty"` // dependency folders there were at the end
 
-	// Since 0008. An earlier version ignores them, and leaves them out if it installs.
+	// Since 0012. An earlier version ignores them, and leaves them out if it installs.
 	Inputs   string          `json:"inputs,omitempty"`
 	Prisma   string          `json:"prisma,omitempty"`
 	Left     []string        `json:"left"`               // every path the installation left

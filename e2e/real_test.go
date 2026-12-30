@@ -109,7 +109,7 @@ func TestRealPip(t *testing.T) {
 	a.write(filepath.Join(a.dir, "other", "tests/test_own.py"), ownPython)
 	a.launches("other", "bash", "-c", "source .venv/bin/activate && python -m pytest -s -q tests/test_own.py").es(t, "nothing of the other copy", 0, "test · b over", "No broken requirements found", "1 passed")
 
-	// One that installs the project itself points to its folder: each copy has its own (0008, CA-6).
+	// One that installs the project itself points to its folder: each copy has its own (0012, CA-6).
 	d = a.project("own", map[string]string{".gitignore": ".venv\n__pycache__\n.pytest_cache\n*.egg-info\nbuild\n", "requirements.txt": "pytest==8.3.4\n-e .\n", "pyproject.toml": "[project]\nname = \"mine\"\nversion = \"0\"\n[tool.setuptools]\npackages = [\"mine\"]\n",
 		"mine/__init__.py": "code = 'one'\n", "tests/test_a.py": "import mine, os\ndef test_a():\n    print('runs on', os.environ['MACHINE'], 'with', mine.code)\n"})
 	prepares(d, makes(".venv")+" && .venv/bin/pip install -q -r requirements.txt")
@@ -121,7 +121,7 @@ func TestRealPip(t *testing.T) {
 }
 
 // ownPython looks, from inside, at whether an environment that comes from another copy is its own in
-// everything (0008, CA-5).
+// everything (0012, CA-5).
 const ownPython = `import glob, os, subprocess, sys
 here = os.path.realpath('.venv')
 def test_own():
@@ -176,7 +176,7 @@ func TestRealNpm(t *testing.T) {
 	a.git(d, "worktree", "add", "-q", filepath.Join(a.dir, "other"), "-b", "other")
 	a.launches("other", "npm", "test").es(t, "a new worktree", 0, "runs on b", "reusing dependencies, on b", "!installing")
 
-	// A package of the project that is compiled when it is installed carries its code (0008, CA-6).
+	// A package of the project that is compiled when it is installed carries its code (0012, CA-6).
 	d = a.project("kit", map[string]string{".gitignore": "node_modules\ndist\n", "package.json": `{"name":"kit","private":true,"workspaces":["packages/*"],"scripts":{"test":"vitest run"},"devDependencies":{"vitest":"^3.2.4","ui":"*"}}`,
 		"packages/ui/package.json": `{"name":"ui","version":"1.0.0","type":"module","main":"dist/a.js","scripts":{"prepare":"mkdir -p dist && cp a.js dist/a.js"}}`, "packages/ui/a.js": "export const code = 'one'\n",
 		"a.test.js": "import { test } from 'vitest'\nimport { code } from 'ui'\ntest('a', () => { console.log('runs on', process.env.MACHINE, 'with', code) })\n"})

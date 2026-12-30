@@ -1,5 +1,5 @@
 // Package store keeps what has been installed on this machine, so that the other copies receive it
-// without installing it again (0008). Each copy has its own clone: what a job writes in it is seen
+// without installing it again (0012). Each copy has its own clone: what a job writes in it is seen
 // by nobody else (R-5).
 package store
 

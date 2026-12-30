@@ -63,7 +63,7 @@ func showRecipe(a []string, js bool) int {
 	return code
 }
 
-// sharing says whether the other copies reuse what is installed, and the line that changes it (0008,
+// sharing says whether the other copies reuse what is installed, and the line that changes it (0012,
 // R-19).
 func sharing(line func(string, ...any), s client.Sharing) {
 	why, change := s.Why, s.Line

@@ -154,7 +154,7 @@ func (e *execution) order(id, cores int, argv []string) remote.Order {
 }
 
 // forInstalling are the variables the project names for its installation, from the command or from
-// the terminal (0008, R-2).
+// the terminal (0012, R-2).
 func (e *execution) forInstalling() (r []string) {
 	if e.projConfig == nil {
 		return nil

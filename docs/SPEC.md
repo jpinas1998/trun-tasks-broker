@@ -196,7 +196,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-40 | The directories of two different origins (machine, path or worktree) must never coincide or mix. | v1 |
 | RF-41 | The output of the remote job must arrive over the channel, with stdout and stderr separate and live, except for what RF-01 says, and the exit code must be the command's. | v1 |
 | RF-42 | In the output, the absolute paths of the remote directory must be rewritten to the equivalent local ones; in the command, those of the project, to the remote ones. | v1 |
-| RF-43 | `trun prune` and a clean-up every `every_days` days (1) must delete the copies of worktrees that were deleted or not used in `work_ttl_days` (30) and, above `deps_max_gb` (10), the least used dependencies. Never what is in use. What several copies share counts once (0008). | v1 |
+| RF-43 | `trun prune` and a clean-up every `every_days` days (1) must delete the copies of worktrees that were deleted or not used in `work_ttl_days` (30) and, above `deps_max_gb` (10), the least used dependencies. Never what is in use. What several copies share counts once (0012). | v1 |
 | RF-44 | A folder that is not a git repo must be copied with the same mechanism, with its index outside it and default exclusions (`node_modules`, `.venv`, caches and the `.env*` files except `.env.example`). The home folder and those over 500 MB are not copied. | v1 |
 | RF-45 | At the end, pass or fail, the files in `outputs` and the ones the command names (`--junitxml`, coverage) must come back, without overwriting what git tracks or what changes here in the meantime; the others that change are named. Of what is declared, what was created or changed comes back, without deleting anything; what is known replaces the whole folder. A build or a script without known outputs, or a build with an ignored and undeclared `.env`, must not go to another machine. | v1 |
 
@@ -281,7 +281,7 @@ There are 102 requirements: 91 belong to v1 (RF-76 only in part), 9 to v2 and 2 
 | RF-98 | The panel must be able to put the hook on the connected machines, in each Claude Code folder they use, and remove it, when a person asks for it. | v1 |
 | RF-100 | trun must store how long and why each job waits, even if it never starts, and the CPU and memory it uses, and say whether the targets are met. Detail in `docs/specs/0005-measure-the-split.md`. | v1 |
 | RF-101 | If what a test or a build gave may have come from coinciding with another of its project, trun must repeat it alone and, if they clash, keep them apart. With less than 15 % of memory available, a machine with something running admits no more (0006). | v1 |
-| RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). What is installed is reused by the other copies, each with its own clone, if the disk can clone (0008). | v1 |
+| RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). What is installed is reused by the other copies, each with its own clone, if the disk can clone (0012). | v1 |
 
 ### 4.12 Compound jobs
 

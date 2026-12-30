@@ -4,7 +4,7 @@
 **Asked by:** Joaquín, in the conversation · **Date:** 2026-12-28 · **Branch:** `feat/stats-waiting`
 
 See [0005](0005-measure-the-split.md) and [0006](0006-lock-by-resource.md).
-[0008](0008-shared-dependencies.md) changes R-8, 10, 12, 20, CA-7, D-7.
+[0012](0012-shared-dependencies.md) changes R-8, 10, 12, 20, CA-7, D-7.
 
 ## Análisis
 

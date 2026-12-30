@@ -11,7 +11,7 @@ import (
 	"trun/internal/store"
 )
 
-// What an installation left in a copy, when the copy goes on to another branch (0008, R-4 and R-9).
+// What an installation left in a copy, when the copy goes on to another branch (0012, R-4 and R-9).
 
 func schemaIn(output, s string) string {
 	if output != "" {

@@ -79,7 +79,7 @@ func newOne(t *testing.T, cfg string) *bench {
 		t.Fatal(err)
 	}
 	b.env = append(b.env, "TRUN_HOME="+h, "HOME="+homeDir, "TRUN_TAILSCALE=/not/there")
-	if runtime.GOOS != "darwin" { // an ordinary copy in the place of the clone, which Ubuntu's usual disk cannot make (0008)
+	if runtime.GOOS != "darwin" { // an ordinary copy in the place of the clone, which Ubuntu's usual disk cannot make (0012)
 		b.env = append(b.env, "TRUN_TEST_CLONE=copy")
 	}
 	if !strings.Contains(cfg, "cpu_high") {

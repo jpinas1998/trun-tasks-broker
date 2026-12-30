@@ -53,7 +53,7 @@ type LanguageNeed struct {
 	ByHand   []recipe.Package `json:"by_hand,omitempty"`        // installed here and in no file
 	Others   []recipe.Package `json:"other_versions,omitempty"` // here there is another one
 	AddTo    string           `json:"add_to,omitempty"`         // where a missing package is written
-	Sharing  Sharing          `json:"sharing"`                  // whether what is installed is good for the other copies (0008, R-19)
+	Sharing  Sharing          `json:"sharing"`                  // whether what is installed is good for the other copies (0012, R-19)
 }
 
 // Sharing is whether a recipe is shared, as far as can be seen from here, and how it is on each machine.

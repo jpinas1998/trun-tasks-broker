@@ -19,7 +19,7 @@ import (
 )
 
 // This file shares the packages that several environments have in common, whatever project they are
-// from (0008, R-20 to R-22). They are compared by their content: a patch or an installation script
+// from (0012, R-20 to R-22). They are compared by their content: a patch or an installation script
 // may have changed one of two with the same name and version.
 
 // Package is one of an environment, big enough to be worth comparing.

@@ -1,4 +1,4 @@
-# 0008 · Dependencies installed once and reused by every copy
+# 0012 · Dependencies installed once and reused by every copy
 
 **Estado:** en desarrollo
 **Asked by:** Joaquín, in the conversation · **Date:** 2026-12-29 · **Branch:** `feat/shared-dependencies`
@@ -396,7 +396,7 @@ None.
 
 Programmed, not closed: the harness does not recognise the tests in Go (told in 0002).
 
-- **With the real caefy** (CA-4, CA-15, CA-20 and CA-23): [docs/results/0008.md](../results/0008.md). Ten worktrees take up 1.7 GB
+- **With the real caefy** (CA-4, CA-15, CA-20 and CA-23): [docs/results/0012-shared-dependencies.md](../results/0012-shared-dependencies.md). Ten worktrees take up 1.7 GB
   instead of 13, and a new copy has its dependencies in 5 s instead of 17.
 - **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac: `e2e/real_test.go` passes.
 - **Not checked:** on a real Linux. There was no way in to the Ubuntu; its rules were tried on the Mac, with `TRUN_TEST_CLONE=copy`.

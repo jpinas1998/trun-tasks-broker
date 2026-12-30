@@ -160,7 +160,7 @@ func TestBrowserReady(t *testing.T) {
 	p.until("with room there is nothing to ask", "!document.querySelector('[role=alertdialog]')")
 }
 
-// 0008, CA-13 and CA-19: a machine names once what several copies share, with how many use it, and one
+// 0012, CA-13 and CA-19: a machine names once what several copies share, with how many use it, and one
 // that cannot share says so.
 func TestBrowserShared(t *testing.T) {
 	ch := openChrome(t)

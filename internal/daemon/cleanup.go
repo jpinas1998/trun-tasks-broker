@@ -36,7 +36,7 @@ type Rubbish struct {
 	Used  time.Time `json:"used,omitzero"`
 	Asks  bool      `json:"asks,omitempty"` // only once a person confirms the maximum
 
-	// Of the dependencies (0008, R-19)
+	// Of the dependencies (0012, R-19)
 	Shared bool     `json:"shared,omitempty"` // an environment of a project, and not that of a single copy
 	In     []string `json:"in,omitempty"`     // the copies that have it
 	UpTo   bool     `json:"up_to,omitempty"`  // it may free less: uv keeps part of it, too
@@ -234,7 +234,7 @@ func (d *Daemon) rubbish(ctx context.Context, gone []string) (r []Rubbish) {
 	}
 	es := environments(all, d.kept)
 	t := takesUp(es)
-	es = slices.DeleteFunc(es, func(e *environment) bool { // one that no copy uses expires as a copy does (0008, R-17)
+	es = slices.DeleteFunc(es, func(e *environment) bool { // one that no copy uses expires as a copy does (0012, R-17)
 		old := len(e.clones) == 0 && now.Sub(e.used) > max
 		if old {
 			x := surplusOne{e, true, t.frees(e)}
@@ -272,7 +272,7 @@ func (d *Daemon) wholeCopy(folder string, used time.Time) Rubbish {
 	return Rubbish{Kind: WholeCopy, Name: nameOf(folder), Bytes: system.Size(folder) + system.Size(storeOf(folder)), Used: used, folder: folder}
 }
 
-// shares takes away from what a whole copy frees what others have too (0008, R-15). It returns the copies
+// shares takes away from what a whole copy frees what others have too (0012, R-15). It returns the copies
 // that are left.
 func (x *Rubbish) shares(all []withDeps, kept []store.Env) []withDeps {
 	rest, raw, frees, upTo := withoutCopy(all, kept, x.folder)

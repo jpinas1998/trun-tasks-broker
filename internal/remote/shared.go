@@ -21,7 +21,7 @@ import (
 	"trun/internal/system"
 )
 
-// This file puts in a copy what another one has already installed (0008).
+// This file puts in a copy what another one has already installed (0012).
 
 // What is said while it is not the installer that is running.
 const (

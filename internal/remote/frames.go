@@ -137,7 +137,7 @@ type Order struct {
 	Trial       *Trial           `json:"trial,omitempty"`        // it is not a job: the command is not run (0007, R-8)
 	Reports     []string         `json:"reports"`                // files the command names, with the paths from here
 
-	// 0008. Without a project, the one that sends it is of an earlier version, and nothing is shared.
+	// 0012. Without a project, the one that sends it is of an earlier version, and nothing is shared.
 	Project string   `json:"project,omitempty"`
 	Share   *bool    `json:"share,omitempty"`   // what the project says of it
 	Install []string `json:"install,omitempty"` // variables that reach the installation: the command does not get them from here
@@ -169,7 +169,7 @@ const (
 type Phase struct {
 	Phase    string `json:"phase"`
 	TextLine string `json:"text,omitempty"`
-	Reuses   bool   `json:"reuses,omitempty"` // the text is not a command: it takes what another job installed (0008)
+	Reuses   bool   `json:"reuses,omitempty"` // the text is not a command: it takes what another job installed (0012)
 	Waits    bool   `json:"waits,omitempty"`  // and that job has not finished
 	SyncMS   int64  `json:"sync_ms,omitempty"`
 	DepsMS   int64  `json:"deps_ms,omitempty"`

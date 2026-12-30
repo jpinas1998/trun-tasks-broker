@@ -447,7 +447,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 }
 
 // trialEnds waits until a trial ends or has to be ended, and says why. What it waits for another
-// installation does not count in its time (0008, R-11).
+// installation does not count in its time (0012, R-11).
 func trialEnds(limit *clock, ended, cut, stop <-chan struct{}, waits <-chan bool, taken func() bool) (how string, err error) {
 	limit.goes(time.Now())
 	defer limit.stops(time.Now())

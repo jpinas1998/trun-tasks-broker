@@ -19,7 +19,7 @@ import (
 	"trun/internal/shell"
 )
 
-// This file says which installations are good for the other copies of a project (0008, R-6 to R-10).
+// This file says which installations are good for the other copies of a project (0012, R-6 to R-10).
 // In doubt they are not shared: a copy could end up testing the code of another.
 
 // Sharing is whether what a recipe installs is shared.
