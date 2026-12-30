@@ -279,10 +279,14 @@ func (d *Daemon) overlapOf(origin string, id int) *Overlap {
 	r.With, r.Earlier = slices.Clone(o.With), nil
 	for i := range r.With {
 		m := &r.With[i]
-		m.Name = fmt.Sprintf("#%d (%s)", m.ID, m.Kind)
-		if m.Origin != origin { // the numbers are of whoever launched it
-			m.Name = fmt.Sprintf("#%d of %s (%s)", m.ID, d.whoLaunched(m.Origin), m.Kind)
+		m.Name = fmt.Sprintf("#%d", m.ID)
+		if m.ID < 0 {
+			m.Name = fmt.Sprintf("the help for #%d", -m.ID)
 		}
+		if m.Origin != origin { // the numbers are of whoever launched it
+			m.Name += " of " + d.whoLaunched(m.Origin)
+		}
+		m.Name += " (" + m.Kind + ")"
 		p := d.knowledge.pair(o.pairWith(*m))
 		m.Proven = m.Types || p != nil && p.proven(now)
 	}

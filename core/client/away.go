@@ -57,7 +57,7 @@ type round struct {
 	names       []string // of the files of the project when it started, if the cores may be to blame (0011, R-7)
 
 	suite   *suite.Outcome // of a pytest that another machine may have helped with (0015)
-	help    *history.Help  // that machine, if what it ran counts
+	help    *history.Help  // that machine, if it ran any of its files
 	sharing *sharing
 
 	joined *daemon.Msg  // what it registers again with, if trund restarts

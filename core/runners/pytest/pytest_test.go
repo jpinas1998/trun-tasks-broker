@@ -126,11 +126,13 @@ var (
 	starts = regexp.MustCompile(`(?m)^(created|bringing|scheduling).*\n?`)
 	which  = regexp.MustCompile(`gw\d|\[ *\d+%\]`)
 	marks  = regexp.MustCompile(`(?m)^[.sxFE]+ *$`)
+	lines  = regexp.MustCompile(`={3,}`) // longer or shorter so that the time fits
 )
 
 // plain is an output without what changes from one time to another: how long it took, and in which order
 // the workers ended.
 func plain(s string) string {
+	s = lines.ReplaceAllString(s, "===")
 	s = which.ReplaceAllString(starts.ReplaceAllString(lasted.ReplaceAllString(s, "in N"), ""), "")
 	return marks.ReplaceAllStringFunc(s, func(m string) string {
 		b := []byte(strings.TrimSpace(m))
@@ -170,6 +172,23 @@ def test_2():
 	for n, s := range several {
 		forbidden[n] = s
 	}
+	// The project sets, in a conftest, what the pytest that a test launches needs.
+	own := map[string]string{"lib/mine.py": "X = 1\n", "t/conftest.py": `
+import os
+os.environ["PYTHONPATH"] = os.pathsep.join([os.path.abspath("lib")] + [x for x in [os.environ.get("PYTHONPATH")] if x and os.environ.get("KEEPS")])
+os.environ["PYTEST_ADDOPTS"] = " ".join([os.environ.get("PYTEST_ADDOPTS", ""), "-rs"]).strip()
+`, "t/test_a.py": `
+import os, subprocess, sys
+def test_1():
+    subprocess.run([sys.executable, "-c", "import mine"], check=True)
+    assert set(os.environ["PYTHONPATH"].split(os.pathsep)) == {os.path.abspath("lib")}
+    assert set(os.environ["PYTEST_ADDOPTS"].split()) == {"-rs"}
+`, "t/test_b.py": "def test_1(): pass\n"}
+	early := map[string]string{"conftest.py": "import socket\ndef f(*a, **k): raise RuntimeError('no network')\nsocket.socket = f\n"}
+	for n, s := range several {
+		early[n] = s
+	}
+	mine := map[string]string{"conftest.py": "def pytest_addoption(parser): parser.addoption('--mine', action='store_true')\n", "pytest.ini": "[pytest]\naddopts = --mine\nfilterwarnings = error\n", "t/test_a.py": several["t/test_a.py"]}
 	for what, c := range map[string]struct {
 		files map[string]string
 		env   []string
@@ -184,6 +203,10 @@ def test_2():
 		"it launches another pytest":    {files: nested, argv: []string{bin, "-n", "2", "-q"}},
 		"the same, with PYTEST_ADDOPTS": {files: nested, env: []string{"PYTEST_ADDOPTS=-rs", "EXPECTED=-rs"}, argv: []string{bin, "-n", "2", "-q"}},
 		"with the network forbidden":    {files: forbidden, argv: []string{bin, "-n", "2", "-q"}},
+		"forbidden on being imported":   {files: early, argv: []string{bin, "-n", "2", "-q"}},
+		"a conftest sets the variables": {files: own, argv: []string{bin, "-n", "2", "-q"}},
+		"or adds to them":               {files: own, env: []string{"KEEPS=1"}, argv: []string{bin, "-n", "2", "-q"}},
+		"an option of a conftest":       {files: mine, argv: []string{bin, "-n", "2", "-q"}},
 		"the same, with pytest-socket":  {files: several, argv: []string{bin, "-n", "2", "-q", "--disable-socket"}},
 		"one that does not load":        {files: map[string]string{"t/test_a.py": "import nothing_like_this\n"}, argv: []string{bin, "-n", "2", "-q"}},
 		"no tests":                      {files: map[string]string{"t/x.py": ""}, argv: []string{bin, "-n", "2", "-q"}},
@@ -215,6 +238,48 @@ def test_2():
 				t.Errorf("told twice: %v", h.twice)
 			}
 		})
+	}
+}
+
+// What a trun that was killed left behind goes, and what is in use or is not of this does not.
+func TestSweep(t *testing.T) {
+	tmp, err := os.MkdirTemp("/tmp", "sweep") // short, for the socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	t.Setenv("TMPDIR", tmp)
+	s, err := Listen(&heard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	old := time.Now().Add(-25 * time.Hour)
+	for _, n := range []string{prefix + "old", prefix + "new", "trun-other"} {
+		if err := os.Mkdir(filepath.Join(tmp, n), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if n != prefix+"new" {
+			_ = os.Chtimes(filepath.Join(tmp, n), old, old)
+		}
+	}
+	_ = os.Chtimes(s.dir, old, old)
+	sweep(tmp)
+	left, _ := filepath.Glob(tmp + "/*")
+	if want := []string{filepath.Join(tmp, prefix+"new"), filepath.Join(tmp, "trun-other"), s.dir}; !slices.Equal(slices.Sorted(slices.Values(left)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("what is left: %v", left)
+	}
+}
+
+// Looking at whether it loads does not run the code of the project once more.
+func TestLoads(t *testing.T) {
+	python := real.Python(t)
+	dir := folder(t, map[string]string{"conftest.py": "open('seen', 'w').close()\n", "t/test_a.py": "def test_1(): pass\n"})
+	if !Loads(context.Background(), []string{python, "-m", "pytest"}, clean(), dir) {
+		t.Error("it does not load it")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "seen")); err == nil {
+		t.Error("the conftest of the project has run")
 	}
 }
 
@@ -328,11 +393,27 @@ func TestTornOnSkipping(t *testing.T) {
 		"t/a/test_b.py":   "def test_1(): pass\n",
 		"t/b/test_c.py":   "def test_1(): pass\n",
 	})
-	h := &heard{gives: func(f string) bool { return f != "t/a/test_b.py" }}
-	out, code := with(t, h, true, dir, clean(), python, "-m", "pytest", "-n", "1", "-p", "no:cacheprovider")
-	want := map[string]share.How{"t/a/test_a.py::test_1": share.Passed, "t/b/test_c.py::test_1": share.Passed}
-	if code != 1 || !strings.Contains(out, "left behind") || !strings.Contains(out, "2 passed, 1 error") || h.torn != 1 || !reflect.DeepEqual(h.done, want) {
-		t.Errorf("exit %d, torn %d, %v\n%s", code, h.torn, h.done, out)
+	for what, c := range map[string]struct {
+		late time.Duration // the answer
+		want map[string]share.How
+		says string
+	}{
+		"in time":  {want: map[string]share.How{"t/a/test_a.py::test_1": share.Passed, "t/b/test_c.py::test_1": share.Passed}, says: "2 passed, 1 error"},
+		"too late": {late: 1500 * time.Millisecond, want: map[string]share.How{"t/a/test_a.py::test_1": share.Passed}, says: "1 passed, 1 error"}, // and its connection is closed
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h := &heard{gives: func(f string) bool {
+				if f == "t/a/test_b.py" {
+					time.Sleep(c.late)
+				}
+				return f != "t/a/test_b.py"
+			}}
+			out, code := with(t, h, true, dir, clean(), python, "-m", "pytest", "-n", "1", "-p", "no:cacheprovider")
+			if code != 1 || !strings.Contains(out, "left behind") || !strings.Contains(out, c.says) || h.torn == 0 || !reflect.DeepEqual(h.done, c.want) {
+				t.Errorf("exit %d, torn %d, %v\n%s", code, h.torn, h.done, out)
+			}
+		})
 	}
 }
 
@@ -379,6 +460,15 @@ func TestWhyNot(t *testing.T) {
 		"a conftest that sums up":      {files: hook("pytest_terminal_summary", ""), want: "pytest_terminal_summary in"},
 		"a conftest at the end":        {files: hook("pytest_sessionfinish", ""), want: "pytest_sessionfinish in"},
 		"its own way of running":       {files: hook("pytest_runtestloop", ""), want: "pytest_runtestloop in"},
+		"it notes each result":         {files: hook("pytest_runtest_logreport", "report"), want: "pytest_runtest_logreport in"},
+		"its own way with each test":   {files: hook("pytest_runtest_protocol", ""), want: "pytest_runtest_protocol in"},
+		"a report of the main process": {files: map[string]string{"conftest.py": "class Report:\n    def pytest_sessionfinish(self): pass\ndef pytest_configure(config):\n    if not hasattr(config, 'workerinput'): config.pluginmanager.register(Report(), 'mine')\n"}, want: "pytest_sessionfinish in mine"},
+		"a test that is there twice":   {files: map[string]string{"conftest.py": "def pytest_collection_modifyitems(items): items.append(items[0])\n"}, want: "a test is collected twice"},
+		"it gives up on the workers":   {more: []string{"--max-worker-restart=1"}, want: "option maxworkerrestart"},
+		"in pyproject.toml":            {files: map[string]string{"pyproject.toml": "[tool.pytest.ini_options]\naddopts = '--maxfail=3'\n"}, want: "option maxfail"},
+		"in setup.cfg":                 {files: map[string]string{"setup.cfg": "[tool:pytest]\nlog_file = x.log\n"}, want: "setting log_file"},
+		"in tox.ini":                   {files: map[string]string{"tox.ini": "[pytest]\naddopts = -x\n"}, want: "option maxfail"},
+		"warnings are errors":          {files: map[string]string{"pytest.ini": "[pytest]\nfilterwarnings = error\n"}},
 		"a harmless conftest":          {files: hook("pytest_collection_modifyitems", "items")},
 		"a plugin of the project":      {files: map[string]string{"mine.py": "class P:\n    def pytest_unconfigure(self): pass\ndef pytest_configure(config): config.pluginmanager.register(P(), 'mine-p')\n", "pytest.ini": "[pytest]\npythonpath = .\n", "conftest.py": "pytest_plugins = ['mine']\n"}, want: "pytest_unconfigure in mine-p"},
 	} {

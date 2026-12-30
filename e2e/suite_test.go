@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -188,6 +187,11 @@ func (s *shared) last(t *testing.T) string {
 	return fmt.Sprint(js.Recent[0].ID)
 }
 
+// asked are the lines of the log of a that say that a machine was asked for help.
+func (s *shared) asked() string {
+	return strings.Join(regexp.MustCompile(`(?m)^.*(helps, with|has no help).*$`).FindAllString(reads(s.a.home+"/daemon.log"), -1), "\n")
+}
+
 // CA-3 and CA-12: a suite that is not shared, because of what it carries or because somebody said so.
 func TestSuiteWhole(t *testing.T) {
 	t.Parallel()
@@ -220,8 +224,8 @@ func TestSuiteWhole(t *testing.T) {
 			x.Env = append(x.Env, c.vars...)
 			r := runCmd(x)
 			r.es(t, "whole", 0, "48 passed", "!on 2 machines")
-			if n := len(s.ran()["b"]); n != 0 {
-				t.Errorf("b runs %d tests", n)
+			if n, asked := len(s.ran()["b"]), s.asked(); n != 0 || asked != "" {
+				t.Errorf("b runs %d tests, and it was asked: %q", n, asked)
 			}
 			s.failed(t, r)
 		})
@@ -365,6 +369,7 @@ func TestSuiteGivesWay(t *testing.T) {
 	s.b.until("the one that waited gets in", 3*time.Second, func() bool { return exists(q + "/in") })
 	r := l.ends(t)
 	r.es(t, "without help", 0, "48 passed", "!on 2 machines")
+	contains(t, s.asked(), "has no help")
 	s.b.write(q+"/go", "")
 	other.ends(t).es(t, "the other one", 0)
 	s.failed(t, r)
@@ -373,19 +378,22 @@ func TestSuiteGivesWay(t *testing.T) {
 // CA-13: on cancelling it, or if trun is killed, nothing is left on either machine.
 func TestSuiteStops(t *testing.T) {
 	t.Parallel()
+	ctrlC := func(s *shared, x *terminal) { _, _ = x.p.Write([]byte{3}) }
+	killed := func(s *shared, x *terminal) { _ = x.c.Process.Kill() }
+	cancelled := func(s *shared, x *terminal) {
+		rs := s.a.state().Running
+		s.a.trun("cancel", fmt.Sprint(rs[len(rs)-1].ID)).es(s.a.t, "cancel", 0)
+	}
 	for what, c := range map[string]struct {
-		first  string
-		signal syscall.Signal
-	}{"Ctrl-C": {"a", syscall.SIGINT}, "Ctrl-C with the helper here": {"b", syscall.SIGINT}, "killed": {"a", syscall.SIGKILL}, "killed with the helper here": {"b", syscall.SIGKILL}} {
+		first string
+		stops func(*shared, *terminal)
+	}{"Ctrl-C": {"a", ctrlC}, "Ctrl-C with the helper here": {"b", ctrlC}, "killed": {"a", killed}, "killed with the helper here": {"b", killed}, "cancelled": {"a", cancelled}, "cancelled with the helper here": {"b", cancelled}} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			s := shares(t, c.first, func(q string) map[string]string {
 				return from(8, q, "if os.path.exists(q + '/first'):\n    ran = lambda n: (open(q + '/pid-' + where + '-' + str(os.getpid()), 'w').close(), open(q + '/pid-' + where + '-' + str(os.getppid()), 'w').close(), time.sleep(600))\n")
 			})
-			x := s.a.en(s.d, "pytest", "-n", "2")
-			if err := x.Start(); err != nil {
-				t.Fatal(err)
-			}
+			x := s.a.onTerminal(s.a.en(s.d, "pytest", "-n", "2"))
 			pids := func(where string) (ps []int) {
 				fs, _ := filepath.Glob(s.q + "/pid-" + where + "-*")
 				for _, f := range fs {
@@ -395,9 +403,16 @@ func TestSuiteStops(t *testing.T) {
 				return ps
 			}
 			s.a.until("both have begun", time.Minute, func() bool { return len(pids("a")) == 3 && len(pids("b")) == 3 })
-			_ = x.Process.Signal(c.signal)
+			c.stops(s, x)
 			dead(s.a.bench, 20*time.Second, slices.Concat(pids("a"), pids("b")))
-			_ = x.Wait()
+			select {
+			case <-x.f:
+			case <-time.After(20 * time.Second):
+				t.Error("trun does not end")
+			}
+			if out := x.everything(); strings.Count(out, "test session starts") != 1 || strings.Contains(out, "⟲") {
+				t.Errorf("something is repeated:\n%s", out)
+			}
 			s.a.until("no core is taken", 10*time.Second, func() bool {
 				e := s.b.state()
 				return e.Machines[0].InUse+e.Machines[1].InUse == 0

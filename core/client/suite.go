@@ -273,13 +273,11 @@ func (s *sharing) runsAway(ctx context.Context, m daemon.Msg, log io.Writer) {
 			return
 		case <-ctx.Done():
 		}
-		s.to(suite.Message{T: suite.Lost}) // what it has told counts, and what it has not is not waited for
+		forced := time.AfterFunc(3*time.Second, func() { t.Close() }) // also if what follows cannot be sent
+		defer forced.Stop()
+		s.to(suite.Message{T: suite.Lost}) // it is not waited for
 		_ = pipe.Send(remote.TTerminate, []byte{1})
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			t.Close()
-		}
+		<-done
 	}()
 	_ = e.origin.Note(ctx, m.Key, o.Copy) // without it, it would only not be deleted there when it is surplus
 	end, collected, err := l.Run(ctx)
@@ -386,7 +384,7 @@ func (s *sharing) finish(p *round, cancelJob <-chan struct{}, again func(left ti
 // joint puts together what the two machines did (R-13 to R-15), once the output has been read.
 func (e *execution) joint(p *round, s *sharing) {
 	o := p.suite
-	if o == nil || p.state != "ok" && p.state != "failed" {
+	if o == nil || s == nil || p.state != "ok" && p.state != "failed" {
 		return
 	}
 	s.mu.Lock()
@@ -401,11 +399,14 @@ func (e *execution) joint(p *round, s *sharing) {
 	if o.Repeats == suite.Everything {
 		e.remark("The code changed while two machines ran the suite: it has been repeated whole.")
 	}
-	if !o.Helped {
+	if !o.Took {
 		return
 	}
 	r := o.Result
 	p.help = &history.Help{Key: m.Key, Machine: m.Machine, Cores: m.Cores, Began: since, End: until, Main: r.Main, Tests: r.Helper}
+	if !o.Helped { // cut off, or repeated whole: what the runner wrote says it all
+		return
+	}
 	both := r.Main.Plus(r.Helper)
 	if p.res == nil {
 		p.res = &outcome.Digest{Runner: e.class.Runner}
@@ -417,6 +418,9 @@ func (e *execution) joint(p *round, s *sharing) {
 	if o.Repeats == suite.Pending && len(r.Repeated) > len(r.Better) {
 		n := len(r.Repeated) - len(r.Better)
 		e.remark("%s without a result that counts on %s: run again on %s.", text.Plural(n, "file", "files"), m.Machine, p.admission.Machine)
+	}
+	if o.Left > 0 {
+		e.remark("%s without a result that counts on %s: not run again, because the code has changed.", text.Plural(o.Left, "file", "files"), m.Machine)
 	}
 	if o.Unproven {
 		p.code, p.state = commands.ExitCut, "cut_off"

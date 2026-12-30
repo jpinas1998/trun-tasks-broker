@@ -167,8 +167,17 @@ func (e *executor) listen(stop func()) {
 				e.terminate(grace)
 			case kind == TSignal && len(b) == 1:
 				p.Forward(syscall.Signal(b[0]))
-			case p != nil && kind == TKeys:
-				p.Keys(b)
+			case kind == TKeys:
+				if bytes.ContainsAny(b, "\x03\x1c") { // Ctrl-C: what goes with the command ends too, also with it over
+					e.mu.Lock()
+					if e.cut != nil {
+						e.cut()
+					}
+					e.mu.Unlock()
+				}
+				if p != nil {
+					p.Keys(b)
+				}
 			case p != nil:
 				var t process.Terminal
 				_ = json.Unmarshal(b, &t)

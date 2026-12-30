@@ -117,7 +117,7 @@ type Suite struct {
 
 	helper struct {
 		in, out bool // it has joined in, and it is over
-		stopped bool // it was ended from here, or it was lost: its code says nothing
+		stopped bool // it was ended from here, or it was lost
 		code    int
 		torn    bool
 		void    bool // nothing it did counts
@@ -126,7 +126,6 @@ type Suite struct {
 		not     map[string]bool // files that are not given to its machine
 	}
 	pending map[string]bool // what is repeated; nil until it is known
-	again   bool            // the repeat got to its end
 }
 
 // New is a suite that has just been launched.
@@ -277,8 +276,8 @@ func (s *Suite) Over(code int) {
 	}
 }
 
-// Lost: the helper was ended from here, or its machine does not answer: what it told counts, and its
-// code says nothing.
+// Lost: the helper was ended from here, or its machine does not answer. Nobody knows what it would have
+// said on tearing down, so nothing of what it did counts (R-10).
 func (s *Suite) Lost() {
 	if !s.helper.out {
 		s.helper.out, s.helper.stopped = true, true
@@ -294,9 +293,16 @@ func (s *Suite) Helped() bool {
 }
 
 // Grace is how long the helper is given once the main run has ended: what the files it has in hand
-// usually take (R-11).
+// usually take, and no less than what it would take to run all of its files here, which is what it
+// costs to end it (R-11).
 func (s *Suite) Grace() time.Duration {
-	r, sum := s.limits.Least, time.Duration(0)
+	r, sum, again := s.limits.Least, time.Duration(0), time.Duration(0)
+	for _, f := range s.files {
+		if f.owner == Helper {
+			again += f.took(Helper)
+		}
+	}
+	r = max(r, again/time.Duration(max(1, s.workers[Main])))
 	for n, f := range s.files {
 		if f.owner != Helper || f.all(Helper) {
 			continue
@@ -317,7 +323,7 @@ func (s *Suite) Grace() time.Duration {
 // pytest on the last test, and not on the one that caused it (R-10).
 func (s *Suite) trusted() bool {
 	h := &s.helper
-	if h.void || h.torn {
+	if h.void || h.torn || h.stopped {
 		return false
 	}
 	failed := false
@@ -329,7 +335,7 @@ func (s *Suite) trusted() bool {
 			failed = failed || t.How == Failed
 		}
 	}
-	return h.stopped || h.code == 0 || h.code == 1 && failed
+	return h.code == 0 || h.code == 1 && failed
 }
 
 // good says whether the result of the helper counts for a file: all its tests ended well, and the ones
@@ -449,8 +455,12 @@ func (s *Suite) Result() (r Result) {
 	return r
 }
 
-// worse says whether a file failed on the helper by itself and passed in the repeat.
+// worse says whether a file failed on the helper by itself and passed in the repeat. With other code, it
+// says nothing of its machine.
 func (s *Suite) worse(f *file) bool {
+	if s.helper.void {
+		return false
+	}
 	bad := func(side Side) bool {
 		for _, t := range f.results[side] {
 			if t.How.bad() {

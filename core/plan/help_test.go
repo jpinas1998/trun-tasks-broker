@@ -61,6 +61,9 @@ func TestHelpers(t *testing.T) {
 
 // 0015, R-4 and CA-4: a helper only gets in with room that nobody waits for, and keeps no turn.
 func TestHelp(t *testing.T) {
+	if w := waitFor(CauseTurn, &Job{ID: -5, Helps: true, Origin: "b"}); w.ID != 5 || w.From != "b" {
+		t.Errorf("whoever waits for a helper waits for the job it helps with: %+v", w)
+	}
 	helper := func() *Job {
 		x := suite(-1, "a", 2)
 		x.Origin, x.Helps = "nuc", true

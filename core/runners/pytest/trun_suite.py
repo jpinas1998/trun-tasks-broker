@@ -11,12 +11,13 @@ import select
 import socket
 import sys
 import time
+import warnings
 
 import pytest
 
 # Taken now: a test may replace them.
 _read, _write, _poll, _now, _dumps = os.read, os.write, select.poll, time.monotonic, json.dumps
-_getpid = os.getpid
+_getpid, _socket = os.getpid, socket.socket
 
 NAME = "TRUN_SUITE"
 ANSWER = 1.0  # seconds; then the main run goes on by itself, and the helper stops
@@ -28,7 +29,7 @@ HARMLESS = frozenset(
     code_highlight markexpr keyword file_or_dir numprocesses maxprocesses tx plugins pythonwarnings
     strict strict_markers strict_config override_ini importmode rootdir inifilename ignore ignore_glob deselect
     confcutdir noconftest runxfail assertmode log_level log_cli_level log_format log_date_format
-    log_cli_format log_cli_date_format show_capture fold_skipped xfail_tb testrunuid maxworkerrestart
+    log_cli_format log_cli_date_format show_capture fold_skipped xfail_tb testrunuid
     dist doctestmodules asyncio_mode timeout timeout_method itv ds dc reuse_db create_db
     no_migrations version help""".split()
 )
@@ -58,14 +59,15 @@ PACKAGES = frozenset(
     respx requests-mock faker hypothesis time-machine""".split()
 )
 
-# A conftest or a plugin of the project that has one of these may write a report with half of the
-# tests, or run them in its own way.
+# A conftest or a plugin that is not one of those packages and has one of these may write a report
+# with half of the tests, or run them in its own way.
 OWN_WAY = (
     "pytest_sessionfinish",
     "pytest_unconfigure",
     "pytest_terminal_summary",
     "pytest_runtestloop",
     "pytest_runtest_protocol",
+    "pytest_runtest_logreport",
 )
 
 
@@ -73,7 +75,7 @@ class Line:
     """The connection with trun. It uses nothing that a test could have forbidden."""
 
     def __init__(self, path):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s = _socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(ANSWER)
         s.connect(path)
         s.settimeout(None)
@@ -164,6 +166,17 @@ def plugins_of(config):
     return why
 
 
+def why_not(*looks):
+    """Everything that does not let this suite be shared. What pytest says of what is asked here is not
+    about the project, and it is not shown."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return [w for look, config in looks for w in look(config)]
+        except Exception as e:
+            return ["not known: %r" % (e,)]
+
+
 def teardown_of(session):
     """How pytest tears down what the next test does not need; None if this one does it in another way."""
     f = getattr(getattr(session, "_setupstate", None), "teardown_exact", None)
@@ -185,12 +198,11 @@ class Worker:
         files = {}
         for item in session.items:
             files.setdefault(file_of(item.nodeid), []).append(item.nodeid)
-        try:
-            why = plugins_of(session.config)
-            if teardown_of(session) is None:
-                why.append("this pytest tears down in another way")
-        except Exception as e:
-            why = ["not known: %r" % (e,)]
+        why = why_not((plugins_of, session.config))
+        if teardown_of(session) is None:
+            why.append("this pytest tears down in another way")
+        if any(len(set(ns)) < len(ns) for ns in files.values()):
+            why.append("a test is collected twice")
         self.line.tell(
             t="collected",
             files={f: [len(ns), hashlib.sha256("\n".join(ns).encode()).hexdigest()[:16]] for f, ns in files.items()},
@@ -227,8 +239,14 @@ class Worker:
 class Results:
     """In the process that gathers the results."""
 
-    def __init__(self, line):
-        self.line, self.open = line, {}
+    def __init__(self, line, spreads):
+        self.line, self.spreads, self.open = line, spreads, {}
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_collection(self, session):
+        # Now, and not before: a conftest may have put here, and in no worker, the one that writes a report.
+        why = why_not((options_of, session.config), (plugins_of, session.config)) if self.spreads else ["one process"]
+        self.line.tell(t="hello", why=why, workers=len(session.config.getoption("tx", None) or []))
 
     @pytest.hookimpl(trylast=True)
     def pytest_runtest_logreport(self, report):
@@ -238,6 +256,8 @@ class Results:
             self.line.tell(t="done", name=name, how="broken", ms=0)
             return
         if when == "teardown" and name not in self.open:
+            if report.failed:  # the worker says it too, unless its own connection is gone
+                self.line.tell(t="torn")
             return  # of one that was left to the other
         how, ms = self.open.get(name, ("passed", 0.0))
         ms += getattr(report, "duration", 0.0) * 1000
@@ -257,15 +277,22 @@ class Results:
 
 
 def put_back(told):
-    """The environment, as it was: a pytest that a test launches gets nothing of this."""
-    for name in ("PYTEST_ADDOPTS", "PYTHONPATH"):
-        old = told.get(name)
-        if old is None:
-            os.environ.pop(name, None)
-        else:
-            os.environ[name] = old
-    os.environ.pop(NAME, None)
+    """The environment without this: a pytest that a test launches gets nothing of it. What a conftest
+    has already changed there stays."""
     here = os.path.dirname(os.path.abspath(__file__))
+    for name, ours, sep in (("PYTEST_ADDOPTS", "-p " + __name__, " "), ("PYTHONPATH", here, os.pathsep)):
+        now = os.environ.get(name)
+        if now is None:
+            continue
+        for piece in (ours + sep, sep + ours, ours):
+            if piece in now:
+                now = now.replace(piece, "", 1)
+                break
+        if now or name in told:
+            os.environ[name] = now
+        else:
+            del os.environ[name]
+    os.environ.pop(NAME, None)
     sys.path[:] = [p for p in sys.path if p != here]
 
 
@@ -286,20 +313,14 @@ def pytest_configure(config):
         put_back(told)
     try:
         line = Line(told["socket"])
-    except OSError:
+    except Exception:  # also what a conftest has put to forbid the network
         line = None
     if worker:
         if line is not None or told.get("helper"):
             config.pluginmanager.register(Worker(line or Mute(), bool(told.get("helper"))), "trun-worker")
         return
-    if line is None:
-        return
-    try:
-        why = options_of(config) if spreads else ["one process"]
-    except Exception as e:
-        why = ["not known: %r" % (e,)]
-    line.tell(t="hello", why=why, workers=len(config.getoption("tx", None) or []))
-    config.pluginmanager.register(Results(line), "trun-results")
+    if line is not None:
+        config.pluginmanager.register(Results(line, spreads), "trun-results")
 
 
 def tried():

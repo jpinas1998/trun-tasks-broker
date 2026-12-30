@@ -84,7 +84,8 @@ of the same project that use "what is common" go one after the other, and the re
 - A pytest with `-n` that has more than a minute left is also run by a second machine with room that nobody wants: each
   file goes to the first that asks, what fails there is run again next to the rest, and the line `[trun] ■` gives the total,
   because pytest only counts its part. It runs whole with coverage, reports or an option or plugin that trun does not
-  know, if it uses something in common, if a script launches it, and with `--whole`, `--local`, `--host`, `--cores` or
+  know, if a conftest sums the tests up or notes each result, if it uses something in common or declares `outputs`, if it
+  was sent to a machine where that command has never passed, if a script launches it, and with `--whole`, `--local`, `--host`, `--cores` or
   `--alone`. `share = false` in `[profile.test]` turns it off in a project (`docs/specs/0015-share-a-suite.md`).
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 

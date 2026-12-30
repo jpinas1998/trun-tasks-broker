@@ -230,7 +230,9 @@ const (
 // Outcome is what came out of a suite.
 type Outcome struct {
 	Code     int          `json:"code"`
-	Helped   bool         `json:"helped,omitempty"` // another machine ran some of its files, and they count
+	Took     bool         `json:"took,omitempty"`   // another machine ran some of its files
+	Helped   bool         `json:"helped,omitempty"` // and they count
+	Left     int          `json:"left,omitempty"`   // files with no result that counts, not repeated because the code had changed (R-12)
 	Result   share.Result `json:"result"`
 	Repeats  string       `json:"repeats,omitempty"`
 	Unproven bool         `json:"unproven,omitempty"` // a test has no result that counts, and nothing failed (R-13)
@@ -240,7 +242,8 @@ type Outcome struct {
 // End closes a suite once the main run has ended with a code: it waits for what the helper has in hand
 // (R-11) and repeats what has no result that counts (R-12). again launches the command once more, with that
 // environment, and gives its code; changed says whether the code is no longer that of the main run. If ctx
-// is over, so is everything: the code says nothing then.
+// is over, so is everything: the code says nothing then. A main run that was cut off, which is what any
+// code but 0 and 1 says, ends the helper and nothing is repeated (R-13).
 func (m *Main) End(ctx context.Context, code int, changed func() bool, again func() int) (o Outcome) {
 	defer m.Close()
 	m.plugin.Settle()
@@ -248,6 +251,11 @@ func (m *Main) End(ctx context.Context, code int, changed func() bool, again fun
 	m.ended = true
 	helping, helped, grace := m.s.Helping(), m.s.Helped(), m.s.Grace()
 	m.mine.Unlock()
+	if o.Took = helped; code != 0 && code != 1 {
+		m.say(Message{T: Stop})
+		o.Code = code
+		return o
+	}
 	if helping && !m.over(ctx, helped, grace) {
 		m.say(Message{T: Stop})
 		if ok := m.over(ctx, helped, stopGrace); !ok && helped { // nobody says whether its code was still the same
@@ -268,6 +276,7 @@ func (m *Main) End(ctx context.Context, code int, changed func() bool, again fun
 	if len(pending) > 0 && ctx.Err() == nil {
 		switch other := changed(); {
 		case other && code != 0: // it is red already, and what came out now would be of other code
+			o.Left = len(pending)
 		case other:
 			o.Repeats = Everything
 			m.mine.Lock()

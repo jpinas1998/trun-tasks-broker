@@ -448,10 +448,10 @@ local_fallback = "forbid"
 
 | Field | Type | Notes |
 |---|---|---|
-| id | integer | Consecutive on the machine that launches it, which keeps its output; the others keep a digest. Between machines it goes with the machine's key. |
+| id | integer | Consecutive on the machine that launches it, which keeps its output; the others keep a digest. Between machines it goes with its key. |
 | origin | text | `agent`, `terminal`, `panel` (relaunched from it), `watchdog`; with the agent's name if it is known. |
-| repo, worktree, cwd | text | Root of the repo, name of the worktree and where it was launched from. |
-| profile, runner, kind | text | For example `test`, `pytest`; `kind`, the runners of all its parts. |
+| repo, worktree, cwd | text | Root of the repo, worktree and where it was launched from. |
+| profile, runner, kind | text | Such as `test`, `pytest`; `kind`, those of its parts. |
 | cmd_original, cmd_final | text | The one the agent asked for and the one that ran. |
 | machine | text | Name of the machine that ran it. |
 | cores_requested, cores_granted, cores_taken, by_use | integer and decimal | The third, what it took from the budget (RF-14); the last, if by `used`. |
@@ -462,21 +462,21 @@ local_fallback = "forbid"
 | wait_causes, wait_with_room, wait_exhausted, seen, local_reason, repeated_for, alone, files | JSON, integer and text | Why it waited and was repeated (0005, 0011). |
 | exit_code | integer |  |
 | tests_ok, tests_failed, tests_skipped | integer | Null if the runner is not parsed. |
-| failures | JSON | List of `{file, line, message}` with local paths. |
+| failures | JSON | `{file, line, message}`, with local paths. |
 | local_fallback | boolean + reason |  |
 | network | text | `local Wi-Fi` or `Tailscale`; empty if it did not leave the machine. |
 | relaunched_from, repeated_from | text | Machine where it was cut off, or where it ran the first time (RF-93). |
-| snapshot | text | Hash of the git object sent. |
-| log | path | File with the full output. |
-| journey, turn, needs, cancelled_from | JSON and text | Where it went, its turn to bring the others up to date, what it needs and where it was cancelled from. |
+| snapshot | text | Git object sent. |
+| log | path | The full output. |
+| journey, turn, needs, cancelled_from, help | JSON and text | Where it went, its turn to tell the others, what it needs, where it was cancelled from and who helped (0015). |
 | repeatable, relaunch | boolean, JSON | Whether it can be relaunched without asking, and with what (0004, R-9). |
 | project, fingerprint, machine_key, loose | text and boolean | Which project it belongs to, which machine it ran on and whether it belongs to none. |
 
-What finished on the other machines is kept apart, without its output, in the table `digests`. What is measured about them, in `measures`; the daily use of each machine, in `usage`; and what went better with fewer cores, in `fits` (0011).
+What finished on the others is kept apart, without its output, in `digests`; what is measured of them, in `measures`; the daily use of each machine, in `usage`; what went better with fewer cores, in `fits` (0011); and the files of each suite, in `file_times`, `suite_skips` and `file_bans` (0015).
 
-**Machine** (state in memory and announced by heartbeat): name, public key, addresses, network in use, latency, version of trun, logical cores, budget, `reserve`, `test_cores_max`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, capabilities, projects it can do and last heartbeat.
+**Machine** (in memory and in each heartbeat): name, public key, addresses, network, latency, version, logical cores, budget, `reserve`, `test_cores_max`, cores taken, CPU, RAM, free disk, state (`online`, `held_back`, `down`, `unused`, `other_version`) and why it takes no jobs, capabilities, projects it can do and last heartbeat.
 
-**Lease**: machine that launches, job number, machine and cores. It lives as long as its connection.
+**Lease**: machine that launches, job number, machine and cores. It lasts as its connection.
 
 ## 7. Interfaces
 
@@ -744,7 +744,8 @@ Every change of scope, requirement or screen goes here first, with why and the I
 | 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests did not leave; one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
 | 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another npm and one-day vetoes. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
-| 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there; a temporary one vetoed the project's for a day. | RF-37, RF-93 |
+| 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there. | RF-37 |
+| 25/12/2026 | 1.4.5 | A temporary test vetoed the project's for a day. | RF-93 |
 | 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
 | 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
 | 25/12/2026 | 1.4.2 | What comes back neither deletes nor overwrites the person's files; its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |

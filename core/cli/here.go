@@ -39,7 +39,7 @@ type projectJob struct {
 	State     string          `json:"state"`
 	Cores     *int            `json:"cores"`
 	Helper    *string         `json:"helper"` // another machine that runs some of its files, or that ran them
-	with      int             // the cores of that one
+	With      *int            `json:"helper_cores"`
 	Position  *int            `json:"position"`
 	Reason    *string         `json:"reason"`
 	QueuedAt  time.Time       `json:"queued_at"`
@@ -99,7 +99,7 @@ func ofProject(e *daemon.State, id string) projectJobs {
 				continue
 			}
 			j := projectJob{ID: strconv.Itoa(l.ID), From: m.Name, Machine: orNull(names[l.Peer]), Worktree: l.Worktree, Runner: l.Runner, Command: l.CommandLine, State: l.State,
-				Cores: orNull(l.Cores), Helper: orNull(names[l.Helper]), with: l.HelperCores, Position: orNull(l.Position), Reason: orNull(l.Reason), QueuedAt: l.QueuedAt, StartedAt: orNull(l.StartedAt)}
+				Cores: orNull(l.Cores), Helper: orNull(names[l.Helper]), With: orNull(l.HelperCores), Position: orNull(l.Position), Reason: orNull(l.Reason), QueuedAt: l.QueuedAt, StartedAt: orNull(l.StartedAt)}
 			if !m.Self {
 				j.ID = m.Name + "/" + j.ID
 			}
@@ -115,12 +115,12 @@ func ofProject(e *daemon.State, id string) projectJobs {
 	}
 	for _, t := range e.Recent {
 		if t.Project == id && !t.Loose { // a trund that has not been restarted yet gives those of all of them
-			helper := ""
+			helper, with := "", 0
 			if t.Help != nil {
-				helper = cmp.Or(names[t.Help.Key], t.Help.Machine)
+				helper, with = cmp.Or(names[t.Help.Key], t.Help.Machine), t.Help.Cores
 			}
 			p.Recent = append(p.Recent, projectJob{ID: strconv.Itoa(t.ID), From: self.Name, Machine: orNull(ranOn(t, names, self)), Worktree: t.Worktree, Runner: t.Runner,
-				Command: t.CmdOriginal, State: t.State, Cores: orNull(t.CoresGranted), Helper: orNull(helper), QueuedAt: t.QueuedAt, StartedAt: orNull(t.StartedAt), EndedAt: orNull(t.End), ExitCode: t.ExitCode, Tests: t.Tests})
+				Command: t.CmdOriginal, State: t.State, Cores: orNull(t.CoresGranted), Helper: orNull(helper), With: orNull(with), QueuedAt: t.QueuedAt, StartedAt: orNull(t.StartedAt), EndedAt: orNull(t.End), ExitCode: t.ExitCode, Tests: t.Tests})
 		}
 	}
 	return p
@@ -171,8 +171,8 @@ func (p projectJobs) text(several, paused bool, now time.Time) string {
 		cores := ""
 		if j.Cores != nil {
 			cores = " · " + text.Plural(*j.Cores, "core", "cores")
-			if j.Helper != nil {
-				cores += helped(*j.Helper, j.with)
+			if j.Helper != nil && j.With != nil {
+				cores += helped(*j.Helper, *j.With)
 			}
 		}
 		line("  %-6s %-8s %s · %s%s%s%s · %s", id(j), text.Duration(now.Sub(since)), j.Runner, j.Worktree, where(j), state, cores, order(j))

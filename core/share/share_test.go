@@ -158,7 +158,7 @@ func TestPending(t *testing.T) {
 		"one fails":                                  {helper: [2][]How{fine, {Passed, Failed}}, then: func(s *Suite) { s.Over(1) }, want: []string{name(3)}},
 		"one is broken":                              {helper: [2][]How{fine, {Passed, Broken}}, then: func(s *Suite) { s.Over(1) }, want: both},
 		"one has no result":                          {helper: [2][]How{fine, {Passed}}, want: []string{name(3)}},
-		"it was lost halfway":                        {helper: [2][]How{fine, {Passed}}, then: (*Suite).Lost, want: []string{name(3)}},
+		"it was lost halfway":                        {helper: [2][]How{fine, {Passed}}, then: (*Suite).Lost, want: both},
 		"it ends in red with all of them passed":     {helper: [2][]How{fine, fine}, then: func(s *Suite) { s.Over(1) }, want: both},
 		"it is killed":                               {helper: [2][]How{fine, fine}, then: func(s *Suite) { s.Over(137) }, want: both},
 		"something fails on being torn down":         {helper: [2][]How{fine, fine}, then: (*Suite).Torn, want: both},
@@ -169,7 +169,7 @@ func TestPending(t *testing.T) {
 		"each one skips another test":                {known: Known{Ran: true, Skips: map[string]string{name(3): skip}}, helper: [2][]How{fine, {Skipped, Passed}}, want: []string{name(3)}},
 		"a file of the main run has no result, too":  {helper: [2][]How{fine, fine}, then: func(s *Suite) { delete(s.files[name(0)].results[Main], name(0)+"::test_1") }, want: []string{name(0)}},
 		"the main run did not wait for the answer":   {helper: [2][]How{fine, {Passed, Failed}}, then: func(s *Suite) { s.ran(Main, name(3), Passed, Passed) }},
-		"it had nothing in hand when it was stopped": {helper: [2][]How{fine, fine}, then: (*Suite).Lost},
+		"it is stopped before tearing down the rest": {helper: [2][]How{fine, fine}, then: (*Suite).Lost, want: both},
 	} {
 		s := play(t, c.known, c.helper, c.then)
 		if got := s.Pending(); !slices.Equal(got, c.want) {
@@ -236,5 +236,9 @@ func TestGrace(t *testing.T) {
 	}
 	if got := s.Grace(); got != Usual.Least {
 		t.Errorf("with nothing in hand it has %s", got)
+	}
+	s.Done(Helper, Test{Name: name(0) + "::test_long", How: Passed, Lasts: 10 * time.Minute}) // with 4 workers here
+	if got := s.Grace(); got < 150*time.Second || got > 152*time.Second {
+		t.Errorf("ending it costs two and a half minutes, and it has %s", got)
 	}
 }

@@ -58,6 +58,7 @@ type job struct {
 
 	trials map[string]*asked // what it has asked other machines to try, by key (0007, R-8)
 	help   *helping          // the second machine of a test suite, or that one is being asked for
+	noHelp string            // why there was none the last time
 
 	ranUntil time.Time // when what it ran ended, if it waits to be repeated
 

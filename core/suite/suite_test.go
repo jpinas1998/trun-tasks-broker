@@ -199,7 +199,8 @@ func TestRepeats(t *testing.T) {
 	}
 }
 
-// R-11 and CA-17: the helper is given a time to end what it has in hand, and what it did counts.
+// R-10, R-11 and CA-17: the helper is given a time to end what it has in hand. Then it is ended, and as nobody
+// knows what it would have said on tearing down, all it did is repeated.
 func TestHangs(t *testing.T) {
 	p := play(t, 3)
 	runs(p.Main, name(0), share.Passed)
@@ -210,12 +211,27 @@ func TestHangs(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	p.onStop = func() { p.Hear(Message{T: Lost}) }
 	t0 := time.Now()
-	o := p.End(context.Background(), 0, none, p.again(t, 0, name(2)))
+	o := p.End(context.Background(), 0, none, p.again(t, 0, name(1), name(2)))
 	if d := time.Since(t0); d < limits.Hands || d > limits.Hands+2*time.Second {
 		t.Errorf("it is given %s", d)
 	}
-	if o.Code != 0 || p.stops.Load() != 1 || o.Result.Main.Passed != 4 || o.Result.Helper.Passed != 2 {
+	if o.Code != 0 || p.stops.Load() != 1 || o.Result.Main.Passed != 6 || o.Result.Helper.Passed != 0 {
 		t.Errorf("%+v", o)
+	}
+}
+
+// R-13: a main run that was cut off ends the helper, and nothing is waited for nor repeated.
+func TestCutOff(t *testing.T) {
+	p := play(t, 3)
+	runs(p.Main, name(0), share.Passed)
+	p.joins(p.files)
+	runs(p.h, name(1), share.Passed)
+	p.h.Claim(name(2))
+	t0 := time.Now()
+	o := p.End(context.Background(), 2, none, never(t))
+	time.Sleep(20 * time.Millisecond)
+	if d := time.Since(t0); d > limits.Hands || o.Code != 2 || !o.Took || o.Helped || o.Unproven || p.stops.Load() != 1 {
+		t.Errorf("in %s, %d stops: %+v", d, p.stops.Load(), o)
 	}
 }
 

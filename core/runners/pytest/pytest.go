@@ -29,6 +29,7 @@ var plugin []byte
 const (
 	module   = "trun_suite"
 	variable = "TRUN_SUITE"
+	prefix   = "trun-suite-"
 	loadTime = 20 * time.Second // to see whether an interpreter loads the plugin
 )
 
@@ -44,8 +45,8 @@ type Suite struct {
 
 // Listener is told what the plugin says. Its functions may be called from several places at once.
 type Listener interface {
-	// Hello comes from the process that gathers the results, before collecting. why are the options
-	// and settings that do not let the suite be shared.
+	// Hello comes from the process that gathers the results, before collecting. why are the options,
+	// settings and plugins that do not let the suite be shared.
 	Hello(workers int, why []string)
 	// Collected comes from each worker, with what is loaded that does not let it be shared.
 	Collected(files map[string]share.File, why []string)
@@ -60,10 +61,11 @@ type Listener interface {
 
 // Listen prepares the plugin and the socket for one run.
 func Listen(to Listener) (*Suite, error) {
-	dir, err := os.MkdirTemp("", "trun-") // short: the path of a socket has to fit in 104 bytes
+	dir, err := os.MkdirTemp("", prefix) // short: the path of a socket has to fit in 104 bytes
 	if err != nil {
 		return nil, err
 	}
+	sweep(filepath.Dir(dir))
 	s := &Suite{dir: dir, cs: map[net.Conn]bool{}}
 	if err = os.WriteFile(filepath.Join(dir, module+".py"), plugin, 0o600); err == nil {
 		s.l, err = net.Listen("unix", filepath.Join(dir, "s"))
@@ -90,6 +92,21 @@ func Listen(to Listener) (*Suite, error) {
 		}
 	}()
 	return s, nil
+}
+
+// sweep removes what a trun that was killed left behind, if nobody has listened there for a day.
+func sweep(tmp string) {
+	ds, _ := filepath.Glob(filepath.Join(tmp, prefix+"*"))
+	for _, d := range ds {
+		if st, err := os.Lstat(d); err != nil || !st.IsDir() || time.Since(st.ModTime()) < 24*time.Hour {
+			continue
+		}
+		if c, err := net.DialTimeout("unix", filepath.Join(d, "s"), time.Second); err == nil {
+			c.Close()
+			continue
+		}
+		_ = os.RemoveAll(d)
+	}
 }
 
 type message struct {
@@ -215,7 +232,7 @@ func Loads(ctx context.Context, runner, env []string, dir string) bool {
 	defer s.Close()
 	ctx, stop := context.WithTimeout(ctx, loadTime)
 	defer stop()
-	c := exec.Command(runner[0], append(slices.Clone(runner[1:]), "--version", "--version")...)
+	c := exec.Command(runner[0], append(slices.Clone(runner[1:]), "--noconftest", "--version", "--version")...) // those of the project cost what they cost once
 	c.Env, c.Dir, c.SysProcAttr = environ(env, s.dir, map[string]any{"socket": filepath.Join(s.dir, "s"), "tries": true}), dir, &syscall.SysProcAttr{Setsid: true}
 	if p := process.Find(runner[0], dir, env); p != "" {
 		c.Path, c.Err = p, nil
@@ -226,10 +243,7 @@ func Loads(ctx context.Context, runner, env []string, dir string) bool {
 	ended := make(chan error, 1)
 	go func() { ended <- c.Wait() }()
 	select {
-	case err := <-ended:
-		if err != nil {
-			return false
-		}
+	case <-ended: // its code says nothing: without the conftests, an option of theirs is one too many
 	case <-ctx.Done():
 		proc.Terminate(c.Process.Pid, 0)
 		<-ended

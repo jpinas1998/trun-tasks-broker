@@ -176,14 +176,18 @@ func (d *Daemon) tunnel(c *connection, id int, trial string) {
 		d.mu.Unlock()
 		return
 	}
-	if t == nil || t.alive == nil && (trial != HelpTunnel || t.help == nil || t.help.alive == nil) {
+	var v *channel.Live
+	switch {
+	case t == nil:
+	case trial != HelpTunnel:
+		v = t.alive
+	case t.help != nil:
+		v = t.help.alive
+	}
+	if v == nil {
 		d.mu.Unlock()
 		c.send(Msg{T: "error", Code: "LEASE_EXPIRED", Error: "the reservation is no longer there"})
 		return
-	}
-	v := t.alive
-	if trial == HelpTunnel {
-		v = t.help.alive
 	}
 	d.mu.Unlock()
 	c.send(Msg{T: "ok"})

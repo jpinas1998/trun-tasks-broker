@@ -73,6 +73,11 @@ func (d *Daemon) help(c *connection, s *bufio.Scanner, m Msg) {
 		c.send(Msg{T: "none", Reason: "it is not running"})
 		return
 	}
+	if len(t.plan.Uses) > 0 { // where it runs, which is what this machine did not know
+		d.mu.Unlock()
+		c.send(Msg{T: "none", Reason: "it uses what is common to other jobs"})
+		return
+	}
 	h := &helping{}
 	t.help = h // nobody else asks meanwhile
 	d.setMachines()
@@ -104,6 +109,10 @@ func (d *Daemon) help(c *connection, s *bufio.Scanner, m Msg) {
 	}
 	d.mu.Lock()
 	t.help = nil
+	if why != t.noHelp { // it asks every few seconds
+		d.reg.Printf("#%d has no help: %s", m.ID, why)
+	}
+	t.noHelp = why
 	d.mu.Unlock()
 	c.send(Msg{T: "none", Reason: why})
 }

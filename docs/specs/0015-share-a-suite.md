@@ -78,9 +78,11 @@ When a suite is shared:
     that is loaded, is on a list of the ones trun knows to be harmless. Out of it are the ones that stop before
     the end, choose by the last run, write a report, measure coverage, shuffle or repeat tests, open a debugger or only list
     the tests, and `--dist` with `each` or `loadgroup`;
-  - no conftest nor plugin of the project defines `pytest_sessionfinish`, `pytest_unconfigure`,
-    `pytest_terminal_summary`, `pytest_runtestloop` or `pytest_runtest_protocol`: it could write a report with half of
-    the tests, or run them in its own way;
+  - no conftest nor plugin of the project, in the workers or in the process that gathers the results, defines
+    `pytest_sessionfinish`, `pytest_unconfigure`, `pytest_terminal_summary`, `pytest_runtestloop`,
+    `pytest_runtest_protocol` or `pytest_runtest_logreport`: it could write a report with half of the tests, or run them
+    in its own way;
+  - no test is collected twice;
   - if the main run is not where it was launched, that command has already passed whole on that machine.
 - **R-2** The main run is the one of today: it asks for its turn, its machine and its cores without counting on any help,
   and never waits for it.
@@ -102,8 +104,8 @@ Who runs what:
   what the next test does not need, as pytest does after each test: what fails there is an error of that run. If
   that pytest does not allow it, the suite is not shared.
 - **R-8** The machine of the main run keeps that list. The connection to it is opened before the first test. In the main
-  run, an error or no answer in 1 s means that the file is run; in the helper, that it stops. The main run never waits
-  for the network.
+  run, an error or no answer in 1 s means that the file is run, and that worker does not ask again; in the helper, that
+  it stops. The main run never waits for the network.
 - **R-9** The helper only gets files with the same tests, one by one, in both runs. If the code of the folder is no longer
   that of the main run when the helper starts, it does not start. If it changes before it ends and the helper runs in the
   folder itself, nothing of what it did counts. A suite that writes files that git does not ignore counts as a change.
@@ -114,21 +116,22 @@ The result:
   skipped or failed as expected, and those skipped are the same ones that were skipped the last time that same command ran on
   the machine of the main run. The other files are pending, and so is a
   file of the main run with a test that has no result. All the files of the helper are pending if anything failed there on
-  being torn down, also on skipping, or if it ends with a code that is not explained by tests that failed in their own
-  call: pytest puts a failure on being torn down on the last test, and not on the one that caused it.
+  being torn down, also on skipping, if it ends with a code that is not explained by tests that failed in their own
+  call, or if it did not get to its end: pytest puts a failure on being torn down on the last test, and not on the one
+  that caused it, and what a whole session leaves behind is only seen at the end.
 - **R-11** When the main run ends, the helper has as long as the files it has in hand usually take, or 60 s if it is not
-  known; then it is ended, and those files are pending.
+  known; and no less than 10 s, nor than what it would take to repeat all its files next to the main run. Then it is ended.
 - **R-12** The pending files are run again on the machine of the main run, with the cores that it had, which it does not let
   go of until then, importing the whole suite too, and that result is the one that counts. If the code has changed since the
   main run started, the whole suite is repeated, without help. If the main run ended in red, only the pending files are
-  repeated, and not even those if the code has changed.
+  repeated, and not even those if the code has changed: then it is said how many there were.
 - **R-13** The exit code is that of the main run; if it is 0, that of the repeat. It is only 0 if each test collected has a
   result that counts: if the repeat cannot run or is cut off, it ends as a job that is cut off does today (75 or 76). If
-  the main run is cut off, the helper ends and nothing of it counts. Whether it has to be checked where it was launched (0003,
+  the main run is cut off, or pytest ends with a code other than 0 and 1, the helper ends and nothing of it counts. Whether it has to be checked where it was launched (0003,
   R-20 and R-27), or repeated because of an overlap (0006), is decided with the tests and the skips of both, and
   it is done whole and without help. A shared run teaches, file by file, how long it takes and which tests were
   skipped, and nothing else: not that the command passed there, nor its duration, nor its cores.
-- **R-14** trun stores, of each pytest with workers, how long each file took, which tests were skipped, on which
+- **R-14** trun stores, of each pytest that it could share, how long each file took, which tests were skipped, on which
   machine and with which command, for 60 days. What compares two machines is what the same files took on both.
 - **R-15** The output is that of the main run, and then that of the repeat if there was one. That of the helper is only
   in `trun logs` and in the panel. The summary of trun, in stderr, gives the total: `15,569 passed on 2 machines: 9,639
@@ -156,7 +159,7 @@ What trun adds to pytest, and switching it off:
 - **CA-4** Given a job waiting for room on `b`, when the suite asks for help, then it gets none, and the job that waits
   gets in as soon as it would without the suite.
 - **CA-5** Given a helper whose machine is cut off, or that is killed halfway through a file, when the main run ends, then
-  the files without a result run on its machine and the suite ends green, with each test counted once.
+  its files run on the machine of the main run and the suite ends green, with each test counted once.
 - **CA-6** Given a test that only fails on `b`, when `b` runs it, then it is repeated on `a`, the result is green, the
   summary says it and `b` gets that file no more. And if it fails on `a` too, the exit code is 1 and its failure is in
   the output.
@@ -210,14 +213,14 @@ What trun adds to pytest, and switching it off:
 |---|---|
 | CA-1 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-2 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
-| CA-3 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
+| CA-3 | `core/runners/pytest` (`TestWhyNot`), what each one carries; `e2e/suite_test.go`, that nobody is asked |
 | CA-4 | `core/plan/help_test.go`, and `e2e/suite_test.go` |
 | CA-5 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-6 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-7 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-8 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-9 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
-| CA-10 | `core/runners/pytest`, with real pytest and xdist, comparing the output byte by byte |
+| CA-10 | `core/runners/pytest`, with real pytest and xdist, comparing the lines of the output: with workers their order changes from one time to another |
 | CA-11 | `core/runners/pytest`, and `e2e/suite_test.go` |
 | CA-12 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-13 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
@@ -226,7 +229,7 @@ What trun adds to pytest, and switching it off:
 | CA-16 | `core/share/share_test.go` |
 | CA-17 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-18 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
-| CA-19 | `core/history/suites_test.go`, and `e2e/suite_test.go` |
+| CA-19 | `core/history/suites_test.go` |
 | CA-20 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 
 ## Impacto
@@ -237,7 +240,8 @@ What trun adds to pytest, and switching it off:
   suite the counts of pytest are those of its part, the total is given by trun, and a main run in green ends in red if the
   repeat fails (D-5).
 - `docs/cases.md`: which suites are shared and which are not.
-- History: a new table; an earlier version ignores it.
+- History: three new tables, `file_times`, `suite_skips` and `file_bans`, and a column, `help`; an earlier version ignores
+  them, and counts what a shared job took as if it were the time of the whole one.
 - Load: both machines collect the whole suite, so the CPU spent goes up. It is only done with room that nobody wants.
 - It depends on a function inside pytest (`teardown_exact`) that is not public: it is checked before sharing (R-7), and
   a new version of pytest without it only means that nothing is shared.
@@ -289,17 +293,23 @@ None: D-5 was the one left, and it is accepted.
   that run, whatever comes of it (R-3, R-4).
   - Por qué: if it did not turn out well, the next one would most likely not either, and each one costs collecting the suite.
   - Otras opciones: B) another one if the first one leaves soon.
-- **D-12** (al programar) And a pytest that a script or a task launches, or whose `-n` is only in its settings? → It runs whole (R-1).
+- **D-12** (al programar) And a pytest that a script launches, or whose `-n` is only in its settings? → It runs whole (R-1).
+  A task of the project that is only that pytest is like launching it.
   - Por qué: trun has to put its plugin in that pytest and in no other, and it only sees the one it launches.
   - Otras opciones: B) follow the variables down to it, which would reach the ones launched by the tests too.
-- **D-13** (al programar) What does the main run do if the helper does not say goodbye? → 15 s after being told to stop, what
-  it did is void and its files are pending (R-10, R-11).
-  - Por qué: how it ended is part of whether its results count, and without that nothing proves them.
-  - Otras opciones: B) count the files it had already ended.
+- **D-13** (ronda 3) What counts of a helper that is lost, or that is ended because it takes too long? → Nothing: all its
+  files are repeated (R-10). So as not to pay for it without need, it is given as long as that would take (R-11).
+  - Por qué: a session fixture that checks at the end that nothing was left open never got to run there. It was proved: whole,
+    two errors; shared, green.
+  - Otras opciones: B) count the files it had already ended, which is a false green in that case.
 - **D-14** (al programar) Where is it said that another one helps? → For an agent, in a line when it joins in; in a terminal,
   only in the summary, which is where the total is; and nothing if none of what it did counts (R-15).
   - Por qué: a line of trun in the middle of the dots of pytest breaks them.
   - Otras opciones: B) always say it.
+- **D-15** (al programar) And a command that usually takes less than a minute? → It is left alone, even if this time it takes
+  longer (R-3), and nothing is stored of its files (R-14).
+  - Por qué: looking at whether that pytest loads the plugin takes a moment, and in a short one it is a good part of it.
+  - Otras opciones: B) prepare every pytest with workers.
 
 ## Solución
 
@@ -313,7 +323,8 @@ None: D-5 was the one left, and it is accepted.
 - **Its room.** `core/plan/help.go` decides who can help and lets in only if nobody waits; `core/daemon/help.go` keeps
   that room while whoever launched it holds the connection. An earlier version is not asked.
 - **What is learnt.** `core/history/suites.go`: the times by file, what was skipped and what is not given to a machine
-  for 24 hours. A shared job is marked, and what asks how long it takes or whether it passed leaves it out.
+  for 24 hours. A shared job is marked, and what asks how long its command takes or whether it passed leaves it out; not so
+  what asks whether that runner has ever passed on a machine.
 - **What changed on the way.** The list is in a package of its own and not in `core/process`, because the main run may be
   on another machine. The output of the helper is added to the log of the job after its own, under a line that says whose it is.
 - **What is left.** The panel: the helper is seen as a job of its machine, and not yet in the row and the page of the
@@ -332,3 +343,4 @@ _Pendiente: written on closing._
 | 2026-12-30 | ronda 2 | The same reviewer: 1 serious, proved (a failure on being torn down is put on the wrong file and could end in green), and 3 medium. All taken in. Tearing down on skipping, tried with four ways of sharing out and fixtures of every scope: right in 27 runs |
 | 2026-12-30 | aprobación | Asked whether to start, with D-5 told (pytest shows only the tests of its part and trun gives the total at the end): "si dale perfecto" |
 | 2026-12-30 | desarrollo | Layer by layer. Playing the history of 0005 40 times (CA-14), the suites that can be shared wait and run 10.6 % less (±0.7) and what the rest wait does not change (-0.6 % ±1.3) |
+| 2026-12-30 | ronda 3 | Three reviewers without context, on the code: the result, the life of the helper, and the spec against the code. 8 serious, 6 of them proved with a real pytest. False greens: a helper that is ended does not tell what fails at the end of the session, and a failure on skipping was lost after a late answer. False reds with nothing shared: a conftest that sets `PYTHONPATH` or forbids the network on being imported. A report of the main process with half of the tests, and Ctrl-C at a terminal with the main run away, which launched pytest again. All corrected, each with its test, and the medium and minor ones too |

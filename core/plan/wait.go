@@ -61,7 +61,11 @@ func waitFor(c Cause, o *Job) Wait {
 	if o == nil {
 		return Wait{Cause: c}
 	}
-	return Wait{Cause: c, From: o.Origin, ID: o.ID, Project: o.Project}
+	id := o.ID
+	if o.Helps { // the number of the job it helps with
+		id = -id
+	}
+	return Wait{Cause: c, From: o.Origin, ID: id, Project: o.Project}
 }
 
 // inherited tells whether the job ahead is not waiting for room: the one behind waits for the

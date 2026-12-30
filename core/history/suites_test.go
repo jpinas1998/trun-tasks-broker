@@ -93,6 +93,9 @@ func TestHelpedTeachesNothing(t *testing.T) {
 	for range 3 {
 		add("ok", 10*time.Minute, 2, nil)
 	}
+	for range 5 { // more than what is looked at
+		add("ok", time.Minute, 8, &Help{Key: "b", Machine: "linux-pc", Cores: 4, Main: share.Tally{Passed: 3}, Tests: share.Tally{Passed: 6}})
+	}
 	x := add("failed", time.Minute, 8, &Help{Key: "b", Machine: "linux-pc", Cores: 4, Main: share.Tally{Passed: 3}, Tests: share.Tally{Passed: 5, Skipped: 1}})
 	if lasts, ok := d.Usual(of.Project, of.Fingerprint); !ok || lasts != 10*time.Minute {
 		t.Errorf("it usually takes %s", lasts)
