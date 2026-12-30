@@ -75,8 +75,9 @@ type Msg struct {
 	Others int    `json:"others,omitempty"` // how many other machines there are
 	Stays  string `json:"stays,omitempty"`  // that build no longer leaves here, and what to declare (R-30)
 
-	Learned *Learned `json:"learned,omitempty"` // mark
-	Overlap *Overlap `json:"overlap,omitempty"` // with whom it ran at the same time (0006, R-7)
+	Learned *Learned    `json:"learned,omitempty"` // mark
+	Suite   *SuiteFiles `json:"suite,omitempty"`   // suite: what is known of the files of a command on the machine of key (0015, R-14)
+	Overlap *Overlap    `json:"overlap,omitempty"` // with whom it ran at the same time (0006, R-7)
 
 	// status and stats
 	Days    int              `json:"days,omitempty"`
@@ -218,6 +219,8 @@ type Learned struct {
 	Forget       bool          `json:"forget,omitempty"`        // a test fails there: another command may have it too (R-18)
 	LoadsNothing string        `json:"loads_nothing,omitempty"` // there, and it does where it was launched: the cause
 	NotInstalled *NotInstalled `json:"not_installed,omitempty"`
+
+	Suite *history.Learnt `json:"suite,omitempty"` // of the files of a test suite (0015, R-14)
 }
 
 // NotInstalled is a recipe that failed on installing in a job.
@@ -251,12 +254,16 @@ type RunningJob struct {
 	UsualMS int64 `json:"usual_ms,omitempty"` // how long it usually takes; 0, it is not known
 
 	Trial bool `json:"trial,omitempty"` // it is not a job: it prepares the environment of one (0007, R-10)
+	Helps bool `json:"helps,omitempty"` // it runs files of a test suite that runs on another machine (0015, R-4)
 }
 
 // job is how the planner sees it.
 func (c RunningJob) job() *plan.Job {
 	t := &plan.Job{ID: c.ID, Origin: c.Origin, Project: c.Project, Folder: c.Folder, Granted: c.Cores, Takes: c.Takes, Runner: c.Runner, Uses: c.Uses, UsesHere: c.Uses, Writes: c.Writes, Kind: c.Kind,
-		Trial: c.Trial, Toml: c.Toml, Usual: time.Duration(c.UsualMS) * time.Millisecond, Started: c.StartedAt}
+		Trial: c.Trial, Helps: c.Helps, Toml: c.Toml, Usual: time.Duration(c.UsualMS) * time.Millisecond, Started: c.StartedAt}
+	if c.Helps {
+		t.ID = -c.ID
+	}
 	if c.Kind == "" {
 		t.Uses, t.UsesHere, t.Writes, t.Kind = []string{plan.Common}, []string{plan.Common}, true, c.Runner
 	}

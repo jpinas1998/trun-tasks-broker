@@ -67,6 +67,7 @@ type Job struct {
 	Bare    bool   // NotHere is only that its dependencies are not installed here
 	NoTrial bool   // it names something that does not travel: it would say nothing of the recipe
 	Trial   bool   // it is not a job: it only tries a recipe
+	Helps   bool   // it runs files of a test suite that is already running on another machine: its ID is that one's, negative (0015, R-4)
 
 	Reason    string // why it is still queued
 	Granted   int
@@ -906,20 +907,29 @@ type Grant struct {
 	Retry  bool // only the pause between two jobs is missing
 }
 
-// Cede decides whether this machine makes room for a job from another one.
-func (p *Plan) Cede(t *Job, now time.Time) Grant {
+// shut says why this machine takes no job at all now; nil if it does.
+func (p *Plan) shut(t *Job) *Grant {
 	here := p.self()
 	switch {
 	case p.Closed:
-		return Grant{Reason: "it is being updated", Cause: Wait{Cause: CauseStopped}}
+		return &Grant{Reason: "it is being updated", Cause: Wait{Cause: CauseStopped}}
 	case p.Paused:
-		return Grant{Reason: "the queue is paused", Cause: Wait{Cause: CauseStopped}}
+		return &Grant{Reason: "the queue is paused", Cause: Wait{Cause: CauseStopped}}
 	case p.StillMissing:
-		return Grant{Reason: justStarted, Cause: Wait{Cause: CauseStopped}, Retry: true}
+		return &Grant{Reason: justStarted, Cause: Wait{Cause: CauseStopped}, Retry: true}
 	case here.NotTaking != "":
-		return Grant{Reason: here.NotTaking, Cause: Wait{Cause: CauseMachine}}
+		return &Grant{Reason: here.NotTaking, Cause: Wait{Cause: CauseMachine}}
 	case here.SwitchedOff && t.Host == "":
-		return Grant{Reason: "\"Use\" is switched off", Cause: Wait{Cause: CauseMachine}}
+		return &Grant{Reason: "\"Use\" is switched off", Cause: Wait{Cause: CauseMachine}}
+	}
+	return nil
+}
+
+// Cede decides whether this machine makes room for a job from another one.
+func (p *Plan) Cede(t *Job, now time.Time) Grant {
+	here := p.self()
+	if no := p.shut(t); no != nil {
+		return *no
 	}
 	mine := p.turn(t, now)
 	a := newAhead(now)
@@ -944,8 +954,14 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 	if !h.alone {
 		h.share = p.climbs(here, t, h.share, now)
 	}
-	t.Granted, t.Takes, t.Machine = h.cores, h.takes, here.Key
-	here.jobs[t.key()], here.lastAt, t.Started = t, now, now
+	p.lets(t, h, now)
 	p.DropTurn(t.key())
 	return Grant{Cores: t.Granted, Takes: t.Takes}
+}
+
+// lets a job in on this machine.
+func (p *Plan) lets(t *Job, h room, now time.Time) {
+	here := p.self()
+	t.Granted, t.Takes, t.Machine = h.cores, h.takes, here.Key
+	here.jobs[t.key()], here.lastAt, t.Started = t, now, now
 }

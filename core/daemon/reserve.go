@@ -86,6 +86,9 @@ func (d *Daemon) reserve(t *job, key string) {
 		if n != id && o.plan.Machine == key && (o.alive != nil || o.plan.Reserving) {
 			x.Alive = append(x.Alive, n)
 		}
+		if o.help != nil && o.help.alive != nil && o.help.plan.Machine == key {
+			x.Alive = append(x.Alive, -n)
+		}
 	}
 	b, _ := json.Marshal(x)
 	d.mu.Unlock()
@@ -158,7 +161,7 @@ func (d *Daemon) admit(t *job, m *plan.Machine, lim system.Limit, network string
 func (d *Daemon) tunnel(c *connection, id int, trial string) {
 	d.mu.Lock()
 	t := d.jobs[id]
-	if t != nil && trial != "" {
+	if t != nil && trial != "" && trial != HelpTunnel {
 		v, over := t.trialTunnel(trial)
 		if d.mu.Unlock(); v == nil {
 			c.send(Msg{T: "error", Error: "the trial is no longer there"})
@@ -173,12 +176,15 @@ func (d *Daemon) tunnel(c *connection, id int, trial string) {
 		d.mu.Unlock()
 		return
 	}
-	if t == nil || t.alive == nil {
+	if t == nil || t.alive == nil && (trial != HelpTunnel || t.help == nil || t.help.alive == nil) {
 		d.mu.Unlock()
 		c.send(Msg{T: "error", Code: "LEASE_EXPIRED", Error: "the reservation is no longer there"})
 		return
 	}
 	v := t.alive
+	if trial == HelpTunnel {
+		v = t.help.alive
+	}
 	d.mu.Unlock()
 	c.send(Msg{T: "ok"})
 	_ = c.SetWriteDeadline(time.Time{}) // a stopped client only holds itself up

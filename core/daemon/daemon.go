@@ -57,6 +57,7 @@ type job struct {
 	reason   string // last reason recorded
 
 	trials map[string]*asked // what it has asked other machines to try, by key (0007, R-8)
+	help   *helping          // the second machine of a test suite, or that one is being asked for
 
 	ranUntil time.Time // when what it ran ended, if it waits to be repeated
 
@@ -526,6 +527,10 @@ func (d *Daemon) serve(c *connection) {
 			d.prepare(c, m)
 			return
 		}
+		if m.T == "help" && myOne == nil {
+			d.help(c, s, m)
+			return
+		}
 		if d.withoutLock(ctx, c, m) {
 			continue
 		}
@@ -613,6 +618,7 @@ func (m Msg) Record(r *history.Job) {
 	if x.Machine == "" {
 		return // it left the queue
 	}
+	r.Help = x.Help // nil if in the end it ran nothing
 	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
 	if x.Key != "" && x.Key != r.Key { // what the other machine says counts, not the last execution
 		r.Key, r.Machine, r.Network, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.OSLimit, x.CmdFinal
@@ -663,6 +669,16 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 			r.Failing = whereItFailed(r.Job, m.Cores)
 		}
 		c.send(r)
+	case "suite": // what is known of the files of a command (0015, R-14)
+		if m.Request == nil {
+			return false
+		}
+		k, err := d.suiteFiles(m.Request, m.Key)
+		if err != nil {
+			c.send(Msg{T: "error", Error: err.Error()})
+			break
+		}
+		c.send(Msg{T: "ok", Suite: k})
 	case "untried": // no copy of its project can be made here: the job itself will say why
 		d.mu.Lock()
 		if t := d.jobs[m.ID]; t != nil {

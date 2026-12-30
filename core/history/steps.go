@@ -39,7 +39,7 @@ func (d *DB) Ran(of Of, asked int, now time.Time) map[string][]plan.Ran {
 	}
 	f, err := d.db.Query(`SELECT key, cores, cpu, lasts, t, fits FROM (
 			SELECT COALESCE(machine_key,'') key, cores_granted cores, cpu_ms-COALESCE(cpu_invalid_ms,0) cpu, `+lasts+` lasts, t_end t, 0 fits
-			FROM jobs WHERE `+column+`=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_requested=?3 AND cores_granted>=?3 AND t_end>=?4
+			FROM jobs WHERE `+column+`=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_requested=?3 AND cores_granted>=?3 AND t_end>=?4`+whole+`
 			UNION ALL SELECT machine_key, cores, 1, 1, t, 1 FROM fits WHERE `+column+`=?1 AND project=?2 AND t>=?4)
 		WHERE cpu>0 AND lasts>0 ORDER BY t, fits`, value, of.Project, asked, now.AddDate(0, 0, -plan.StepDays).UnixMilli())
 	if err != nil {
@@ -74,20 +74,20 @@ func (d *DB) Fits(of Of, key string, cores int, now time.Time) error {
 
 // Passed is the largest number of cores a command has ever passed with; 0, it never has.
 func (d *DB) Passed(of Of) (cores int, err error) {
-	err = d.db.QueryRow(`SELECT COALESCE(MAX(cores_granted), 0) FROM jobs WHERE fingerprint=? AND project=? AND state='ok'`, of.Fingerprint, of.Project).Scan(&cores)
+	err = d.db.QueryRow(`SELECT COALESCE(MAX(cores_granted), 0) FROM jobs WHERE fingerprint=? AND project=? AND state='ok'`+whole, of.Fingerprint, of.Project).Scan(&cores)
 	return cores, err
 }
 
 // FailedWithin is the last run of a command, of the ones that got to run, that had these cores at the
 // most, if it failed; nil if not.
 func (d *DB) FailedWithin(of Of, cores int) (*Job, error) {
-	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted<=?3 ORDER BY id DESC LIMIT 1`, of, cores)
+	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted<=?3`+whole+` ORDER BY id DESC LIMIT 1`, of, cores)
 }
 
 // FailedWithMore is the last run of a command that was given more cores than these, on top of what it
 // asked for, if it failed and that has not been noted yet for its machine; nil if there is none.
 func (d *DB) FailedWithMore(of Of, cores int) (*Job, error) {
-	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted>?3 AND cores_granted>cores_requested
+	return d.lastFailed(`SELECT id, state FROM jobs WHERE fingerprint=?1 AND project=?2 AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND cores_granted>?3 AND cores_granted>cores_requested`+whole+`
 		AND t_end>COALESCE((SELECT MAX(t) FROM fits WHERE fingerprint=?1 AND project=?2 AND cores<=?3 AND machine_key=COALESCE(jobs.machine_key,'')), 0) ORDER BY id DESC LIMIT 1`, of, cores)
 }
 

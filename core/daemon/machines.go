@@ -116,7 +116,7 @@ func (d *Daemon) groupChanges() {
 		}
 	}
 	for k, g := range d.guests { // nothing of one that is no longer in the group goes on here (0002, R-16)
-		if doc.Member(d.network.Self(), k.Origin) == nil {
+		if k.Origin != "" && doc.Member(d.network.Self(), k.Origin) == nil {
 			g.ends(d)
 		}
 	}

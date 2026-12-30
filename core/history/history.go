@@ -15,6 +15,7 @@ import (
 	"trun/core/config"
 	"trun/core/outcome"
 	"trun/core/plan"
+	"trun/core/share"
 )
 
 // Job is the row of the `jobs` table and also what travels through the API.
@@ -65,9 +66,26 @@ type Job struct {
 	Loose         bool      `json:"loose,omitempty"`      // of a folder without a project
 	Relaunch      *Relaunch `json:"-"`
 
+	Help *Help `json:"help,omitempty"` // the machine that ran some of its test files (0015, R-18)
+
 	Measures *Measures `json:"measures,omitempty"` // what it waited and used (0005); nil in those of earlier versions
 	seen     time.Time // in the queue, the last time it was known
 }
+
+// Help is what another machine did of a test suite: with it, how long the job took and what it used say
+// nothing of its command (0015, R-13).
+type Help struct {
+	Key     string      `json:"key"`
+	Machine string      `json:"machine"`
+	Cores   int         `json:"cores"`
+	Began   time.Time   `json:"t_start,omitzero"`
+	End     time.Time   `json:"t_end,omitzero"`
+	Main    share.Tally `json:"main"`  // the tests that count of the machine of the job
+	Tests   share.Tally `json:"tests"` // and of this one
+}
+
+// whole leaves out the jobs that another machine helped.
+const whole = ` AND help IS NULL`
 
 // Relaunch is what it takes to launch it again. It does not leave this machine.
 type Relaunch struct {
@@ -99,7 +117,7 @@ CREATE INDEX IF NOT EXISTS jobs_end ON jobs(t_end);`
 
 // Columns the table has been gaining: an earlier history gets them empty.
 var columns = []string{"project TEXT", "fingerprint TEXT", "machine_key TEXT", "network TEXT", "relaunched_from TEXT", "repeated_from TEXT", "journey TEXT",
-	"turn INTEGER", "needs TEXT", "cancelled_from TEXT", "repeatable INTEGER", "relaunch TEXT", "loose INTEGER", "kind TEXT", "cores_taken REAL", "by_use INTEGER"}
+	"turn INTEGER", "needs TEXT", "cancelled_from TEXT", "repeatable INTEGER", "relaunch TEXT", "loose INTEGER", "kind TEXT", "cores_taken REAL", "by_use INTEGER", "help TEXT"}
 
 // What other machines tell about their finished jobs: the same columns, but each one is named by
 // machine and number (0004, R-3).
@@ -135,7 +153,7 @@ func (d *DB) extend() error {
 			}
 		}
 	}
-	if _, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint); CREATE INDEX IF NOT EXISTS jobs_kind ON jobs(project, kind);` + peersSchema + measuresSchema + stepsSchema); err != nil {
+	if _, err = d.db.Exec(`CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint); CREATE INDEX IF NOT EXISTS jobs_kind ON jobs(project, kind);` + peersSchema + measuresSchema + stepsSchema + suitesSchema); err != nil {
 		return err
 	}
 	var n int
@@ -234,12 +252,12 @@ func (d *DB) Save(t *Job) error {
 	}
 	err := d.db.QueryRow(`UPDATE jobs SET `+set+`runner=?, cmd_final=?, machine=?, cores_granted=?, cores_taken=?, by_use=?, os_limit=?, state=?, t_start=?, t_end=?,
 		t_sync_ms=?, t_deps_ms=?, exit_code=?, tests_ok=?, tests_failed=?, tests_skipped=?, failures=?, local_fallback=?, fallback_reason=?,
-		snapshot=?, log=?, machine_key=?, network=?, relaunched_from=?, repeated_from=?, journey=?, cancelled_from=?,
+		snapshot=?, log=?, machine_key=?, network=?, relaunched_from=?, repeated_from=?, journey=?, cancelled_from=?, help=?,
 		turn=CASE WHEN (t_end IS NOT NULL)=? AND (t_end IS NULL OR state=?) THEN turn ELSE MAX(?, (SELECT COALESCE(MAX(turn),0)+1 FROM jobs)) END
 		WHERE id=? RETURNING COALESCE(turn,0)`,
 		append(args, t.Runner, t.CmdFinal, t.Machine, t.CoresGranted, t.Taken.Cores(), t.ByUse, t.OSLimit, t.State, ms(t.StartedAt), ms(t.End), t.SyncMS, t.DepsMS,
 			output, ok, bad, om, failures, t.LocalFallback != "", t.LocalFallback, t.SnapshotID, t.Log,
-			t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, !t.End.IsZero(), t.State, time.Now().UnixMilli(), t.ID)...).Scan(&t.Turn)
+			t.Key, t.Network, t.RelaunchedFrom, t.RepeatedFrom, toJSON(t.Journey, len(t.Journey) > 0), t.CancelledFrom, toJSON(t.Help, t.Help != nil), !t.End.IsZero(), t.State, time.Now().UnixMilli(), t.ID)...).Scan(&t.Turn)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // it was deleted by hand while running
 	}
@@ -322,7 +340,7 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		exit_code, tests_ok, tests_failed, tests_skipped, COALESCE(failures,''), COALESCE(fallback_reason,''), COALESCE(log,''),
 		COALESCE(t_sync_ms,0), COALESCE(t_deps_ms,0), COALESCE(project,''), COALESCE(fingerprint,''), COALESCE(machine_key,''), COALESCE(network,''),
 		COALESCE(relaunched_from,''), COALESCE(repeated_from,''), COALESCE(journey,''), COALESCE(turn,t_end,0), COALESCE(needs,''), COALESCE(cancelled_from,''),
-		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0), COALESCE(kind,''), COALESCE(cores_taken,0), COALESCE(by_use,0),
+		COALESCE(repeatable,0), COALESCE(relaunch,''), COALESCE(loose,0), COALESCE(kind,''), COALESCE(cores_taken,0), COALESCE(by_use,0), COALESCE(help,''),
 		`+selectMeasures+` FROM jobs `+where, args...)
 	if err != nil {
 		return nil, err
@@ -333,13 +351,13 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		var t Job
 		var encoded, first, end int64
 		var output, ok, bad, om sql.NullInt64
-		var failures, journey, needs, relaunchJob string
+		var failures, journey, needs, relaunchJob, help string
 		var taken float64
 		var m readMeasures
 		if err := f.Scan(append([]any{&t.ID, &t.Origin, &t.Repo, &t.Worktree, &t.Cwd, &t.Profile, &t.Runner, &t.CmdOriginal, &t.CmdFinal, &t.Machine,
 			&t.CoresRequested, &t.CoresGranted, &t.OSLimit, &t.State, &encoded, &first, &end, &output, &ok, &bad, &om, &failures, &t.LocalFallback, &t.Log,
 			&t.SyncMS, &t.DepsMS, &t.Project, &t.Fingerprint, &t.Key, &t.Network, &t.RelaunchedFrom, &t.RepeatedFrom, &journey,
-			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose, &t.Kind, &taken, &t.ByUse}, m.targets()...)...); err != nil {
+			&t.Turn, &needs, &t.CancelledFrom, &t.Repeatable, &relaunchJob, &t.Loose, &t.Kind, &taken, &t.ByUse, &help}, m.targets()...)...); err != nil {
 			return nil, err
 		}
 		if t.Measures = m.measures(); m.seen.Valid {
@@ -363,7 +381,7 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 		for _, x := range []struct {
 			from string
 			a    any
-		}{{journey, &t.Journey}, {needs, &t.Needs}, {relaunchJob, &t.Relaunch}} {
+		}{{journey, &t.Journey}, {needs, &t.Needs}, {relaunchJob, &t.Relaunch}, {help, &t.Help}} {
 			if x.from != "" {
 				_ = json.Unmarshal([]byte(x.from), x.a)
 			}
@@ -377,7 +395,7 @@ func (d *DB) read(where string, args ...any) ([]Job, error) {
 // counting the copy or the installation (0003, R-4). ok is false without a history.
 func (d *DB) Usual(project, fingerprint string) (lasts time.Duration, ok bool) {
 	f, err := d.db.Query(`SELECT t_end-t_start-COALESCE(t_sync_ms,0)-COALESCE(t_deps_ms,0) FROM jobs
-		WHERE fingerprint=? AND project=? AND state IN ('ok','failed') AND t_start IS NOT NULL ORDER BY id DESC LIMIT 5`, fingerprint, project)
+		WHERE fingerprint=? AND project=? AND state IN ('ok','failed') AND t_start IS NOT NULL`+whole+` ORDER BY id DESC LIMIT 5`, fingerprint, project)
 	if err != nil {
 		return 0, false
 	}
@@ -420,7 +438,7 @@ func (d *DB) expected(project, fingerprint, kind, granted string, cores int, now
 			return nil
 		}
 		f, err := d.db.Query(`SELECT 1.0*cpu/lasts FROM (SELECT id, cpu_ms-COALESCE(cpu_invalid_ms,0) cpu, `+lasts+` lasts FROM jobs
-			WHERE `+column+`=? AND project=? AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND `+granted+` AND t_end>=?)
+			WHERE `+column+`=? AND project=? AND state IN ('ok','failed') AND cpu_ms IS NOT NULL AND `+granted+` AND t_end>=?`+whole+`)
 			WHERE cpu>0 AND lasts>0 ORDER BY id DESC LIMIT ?`, value, project, cores, now.AddDate(0, 0, -MeasuredDays).UnixMilli(), plan.LastRuns)
 		if err != nil {
 			return nil

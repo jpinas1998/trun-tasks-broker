@@ -170,6 +170,8 @@ func (m *Machine) Everything() []*Job { return m.every() }
 func (t *Job) Name() string {
 	r := cmp.Or(t.Kind, t.Runner)
 	switch {
+	case t.Origin == "" && t.Helps:
+		return fmt.Sprintf("the help for #%d", -t.ID)
 	case t.Origin == "" && r == "":
 		return fmt.Sprintf("#%d", t.ID)
 	case t.Origin == "":

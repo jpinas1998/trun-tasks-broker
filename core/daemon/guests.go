@@ -49,9 +49,12 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 	if json.Unmarshal(c.Body, &x) != nil || x.Request == nil {
 		return
 	}
-	k := plan.Key{Origin: e.Key, ID: x.RunningJob.ID}
+	k, helps := plan.Key{Origin: e.Key, ID: x.RunningJob.ID}, x.RunningJob.Helps
+	if helps {
+		k.ID = -k.ID // it does not clash with the job itself
+	}
 	p := x.Request.plan(k.ID)
-	p.Origin = e.Key
+	p.Origin, p.Helps = e.Key, helps
 	looked := false // at what the variables of this machine make it use
 	var r givesRoom
 	var a remote.HostInfo
@@ -90,7 +93,15 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 				r.Reason, r.Waits, r.Cause = "it is finishing the previous job", true, *w
 				break
 			}
-			y := d.plan.Cede(p, time.Now())
+			if helps && !d.hasPassed(p.Project, p.Runner) {
+				r.Reason, r.Cause = neverPassed, plan.Wait{Cause: plan.CauseMachine}
+				break
+			}
+			cede := d.plan.Cede
+			if helps {
+				cede = d.plan.Help
+			}
+			y := cede(p, time.Now())
 			r.Cores, r.Takes, r.Reason, r.Waits, r.Cause = y.Cores, y.Takes, y.Reason, y.Retry, y.Cause
 		}
 		if r.Cores > 0 {
@@ -446,6 +457,11 @@ func (d *Daemon) note(a Learned) {
 			d.reg.Printf("that it passes with %d cores could not be saved: %v", a.Fits, err)
 		}
 	}
+	if a.Suite != nil && d.hist != nil {
+		if err := d.hist.LearnSuite(*a.Suite, time.Now()); err != nil {
+			d.reg.Printf("what the files of a suite take could not be saved: %v", err)
+		}
+	}
 	if a.Loaded != nil && a.Peer == "" {
 		d.loadedHere(a.Project, a.Loaded)
 	}
@@ -505,7 +521,9 @@ func (d *Daemon) unstick(key string) (n int) {
 	aliveIDs := []int{}
 	if m := d.plan.Machine(key); m != nil {
 		for _, p := range m.Running() {
-			if t := d.jobs[p.ID]; p.Origin == "" && t != nil && (t.alive != nil || p.Reserving || m.Self) {
+			if t := d.jobs[-p.ID]; p.Origin == "" && p.Helps && t != nil && t.help != nil {
+				aliveIDs = append(aliveIDs, p.ID)
+			} else if t := d.jobs[p.ID]; p.Origin == "" && t != nil && (t.alive != nil || p.Reserving || m.Self) {
 				aliveIDs = append(aliveIDs, p.ID)
 			} else if d.guests[plan.Key{Origin: p.Origin, ID: p.ID}] == nil {
 				d.plan.Remove(plan.Key{Origin: p.Origin, ID: p.ID})

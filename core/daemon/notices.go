@@ -59,8 +59,8 @@ func (d *Daemon) itDrops(key string) {
 	delete(d.updating, key)
 	c := drop{since: time.Now()}
 	for _, x := range d.remotePeers[key].state.RunningJobs {
-		if x.Origin == key {
-			continue // it launched it: it is not known whether it goes on
+		if x.Origin == key || x.Helps {
+			continue // it launched it: it is not known whether it goes on. If it only helped, the suite goes on
 		}
 		if c.id == 0 || x.Origin == d.local.Key && c.from != d.local.Key {
 			c.from, c.id = x.Origin, x.ID
