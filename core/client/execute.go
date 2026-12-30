@@ -34,6 +34,7 @@ import (
 	"trun/core/profile"
 	"trun/core/recipe"
 	"trun/core/repo"
+	"trun/core/share"
 	"trun/core/shell"
 	"trun/core/system"
 	"trun/core/text"
@@ -846,7 +847,7 @@ func (e *execution) digest(p *round) {
 			parts = append(parts, "0 tests run")
 		} else {
 			passed := text.Plural(r.OK, "passed", "passed")
-			if p.help != nil {
+			if p.help != nil && p.help.Tests != (share.Tally{}) { // if nothing of what it did counts, it is as if it had run on one
 				passed, c["machines"] = p.onBoth(), p.machines()
 			}
 			parts = append(parts, passed, text.Plural(r.Failed, "failed", "failed"))

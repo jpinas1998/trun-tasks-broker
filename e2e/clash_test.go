@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -46,6 +47,18 @@ type launched struct {
 func (e *pc) starts(c *exec.Cmd) *launched {
 	l := &launched{done: make(chan struct{})}
 	go func() { defer close(l.done); l.output = runCmd(c) }()
+	e.t.Cleanup(func() { // if the test fails halfway. Only runCmd can wait for it: two at once would wait for ever
+		for {
+			select {
+			case <-l.done:
+				return
+			case <-time.After(100 * time.Millisecond):
+				if c.Process != nil {
+					_ = c.Process.Signal(syscall.SIGTERM)
+				}
+			}
+		}
+	})
 	return l
 }
 
