@@ -18,7 +18,6 @@ const falseNpm = `[ "$1" = --version ] && { echo 11.0.0; exit; }
 [ "$1" = ci ] || exit 1
 echo "$(basename "$PWD") NODE_ENV=$NODE_ENV TOKEN=$TOKEN" >> Q/npm
 while [ -f Q/hold ] && [ ! -f Q/go ]; do sleep 0.05; done
-[ -f Q/fails ] && exit 1
 mkdir -p node_modules/.bin node_modules/big
 head -c 400000 /dev/zero > node_modules/big/data
 cat package-lock.json > node_modules/big/version
