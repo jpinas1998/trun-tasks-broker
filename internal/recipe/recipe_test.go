@@ -96,6 +96,7 @@ func TestDetect(t *testing.T) {
 		{"sub/.venv/bin/python -m pytest", "old", both("old/sub", "../"), "old/sub/.venv"},
 		{"env/bin/python manage.py test", "old", both("old", ""), "old/.venv"},
 		{"flutter test", "app", "app$ flutter pub get", ""}, {"dart test", "app", "app$ dart pub get", ""},
+		{"fvm flutter test --no-pub", "app", "app$ fvm flutter pub get", ""}, {"fvm dart test", "app", "app$ fvm dart pub get", ""}, {"fvm flutter analyze", "app", "app$ fvm flutter pub get", ""},
 		{"go test ./...", "", "", ""}, {"make check", "", "", ""}, {"bash x.sh", "", "", ""},
 	} {
 		rs := of(d, c.dir, strings.Fields(c.cmd)...)
@@ -355,5 +356,26 @@ func TestManyFiles(t *testing.T) {
 	files[".venv 3.12"] = is
 	if rs := of(project(t, files), "", "pytest"); strings.Count(installs(rs), "-r ") != 60 {
 		t.Errorf("%s", installs(rs))
+	}
+}
+
+// 0008, R-4 and CA-5: the version of Flutter is part of the recipe if the command goes through fvm.
+func TestFlutterVersion(t *testing.T) {
+	d := project(t, map[string]string{".fvmrc": `{"flutter": "3.47.9"}`, "app/pubspec.lock": "x"})
+	through := of(d, "app", "fvm", "flutter", "test", "--no-pub")
+	if len(through) != 1 || through[0].Flutter != "3.47.9" || !slices.Equal(Tools(through), []string{"fvm", "flutter3.47.9"}) {
+		t.Fatalf("%+v", through)
+	}
+	if rs := of(d, "", "fvm", "exec", "sh", "-c", "cd app && flutter test"); rs[0].ID != through[0].ID {
+		t.Errorf("inside an exec it is the same: %+v", rs)
+	}
+	if rs := of(d, "app", "flutter", "test"); rs[0].Flutter != "" || rs[0].ID == through[0].ID || !slices.Equal(Tools(rs), []string{"flutter"}) {
+		t.Errorf("without fvm it is the one of the PATH: %+v", rs)
+	}
+	if err := os.WriteFile(filepath.Join(d, ".fvmrc"), []byte(`{"flutter": "3.48.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rs := of(d, "app", "fvm", "flutter", "test", "--no-pub"); rs[0].ID == through[0].ID || rs[0].Flutter != "3.48.0" {
+		t.Errorf("with another version it is another recipe: %+v", rs)
 	}
 }

@@ -44,7 +44,7 @@ func TestMeasuresOfOthers(t *testing.T) {
 	why := "uses localhost:3000"
 	ran := newJob(t, a, "ok", now.Add(-time.Hour), 10*time.Second, Measures{Waited: waited(plan.CauseCores, 3*time.Second), CPUMS: 20_000, RAMMB: 500, LocalReason: &why})
 	gone := newJob(t, a, "cancelled", now.Add(-time.Minute), 0, Measures{Waited: []plan.Wait{{Cause: plan.CauseResource, ID: ran.ID, Project: "acme/api", MS: 5000}}})
-	if r := a; r.AddUsage([]Usage{{Day: now.Format(Day), OnMS: 1000, BudgetMS: 6000, ReservedMS: 3000}}) != nil {
+	if r := a; r.AddUsage([]Usage{{Day: now.Format(Day), OnMS: 1000, BudgetMS: 6000, ReservedMS: 3000, ByTaken: true}}) != nil {
 		t.Fatal("usage")
 	}
 	digests, _ := a.ClosedSince(0, now.AddDate(0, 0, -7), 10)
@@ -75,6 +75,9 @@ func TestMeasuresOfOthers(t *testing.T) {
 		if err := c.ReceiveMeasures("self", arrived, us); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if got, err := c.UsageOf("self", ""); err != nil || !slices.Equal(got, us) || !got[0].ByTaken { // 0009, R-9
+		t.Errorf("%+v, and it told %+v: %v", got, us, err)
 	}
 	if n := c.MeasuredTurnOf("self"); n != gone.Turn {
 		t.Errorf("turn %d", n)
@@ -219,6 +222,26 @@ func TestSummary(t *testing.T) {
 	}
 	if m := s.Machines[0]; m.OnH != 7 || m.UsedPct != 50 || *m.BeforePct != 50 || m.MissingDays != nil {
 		t.Errorf("%+v", m)
+	}
+	// Some days are counted by what was granted and others by what was taken: the wait is compared, and
+	// what is reserved is not (0009, CA-13).
+	for i := range 3 {
+		x.Usage["a"][i].ByTaken = true
+	}
+	if s := Summarise(x); s.Before == nil || s.Machines[0].BeforePct != nil || s.Machines[0].ReservedSince != "2026-12-26" {
+		t.Errorf("%+v", s.Machines)
+	}
+	last := x.Usage["a"][13] // also if there is nothing to compare with yet: what is shown is a mixture
+	x.Usage["a"] = x.Usage["a"][:13]
+	if s := Summarise(x); s.Machines[0].BeforePct != nil || s.Machines[0].ReservedSince != "2026-12-26" {
+		t.Errorf("without the days before: %+v", s.Machines)
+	}
+	x.Usage["a"] = append(x.Usage["a"], last)
+	for i := range x.Usage["a"] { // all of them alike again
+		x.Usage["a"][i].ByTaken = true
+	}
+	if s := Summarise(x); s.Machines[0].BeforePct == nil || s.Machines[0].ReservedSince != "" {
+		t.Errorf("%+v", s.Machines)
 	}
 	// Off for a day: it is known, with zeros, and compared.
 	x.Usage["a"][3] = Usage{Day: x.Usage["a"][3].Day}
@@ -379,12 +402,12 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("%+v", us)
 	}
 	for range 2 {
-		if err := d.AddUsage([]Usage{{now.AddDate(0, 0, -4).Format(Day), 10, 20, 5}}); err != nil {
+		if err := d.AddUsage([]Usage{{Day: now.AddDate(0, 0, -4).Format(Day), OnMS: 10, BudgetMS: 20, ReservedMS: 5}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	us := fill(now)
-	if len(us) != 5 || us[0].OnMS != 20 || us[0].BudgetMS != 40 || us[0].ReservedMS != 10 || us[4].Day != "2026-03-30" || us[2] != (Usage{Day: "2026-03-28"}) {
+	if len(us) != 5 || us[0].OnMS != 20 || us[0].BudgetMS != 40 || us[0].ReservedMS != 10 || us[4].Day != "2026-03-30" || us[2] != (Usage{Day: "2026-03-28", ByTaken: true}) {
 		t.Errorf("%+v", us)
 	}
 	if us := fill(now); len(us) != 5 {

@@ -162,9 +162,9 @@ func (e *executor) forgetsEarlier(rs []recipe.Recipe, files []string) error {
 		return nil
 	}
 	if !slices.ContainsFunc(rs, func(r recipe.Recipe) bool {
-		python, ok := e.pythonOf(r)
+		python, lacks := e.needs(r)
 		w := e.wants(r, python, files)
-		return ok && !e.has(w, notes[w.name])
+		return lacks == "" && !e.has(w, notes[w.name])
 	}) {
 		return nil
 	}
@@ -172,13 +172,19 @@ func (e *executor) forgetsEarlier(rs []recipe.Recipe, files []string) error {
 	return e.noteDown(notes)
 }
 
-// pythonOf is the program a recipe needs; ok is false if it is not on this machine.
-func (e *executor) pythonOf(r recipe.Recipe) (python string, ok bool) {
-	if r.Python == nil {
-		return "", true
+// needs says with which Python a recipe is installed, and what it asks for that is not on this machine.
+func (e *executor) needs(r recipe.Recipe) (python, lacks string) {
+	if r.Python != nil {
+		if python = system.Python(r.Python.Version, e.pathOfHere()); python == "" {
+			return "", "python" + r.Python.Version
+		}
 	}
-	python = system.Python(r.Python.Version, e.pathOfHere())
-	return python, python != ""
+	for _, s := range r.Steps {
+		if v := e.noFlutter(s.Install, filepath.Join(e.folder, filepath.FromSlash(s.Dir))); v != "" {
+			return "", v
+		}
+	}
+	return python, ""
 }
 
 func (e *executor) fromScratch() bool { return e.o.FromScratch || e.a.FromScratch }
@@ -193,11 +199,9 @@ func (e *executor) has(w wanted, x doneTask) bool { return e.whole(x) && w.insta
 // installOne puts in place what a recipe needs: it is already there, the store has it, or it is
 // installed.
 func (e *executor) installOne(ctx context.Context, i int, r recipe.Recipe, files []string) (did bool, err error) {
-	python, ok := e.pythonOf(r)
-	if !ok {
-		v := "python" + r.Python.Version
-		e.end.Stage, e.end.Missing, e.end.Code, e.end.Detail = StageMissing, v, 127, "not found: "+v
-		return false, nil
+	python, lacks := e.needs(r) // before anything that is there is set aside
+	if lacks != "" {
+		return false, e.missing(lacks)
 	}
 	w, notes, scratch := e.wants(r, python, files), e.notes(), e.fromScratch()
 	x := notes[w.name]
@@ -416,8 +420,19 @@ func (e *executor) step(ctx context.Context, unit, dir string, argv []string, li
 	return false, nil
 }
 
+// noFlutter says which version of Flutter a command would ask fvm for and is not here, by what the copy
+// pins: fvm would download it on its own (0008, R-4). Empty if none.
+func (e *executor) noFlutter(argv []string, dir string) string {
+	for _, d := range profile.Fvm(argv, dir) {
+		if v := profile.Pinned(d, e.folder).Version; !slices.Contains(system.Flutters(e.env), v) {
+			return profile.FlutterTool(v)
+		}
+	}
+	return ""
+}
+
 // fingerprint is what an installation depends on: its commands, its files, the environment of
-// Python and the version of Python or Node of this machine.
+// Python, the version of Python or Node of this machine and that of Flutter the copy pins.
 func (e *executor) fingerprint(r recipe.Recipe, python string) string {
 	h := sha256.New()
 	for _, s := range r.Steps {
@@ -425,6 +440,12 @@ func (e *executor) fingerprint(r recipe.Recipe, python string) string {
 		for _, l := range slices.Concat(s.Lockfiles, s.Files) {
 			e.addFile(h, path.Join(filepath.ToSlash(s.Dir), l))
 		}
+		for _, d := range profile.Fvm(s.Install, filepath.Join(e.folder, filepath.FromSlash(s.Dir))) {
+			fmt.Fprintf(h, "flutter %s", profile.Pinned(d, e.folder).Version)
+		}
+	}
+	if r.Flutter != "" {
+		fmt.Fprintf(h, "flutter %s", r.Flutter)
 	}
 	if r.Python != nil {
 		fmt.Fprintf(h, "%q %q %s", r.Python.Path, python, r.Python.Version)

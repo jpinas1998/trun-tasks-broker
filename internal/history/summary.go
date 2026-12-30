@@ -66,7 +66,7 @@ type Count struct {
 // Others is what the rest of the reasons are added up under.
 const Others = "others"
 
-// MachineUse is how much of a machine's cores were given to jobs while it was on.
+// MachineUse is how much of a machine's cores jobs took while it was on.
 type MachineUse struct {
 	Key         string   `json:"key"`
 	Name        string   `json:"name"`
@@ -75,6 +75,9 @@ type MachineUse struct {
 	BeforePct   *float64 `json:"before_pct,omitempty"`
 	MissingDays []string `json:"missing_days,omitempty"` // their data has not arrived
 	NotMeasured bool     `json:"not_measured,omitempty"` // it has never told any
+	// If the days shown or compared are not all alike: from this one on, what is reserved is what was
+	// taken, and before it was what was granted. They are not compared (0009, R-9).
+	ReservedSince string `json:"reserved_since,omitempty"`
 }
 
 // The goals (R-12).
@@ -151,8 +154,8 @@ func Summarise(x Material) *Summary {
 	s.Now = x.period(append(between(since(x.Days), x.Now.Add(time.Minute)), x.Queued...), len(x.Queued))
 	whole := 2*x.Days <= MeasuredDays && !x.Since.IsZero() && !x.Since.After(since(2*x.Days))
 	for _, m := range x.Members {
-		u := x.use(m)
-		whole = whole && u.BeforePct != nil
+		u, all := x.use(m)
+		whole = whole && all
 		s.Machines = append(s.Machines, u)
 	}
 	if whole {
@@ -163,17 +166,19 @@ func Summarise(x Material) *Summary {
 	return s
 }
 
-func (x *Material) use(m Member) MachineUse {
-	u := MachineUse{Key: m.Key, Name: m.Name}
+// use also says whether there is data of all the days, those of before included.
+func (x *Material) use(m Member) (u MachineUse, all bool) {
+	u = MachineUse{Key: m.Key, Name: m.Name}
 	by := map[string]Usage{}
 	for _, d := range x.Usage[m.Key] {
 		by[d.Day] = d
 	}
 	if len(by) == 0 {
 		u.NotMeasured = true
-		return u
+		return u, false
 	}
 	first := slices.Min(slices.Collect(maps.Keys(by)))
+	since, earlier := "", false // the first day counted by what was taken, and whether some other is not
 	add := func(from, to int) (t Usage, whole bool) {
 		whole = true
 		for n := from; n < to; n++ {
@@ -189,17 +194,24 @@ func (x *Material) use(m Member) MachineUse {
 				continue
 			}
 			t.OnMS, t.BudgetMS, t.ReservedMS = t.OnMS+d.OnMS, t.BudgetMS+d.BudgetMS, t.ReservedMS+d.ReservedMS
+			if d.ByTaken && (since == "" || day < since) {
+				since = day
+			}
+			earlier = earlier || !d.ByTaken && d.ReservedMS > 0
 		}
 		return t, whole
 	}
 	now, ok := add(0, x.Days)
 	u.OnH, u.UsedPct = float64(now.OnMS)/3.6e6, percent(float64(now.ReservedMS), float64(now.BudgetMS))
-	if before, whole := add(x.Days, 2*x.Days); ok && whole {
+	before, whole := add(x.Days, 2*x.Days)
+	slices.Sort(u.MissingDays)
+	if all = ok && whole; earlier && since != "" {
+		u.ReservedSince = since
+	} else if all {
 		p := percent(float64(before.ReservedMS), float64(before.BudgetMS))
 		u.BeforePct = &p
 	}
-	slices.Sort(u.MissingDays)
-	return u
+	return u, all
 }
 
 func percent(n, of float64) float64 {

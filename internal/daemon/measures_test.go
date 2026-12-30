@@ -3,6 +3,8 @@ package daemon
 import (
 	"bufio"
 	"encoding/json"
+	"io"
+	"maps"
 	"net"
 	"os"
 	"strings"
@@ -34,7 +36,7 @@ func serving(t *testing.T) *Daemon {
 // it was valid or not; and the days it was suspended for whole are zeros, not missing.
 func TestNoteUsage(t *testing.T) {
 	d := serving(t)
-	d.plan.Adopt(&plan.Job{ID: 1, Origin: "b", Granted: 2}, d.local)
+	d.plan.Adopt(&plan.Job{ID: 1, Origin: "b", Granted: 2, Takes: plan.TenthsOf(1.5)}, d.local)
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.Local)
 	for range 241 {
 		d.noteUsage(now)
@@ -47,10 +49,10 @@ func TestNoteUsage(t *testing.T) {
 	if err != nil || len(us) != 3 {
 		t.Fatalf("%v %+v", err, us)
 	}
-	if us[0] != (history.Usage{Day: "2026-12-20", OnMS: 120_000, BudgetMS: 480_000, ReservedMS: 240_000}) {
+	if us[0] != (history.Usage{Day: "2026-12-20", OnMS: 120_000, BudgetMS: 480_000, ReservedMS: 180_000, ByTaken: true}) {
 		t.Errorf("%+v", us[0])
 	}
-	if us[1] != (history.Usage{Day: "2026-12-21"}) || us[2] != (history.Usage{Day: "2026-12-22"}) {
+	if us[1] != (history.Usage{Day: "2026-12-21", ByTaken: true}) || us[2] != (history.Usage{Day: "2026-12-22", ByTaken: true}) {
 		t.Errorf("%+v", us[1:])
 	}
 }
@@ -120,6 +122,107 @@ func admits(t *testing.T, d *Daemon) (Msg, *history.Job) {
 	return m, stored
 }
 
+// 0009, R-1 and R-2: what a job is expected to use is worked out again when it goes back to the queue,
+// by the runs with the whole budget if it asks for more.
+func TestExpectedAgain(t *testing.T) {
+	d := serving(t)
+	d.plan.Paused, d.knowledge = true, blank(t)
+	cores := 8
+	run := func() {
+		x := &history.Job{Project: "p", Fingerprint: "f", CoresRequested: cores, QueuedAt: time.Now(), Measures: &history.Measures{}}
+		if err := d.hist.Create(x); err != nil {
+			t.Fatal(err)
+		}
+		x.State, x.CoresGranted, x.StartedAt, x.End, x.Measures.CPUMS = "ok", 4, time.Now().Add(-10*time.Second), time.Now(), 12_000
+		if err := d.hist.Save(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &Request{Project: "p", Fingerprint: "f", Cores: 8}
+	run()
+	mine, theirs := net.Pipe()
+	defer mine.Close()
+	defer theirs.Close()
+	go func() { _, _ = io.Copy(io.Discard, theirs) }()
+	x := &job{reg: history.Job{QueuedAt: time.Now()}, request: p, plan: d.planFor(1, p), cx: &connection{Conn: mine}}
+	d.jobs[1] = x
+	if x.plan.Expected != 0 {
+		t.Fatalf("one run is not enough: %s", x.plan.Expected)
+	}
+	run()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.again(x, p); x.plan.Expected != plan.TenthsOf(1.2) {
+		t.Errorf("it is expected to use %s", x.plan.Expected)
+	}
+
+	// 0011, R-1 and R-5: how many it is worth giving too, and what it uses with those.
+	d.local.TestCores, d.local.Budget, cores = 8, 12, 2
+	p.Fingerprint, p.Cores, p.Most = "g", 2, 1<<10
+	was := func(granted int, used float64) {
+		x := &history.Job{Project: "p", Fingerprint: "g", CoresRequested: 2, QueuedAt: time.Now(), Measures: &history.Measures{}}
+		if err := d.hist.Create(x); err != nil {
+			t.Fatal(err)
+		}
+		x.State, x.CoresGranted, x.StartedAt, x.End, x.Measures.CPUMS = "ok", granted, time.Now().Add(-100*time.Second), time.Now(), int64(used*100_000)
+		if err := d.hist.Save(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	was(2, 1.9)
+	was(2, 1.9)
+	d.local.Key = "me"
+	if d.again(x, p); x.plan.StepOn(d.local).Cores != 4 {
+		t.Errorf("runs from before it was linked: %+v", x.plan.Steps)
+	}
+	was(4, 3)
+	was(4, 3)
+	if d.again(x, p); x.plan.StepOn(d.local) != (plan.Step{Cores: 4, Expected: plan.Cores(3), Why: x.plan.StepOn(d.local).Why}) {
+		t.Errorf("%+v", x.plan.Steps)
+	}
+	if p.Same = 4; d.steps(p)["me"].Cores != 4 {
+		t.Error("a repeat has the ones of the first one")
+	}
+}
+
+// 0009, R-5: with what the previous one took there is room, so it is not waited for.
+func TestFinishingByUse(t *testing.T) {
+	d := serving(t)
+	d.local.ByUse = true
+	k := plan.Key{Origin: "b", ID: 1}
+	before := &plan.Job{Origin: "b", ID: 1, Project: "p", Folder: "f", Granted: 4, Takes: plan.Cores(1)}
+	d.plan.Adopt(before, d.local)
+	d.guests = map[plan.Key]*guest{k: {}}
+	x := &plan.Job{Origin: "b", ID: 2, Project: "q", Folder: "g", Requested: 4, Expected: plan.Cores(2)}
+	if w := d.finishing(plan.Key{Origin: "b", ID: 2}, x, asksRoom{}); w != nil {
+		t.Errorf("it waits because of %+v", w)
+	}
+	if x.Expected = plan.Cores(4); d.finishing(plan.Key{Origin: "b", ID: 2}, x, asksRoom{}) == nil {
+		t.Error("there is no room for it until the other one ends")
+	}
+}
+
+// 0009, R-8: the whole cores are rounded up; and R-9: what the run that counted took is noted, unless
+// it was launched by an earlier version, which does not know.
+func TestTakenIsNoted(t *testing.T) {
+	d := serving(t)
+	d.knowledge = blank(t)
+	d.plan.Adopt(&plan.Job{ID: 1, Granted: 2, Takes: plan.TenthsOf(1.2)}, d.local)
+	e := d.heartbeat()
+	if e.InUse != 2 || e.Taken != plan.TenthsOf(1.2) {
+		t.Errorf("%d cores in use, %s taken", e.InUse, e.Taken)
+	}
+	r := history.Job{CoresGranted: 4, Taken: plan.Cores(4)}
+	x := history.Job{Machine: "nuc", CoresGranted: 2, Taken: plan.TenthsOf(0.5)}
+	if (Msg{Job: &x}).Record(&r); r.CoresGranted != 2 || r.Taken != plan.TenthsOf(0.5) {
+		t.Errorf("%d cores, %s taken", r.CoresGranted, r.Taken)
+	}
+	x.Taken = 0
+	if (Msg{Job: &x}).Record(&r); r.Taken != plan.TenthsOf(0.5) {
+		t.Errorf("an earlier version: %s taken", r.Taken)
+	}
+}
+
 // R-2: the start is on disk before anybody is told to start.
 func TestAdmitIsStoredFirst(t *testing.T) {
 	m, stored := admits(t, serving(t))
@@ -158,5 +261,15 @@ func TestNothingAfterStopping(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(config.Path("daemon.log")); strings.Contains(string(b), "could not") {
 		t.Errorf("%s", b)
+	}
+}
+
+// 0011, R-7: it failed where it was repeated and, with more cores than those, where it had been before;
+// not where it passed, nor with other code, nor with as many.
+func TestWhereItFailed(t *testing.T) {
+	x := &history.Job{Key: "a", Machine: "one", RepeatedFrom: "two", Journey: []history.Stage{
+		{Phase: "run", Peer: "two", Key: "b", FailedWith: 4}, {Phase: "run", Peer: "three", Key: "c", FailedWith: 2}, {Phase: "run", Peer: "four", Key: "d"}}}
+	if r := whereItFailed(x, 2); !maps.Equal(r, map[string]string{"a": "one", "b": "two"}) {
+		t.Errorf("%v", r)
 	}
 }

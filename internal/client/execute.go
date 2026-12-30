@@ -92,7 +92,7 @@ type execution struct {
 	usage    profile.Usage // where it is launched
 	away     profile.Usage // on another machine
 	use      *daemon.Use
-	repeats  bool // it can be launched twice: a test, a build, or a script that says so (R-25)
+	repeats  bool // it can be launched twice: a test, a build, a check, or a script that says so (R-25)
 	others   int  // how many other machines there are
 	ped      daemon.Request
 	staying  staying
@@ -123,6 +123,7 @@ type execution struct {
 	interrupted    atomic.Bool // Ctrl-C was typed in the command's terminal: trun gets no signal
 	typed          atomic.Bool // somebody has answered it there, as with pytest --pdb
 	alone          string      // how it ended up, if it overlapped (0006)
+	files          string      // the ones of the project when a test failed (0011, R-7)
 	earlier        *round      // the one from another machine that is being checked here
 	pending        *round      // the last one that could not run, in case there is no other
 	relaunchedFrom string
@@ -217,7 +218,7 @@ func (e *execution) locate() {
 			}
 		}
 	}
-	e.repeats = e.class.Name == profile.Test || e.class.Name == profile.Build || e.class.Repeat
+	e.repeats = e.class.Name == profile.Test || e.class.Name == profile.Build || e.class.Repeat || profile.Uses(e.argv, e.vars, nil, e.cwd, profile.Declares{}).Checks
 }
 
 func resolvedDir(d string) string {
@@ -255,7 +256,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 	e.taskName = name
 	e.class = profile.Classify(rules, e.argv, e.cwd)
 	if r, ok := profile.Find(rules, t.Profile); ok {
-		e.class.Rule = r
+		e.class.As(rules, r, e.argv, e.cwd)
 	}
 	if t.Outputs != nil {
 		e.class.Outputs = t.Outputs
@@ -264,7 +265,7 @@ func (e *execution) task(t config.Task, rules []profile.Rule) int {
 		e.class.Repeat = *t.Repeat
 	}
 	if t.Cores != nil {
-		e.class.Cores = *t.Cores
+		e.class.Asks(*t.Cores)
 	}
 	if t.LocalFallback != "" {
 		e.class.LocalFallback = t.LocalFallback
@@ -296,6 +297,14 @@ func (e *execution) requested() int {
 	return max(1, n) // each machine trims it to what it has
 }
 
+// most is how many cores it could use up, if it is a test whose workers trun sets (0011, R-1 and R-6).
+func (e *execution) most() int {
+	if e.o.NoRewrite || e.o.Cores > 0 {
+		return 0
+	}
+	return e.class.Most(e.argv)
+}
+
 func (e *execution) petitionMsg(t string) daemon.Msg {
 	name := e.repo.Name
 	if e.projConfig != nil && e.projConfig.Project.Name != "" {
@@ -312,7 +321,7 @@ func (e *execution) petitionMsg(t string) daemon.Msg {
 	}
 	return daemon.Msg{T: t, Request: &e.ped, Card: card, Relaunch: &e.relaunched, LostMS: lost, Job: &history.Job{ID: max(0, e.id), Measures: m, Origin: origin(), Repo: name, Worktree: e.repo.Tree, Cwd: e.cwd,
 		Profile: e.class.Name, Runner: e.class.Runner, CmdOriginal: e.censor.Redact(e.original), CoresRequested: e.ped.Cores,
-		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
+		Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Kind: e.ped.Kind(), Repeatable: e.repeats, Loose: e.ped.Loose, Needs: append(slices.Clone(e.ped.Requires), e.ped.Tools...)}}
 }
 
 // What the panel sets when relaunching: it does not belong to the job, so it does not go into
@@ -438,6 +447,18 @@ func (e *execution) dryRun() int {
 		limit = r.Limit.TextLine
 	}
 	cmd := shell.Join(append(slices.Clone(e.vars), e.final(r.Cores)...))
+	expected, known := "", any(nil)
+	switch { // with reserve = "asked", what is expected does not matter there
+	case r.From == "":
+	case strings.HasPrefix(r.From, daemon.NotKnown):
+		expected = ", all reserved for it: what it uses is " + r.From
+	default:
+		expected, known = fmt.Sprintf(", expected to use %s: %s", r.Takes, r.From), r.Takes
+	}
+	step := ""
+	if r.Climbs != nil {
+		step = fmt.Sprintf("\n       if free   up to %d cores: %s", r.Climbs.Cores, r.Climbs.Why)
+	}
 	extra := ""
 	if e.others > 0 && e.ped.Here != "" {
 		if e.ped.Here != r.Reason {
@@ -447,10 +468,10 @@ func (e *execution) dryRun() int {
 			extra += "\n       declare   " + e.staying.how
 		}
 	}
-	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores,
+	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": known, "expected_from": r.From, "step": r.Climbs,
 		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
-		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
-		when, e.class.Name, e.class.Runner, mach, r.Cores, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
+		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
+		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, step, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
 	return 0
 }
 
@@ -545,7 +566,7 @@ func (e *execution) listen(c *Connection) <-chan response {
 // those of the new one.
 func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, waits time.Duration) *round {
 	argv := e.final(m.Cores)
-	p := &round{admission: m, began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
+	p := &round{admission: m, names: e.namesBefore(m), began: time.Now(), cmd: e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))}
 	e.s.phase("admission", fields{"id": m.ID, "machine": m.Machine, "cores": m.Cores, "reason": m.Reason, "wait_ms": waits.Milliseconds()}, "")
 	changedCh := ""
 	if p.cmd != e.censor.Redact(e.original) {
@@ -584,7 +605,7 @@ func (e *execution) runHere(c *Connection, ch *<-chan response, m daemon.Msg, wa
 func (e *execution) reRegister(p *round, path string, waits time.Duration) *daemon.Msg {
 	request, m := e.petitionMsg("run"), p.admission
 	t := request.Job
-	t.ID, t.CoresGranted, t.Machine, t.Key, t.Network, t.OSLimit = m.ID, m.Cores, m.Machine, m.Key, m.Network, m.Limit.TextLine
+	t.ID, t.CoresGranted, t.Taken, t.Machine, t.Key, t.Network, t.OSLimit = m.ID, m.Cores, m.Takes, m.Machine, m.Key, m.Network, m.Limit.TextLine
 	t.CmdFinal, t.Log, t.State = p.cmd, path, "running"
 	t.QueuedAt, t.StartedAt = p.began.Add(-waits), p.began
 	return &request

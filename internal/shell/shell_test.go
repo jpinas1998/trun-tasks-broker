@@ -3,6 +3,7 @@ package shell
 import (
 	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,37 @@ func TestSegments(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%q\n → %q\n   %q", src, got, want)
+		}
+	}
+}
+
+// What each redirection reads or writes: 0003, R-8 and R-9.
+func TestFiles(t *testing.T) {
+	for src, want := range map[string]string{
+		`a 2>&1 >out.txt <in b`:            "a: >out.txt <in",
+		`a &>x; b &>>y & c 2>>"z 1" >|w`:   "a: >x|b: >y|c: >z 1 >w",
+		`a >/dev/null 2>/dev/stderr >&-`:   "a:",
+		`a >&log`:                          "a: >log",
+		`(a; b) > x && c`:                  "a:|b: >x|c:",
+		"a <<X >y\nc > d\nX\nb <<< \"$z\"": "a: >y|b:",
+		`a <(b >c)`:                        "b: >c|a:",
+		`> x; a`:                           "a: >x",
+		`a $(<x) >y; b`:                    "a: <x >y|b:",
+		`a >/dev/shm/x 2>/dev/tty`:         "a: >/dev/shm/x",
+	} {
+		var got []string
+		for _, s := range Segments(src) {
+			x := s.Words[0] + ":"
+			for _, f := range s.Files {
+				if x += " <"; f.Writes {
+					x = x[:len(x)-1] + ">"
+				}
+				x += f.Name
+			}
+			got = append(got, x)
+		}
+		if g := strings.Join(got, "|"); g != want {
+			t.Errorf("%q → %q, expected %q", src, g, want)
 		}
 	}
 }

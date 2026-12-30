@@ -50,8 +50,8 @@ func (d *Daemon) noteUsage(now time.Time) {
 	}
 	day := now.Format(history.Day)
 	x := u.pending[day]
-	x.Day, x.OnMS = day, x.OnMS+n
-	x.BudgetMS, x.ReservedMS = x.BudgetMS+n*int64(d.local.Budget), x.ReservedMS+n*int64(d.local.InUse())
+	x.Day, x.ByTaken, x.OnMS = day, true, x.OnMS+n
+	x.BudgetMS, x.ReservedMS = x.BudgetMS+n*int64(d.local.Budget), x.ReservedMS+int64(float64(n)*d.local.Taken().Cores())
 	if u.pending[day] = x; now.Sub(u.savedAt) >= saveUsageEvery {
 		u.savedAt = now
 		d.saveUsage()

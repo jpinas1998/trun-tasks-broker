@@ -156,7 +156,7 @@ func (d *Daemon) heartbeat() MachineState {
 
 // myState with d.mu held.
 func (d *Daemon) myState() MachineState {
-	e := MachineState{Name: d.local.Name, System: network.System(), CPU: d.local.CPU, InUse: d.local.InUse(), Budget: d.local.Budget,
+	e := MachineState{Name: d.local.Name, System: network.System(), CPU: d.local.CPU, InUse: d.local.Taken().Up(), Taken: d.local.Taken(), ByUse: d.local.ByUse, TestCores: d.local.TestCores, Budget: d.local.Budget,
 		Logical: config.Logical(), State: OnlineState, Use: true, Capabilities: d.caps, Version: version.Full(), ByResource: true, ByRecipe: true}
 	e.Key, e.Marks, e.Apart = d.local.Key, d.knowledge.marks(time.Now()), d.knowledge.keptApart(time.Now())
 	e.Recipes = d.recipes(time.Now())
@@ -174,7 +174,7 @@ func (d *Daemon) myState() MachineState {
 			e.RunningJobs = append(e.RunningJobs, a.runs)
 		} else if t := d.jobs[p.ID]; t != nil && p.Origin == "" {
 			e.RunningJobs = append(e.RunningJobs, RunningJob{Origin: e.Key, Since: e.Name, ID: p.ID, Project: p.Project, Folder: e.Key + ":" + p.Folder, Repo: t.reg.Repo,
-				Worktree: t.reg.Worktree, Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Cores: p.Granted, StartedAt: t.reg.StartedAt,
+				Worktree: t.reg.Worktree, Runner: t.reg.Runner, CommandLine: t.reg.CmdOriginal, Cores: p.Granted, Takes: p.Taken(), StartedAt: t.reg.StartedAt,
 				Uses: p.UsesHere, Writes: p.Writes, Kind: p.Kind, Toml: p.Toml, UsualMS: p.Usual.Milliseconds()})
 		}
 	}

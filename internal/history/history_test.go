@@ -2,12 +2,15 @@ package history
 
 import (
 	"database/sql"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"trun/internal/outcome"
+	"trun/internal/plan"
 )
 
 func open(t *testing.T) *DB {
@@ -91,7 +94,7 @@ func TestOldHistory(t *testing.T) {
 		}
 		x := r[0]
 		if x.Origin != "agent: Codex" || x.Worktree != "main" || x.State != "cut_off" || x.Network != "local Wi-Fi" || x.CmdOriginal != "pytest salida" || x.Machine != "nuc" || x.CoresGranted != 2 || x.Turn != 7 ||
-			x.Journey[0].Phase != "wait" || x.Journey[1] != (Stage{"copy", "nuc", "k", 6, "salida"}) || x.Tests.Failed != 1 || x.Tests.Failures[0].Msg != "copia" || x.Tests.Failures[0].Line != 3 ||
+			x.Journey[0].Phase != "wait" || x.Journey[1] != (Stage{Phase: "copy", Peer: "nuc", Key: "k", MS: 6, TextLine: "salida"}) || x.Tests.Failed != 1 || x.Tests.Failures[0].Msg != "copia" || x.Tests.Failures[0].Line != 3 ||
 			x.Relaunch.Args[1] != "salida" || !x.Relaunch.Secret || x.Needs[0] != "docker" || x.LocalFallback != "x" {
 			t.Errorf("%+v %+v %+v", x, x.Tests, x.Relaunch)
 		}
@@ -221,5 +224,86 @@ func TestSeveralMachines(t *testing.T) {
 	}
 	if _ = d.ForgetPeers(); d.TurnOf("nuc") != 0 {
 		t.Error("on leaving the group, what belongs to the others is forgotten")
+	}
+}
+
+// 0009, CA-2 and CA-3: which runs say what a job is expected to use.
+func TestExpected(t *testing.T) {
+	now := time.Now()
+	type run struct {
+		command string
+		average float64
+		change  func(*Job)
+	}
+	expects := func(cores int, runs ...run) (plan.Tenths, bool) {
+		t.Helper()
+		t.Setenv("TRUN_HOME", t.TempDir())
+		d := open(t)
+		for _, r := range runs {
+			const lasts = 10 * time.Second
+			x := &Job{Project: "acme/web", Fingerprint: r.command, Kind: "vitest", CoresRequested: 2, QueuedAt: now.Add(-time.Hour), Measures: &Measures{}}
+			if err := d.Create(x); err != nil {
+				t.Fatal(err)
+			}
+			x.State, x.CoresGranted, x.StartedAt, x.End = "ok", 2, now.Add(-time.Hour), now.Add(-time.Hour).Add(lasts)
+			x.Measures.CPUMS = int64(r.average * float64(lasts.Milliseconds()))
+			if r.change != nil {
+				r.change(x)
+			}
+			if err := d.Save(x); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return d.Expected("acme/web", "h", "vitest", cores, now)
+	}
+	own := run{"h", 0.8, nil}
+	but := func(f func(*Job)) run { return run{"h", 1.9, f} }
+	for what, c := range map[string]struct {
+		cores     int
+		runs      []run
+		uses      float64
+		ofCommand bool
+	}{
+		"its last runs":                      {2, []run{own, own, own}, 0.8, true},
+		"without a history":                  {2, nil, 0, false},
+		"with fewer cores than it asks for":  {8, []run{own, own, own}, 0, false},
+		"one is not enough":                  {2, []run{own}, 0, false},
+		"the most of the last 20":            {2, append([]run{{"h", 1.7, nil}}, slices.Repeat([]run{own}, 20)...), 0.8, true},
+		"cancelled":                          {2, []run{own, own, but(func(x *Job) { x.State = "cancelled" })}, 0.8, true},
+		"out of time":                        {2, []run{own, own, but(func(x *Job) { x.State = "timeout" })}, 0.8, true},
+		"not measured":                       {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS = 0 })}, 0.8, true},
+		"without measures":                   {2, []run{own, own, but(func(x *Job) { x.Measures = nil })}, 0.8, true},
+		"of long ago":                        {2, []run{own, own, but(func(x *Job) { x.StartedAt, x.End = x.StartedAt.AddDate(0, 0, -31), x.End.AddDate(0, 0, -31) })}, 0.8, true},
+		"it failed: it counts":               {2, []run{own, own, but(func(x *Job) { x.State = "failed" })}, 1.9, true},
+		"repeated: only the one that counts": {2, []run{own, own, but(func(x *Job) { x.Measures.InvalidMS = 12000 })}, 0.8, true},
+		"without the copy":                   {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS, x.SyncMS, x.DepsMS = 6000, 3000, 2000 })}, 1.2, true},
+		"without bringing its files back":    {2, []run{own, own, but(func(x *Job) { x.Measures.CPUMS, x.Measures.RanMS = 6000, 5000 })}, 1.2, true},
+		"with more than it asked for":        {2, []run{own, own, but(func(x *Job) { x.CoresGranted = 4 })}, 0.8, true}, // 0011, R-5
+		"of its runner":                      {2, append(slices.Repeat([]run{{"x", 0.9, nil}}, 18), run{"y", 2, nil}, run{"y", 2, nil}), 0.9, false},
+	} {
+		if uses, ofCommand := expects(c.cores, c.runs...); uses != plan.TenthsOf(c.uses) || ofCommand != c.ofCommand {
+			t.Errorf("%s: %s %v, and it should be %v", what, uses, ofCommand, c.uses)
+		}
+	}
+}
+
+// 0009, R-9: what was taken counts as reserved; the ones from before, what they were granted.
+func TestReservedByWhatIsTaken(t *testing.T) {
+	t.Setenv("TRUN_HOME", t.TempDir())
+	d := open(t)
+	for _, taken := range []float64{1.2, 0} {
+		x := &Job{Project: "acme/web", Runner: "vitest", QueuedAt: time.Now()}
+		if err := d.Create(x); err != nil {
+			t.Fatal(err)
+		}
+		x.State, x.CoresGranted, x.Taken, x.End = "ok", 4, plan.TenthsOf(taken), time.Now()
+		x.StartedAt = x.End.Add(-time.Hour)
+		if err := d.Save(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := d.Stats(time.Now().Add(-2 * time.Hour))
+	if err != nil || len(r) != 1 || math.Abs(r[0].ReservedHours-5.2) > 0.01 || math.Abs(r[0].GrantedHours-8) > 0.01 {
+		t.Errorf("%+v %v", r, err)
 	}
 }

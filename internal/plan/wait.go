@@ -107,13 +107,13 @@ func (t *Job) answered(now time.Time, held []Wait) {
 	}
 }
 
-// busiest is the job with the most cores on a machine.
-func (m *Machine) busiest() *Job {
+// busiest is the job that has the most of something on a machine.
+func (m *Machine) busiest(what func(*Job) Tenths) *Job {
 	ts := m.every()
 	if len(ts) == 0 {
 		return nil
 	}
-	return slices.MaxFunc(ts, func(a, b *Job) int { return cmp.Compare(a.Granted, b.Granted) })
+	return slices.MaxFunc(ts, func(a, b *Job) int { return cmp.Compare(what(a), what(b)) })
 }
 
 // wasted tells why a waiting job does not run on the first machine that has free the cores it
@@ -123,8 +123,7 @@ func (p *Plan) wasted(t *Job, a *ahead, now time.Time) string {
 		return ""
 	}
 	for _, m := range p.Machines {
-		n := min(t.Requested, m.Budget)
-		if m.Offline || m.SwitchedOff || m.HeldBack || n < 1 || m.Budget-m.InUse() < n {
+		if m.Offline || m.SwitchedOff || m.HeldBack || !m.GivesAll(t) {
 			continue
 		}
 		return t.whyNot(m, a, now)
@@ -173,7 +172,7 @@ func (t *Job) whyNot(m *Machine, a *ahead, now time.Time) string {
 		return map[stage]string{pending: "its environment is not ready yet", broken: "its environment does not work there", cancelled: "its environment is not ready yet"}[s]
 	}
 	c := CauseTurn
-	h := room{free: m.Budget}
+	h := room{share: m.gives(t, share{})}
 	if o, why, _ := m.occupies(t); o != nil {
 		c = why
 	} else if o, _ := a.before(m, t, &h); o != nil {

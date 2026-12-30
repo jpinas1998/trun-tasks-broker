@@ -175,7 +175,7 @@ func TestCedeTrial(t *testing.T) {
 		"held back, with a job":           {func(p *Plan, m *Machine) { goes(t, p, tr(1, "b", 1)); m.HeldBack, m.CPU = true, 95 }, 0, "its CPU is at 95 %"},
 		"little memory, with a job":       {func(p *Plan, m *Machine) { goes(t, p, tr(1, "b", 1)); p.U.FreeRAM, m.FreeRAM = 10, 5 }, 0, "it has little memory left"},
 		"one core left":                   {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "b", 5)) }, 1, ""},
-		"full":                            {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "b", 6)) }, 0, "it has no free cores"},
+		"full":                            {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "b", 6)) }, 0, "it does not have enough free cores"},
 		"another job of the project":      {func(p *Plan, _ *Machine) { goes(t, p, tr(1, "a", 1)) }, 2, ""},
 		"its copy is in use":              {func(p *Plan, _ *Machine) { x := tr(1, "b", 1); x.Folder = "copy"; goes(t, p, x) }, 0, "another job uses its copy"},
 		"another trial":                   {func(p *Plan, _ *Machine) { p.CedeTrial(tr(1, "b", 1), t0) }, 0, "it is preparing b's environment"},
@@ -190,9 +190,9 @@ func TestCedeTrial(t *testing.T) {
 		}
 		x := needs(9, "r")
 		x.Folder = "copy"
-		before := m.InUse()
-		if g := p.CedeTrial(x, t0); g.Cores != c.cores || g.Reason != c.reason || m.InUse() != before+c.cores || m.InUse() > m.Budget {
-			t.Errorf("%s: %+v, %d in use", name, g, m.InUse())
+		before := m.granted()
+		if g := p.CedeTrial(x, t0); g.Cores != c.cores || g.Reason != c.reason || m.granted() != before+c.cores || m.granted() > m.Budget {
+			t.Errorf("%s: %+v, %d in use", name, g, m.granted())
 		}
 	}
 }

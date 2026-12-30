@@ -73,6 +73,10 @@ func (e *executor) checkOne(ctx context.Context, unit string, c recipe.Check, le
 		r.Cause = plan.Lacks(argv[0])
 		return r, nil
 	}
+	if v := e.noFlutter(argv, dir); v != "" {
+		r.Missing, r.Code, r.Cause = v, 127, plan.Lacks(v)
+		return r, nil
+	}
 	stdout := &queue{max: maxInstallOutput}
 	w := NewPaths(stdout, e.o.Root, e.folder, e.d.Folder)
 	late := time.AfterFunc(left, func() {

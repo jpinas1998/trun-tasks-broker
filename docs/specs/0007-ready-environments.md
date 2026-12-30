@@ -53,11 +53,11 @@ The recipe:
 
 - **R-1** The recipe says what a language (Python, Node or Dart) needs in a folder of a project to run on another
   machine: the version of Python and the programs; the installation steps, each in its folder and with the files it
-  depends on; the test values; and how it is checked. The machine that launches makes it, and it travels with the job.
-  A command with two languages needs both. It is the same recipe, on any branch, if the steps, the content of the
-  lockfiles or requirements and the version and path of Python match; if not, it is another one, not tried yet. The
-  other files of R-12 only make it install again when a job starts. Changing the values or the check makes it check
-  again, not install again.
+  depends on; the test values; and how it is checked. The machine that launches makes it, and it travels with the job. A
+  command with two languages needs both. It is the same recipe, on any branch, if the steps, the content of the
+  lockfiles or requirements, the version and path of Python and the Flutter of `fvm` match; if not, it is another one,
+  not tried yet. The other files of R-12 only make it install again when a job starts. Changing the values or the check
+  makes it check again, not install again.
 - **R-2** It comes from three places, and the first rules over the next: the project's `.trun.toml`; its section in
   `config.toml` (0006, R-17); and what trun detects. A step declared in `steps` says its language (`for = "python"`)
   and replaces only what was detected for that language in its folder. `install`, which already exists, still replaces
@@ -119,8 +119,9 @@ Trying it first:
   them, outside the copy, with the copy reserved as if a job were using it. What was set aside and not deleted is
   deleted when `trund` starts or cleans. The steps of one folder are a single installation: if one changes, it is set
   aside once and all of them are repeated in order. The note also depends on the version and path of the Python
-  environment; on the version of Node; on the files reached by `-r` and `-c`; on `package.json`, "pyproject.toml" and
-  `.npmrc`; and, if the project uses Prisma, on its `.prisma` files. Other code generators are declared in `depends_on`.
+  environment; on the version of Node and the Flutter of `fvm`; on the files reached by `-r` and `-c`; on
+  `package.json`, "pyproject.toml" and `.npmrc`; and, if the project uses Prisma, on its `.prisma` files. Other code
+  generators are declared in `depends_on`.
 
 Checking:
 
@@ -128,9 +129,8 @@ Checking:
   - pytest: its arguments and `--collect-only -q`, without those for reports, coverage, workers or how much it writes
     (`-q`, `-v`). What counts is the exit code and the tests it lists, not the summary.
   - Django: `manage.py check`, only with `--settings` and `--pythonpath`.
-  - Vitest, Jest, Playwright, Flutter and the known builds: that they start with `--version`.
-  - A script is not checked, because it cannot be run without it doing its work: with its dependencies installed, it is
-    ready.
+  - Vitest, Jest, Playwright, Flutter, the known builds and the checks of 0008: that they start with `--version`.
+  - A script is not checked, because that would do its work: with its dependencies installed, it is ready.
 
   The project can set another command per runner: `check = { pytest = "…" }`. A command that names a path that does not
   travel, unless it is what the command writes, neither tries a recipe nor counts towards leaving one broken (R-17), and
@@ -157,9 +157,9 @@ Checking:
   command had already passed there. If here it loads with the same code, only that command stops going (0003, D-25).
   If two different commands in a row of that runner with that recipe load nothing there and do here, the runner is
   left broken.
-- **R-18** When a test fails there and passes here, only that command stops going, of any runner, as already happens
-  with Playwright (0003, D-26), and the reason names the tests. As today, everything of that runner in that project
-  that had passed there is forgotten: if another command includes the same test, the first time it is repeated here.
+- **R-18** When a test or a check fails there and passes here, only that command stops going, of any runner (0003,
+  D-26), and the reason names the tests. Everything of that runner in that project that had passed there is forgotten:
+  if another command includes the same test, the first time it is repeated here.
 
 Cleaning up:
 
@@ -442,7 +442,7 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 - **With the real tools** (pip, uv, npm, pytest, Django and Vitest), on the Mac and on Ubuntu, where uv makes the
   environments because Python cannot (D-29): `e2e/real_test.go` passes.
 - **Not checked:** CA-24, which needs a week of use on both machines.
-- **Known and left:** a project nobody has tried on a machine is shown as "Ready", as before.
+- **Left:** a project nobody has tried on a machine is shown as "Ready", as before.
 
 ## Registro del ciclo
 

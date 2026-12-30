@@ -14,13 +14,17 @@ export function waits(reason, from) {
   let m;
   if (m = /#(\d+)/.exec(reason)) return forOne(m[1]);
   if (m = /^another job .* on (.+)$/.exec(reason)) return `Waiting for another job on ${m[1]}`;
-  if (m = /^no free cores on (.+) \(/.exec(reason)) return `No free cores on ${m[1]}`;
+  if (m = /^(?:not enough cores free|no free cores) on (.+) \(/.exec(reason)) return `Not enough free cores on ${m[1]}`; // the second one, of 0.2
+  if (m = /^the jobs on (.+) already have/.exec(reason)) return `The jobs on ${m[1]} already have twice its cores for trun`;
   if (m = /^CPU held back on (.+) \((.+)\)$/.exec(reason)) return `The CPU of ${m[1]} is at ${m[2]}`;
   if (m = /^asks for room on (.+)$/.exec(reason)) return `Going to ${m[1]}`;
   if (reason.startsWith('spacing')) return 'About to start';
   if (reason.startsWith('waits for ')) return reason.replace(/ \([^)]*\)/g, '').replace('waits', 'Waiting');
   return upper(reason);
 }
+
+// withCores is what a job was granted and, if it is less, what it is expected to use (0009, R-8).
+export const withCores = (n, taken, about = 'about') => count(n, 'core', 'cores') + (taken < n ? `, ${about} ${taken}` : '');
 
 // ending says in a few words how it finished, for the lists.
 export function ending(t) {
@@ -52,7 +56,7 @@ function ended(t) {
   const where = t.machine || nameOf(t.machine_key, 'that machine'), r = t.tests, had = () => `It had been running for ${lasts(lasted(t))}.`;
   if (empty(t.t_start)) {
     const m = t.journey?.find(e => e.phase === 'wait')?.text;
-    const why = m && waits(m, t.from), q = why?.startsWith('Waiting') ? `It was ${why[0].toLowerCase()}${why.slice(1)}` : why && `It was waiting: ${/^(CPU|The CPU)/.test(why) ? why.replace('The', 'the') : why[0].toLowerCase() + why.slice(1)}`;
+    const why = m && waits(m, t.from), q = why?.startsWith('Waiting') ? `It was ${why[0].toLowerCase()}${why.slice(1)}` : why && `It was waiting: ${/^CPU/.test(why) || named(why, '') ? why : why[0].toLowerCase() + why.slice(1)}`;
     return ['It never started.', stop(q) || (t.exit_code === 127 ? 'That program cannot be found.' : 'It was taken off the queue.')];
   }
   switch (t.state) {
@@ -100,11 +104,11 @@ function journey(t, v) {
   const rs = t.journey || [], several = new Set(rs.map(e => e.peer).filter(Boolean)).size > 1;
   const noStop = n => typeof n === 'string' && !/[.!?…] /.test(n) ? n.replace(/\.$/, '') : n; // a single sentence goes without it
   const one = (what, ms, note, key) => h('li', { key }, h('span', null, h('span', null, what), h('span', null, ms != null && ms >= 0 ? lasts(ms) : '')), note && h('span', null, noStop(note)));
-  const withCores = () => t.cores_granted && `With ${count(t.cores_granted, 'core', 'cores')}`;
+  const granted = t.cores_granted && `With ${withCores(t.cores_granted, t.cores_taken, 'expected to use about')}`;
   if (!rs.length) { // running: it has not told it yet
     const from = v?.started_at || t.t_start, began = !empty(from);
     return [one('Queued', (began ? new Date(from) : Date.now()) - new Date(t.t_queued), !began && stop(waits(t.reason, t.from))),
-      t.machine && one(`Given to ${t.machine}`, null, withCores())];
+      t.machine && one(`Given to ${t.machine}`, null, granted)];
   }
   const on = e => several && e.peer ? ` on ${e.peer}` : '';
   const said = e => e.text && rs.some(x => x !== e && x.text?.includes(e.text)); // it is not said twice
@@ -115,7 +119,7 @@ function journey(t, v) {
       case 'given': return one(`Given to ${e.peer}`, null, !said(e) && note, i);
       case 'copy': return one(e.text ? `The code could not be copied to ${e.peer}` : 'Code copied' + (several ? ` to ${e.peer}` : ''), e.ms, note || 'Your branch is not touched.', i);
       case 'dependencies': return one('Dependencies' + on(e), e.ms, 'Installed: they had changed.', i);
-      case 'run': return one('Run' + on(e), e.ms, i === rs.findLastIndex(x => x.phase === 'run') && t.cores_granted ? withCores() : /^exit [1-9]/.test(e.text) && `It exited with code ${e.text.slice(5)}.`, i);
+      case 'run': return one('Run' + on(e), e.ms, i === rs.findLastIndex(x => x.phase === 'run') && granted ? granted : /^exit [1-9]/.test(e.text) && `It exited with code ${e.text.slice(5)}.`, i);
       case 'cut': return one(`The connection with ${e.peer} was cut off`, e.ms, '', i);
       case 'missing': return one(`It could not on ${e.peer}`, e.ms, note, i);
     }
@@ -124,7 +128,8 @@ function journey(t, v) {
 }
 
 // fellBack begins with the machine that could not, if it says so: its name takes no capital.
-const fellBack = s => live.snapshot.peers.some(m => s.startsWith(m.name + ': ')) ? `On ${s}` : upper(s);
+const named = (s, end) => live.snapshot.peers.some(m => s.startsWith(m.name + end));
+const fellBack = s => named(s, ': ') ? `On ${s}` : upper(s);
 const WITHOUT = {
   deleted: () => 'The output was deleted by the clean-up.',
   offline: t => `The output is on ${nameOf(t.from)}, which is offline.`,

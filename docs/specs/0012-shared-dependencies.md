@@ -417,3 +417,4 @@ Programmed, not closed: the harness does not recognise the tests in Go (told in 
 | 2026-12-30 | revisión 2 | Two reviewers, 28 findings, 1 serious, all corrected with tests: with `install` in the configuration, a copy could run the Python of another |
 | 2026-12-30 | revisión 3 | One reviewer, 11 findings, 3 serious, all corrected with tests: a job could run without files of git, updating trun installed everything again, and code generated from the schema of another branch was left. It was the last of the three rounds: these corrections have their tests, but nobody else has reviewed them |
 | 2026-12-30 | puerta | `harness gate feature`, on the Mac: 16 of 16 green |
+| 2026-12-30 | unión | It was 0008 until it met `feat/more-capacity`, made on the Ubuntu at the same time, which brings 0008 to 0011. Eight conflicts; an installation is not touched if the Flutter it asks for is missing (0008, R-4) |

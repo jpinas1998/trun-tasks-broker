@@ -192,7 +192,7 @@ func ServeAll() error {
 		updateFailures: map[string]string{}, updating: map[string]bool{}, guests: map[plan.Key]*guest{}, knowledge: readKnown(), overlaps: readOverlaps(), disk: -1, changedCh: make(chan struct{}, 1), reread: make(chan struct{}, 1),
 		reg: &logFile{path: config.Path("daemon.log")}, cpu: system.CPU{Window: time.Second}}
 	d.local = &plan.Machine{Name: system.Name(), Self: true}
-	d.setCapabilities(system.PresentOnes(os.Getenv("PATH"))) // until the terminal's environment is read
+	d.setCapabilities(system.PresentOnes(os.Environ())) // until the terminal's environment is read
 	d.plan.Add(d.local)
 	d.noteDisk(freeDisk(config.Dir()))
 	d.reload()
@@ -419,7 +419,7 @@ func (d *Daemon) measure() bool {
 // use puts a configuration to work. With d.mu held, or before serving.
 func (d *Daemon) use(g config.Global) {
 	d.cfg = g
-	d.local.Budget = g.CoresBudget(config.Logical())
+	d.local.Budget, d.local.ByUse, d.local.TestCores = g.CoresBudget(config.Logical()), g.Admission.Reserve != "asked", g.Admission.TestCoresMax
 	d.plan.U = plan.Thresholds{High: g.Admission.CPUHigh, Low: g.Admission.CPULow,
 		Spacing: time.Duration(g.Admission.AdmitSpacingS * float64(time.Second)), FreeRAM: g.Admission.FreeRAMPct}
 	d.plan.EachJob(d.cap) // also for the ones already in the queue
@@ -615,7 +615,13 @@ func (m Msg) Record(r *history.Job) {
 	}
 	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
 	if x.Key != "" && x.Key != r.Key { // what the other machine says counts, not the last execution
-		r.Key, r.Machine, r.Network, r.CoresGranted, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.CoresGranted, x.OSLimit, x.CmdFinal
+		r.Key, r.Machine, r.Network, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.OSLimit, x.CmdFinal
+	}
+	if x.CoresGranted > 0 {
+		r.CoresGranted = x.CoresGranted
+		if x.Taken > 0 { // an earlier client does not know it
+			r.Taken = x.Taken
+		}
 	}
 }
 
@@ -640,6 +646,23 @@ func (d *Daemon) withoutLock(ctx context.Context, c *connection, m Msg) bool {
 			d.note(*m.Learned)
 		}
 		c.send(Msg{T: "ok"})
+	case "cores": // what is known of a command with that many (0011, R-7)
+		if m.Request == nil || d.hist == nil {
+			return false
+		}
+		r, of := Msg{T: "ok"}, history.Of{Project: m.Request.Project, Fingerprint: m.Request.Fingerprint}
+		var err error
+		if r.Passed, err = d.hist.Passed(of); err == nil {
+			if r.Fewer, err = d.hist.FailedWithin(of, m.Request.Cores); err == nil {
+				r.Job, err = d.hist.FailedWithMore(of, m.Cores)
+			}
+		}
+		if err != nil {
+			r = Msg{T: "error", Error: err.Error()}
+		} else if r.Job != nil {
+			r.Failing = whereItFailed(r.Job, m.Cores)
+		}
+		c.send(r)
 	case "untried": // no copy of its project can be made here: the job itself will say why
 		d.mu.Lock()
 		if t := d.jobs[m.ID]; t != nil {
@@ -696,34 +719,103 @@ func (c *connection) reply(v any, err error) {
 	c.send(r)
 }
 
-// planFor passes a request to the planner, with how long it usually takes (R-4).
+// planFor passes a request to the planner, with how long it usually takes (R-4) and what it is
+// expected to use (0009).
 func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 	t := p.plan(id)
 	d.cap(t)
-	t.Usual = d.usual(p)
+	d.fill(t, p)
 	t.Short = t.Usual > 0 && len(d.plan.Machines) > 1 && t.Usual.Seconds() < d.cfg.Admission.LocalPreference
 	return t
 }
 
-// usual is how long a command usually takes; 0, it is not known.
-func (d *Daemon) usual(p *Request) time.Duration {
-	if d.hist == nil {
-		return 0
+// fill puts in the planner's job what the history says of it.
+func (d *Daemon) fill(t *plan.Job, p *Request) {
+	t.Usual, t.Expected, _ = d.expects(p)
+	t.Steps = d.steps(p)
+}
+
+// steps is how many cores a test is worth giving on each machine (0011, R-1 to R-5).
+func (d *Daemon) steps(p *Request) map[string]plan.Step {
+	asks := max(1, p.Cores)
+	if p.Most <= asks || d.hist == nil {
+		return nil
 	}
-	n, _ := d.hist.Usual(p.Project, p.Fingerprint)
-	return n
+	now, r := time.Now(), map[string]plan.Step{}
+	var mine, alike map[string][]plan.Ran
+	if p.Same == 0 {
+		mine = d.hist.Ran(history.Of{Project: p.Project, Fingerprint: p.Fingerprint}, asks, now)
+		alike = d.hist.Ran(history.Of{Project: p.Project, Runner: p.Runner}, asks, now)
+	}
+	for _, m := range d.plan.Machines {
+		s := plan.Step{Cores: p.Same, Why: "the ones it had the first time"}
+		if p.Same == 0 {
+			s = plan.StepOf(ofMachine(mine, m), ofMachine(alike, m), p.Runner, p.Most, m, now)
+		}
+		if s.Cores > asks {
+			s.Expected = d.hist.ExpectedAt(p.Project, p.Fingerprint, p.Kind(), s.Cores, now)
+		}
+		r[m.Key] = s
+	}
+	return r
+}
+
+// whereItFailed are the machines where a job failed with more than some cores: one that failed on another
+// one and was repeated here may have failed on both, and the history only keeps the last run.
+func whereItFailed(x *history.Job, cores int) map[string]string {
+	r := map[string]string{x.Key: x.Machine}
+	for _, s := range x.Journey {
+		if s.FailedWith > cores {
+			r[s.Key] = s.Peer
+		}
+	}
+	return r
+}
+
+// ofMachine are the runs on a machine. The ones from here before it was linked do not say where.
+func ofMachine(runs map[string][]plan.Ran, m *plan.Machine) []plan.Ran {
+	if m.Self && m.Key != "" && len(runs[""]) > 0 {
+		return slices.Concat(runs[""], runs[m.Key])
+	}
+	return runs[m.Key]
+}
+
+// NotKnown is where what a job is expected to use comes from if nothing says it.
+const NotKnown = "not known yet"
+
+// expects is how long a job usually takes and the cores it is expected to use, with where that
+// comes from; 0, it is not known.
+func (d *Daemon) expects(p *Request) (lasts time.Duration, uses plan.Tenths, from string) {
+	if from = NotKnown; d.hist == nil {
+		return 0, 0, from
+	}
+	lasts, _ = d.hist.Usual(p.Project, p.Fingerprint)
+	kind := p.Kind()
+	uses, ofCommand := d.hist.Expected(p.Project, p.Fingerprint, kind, min(max(1, p.Cores), d.local.Budget), time.Now())
+	switch {
+	case ofCommand:
+		from = "its last runs"
+	case uses > 0:
+		from = kind + " in this project"
+	}
+	return lasts, uses, from
 }
 
 func (d *Daemon) enqueue(c *connection, m Msg) *job {
 	t := &job{reg: *m.Job, request: m.Request, cx: c, position: -1}
-	t.reg.Relaunch = m.Relaunch
+	t.reg.Relaunch, t.reg.Kind = m.Relaunch, m.Request.Kind()
 	if m.Adopt {
 		if t.reg.ID == 0 || d.jobs[t.reg.ID] != nil {
 			return nil
 		}
 		t.plan = d.planFor(t.reg.ID, m.Request)
-		t.plan.Granted = t.reg.CoresGranted
+		t.plan.Granted, t.plan.Takes = t.reg.CoresGranted, t.reg.Reserved()
 		t.pid, t.startMark = m.PID, proc.StartedAt(m.PID)
+		if d.hist != nil { // whoever launched it does not know how its machine counted
+			if x, err := d.hist.One(t.reg.ID); err == nil && x != nil {
+				t.reg.ByUse = x.ByUse
+			}
+		}
 		d.jobs[t.reg.ID] = t
 		d.plan.Adopt(t.plan, d.local)
 		if t.reg.Key == "" || t.reg.Key == d.local.Key {
@@ -856,6 +948,23 @@ func (d *Daemon) reply(m Msg) Msg {
 		r := Msg{T: "ok", Reason: reason, CPU: d.local.CPU, Cores: min(p.Requested, d.local.Budget)}
 		if mach != nil {
 			r.Machine, r.Cores, r.Key, r.CPU, r.Away = mach.Name, n, mach.Key, mach.CPU, !mach.Self
+		} else {
+			mach = d.local
+		}
+		if mach.ByUse {
+			_, _, r.From = d.expects(m.Request)
+			r.Takes = mach.Reserves(p, r.Cores)
+		}
+		if s := p.StepOn(mach); s.Cores > 0 {
+			if r.Machine != "" && r.Cores < s.Cores && p.Fewer != "" {
+				s.Why += fmt.Sprintf(". Now %d: %s", r.Cores, p.Fewer)
+			}
+			r.Climbs = &s
+			if mach.ByUse && r.Cores > p.Requested {
+				if r.Takes, r.From = p.Takes, fmt.Sprintf("%s with %d", NotKnown, r.Cores); s.Expected > 0 && r.Cores == s.Cores {
+					r.From = fmt.Sprintf("the last runs with %d cores", r.Cores)
+				}
+			}
 		}
 		if !r.Away {
 			l := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 0)

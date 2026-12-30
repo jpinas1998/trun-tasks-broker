@@ -12,14 +12,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"trun/internal/config"
 	"trun/internal/history"
+	"trun/internal/profile"
+	"trun/internal/shell"
 	"trun/internal/simulate"
 )
 
@@ -162,16 +167,16 @@ func anonymous(ts []history.Job, machines int) ([]simulate.Job, error) {
 			first = t.QueuedAt
 		}
 		from := cmp.Or(t.From, self)
-		folder := from + "\x00" + t.Cwd
+		folder := from + "\x00" + root(t.Cwd)
 		if t.Cwd == "" { // of another machine: it only tells the project and the worktree
 			folder = from + "\x00" + cmp.Or(t.Project, t.Repo) + "\x00" + t.Worktree
 		}
 		j := simulate.Job{AtMS: t.QueuedAt.Sub(first).Milliseconds(), From: slices.Index(keys, from), Project: projects.of(cmp.Or(t.Project, from+t.Cwd)), Folder: folders.of(folder),
-			Command: commands.of(command(t)), Runner: kind(t.Runner), Cores: max(1, t.CoresRequested)}
+			Command: commands.of(command(t)), Cores: max(1, t.CoresRequested), Used: used(t), Most: most(t)}
 		if j.From < 0 {
 			return nil, fmt.Errorf("job %d was launched by a machine that ran nothing", t.ID)
 		}
-		j.Shares, j.Writes = uses(j.Runner)
+		j.Runner, j.Shares, j.Writes = uses(t)
 		by := spent(t, self)
 		if len(by) == 0 {
 			j.LeftMS = max(1, t.End.Sub(t.QueuedAt).Milliseconds())
@@ -205,15 +210,62 @@ func kind(runner string) string {
 	return "other" // its name could say whose it is
 }
 
-// uses is the table of 0006, R-2 and R-4, by runner.
-func uses(runner string) (shares, writes bool) {
-	switch runner {
-	case "vitest", "jest", "pytest", "flutter", "dart", "tsc", "vue-tsc":
-		return false, false
+// uses is the table of 0006, R-2 and R-4, by runner. If the runner says nothing, what trun makes of
+// the command now, which is how it sees what goes through fvm (0008).
+func uses(t *history.Job) (runner string, shares, writes bool) {
+	switch runner = kind(t.Runner); runner {
+	case "flutter":
+		return runner, false, true
+	case "vitest", "jest", "pytest", "dart", "tsc", "vue-tsc", "eslint":
+		return runner, false, false
 	case "django", "playwright":
-		return true, false
+		return runner, true, false
 	}
-	return true, true
+	if argv, simple := shell.Split(t.CmdOriginal); simple && !strings.HasSuffix(t.CmdOriginal, "…") {
+		vars, argv := profile.Assignments(argv)
+		if u := profile.Uses(argv, vars, nil, t.Cwd, profile.Declares{}); len(u.Runners) > 0 && !slices.Contains(u.Resources, profile.Common) {
+			return kind(u.Runners[0]), false, u.Writes
+		}
+	}
+	return runner, true, true
+}
+
+// most is how many cores it could use up, if it is a test that trun can give more to (0011, R-1).
+func most(t *history.Job) int {
+	argv, simple := shell.Split(t.CmdOriginal)
+	if !simple || t.CoresRequested != 2 {
+		return 0
+	}
+	_, argv = profile.Assignments(argv)
+	if n := min(8, profile.Classify(profile.Rules(config.Default(), nil), argv, t.Cwd).Most(argv)); n > 2 {
+		return n
+	}
+	return 0
+}
+
+// root is the worktree a folder is in. One that is no longer there loses the usual subfolders.
+func root(dir string) string {
+	for d := dir; d != "/" && d != "." && d != ""; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+	}
+	return inside.ReplaceAllString(dir, "")
+}
+
+var inside = regexp.MustCompile(`/(frontend|backend|services|app|web|server|scripts|packages|functions)(/.*)?$`)
+
+// used is how many cores a job used on average, if that says something of what it needs: measured,
+// ended by itself and with all it asked for (0009, R-2).
+func used(t *history.Job) float64 {
+	m, lasts := t.Measures, t.End.Sub(t.StartedAt).Milliseconds()-t.SyncMS-t.DepsMS
+	if m != nil && m.RanMS > 0 {
+		lasts = m.RanMS
+	}
+	if m == nil || m.CPUMS <= m.InvalidMS || lasts <= 0 || t.CoresGranted < t.CoresRequested || t.State != "ok" && t.State != "failed" {
+		return 0
+	}
+	return math.Round(100*float64(m.CPUMS-m.InvalidMS)/float64(lasts)) / 100
 }
 
 // write leaves one job per line, so that a change can be read.

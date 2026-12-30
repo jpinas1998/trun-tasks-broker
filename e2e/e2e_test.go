@@ -167,9 +167,12 @@ func (b *bench) state() (e struct {
 		InUse int `json:"cores_in_use"`
 	} `json:"machines"`
 	Recent []struct {
-		ID    int
-		State string `json:"state"`
-		Exit  int    `json:"exit_code"`
+		ID     int
+		State  string    `json:"state"`
+		Exit   int       `json:"exit_code"`
+		Start  time.Time `json:"t_start"`
+		End    time.Time `json:"t_end"`
+		SyncMS int       `json:"t_sync_ms"`
 	} `json:"recent"`
 }) {
 	b.t.Helper()
@@ -355,7 +358,7 @@ func TestCA06MaxWait(t *testing.T) {
 	if r.code != 75 || r.d < time.Second || r.d > 2500*time.Millisecond {
 		t.Errorf("code=%d in %s", r.code, r.d)
 	}
-	contains(t, r.err, "⏳", "QUEUE_TIMEOUT", "no free cores", "#1 sleep a@")
+	contains(t, r.err, "⏳", "QUEUE_TIMEOUT", "not enough cores free", "#1 sleep a@")
 }
 
 func TestCA07Daemon(t *testing.T) {

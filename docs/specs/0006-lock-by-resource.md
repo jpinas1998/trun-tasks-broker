@@ -55,7 +55,7 @@ Who waits for whom:
 
   | What runs | What it uses |
   |---|---|
-  | Vitest, Jest, pytest, `flutter test`, `dart test`, `tsc --noEmit` and `vue-tsc --noEmit` | nothing in common |
+  | Vitest, Jest, pytest, `flutter test`, `dart test`, `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008 | nothing in common |
   | Django (`manage.py test`), Playwright, `flutter test` with `integration_test` or `-d`, the other builds, scripts, the quality gate and everything trun does not know | `common` |
 
   `common` is a single resource per project: all those of the second row go one at a time among themselves, and do not
@@ -67,9 +67,9 @@ Who waits for whom:
   the ones in the command, also those written inside a `sh -c`, an npm script or a task; the ones that travel; the test
   values of 0007; and the ones of that machine's terminal, which checks it when giving room. Also with `--local` and
   with a single machine. Empty, 0, `false`, `no` or `off` do not count; a SQLite `DATABASE_URL` does not either.
-- **R-4** In the same folder, a job that writes in it does not overlap with any other. The ones that write are builds,
-  scripts, the gate and the unknown ones of the second row, `rm`, and any that leaves files (`--coverage`,
-  `--junitxml`, `outputs`). And on another machine the copy still belongs to a single job (0003, R-12): another one
+- **R-4** In the same folder, a job that writes in it does not overlap with any other. Builds, scripts, the gate, the
+  unknown ones of the second row, `flutter test`, `rm` and any that leaves files (`--coverage`, `--junitxml`,
+  `outputs`) write. And on another machine the copy still belongs to a single job (0003, R-12): another one
   from the same folder waits or goes to another machine.
 - **R-5** The project can say it by runner in `.trun.toml`, in a `[uses]` table: `django = []`, if it uses nothing in
   common; or with whatever names it wants, `playwright = ["web"]`, and only those that share one wait for each other.
@@ -96,8 +96,8 @@ If two clash:
     a row without clashing: both pass, or the one that fails gives the same when alone. It holds for 30 days.
 
   The runner of a job is that of all its parts: `npm run typecheck` is `tsc`, and `tsc --noEmit && vitest run`, `tsc`
-  and Vitest. `tsc --noEmit` and `vue-tsc --noEmit`, if there is nothing else, are neither repeated nor form a pair:
-  they only read their folder, and R-4 already takes care of that.
+  and Vitest. `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008, alone, are neither repeated nor form a pair:
+  they only read, and R-4 takes care of that.
 - **R-8** Alone means with no other job of its project on that machine, with the turn of R-6. It waits 5 minutes at
   most, and not at all if any of those it has to wait for usually needs longer to finish (the median of 0003, R-4,
   minus what it has been running). If there is no gap, or `--max-wait` runs out, the last result before that counts,
@@ -106,10 +106,10 @@ If two clash:
   others of its project.
 - **R-9** If it goes better alone, or no longer has the sign, they clashed. With a sign, that pair stops overlapping
   on that machine for a day, or for 30 if it clashes again within 30, or until "Try again"; if there were several, all
-  of them, because it is not known which one it was. Without a sign it may be a flaky test: they are not kept apart,
+  of them, as it is not known which it was. Without a sign it may be a flaky test: they are not kept apart,
   but the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs
-  with the same `.trun.toml` and the same section of the project in `config.toml`, and what is declared in `uses`
-  overrides it. If the code changed between the two runs, the second one counts and nothing is learned.
+  with the same `.trun.toml` and section of the project in `config.toml`, and what is declared in `uses`
+  overrides it. If the code changed between the two, the second one counts and nothing is learned. With extra cores, 0011 R-8.
 - **R-10** What fails for the first time on another machine is repeated where it was launched, as until now (0003,
   R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. So is a repeat
   alone that fails on a machine where that command has never passed. If the same tests fail here and with no sign of a
@@ -118,14 +118,14 @@ If two clash:
   sign in the one there and having overlapped there it counts as a clash, and if not, as something of the machine:
   only one of the two is noted.
 - **R-11** What is repeated because of an overlap is decided by looking inside the command, as in R-2: only if all its
-  parts are tests or builds that trun knows. With a script or something unknown inside, it is not repeated, whatever it
-  is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was cancelled (also
-  with Ctrl-C in its terminal), ran out of time, or received data on its standard input or somebody's answers in the
-  terminal, which would no longer be there. With `--host` it is, because it is on the same machine.
+  parts are tests, builds or checks that trun knows. With a script or something unknown inside, it is not repeated,
+  whatever it is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was
+  cancelled (also with Ctrl-C in its terminal), ran out of time, or received data on its standard input or somebody's
+  answers in the terminal, which would no longer be there. With `--host` it is, because it is on the same machine.
 - **R-12** The output that is read is a single one. Without a terminal, a test or a build holds its output from the
   start and at the end releases only the one that counts, as in 0003 R-31; if it is cut off, it releases what it has.
   On starting it says how to see it meanwhile: `trun logs <id> -f`. It is not held by those that are not repeated
-  because of an overlap (R-11 and `tsc --noEmit`), nor with "One per repo" or `--alone`, which overlap with nobody. If
+  because of an overlap (R-7 and R-11), nor with "One per repo" or `--alone`, which overlap with nobody. If
   it goes over 32 MB, it is released and no longer repeated: the summary says what it overlapped with and the command
   to check it. In a terminal it is shown live, and before the second one a line says that it is the one that counts.
   None of this changes what is held and repeated because it is the first time on another machine (0003, R-20 and R-31).
@@ -173,7 +173,7 @@ Settings and what is seen:
   Two jobs from the same folder do not share the copy on another machine.
 - **CA-6** Given `[uses] django = []`, then two Django of two folders overlap, and two Playwright do not. With
   `script = ["db"]` and `playwright = ["web"]`, a script and a Playwright overlap; and with only the first, they do
-  not. Two `flutter test integration_test` go one after the other, and two `flutter test`, at once.
+  not. Two `flutter test integration_test` go one after the other, and two `flutter test` of two folders, at once.
 - **CA-7** Given jobs that keep arriving with `uses = ["db"]`, also from another machine, then a script that waits gets
   in as soon as the ones that were there when it arrived finish; and those of other projects do not stop. Given a
   machine with jobs of its own that never stop, whether they use `common` or are Vitest waiting for cores, a script

@@ -19,8 +19,10 @@ type part struct {
 	word    []string // from the real program, without wrappers
 	before  []string // the ones that say which program it is: `python -m`, `uv run`, `npx`
 	dir     string
-	environ string   // the venv or .venv folder it names, relative to dir
-	vars    []string // the NAME=value it is launched with, also through env or a sh -c around it
+	environ string       // the venv or .venv folder it names, relative to dir
+	fvm     string       // the folder fvm starts from to launch it; empty if it does not
+	vars    []string     // the NAME=value it is launched with, also through env or a sh -c around it
+	files   []shell.File // the ones it reads or writes with a redirection, from dir
 }
 
 // parts unfolds a command: what is inside a `sh -c` and inside npm scripts, with their pre and
@@ -39,9 +41,17 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 			vars = append(vars, x)
 		}
 	}
+	fvm := slices.IndexFunc(n, func(k int) bool { return k < last && base(argv[k]) == "fvm" })
 	defer func() {
 		for i := range ps {
 			ps[i].vars = append(slices.Clone(vars), ps[i].vars...) // the innermost one holds
+			if fvm < 0 || ps[i].fvm != "" {
+				continue
+			}
+			ps[i].fvm = cwd
+			if r := base(ps[i].word[0]); r == "flutter" || r == "dart" { // also inside an exec, or the sh -c of one
+				ps[i].before = argv[n[fvm] : n[fvm]+1]
+			}
 		}
 	}()
 	environ := ""
@@ -64,7 +74,7 @@ func parts(argv []string, cwd string, prof int) (ps []part) {
 	}
 	if line == "" {
 		first := slices.IndexFunc(n, func(k int) bool {
-			return k < last && slices.Contains([]string{"python", "uv", "poetry", "pipenv", "npx", "bunx", "npm", "pnpm", "yarn"}, base(argv[k]))
+			return k < last && slices.Contains([]string{"python", "uv", "poetry", "pipenv", "npx", "bunx", "npm", "pnpm", "yarn", "fvm", "node"}, base(argv[k]))
 		})
 		var before []string
 		if first >= 0 {
@@ -92,8 +102,13 @@ func environOf(prog string) string {
 }
 
 func ofLine(line, dir string, prof int) (ps []part) {
-	var plain []string // set without exporting them: X=1; export X
+	var plain []string     // set without exporting them: X=1; export X
+	var loose []shell.File // of what is not a part: (a; cd b) > x
 	for _, s := range shell.Segments(line) {
+		for _, f := range s.Files {
+			f.Name = place(strings.NewReplacer("${HOME}/", "~/", "$HOME/", "~/").Replace(f.Name), dir)
+			loose = append(loose, f)
+		}
 		if vars, rest := Assignments(s.Words); len(rest) == 0 {
 			plain = append(plain, vars...)
 			continue
@@ -114,7 +129,17 @@ func ofLine(line, dir string, prof int) (ps []part) {
 			}
 			continue
 		}
-		ps = append(ps, parts(s.Words, dir, prof+1)...)
+		now := parts(s.Words, dir, prof+1)
+		for i := range now {
+			now[i].files = append(now[i].files, loose...)
+		}
+		if len(now) > 0 {
+			loose = nil
+		}
+		ps = append(ps, now...)
+	}
+	if n := len(ps); n > 0 {
+		ps[n-1].files = append(ps[n-1].files, loose...)
 	}
 	return ps
 }
@@ -153,12 +178,33 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 				return "it names a path outside the project: " + f
 			}
 		}
+		for _, x := range o.files {
+			if !inside(x.Name, root) || perConn(x.Name, root) {
+				return "it names a path outside the project: " + x.Name
+			}
+		}
 	}
 	return ""
 }
 
 // Paths that are the same on every machine.
 var shared = []string{"/bin/sh", "/bin/bash", "/usr/bin/env", "/dev/null", "/dev/stdout", "/dev/stderr"}
+
+// Written is the first file of the project that a redirection of the command writes, relative to the
+// root: nothing brings it back from another machine (0008, R-8).
+func Written(argv []string, cwd, root string) string {
+	for _, o := range parts(argv, cwd, 0) {
+		for _, f := range o.files {
+			if f.Writes && inside(f.Name, root) {
+				if rel, err := filepath.Rel(root, real(f.Name, root)); err == nil && filepath.IsLocal(rel) {
+					return filepath.ToSlash(rel)
+				}
+				return f.Name
+			}
+		}
+	}
+	return ""
+}
 
 // paths are the pieces of a word that may be paths: --config=x, -I/x, a:b.
 func paths(x string) []string {
@@ -176,13 +222,8 @@ func paths(x string) []string {
 // first folder does not exist.
 func fromOutside(x, cwd, root string) string {
 	for _, p := range paths(x) {
-		r := filepath.Join(cwd, p)
-		switch {
-		case strings.HasPrefix(p, "~/"):
-			h, _ := os.UserHomeDir()
-			r = filepath.Join(h, p[2:])
-		case strings.HasPrefix(p, "/"):
-			r = filepath.Clean(p)
+		r := place(p, cwd)
+		if strings.HasPrefix(p, "/") {
 			firstOne, _, _ := strings.Cut(r[1:], "/")
 			if _, err := os.Stat("/" + firstOne); err != nil || firstOne == "" || slices.Contains(shared, r) {
 				continue
@@ -193,6 +234,17 @@ func fromOutside(x, cwd, root string) string {
 		}
 	}
 	return ""
+}
+
+// place is where a path is, from a folder.
+func place(p, cwd string) string {
+	if in, ok := strings.CutPrefix(p, "~/"); ok {
+		h, _ := os.UserHomeDir()
+		return filepath.Join(h, in)
+	} else if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	return filepath.Join(cwd, p)
 }
 
 // perConn: it is in the project, but it is a link to somewhere else, which would not exist
@@ -209,8 +261,8 @@ func perConn(path, root string) bool {
 // link or /tmp on a Mac, with the real path of each one.
 func Alias(argv, vars []string, cwd, root string) map[string]string {
 	r := map[string]string{}
-	ve := func(x string) {
-		for _, p := range paths(x) {
+	ve := func(ps ...string) {
+		for _, p := range ps {
 			if !strings.HasPrefix(p, "/") || p == root || strings.HasPrefix(p, root+"/") {
 				continue
 			}
@@ -226,30 +278,36 @@ func Alias(argv, vars []string, cwd, root string) map[string]string {
 		}
 	}
 	for _, x := range slices.Concat(vars, argv) {
-		ve(x)
+		ve(paths(x)...)
 	}
 	for _, o := range parts(argv, cwd, 0) {
 		for _, x := range o.word {
-			ve(x)
+			ve(paths(x)...)
+		}
+		for _, f := range o.files {
+			ve(f.Name)
 		}
 	}
 	return r
 }
 
 func inside(path, root string) bool {
+	r := real(path, root)
+	return r == root || strings.HasPrefix(r, root+"/")
+}
+
+// real is a path without the links that take to the project: on a Mac, /tmp is one to /private/tmp,
+// and both forms are the same folder.
+func real(path, root string) string {
 	if path == root || strings.HasPrefix(path, root+"/") {
-		return true
+		return path
 	}
-	// On a Mac /tmp is a link to /private/tmp: both forms are the same folder.
-	d := path
-	for d != "/" {
+	for d := path; d != "/"; d = filepath.Dir(d) {
 		if r, err := filepath.EvalSymlinks(d); err == nil {
-			r = filepath.Join(r, strings.TrimPrefix(path, d))
-			return r == root || strings.HasPrefix(r, root+"/")
+			return filepath.Join(r, strings.TrimPrefix(path, d))
 		}
-		d = filepath.Dir(d)
 	}
-	return false
+	return path
 }
 
 // Needs says which system the command requires, if it can only be one (R-3).
@@ -270,12 +328,13 @@ var languages = map[string]string{"pytest": "python", "python": "python", "djang
 // Part is one of the commands that are going to be run, seen from outside.
 type Part struct {
 	Runner   string   // pytest, vitest, node…
-	Kind     string   // Test, Build or Script
+	Kind     string   // Test, Build, Check or Script
 	Language string   // python, node or dart; empty if it is another one
 	Word     []string // from the real program, without wrappers
 	Before   []string // the wrappers that say which program it is: `python -m`, `uv run`
 	Dir      string
 	Environ  string // the Python environment it names, relative to Dir
+	Fvm      string // the folder fvm starts from to launch it; empty if it does not
 	Vars     []string
 }
 
@@ -284,7 +343,7 @@ func Parts(argv []string, cwd string) (r []Part) {
 	for _, o := range parts(argv, cwd, 0) {
 		n := base(o.word[0])
 		_, kind, _ := what(o, normalize(o.word))
-		r = append(r, Part{Runner: n, Kind: kind, Language: languages[n], Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Vars: o.vars})
+		r = append(r, Part{Runner: n, Kind: kind, Language: languages[n], Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Fvm: o.fvm, Vars: o.vars})
 	}
 	return r
 }
@@ -303,12 +362,16 @@ func Works(ps []Part) []Part {
 func InstallsItself(argv []string, cwd string) bool {
 	ls, _ := Installs(argv, cwd)
 	return len(ls) > 0 || slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
-		if len(o.before) > 0 {
-			switch base(o.before[0]) {
+		before := o.before
+		for len(before) > 2 && base(before[0]) == "fvm" && before[1] == "exec" {
+			before = before[2:]
+		}
+		if len(before) > 0 {
+			switch base(before[0]) {
 			case "npx", "bunx", "uv": // `uv run`
 				return true
 			case "npm", "pnpm", "yarn": // `pnpm vitest` uses the one installed
-				if slices.ContainsFunc(o.before, func(x string) bool { return x == "exec" || x == "dlx" || x == "x" }) {
+				if slices.ContainsFunc(before, func(x string) bool { return x == "exec" || x == "dlx" || x == "x" }) {
 					return true
 				}
 			}
@@ -370,8 +433,9 @@ func Installs(argv []string, cwd string) (ls []string, whole bool) {
 func Inside(path, root string) bool { return inside(path, root) }
 
 // Tools are the programs the command uses and a machine may not have (R-3), and the ones that
-// install what it needs.
-func Tools(argv []string, cwd string, install []string) (r []string) {
+// install what it needs. Whatever goes through fvm asks for it and for the Flutter of the project, and
+// never for the one of the PATH (0008, R-3).
+func Tools(argv []string, cwd, root string, install []string) (r []string) {
 	add := func(h string) {
 		if h != "" && !slices.Contains(r, h) {
 			r = append(r, h)
@@ -379,9 +443,16 @@ func Tools(argv []string, cwd string, install []string) (r []string) {
 	}
 	for _, o := range parts(argv, cwd, 0) {
 		n := base(o.word[0])
+		if o.fvm != "" {
+			add("fvm")
+			if v := Pinned(o.fvm, root).Version; v != "" {
+				add(FlutterTool(v))
+			}
+		}
 		switch l := languages[n]; {
 		case l == "node":
 			add("node")
+		case l == "dart" && o.fvm != "":
 		case n == "dart" || n == "flutter":
 			add(n)
 		case n == "python" || n == "django":
@@ -407,7 +478,7 @@ var withoutEmit = regexp.MustCompile(`"noEmit"\s*:\s*true`)
 
 // Leaves says which folders a build or a script leaves in the project, as far as trun knows,
 // relative to the root. known is false if there is something it does not recognise (R-9).
-// typesOnly says that it only checks types: it neither reads .env nor leaves anything.
+// kinds says that it only checks types, or the code: it neither reads .env nor leaves anything.
 func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds bool) {
 	ps := parts(argv, cwd, 0)
 	if len(ps) == 0 {
@@ -429,6 +500,8 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 			}
 			continue
 		case (w[0] == "tsc" || w[0] == "vue-tsc") && !slices.Contains(w, "-b") && !slices.Contains(w, "--build") && noEmit(w, o.dir):
+			continue
+		case onlyReads(w):
 			continue
 		case homeDir([]string{"next", "build"}, w):
 			stdout = ".next"

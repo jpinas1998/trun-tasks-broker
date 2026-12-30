@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -96,7 +97,28 @@ func (e *pc) launches(dir string, args ...string) output { return runCmd(e.en(di
 func (e *pc) agent(dir string, args ...string) output {
 	c := e.en(dir, args...)
 	c.Env = append(c.Env, "CLAUDECODE=1")
-	return runCmd(c)
+	r := runCmd(c)
+	if strings.Contains(r.err, "stops taking") { // the other machine says so a moment later
+		for t0 := time.Now(); e.marks() == e.marked && time.Since(t0) < 3*time.Second; {
+			time.Sleep(20 * time.Millisecond)
+		}
+		e.marked = e.marks()
+	}
+	return r
+}
+
+// marks are the things that this machine knows the others no longer take.
+func (e *pc) marks() (n int) {
+	var s struct {
+		Machines []struct {
+			Marks []any `json:"marks"`
+		} `json:"machines"`
+	}
+	_ = json.Unmarshal([]byte(e.trun("status", "--json").out), &s)
+	for _, m := range s.Machines {
+		n += len(m.Marks)
+	}
+	return n
 }
 
 func (r output) es(t *testing.T, what string, code int, parts ...string) {
@@ -446,19 +468,28 @@ func TestRemoteCut(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	q := t.TempDir()
-	for _, n := range []string{"one", "script"} {
+	for _, n := range []string{"one", "script", "lint"} {
 		os.Mkdir(filepath.Join(q, n), 0o755)
 	}
 	a.project("test", map[string]string{"pytest.sh": slow(filepath.Join(q, "one"), "a")})
 	a.project("script", map[string]string{".trun.toml": "[profile.script]\noutputs = []\n", "x.sh": slow(filepath.Join(q, "script"), "a")})
+	a.project("lint", map[string]string{"eslint.sh": slow(filepath.Join(q, "lint"), "a")})
+	for _, e := range c.eq {
+		e.program("eslint", "exec sh ./eslint.sh")
+	}
 	type doneCh struct {
 		r output
 		t time.Time
 	}
-	test, script := make(chan doneCh, 1), make(chan doneCh, 1)
+	test, script, lint := make(chan doneCh, 1), make(chan doneCh, 1), make(chan doneCh, 1)
 	go func() { r := a.launches("test", "--cores", "1", "pytest"); test <- doneCh{r, time.Now()} }()
 	go func() { r := a.launches("script", "--cores", "1", "sh", "x.sh"); script <- doneCh{r, time.Now()} }()
-	ps := append(notedOnes(a.bench, filepath.Join(q, "one", "b")), notedOnes(a.bench, filepath.Join(q, "script", "b"))...)
+	go func() { r := a.launches("lint", "--cores", "1", "eslint", "src"); lint <- doneCh{r, time.Now()} }()
+	ps := slices.Concat(notedOnes(a.bench, filepath.Join(q, "one", "b")), notedOnes(a.bench, filepath.Join(q, "script", "b")), notedOnes(a.bench, filepath.Join(q, "lint", "b")))
+	a.until("what they have written so far has arrived", 10*time.Second, func() bool {
+		logs, _ := filepath.Glob(filepath.Join(a.home, "logs", "*"))
+		return len(slices.DeleteFunc(logs, func(f string) bool { return !strings.Contains(reads(f), "started") })) == 3
+	})
 	t0 := time.Now()
 	c.eq["b"].wifi.freeze(true)
 	g := <-script
@@ -466,7 +497,7 @@ func TestRemoteCut(t *testing.T) {
 	if d := g.t.Sub(t0); d > 20*time.Second {
 		t.Errorf("the script takes %s to find out", d)
 	}
-	others := notedOnes(a.bench, filepath.Join(q, "one", "c"))
+	others := append(notedOnes(a.bench, filepath.Join(q, "one", "c")), notedOnes(a.bench, filepath.Join(q, "lint", "c"))...)
 	if d := time.Since(t0); d > 20*time.Second {
 		t.Errorf("it takes %s to be launched again", d)
 	}
@@ -475,6 +506,8 @@ func TestRemoteCut(t *testing.T) {
 	c.eq["c"].wifi.cut()
 	h := <-test
 	h.r.es(t, "test", 0, "runs on a", "!runs on b", "!runs on c", "launched again")
+	h = <-lint // a check is repeated too (0008, R-6)
+	h.r.es(t, "check", 0, "runs on a", "!runs on b", "!runs on c", "launched again")
 	dead(a.bench, 20*time.Second, others)
 	if s, _ := os.ReadFile(filepath.Join(q, "script", "c")); len(s) > 0 {
 		t.Error("the script has been repeated")

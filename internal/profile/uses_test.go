@@ -24,10 +24,10 @@ func TestUses(t *testing.T) {
 		{cmd: "vitest run", want: "|vitest|open repeatable"},
 		{cmd: "npx jest a.test.ts", want: "|jest|open repeatable"},
 		{cmd: "venv/bin/python -m pytest -n 4", want: "|pytest|open repeatable"},
-		{cmd: "flutter test", want: "|flutter|open repeatable"},
-		{cmd: "flutter test integration_test", want: "common|flutter|repeatable"},
-		{cmd: "flutter -d macos test", want: "common|flutter|repeatable"},
-		{cmd: "flutter test --device-id=x", want: "common|flutter|repeatable"},
+		{cmd: "flutter test", want: "|flutter|open writes repeatable"},
+		{cmd: "flutter test integration_test", want: "common|flutter|writes repeatable"},
+		{cmd: "flutter -d macos test", want: "common|flutter|writes repeatable"},
+		{cmd: "flutter test --device-id=x", want: "common|flutter|writes repeatable"},
 		{cmd: "dart test", want: "|dart|open repeatable"},
 		{cmd: "python manage.py test apps.web", want: "common|django|repeatable"},
 		{cmd: "python manage.py migrate", want: "common|django|writes"},
@@ -51,6 +51,31 @@ func TestUses(t *testing.T) {
 		{cmd: "sh -c ''", want: "common|script|writes"},
 		{cmd: "sleep 5", want: "common|script|writes"},
 		{cmd: "sh -c 'while [ ! -e x ]; do sleep 1; done; vitest run'", want: "common|vitest|writes"},
+		// 0008: through fvm and node, and the checks.
+		{cmd: "fvm flutter test", want: "|flutter|open writes repeatable"},
+		{cmd: "fvm exec sh -c 'cd app && dart test'", want: "|dart|open repeatable"},
+		{cmd: "fvm flutter test integration_test", want: "common|flutter|writes repeatable"},
+		{cmd: "fvm flutter build apk", want: "common|flutter|writes repeatable"},
+		{cmd: "fvm spawn 3.47.9 test", want: "common|fvm|writes"},
+		{cmd: "fvm install", want: "common|fvm|writes"},
+		{cmd: "fvm flutter test", d: Declares{Runners: map[string][]string{"flutter": {"phone"}}}, want: "phone|flutter|writes repeatable"},
+		{cmd: "node node_modules/typescript/bin/tsc --noEmit", want: "|tsc|repeatable types"},
+		{cmd: "node -r dotenv/config node_modules/@playwright/test/cli.js test", want: "common|playwright|repeatable"},
+		{cmd: "eslint src", want: "|eslint|repeatable types checks"},
+		{cmd: "eslint src", env: "DATABASE_URL=postgres://x", want: "|eslint|repeatable types checks"},
+		{cmd: "eslint src", d: Declares{Runners: map[string][]string{"script": {"db"}}}, want: "|eslint|repeatable types checks"}, // 0008, D-14
+		{cmd: "eslint src", d: Declares{Runners: map[string][]string{"eslint": {"cache"}}}, want: "cache|eslint|repeatable types checks"},
+		{cmd: "sh -c 'eslint src > report.txt'", want: "|eslint|repeatable types checks"},
+		{cmd: "fvm flutter analyze --no-pub", want: "|flutter|repeatable types checks"},
+		{cmd: "dart analyze", want: "|dart|repeatable types checks"},
+		{cmd: "sh -c 'tsc --noEmit && pnpm eslint src'", want: "|eslint+tsc|repeatable types checks"},
+		{cmd: "sh -c 'eslint src && vitest run'", want: "|eslint+vitest|open repeatable"},
+		{cmd: "eslint --fix src", want: "common|eslint|writes"},
+		{cmd: "eslint --fix-dry-run src", want: "common|eslint|writes"},
+		{cmd: "eslint --cache src", want: "common|eslint|writes"},
+		{cmd: "eslint -o out.json src", want: "common|eslint|writes"},
+		{cmd: "eslint --suppress-rule=x src", want: "common|eslint|writes"},
+		{cmd: "flutter analyze --write=out.txt", want: "common|flutter|writes"},
 		// R-3: a database.
 		{cmd: "pytest", env: "DATABASE_URL=postgres://x", want: "common|pytest|repeatable"},
 		{cmd: "pytest", env: "DATABASE_URL=sqlite://", want: "|pytest|open repeatable"},
@@ -85,7 +110,7 @@ func TestUses(t *testing.T) {
 		for _, x := range []struct {
 			is   bool
 			name string
-		}{{u.Open, "open"}, {u.Writes, "writes"}, {u.Repeatable, "repeatable"}, {u.Types, "types"}} {
+		}{{u.Open, "open"}, {u.Writes, "writes"}, {u.Repeatable, "repeatable"}, {u.Types, "types"}, {u.Checks, "checks"}} {
 			if x.is {
 				also = append(also, x.name)
 			}

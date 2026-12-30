@@ -171,7 +171,7 @@ func (e *execution) repeatAlone(p *round, why string) bool {
 		e.alone = history.Unchecked
 		return false
 	}
-	e.crowded, e.ped.Alone, e.ped.Again, e.aloneUntil = p, true, true, time.Now().Add(aloneWait)
+	e.crowded, e.ped.Alone, e.ped.Again, e.ped.Same, e.aloneUntil = p, true, true, m.Cores, time.Now().Add(aloneWait)
 	if p.away {
 		e.hostBefore, e.ped.Host = e.ped.Host, m.Key
 	} else if e.hereBefore = e.ped.Here; e.ped.Here == "" {
@@ -256,6 +256,10 @@ func (e *execution) settle(v, q *round, equal bool) {
 	case !equal:
 		e.alone = history.CodeChanged
 		e.remark("Repeated alone because it overlapped with %s: %s. The code changed between the two, so it says nothing about them.", who, digest)
+		return
+	case better && len(gone) == 0 && e.tooMany(v, q): // it may be because of the cores (0011, R-8)
+		e.alone = history.SameAlone
+		e.remark("Repeated alone because it overlapped with %s: %s %s, and %s %s. %s", who, v.with(), v.went(), q.with(), q.went(), e.atMost(v, q, ""))
 		return
 	case len(gone) > 0:
 		x.How, x.Sign, e.alone = daemon.Clashed, gone[0], history.Clash

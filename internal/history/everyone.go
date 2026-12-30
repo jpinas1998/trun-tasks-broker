@@ -176,7 +176,8 @@ type Row struct {
 	MeanS         float64 `json:"mean_s"`
 	MaxS          float64 `json:"max_s"`
 	FailuresPct   float64 `json:"failures_pct"`
-	ReservedHours float64 `json:"cpu_hours"` // cores granted by time, used or not
+	ReservedHours float64 `json:"cpu_hours"` // cores taken from the budget by time, used or not (0009, R-9)
+	GrantedHours  float64 `json:"cores_granted_h"`
 	WaitS         float64 `json:"mean_wait_s"`
 
 	Left      int      `json:"left"` // without starting (0005, R-9)
@@ -232,7 +233,8 @@ func (d *DB) Stats(since time.Time) ([]Row, error) {
 		f.Runs++
 		f.MeanS += lasts
 		f.MaxS = max(f.MaxS, lasts)
-		f.ReservedHours += lasts * float64(t.CoresGranted) / 3600
+		f.ReservedHours += lasts * t.Reserved().Cores() / 3600
+		f.GrantedHours += lasts * float64(t.CoresGranted) / 3600
 		f.WaitS += wait.Seconds()
 		f.waits = append(f.waits, wait)
 		if t.Bad() {

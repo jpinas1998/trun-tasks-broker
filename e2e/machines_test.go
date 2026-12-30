@@ -33,6 +33,7 @@ type pc struct {
 	wifi *step
 
 	ownVersion bool // it does not run the same program as the rest
+	marked     int  // the marks of the others that it knew of, after its last job
 }
 
 // step forwards a "Wi-Fi" address to a machine's port.

@@ -197,7 +197,7 @@ func (e *execution) ran(p *round) {
 // measures is what the daemon does not know of the job. valid is what the execution that counts
 // used.
 func (e *execution) measures(valid process.Used) *history.Measures {
-	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor, Alone: e.alone}
+	m := &history.Measures{Exhausted: e.exhausted, CPUMS: e.spent.CPUMS, InvalidMS: e.spent.CPUMS - valid.CPUMS, RanMS: valid.RanMS, RAMMB: e.spent.RAMMB, RepeatedFor: e.repeatedFor, Alone: e.alone, Files: e.files}
 	if e.o.Local {
 		m.LocalReason = &e.ped.LocalReason
 	}
@@ -307,7 +307,7 @@ func (e *execution) afterAway(p *round) bool {
 		p.output.show()
 		return true
 	}
-	e.earlier, e.ped.Recheck, e.repeatedFrom = p, true, m.Machine
+	e.earlier, e.ped.Recheck, e.repeatedFrom, e.ped.Same = p, true, m.Machine, m.Cores
 	e.s.phase("notice", fields{"id": m.ID, "machine": m.Machine, "detail": doubt, "repeats": true}, "⟲ #%d %s: it is repeated here, and the result here counts", m.ID, doubt)
 	return false
 }
@@ -599,6 +599,9 @@ func (e *execution) compare(there, here *round, equal bool) {
 	}
 	digest := fmt.Sprintf("there %s and here %s", there.went(), here.went())
 	better, knowledge, stays := e.betterHere(there, here)
+	if equal && there.state == "failed" {
+		e.failedThere(there)
+	}
 	switch {
 	case stays != "" && here.state == "ok":
 		e.note(daemon.Learned{Stays: stays})
@@ -609,14 +612,17 @@ func (e *execution) compare(there, here *round, equal bool) {
 		e.remark("Repeated here: %s.", digest)
 	case !knowledge:
 		e.remark("Repeated here: %s, and it is not known whether it is for the same reason. Next time it is checked again.", digest)
+	case better && there.met.sign() == "" && e.tooMany(there, here): // it may be because of the cores, and not of the machine (0011, R-8)
+		e.remark("Repeated here: %s on %s %s, and here, %s, %s. %s", there.with(), where, there.went(), here.with(), here.went(), e.atMost(there, here, " there"))
 	case better && there.met != nil && len(there.met.with) > 0 && there.met.sign() != "": // the overlap is to blame, and not the machine (0006, R-10)
 		why, e.alone = history.NotKnown, history.Clash
 		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
 		e.remark("Repeated here: %s. There it clashed with %s (%s): from now on they do not run at once on %s.", digest, there.met.names(), there.met.sign(), where)
 	case better:
-		only := there.state != "ok" && e.class.Name == profile.Test // it says nothing of the rest of its runner (0007, R-17, R-18)
+		test := e.class.Name == profile.Test
+		only := there.state != "ok" && (test || e.usage.Checks) // it says nothing of the rest of its runner (0007, R-17, R-18; 0008, R-6)
 		a := daemon.Learned{Peer: there.admission.Key, Mark: &plan.Mark{Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Only: only, Runner: e.class.Runner, Lock: e.ped.Lock, Toml: e.ped.Toml, Reason: digest}}
-		if why = history.WorseThere; only && (notLoaded(e.class.Runner, there.res) || len(there.res.NotLoaded()) > 0) {
+		if why = history.WorseThere; only && test && (notLoaded(e.class.Runner, there.res) || len(there.res.NotLoaded()) > 0) {
 			why = history.NotLoaded
 			if a.LoadsNothing = nothingLoads(there.res); a.LoadsNothing == "" {
 				a.Mark.Reason = "there it does not load " + files(there.res.NotLoaded())
@@ -757,8 +763,8 @@ func (e *execution) remark(f string, a ...any) { e.remarks = append(e.remarks, f
 
 // finish closes the job with the result that counts.
 func (e *execution) finish(c *Connection, p *round) int {
-	if p.away {
-		e.remarksFromAway(p)
+	if checks := e.byCores(p); p.away {
+		e.remarksFromAway(p, checks)
 	}
 	end := daemon.Msg{T: "done", State: p.state, Exit: p.code, Tests: p.res, Job: e.doneCh(p)}
 	if c == nil || !c.Terminate(end) {
@@ -806,14 +812,14 @@ func (e *execution) doneCh(p *round) *history.Job {
 	for _, n := range e.remarks {
 		e.stage("note", daemon.Msg{}, 0, n)
 	}
-	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores,
+	return &history.Job{Key: m.Key, Machine: m.Machine, Network: m.Network, StartedAt: p.began, End: p.end, CoresGranted: m.Cores, Taken: m.Takes,
 		OSLimit: m.Limit.TextLine, CmdFinal: p.cmd, SyncMS: p.ended.SyncMS, DepsMS: p.ended.DepsMS, SnapshotID: p.commit, LocalFallback: e.fallback,
 		RelaunchedFrom: e.relaunchedFrom, RepeatedFrom: e.repeatedFrom, Journey: e.journey,
 		Measures: e.measures(p.used)}
 }
 
 // remarksFromAway tells what has to be known about a result that comes from another machine.
-func (e *execution) remarksFromAway(p *round) {
+func (e *execution) remarksFromAway(p *round, checks bool) {
 	where := p.admission.Machine
 	if p.ended.Stage != "" || p.state == "cut_off" {
 		return
@@ -835,6 +841,9 @@ func (e *execution) remarksFromAway(p *round) {
 	}
 	if env := e.origin.Secrets(context.Background()); len(env) > 0 {
 		e.remark("There is a %s here that is not copied: if it is needed, declare %s.", env[0], e.include(env))
+	}
+	if checks { // one thing to check at a time
+		return
 	}
 	e.remark("To check it here: trun --local %s", e.censor.Redact(e.original))
 }

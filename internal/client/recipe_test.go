@@ -36,6 +36,8 @@ func TestFix(t *testing.T) {
 		m           daemon.OnMachine
 		where, line string
 	}{
+		"a version of Flutter": {daemon.OnMachine{Peer: "b", State: plan.Broken, Missing: "flutter3.47.9", System: "linux"}, "in a terminal of b", "fvm install 3.47.9"},
+		"fvm":                  {daemon.OnMachine{Peer: "b", State: plan.Broken, Missing: "fvm", System: "macos"}, "in a terminal of b", "curl -fsSL https://fvm.app/install.sh | bash"},
 		"a variable":           {daemon.OnMachine{State: plan.Broken, Cause: "KeyError: 'SECRET_KEY'"}, "in .trun.toml", `values = { SECRET_KEY = "…" }`},
 		"two, in the output":   {daemon.OnMachine{State: plan.Unchecked, Cause: "it does not start", Output: []byte("SECRET_KEY and API_KEY are required")}, "in .trun.toml", `values = { API_KEY = "…", SECRET_KEY = "…" }`},
 		"a package by hand":    {daemon.OnMachine{State: plan.Broken, Cause: "ModuleNotFoundError: No module named 'ruamel_yaml'"}, "in backend/requirements/dev.txt", "ruamel.yaml==0.18.6"},

@@ -33,6 +33,7 @@ type Rule struct {
 	LocalFallback string
 	Outputs       []string // what it leaves in the project; nil if it does not say
 	Repeat        bool     // a script that can be launched twice
+	ownCores      bool     // the configuration says how many
 }
 
 // Class is the result of classifying a command.
@@ -81,7 +82,7 @@ func Rules(g config.Global, p *config.Project) []Rule {
 			}
 			r.Patterns = append(slices.Clone(c.Patterns), r.Patterns...)
 			if c.Cores != nil {
-				r.Cores = *c.Cores
+				r.Cores, r.ownCores = *c.Cores, true
 			}
 			if c.Remote != nil && n != Interactive { // interactive never goes to another machine
 				r.Remote = *c.Remote
@@ -135,9 +136,9 @@ func Classify(rs []Rule, argv []string, cwd string) Class {
 	return c
 }
 
-func classify(rs []Rule, argv []string, cwd string, prof int) Class {
+func classify(rs []Rule, argv []string, cwd string, prof int) (c Class) {
 	script, _ := Find(rs, Script)
-	c := Class{Rule: script}
+	c = Class{Rule: script}
 	if len(argv) == 0 {
 		return c
 	}
@@ -167,6 +168,7 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 				better.idx, better.inNPM = -1, 0
 			}
 		}
+		better.coresOf(rs, argv, cwd)
 		return better
 	}
 
@@ -174,6 +176,12 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 	if onlyReports(internal) {
 		return c
 	}
+	own := false
+	defer func() {
+		if !own {
+			c.coresOf(rs, argv, cwd)
+		}
+	}()
 	matches := func(pats []string) bool {
 		for _, n := range levels {
 			if n < len(argv) {
@@ -191,7 +199,7 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 	// looked at first so as not to queue servers or watch modes.
 	for _, r := range rs {
 		if matches(r.Patterns) {
-			c.Rule, c.Heavy = r, r.Name != Interactive
+			c.Rule, c.Heavy, own = r, r.Name != Interactive, true
 			return c
 		}
 	}
@@ -211,7 +219,55 @@ func classify(rs []Rule, argv []string, cwd string, prof int) Class {
 	return c
 }
 
+// coresOf asks for the cores of what is really going to run, if it is a single thing that trun knows
+// (0008, R-2, R-5 and R-6). What the configuration says of its profile still rules.
+func (c *Class) coresOf(rs []Rule, argv []string, cwd string) {
+	if w, name := single(argv, cwd); name != "" && !c.ownCores && (c.Name == Test || c.Name == Build || c.Name == Script) {
+		c.Cores = coresFor(rs, w, name)
+	}
+}
+
+// As puts the command under the profile its task names. If it is the one of what it runs, its cores
+// are still the ones of that.
+func (c *Class) As(rs []Rule, r Rule, argv []string, cwd string) {
+	c.Rule = r
+	if _, name := single(argv, cwd); name == r.Name {
+		c.coresOf(rs, argv, cwd)
+	}
+}
+
+// single is the only thing a command does and its profile, if trun knows it.
+func single(argv []string, cwd string) (w []string, name string) {
+	ps := Works(Parts(argv, cwd))
+	if len(ps) != 1 {
+		return nil, ""
+	}
+	w, name = normalize(ps[0].Word), ps[0].Kind
+	if reads, _ := check(w); reads {
+		return w, Script
+	} else if name == Script {
+		return nil, ""
+	}
+	return w, name
+}
+
+func coresFor(rs []Rule, w []string, name string) int {
+	r, _ := Find(rs, name)
+	reads, _ := check(w)
+	switch {
+	case r.ownCores:
+	case reads:
+		r.Cores = 2
+	case w[0] == "flutter" && name == Test:
+		r.Cores = 4
+	}
+	return r.Cores
+}
+
 func base(s string) string {
+	if n := ofModules(s); n != "" {
+		return n
+	}
 	b := filepath.Base(s)
 	if rest, ok := strings.CutPrefix(b, "python"); ok && strings.Trim(rest, "0123456789.") == "" {
 		return "python"
@@ -306,6 +362,17 @@ func unwrap(a []string) []int {
 			} else if k < len(a) && base(a[i]) != "npm" && slices.Contains(binaries, a[k]) {
 				j = k // `pnpm jest`, `yarn vitest`
 			}
+		case "fvm":
+			if k := skipOptions(a, i+1); k < len(a) && (a[k] == "flutter" || a[k] == "dart") {
+				j = k
+			} else if k+1 < len(a) && a[k] == "exec" && a[k+1] != "--" {
+				j = k + 1
+			}
+		case "node":
+			k := skipOptions(a, i+1, slices.Concat([]string{"-r", "--require", "--import", "--loader", "-C", "--conditions"}, envFiles)...)
+			if k < len(a) && ofModules(a[k]) != "" && !ofNode(a[i+1:k]) {
+				j = k
+			}
 		case "uv", "poetry", "pipenv":
 			k := skipOptions(a, i+1, "--directory", "--project", "-C", "-P")
 			if k < len(a) && a[k] == "run" {
@@ -337,7 +404,7 @@ func unwrap(a []string) []int {
 	return levels
 }
 
-var binaries = []string{"jest", "vitest", "playwright", "tsc", "vue-tsc", "next", "vite"}
+var binaries = []string{"jest", "vitest", "playwright", "tsc", "vue-tsc", "next", "vite", "eslint"}
 
 func shellText(a []string) (string, bool) {
 	if !slices.Contains([]string{"sh", "bash", "zsh", "dash"}, base(a[0])) {
@@ -414,8 +481,8 @@ func glob(p, s string) bool {
 }
 
 func beforeDashes(a []string) []string {
-	if i := slices.Index(a, "--"); i >= 0 {
-		return a[:i]
+	if i := slices.Index(a[1:], "--"); i >= 0 {
+		return a[:i+1]
 	}
 	return a
 }
@@ -715,9 +782,44 @@ func bound(v string, n int) string {
 	return strconv.Itoa(n)
 }
 
+// Asks sets the cores a task says it needs.
+func (c *Class) Asks(cores int) { c.Cores, c.ownCores = cores, true }
+
+// steps are the runners that share their tests out among more workers without starting to fail (0011,
+// D-2).
+var steps = []string{"pytest", "vitest", "jest"}
+
+// Most is how many workers a test can be given: all of them if trun sets them, or the ones the person
+// wrote. 0, it always runs with the ones it asks for (0011, R-1 and R-6).
+func (c Class) Most(argv []string) int {
+	const all = 1 << 10
+	if c.Name != Test || c.ownCores || !slices.Contains(steps, c.Runner) {
+		return 0
+	}
+	most := 0
+	c.setWorkers(argv, func(written string) string {
+		switch k, err := strconv.Atoi(written); {
+		case written == "", written == "auto", written == "logical":
+			most = all
+		case err == nil:
+			most = k
+		default: // a percentage
+			most = 0
+		}
+		return written
+	})
+	return most
+}
+
 // Adjust returns the command with its workers limited to n (RF-26). What comes after `--` is not
 // touched (RF-28).
 func (c Class) Adjust(argv []string, n int) []string {
+	return c.setWorkers(argv, func(written string) string { return bound(written, n) })
+}
+
+// setWorkers returns the command with the workers that set says, from the ones written; empty if there
+// are none.
+func (c Class) setWorkers(argv []string, set func(written string) string) []string {
 	f, ok := workers[c.Runner]
 	if !ok || c.idx < 0 {
 		return argv
@@ -730,7 +832,7 @@ func (c Class) Adjust(argv []string, n int) []string {
 		if c.manager == "npm" {
 			out = append(out, "--")
 		}
-		return append(out, f.flag+"="+strconv.Itoa(n))
+		return append(out, f.flag+"="+set(""))
 	}
 	if c.idx >= len(argv) || base(argv[c.idx]) != c.Runner {
 		return argv
@@ -753,14 +855,14 @@ func (c Class) Adjust(argv []string, n int) []string {
 		}
 		found = true
 		if together {
-			out = append(out, strings.TrimSuffix(argv[i], v)+bound(v, n))
+			out = append(out, strings.TrimSuffix(argv[i], v)+set(v))
 		} else {
-			out = append(out, argv[i], bound(v, n))
+			out = append(out, argv[i], set(v))
 			i++
 		}
 	}
 	if !found && f.flag != "" {
-		out = append(out, f.flag+"="+strconv.Itoa(n))
+		out = append(out, f.flag+"="+set(""))
 	}
 	return append(out, argv[end:]...)
 }

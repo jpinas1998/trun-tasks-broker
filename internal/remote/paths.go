@@ -18,6 +18,7 @@ type Paths struct {
 	a     []byte
 	rest  []byte
 	clock *time.Timer
+	waits time.Duration // how long it is held back
 	err   error
 }
 
@@ -25,7 +26,7 @@ const waits = 40 * time.Millisecond
 
 // NewPaths translates each of the paths to the path a.
 func NewPaths(w io.Writer, a string, from ...string) *Paths {
-	r := &Paths{w: w, a: []byte(a)}
+	r := &Paths{w: w, a: []byte(a), waits: waits}
 	for _, d := range from {
 		if d != "" && !slices.ContainsFunc(r.from, func(x []byte) bool { return string(x) == d }) {
 			r.from = append(r.from, []byte(d))
@@ -54,7 +55,7 @@ func (r *Paths) Write(b []byte) (int, error) {
 	r.write(x[:len(x)-n])
 	r.rest = bytes.Clone(x[len(x)-n:])
 	if n > 0 {
-		r.clock = time.AfterFunc(waits, r.Drain)
+		r.clock = time.AfterFunc(r.waits, r.Drain)
 	}
 	return len(b), r.err
 }

@@ -114,6 +114,9 @@ func recipeText(r *client.FolderRecipe, now time.Time) string {
 		if l.Python != nil {
 			what += strings.TrimRight(" "+l.Python.Version, " ") + ", in " + l.Python.Path
 		}
+		if l.Flutter != "" {
+			what = "Flutter " + l.Flutter + " with fvm"
+		}
 		line("\n%s (%s)", what, l.From)
 		if l.Python != nil && l.Python.Version == "" {
 			line("  There is no environment here to compare with: the files of the folder are used, with any version of Python.")

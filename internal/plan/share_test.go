@@ -296,7 +296,7 @@ func TestKnock(t *testing.T) {
 	mac.Guests = []*Job{{ID: 7, Origin: "x", Project: "w", Folder: "w", Granted: 4}}
 	p.Enqueue(x)
 	e := p.Evaluate(t0)
-	if len(e) != 1 || !x.Reserving || !x.Knocks() || x.Machine != "nuc" || n.InUse() != 4 {
+	if len(e) != 1 || !x.Reserving || !x.Knocks() || x.Machine != "nuc" || n.granted() != 4 {
 		t.Fatalf("%+v", x)
 	}
 	if x.Cause.Cause != CauseCores {
@@ -314,7 +314,7 @@ func TestKnock(t *testing.T) {
 	if e = p.Evaluate(t0.Add(time.Second)); len(e) != 1 || x.Machine != "nuc" || x.Knocks() {
 		t.Fatalf("%+v", x)
 	}
-	if p.Confirm(x, 4, nil, t0.Add(time.Second)); x.Granted != 4 || len(n.Running()) != 1 {
+	if p.Confirm(x, 4, 0, nil, t0.Add(time.Second)); x.Granted != 4 || len(n.Running()) != 1 {
 		t.Errorf("%+v", x)
 	}
 }

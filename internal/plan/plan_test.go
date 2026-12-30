@@ -66,7 +66,7 @@ func goes(t *testing.T, p *Plan, x *Job) string {
 	p.Enqueue(x)
 	for _, s := range evaluate(p, t0) {
 		if s.Reserving {
-			p.Confirm(s, s.Granted, nil, t0)
+			p.Confirm(s, s.Granted, 0, nil, t0)
 		}
 	}
 	if x.End != "" {
@@ -85,10 +85,10 @@ func TestCores(t *testing.T) { // RF-14
 	p.Enqueue(b)
 	p.Enqueue(c)
 	waits(t, p.Evaluate(t0), 1, 2)
-	if a.Granted != 4 || b.Granted != 2 || m.InUse() != 6 {
+	if a.Granted != 4 || b.Granted != 2 || m.granted() != 6 {
 		t.Fatalf("granted %d and %d", a.Granted, b.Granted)
 	}
-	if !strings.Contains(c.Reason, "no free cores") {
+	if !strings.Contains(c.Reason, "not enough cores free") {
 		t.Error(c.Reason)
 	}
 	p.Remove(Key{"", 1})
@@ -249,8 +249,8 @@ func TestOneAtATimePerCopy(t *testing.T) {
 	if goes(t, p, a) != "nuc" || goes(t, p, b) != "mac" || goes(t, p, c) != "nuc" {
 		t.Errorf("%s %s %s", a.Machine, b.Machine, c.Machine)
 	}
-	if n.InUse() != 2 {
-		t.Error(n.InUse())
+	if n.granted() != 2 {
+		t.Error(n.granted())
 	}
 }
 
@@ -440,7 +440,7 @@ func TestCede(t *testing.T) {
 	if c := p.Cede(by("b", 1, 3), t0.Add(time.Second)); c.Cores != 1 {
 		t.Error(c)
 	}
-	if c := p.Cede(by("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "no free cores") ||
+	if c := p.Cede(by("c", 1, 1), t0.Add(2*time.Second)); c.Cores != 0 || c.Retry || !strings.Contains(c.Reason, "not enough cores free") ||
 		c.Cause != (Wait{Cause: CauseCores, From: "a", ID: 1, Project: "a-p"}) {
 		t.Errorf("%+v", c)
 	}
@@ -545,14 +545,17 @@ func TestNoOtherLeft(t *testing.T) {
 	}
 }
 
-// With any sequence: the budget is never exceeded, a machine never runs two jobs of the same
-// project and everything ends up running.
+// With any sequence: the budget is never exceeded, nor twice of it by the cores granted (0009, R-4);
+// a machine never runs two jobs of the same project and everything ends up running.
 func TestInvariants(t *testing.T) {
 	for seed := range 200 {
 		r := rand.New(rand.NewSource(int64(seed)))
 		p, a, b, c := group(1+r.Intn(8), 1+r.Intn(8), 1+r.Intn(8))
 		ms := []*Machine{a, b, c}
 		p.ToFreest = r.Intn(2) == 0
+		for _, m := range ms {
+			m.ByUse = r.Intn(3) > 0
+		}
 		remain := func() (n int) {
 			for _, m := range ms {
 				n += len(m.jobs)
@@ -565,7 +568,9 @@ func TestInvariants(t *testing.T) {
 				p.MeasureCPU(m, 10)
 			}
 			if id <= 60 {
-				p.Enqueue(tr(id, string(rune('a'+r.Intn(5))), 1+r.Intn(8)))
+				x := tr(id, string(rune('a'+r.Intn(5))), 1+r.Intn(8))
+				x.Expected = Tenths(r.Intn(40)) // often, not known
+				p.Enqueue(x)
 				for _, m := range ms {
 					p.MeasureCPU(m, r.Float64()*100)
 				}
@@ -585,7 +590,7 @@ func TestInvariants(t *testing.T) {
 				case s.Reserving && r.Intn(3) == 0:
 					p.Refuse(s, Refusal{Reason: "no", Until: now.Add(2 * time.Second)}, now)
 				case s.Reserving:
-					p.Confirm(s, s.Granted, nil, now)
+					p.Confirm(s, s.Granted, s.Takes, nil, now)
 				}
 				if e, c := total(s.Waited), total(s.WithRoom); s.Machine != "" && e != now.Sub(arrived[s.ID]) || c > e { // 0005, R-4
 					t.Fatalf("seed %d: #%d waited %s but the causes are %+v", seed, s.ID, now.Sub(arrived[s.ID]), s.Waited)
@@ -594,13 +599,13 @@ func TestInvariants(t *testing.T) {
 			for _, m := range ms {
 				repos := map[string]bool{}
 				for _, x := range m.jobs {
-					if repos[x.Project] || x.Granted < 1 || x.Granted > x.Requested || x.Machine != m.Key {
+					if repos[x.Project] || x.Granted < 1 || x.Granted > x.Requested || x.Takes > Cores(x.Granted) || x.Machine != m.Key {
 						t.Fatalf("seed %d: %+v", seed, x)
 					}
 					repos[x.Project] = true
 				}
-				if m.InUse() > m.Budget {
-					t.Fatalf("seed %d: %d cores of %d", seed, m.InUse(), m.Budget)
+				if m.Taken() > Cores(m.Budget) || m.granted() > 2*m.Budget {
+					t.Fatalf("seed %d: %s cores taken and %d granted of %d", seed, m.Taken(), m.granted(), m.Budget)
 				}
 				for k := range m.jobs {
 					if r.Intn(2) == 0 {
@@ -732,5 +737,29 @@ func TestWhyAvoided(t *testing.T) {
 	x.Avoid = map[string]string{"nuc": "the copy failed"}
 	if goes(t, p, x) != "pc" || x.Before != "nuc: the copy failed" {
 		t.Errorf("%s: %q", x.Machine, x.Before)
+	}
+}
+
+// 0008, R-3: a version of Flutter is asked for as one of Python; where the job is launched, only fvm is
+// looked at.
+func TestFlutterVersion(t *testing.T) {
+	x := &Job{Tools: []string{"fvm", "flutter3.47.9"}}
+	for _, c := range []struct {
+		self  bool
+		has   string
+		lacks string
+	}{{false, "fvm flutter3.47.9", ""}, {false, "fvm flutter3.40.0 flutter", "flutter3.47.9"}, {false, "flutter", "fvm"}, {true, "fvm", ""}, {true, "flutter3.47.9", "fvm"}} {
+		m := &Machine{Self: c.self, Capabilities: map[string]string{}}
+		for _, h := range strings.Fields(c.has) {
+			m.Capabilities[h] = ""
+		}
+		if f := x.Missing(m); f != c.lacks {
+			t.Errorf("%+v: it lacks %q", c, f)
+		}
+	}
+	for what, q := range map[string]string{"flutter3.47.9": "it lacks Flutter 3.47.9 in fvm", "flutter": "it does not have flutter", "python3.12": "it lacks Python 3.12"} {
+		if Lacks(what) != q || IsVersion(what) == (what == "flutter") {
+			t.Errorf("%s: %s", what, Lacks(what))
+		}
 	}
 }

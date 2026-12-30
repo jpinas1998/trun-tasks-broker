@@ -43,6 +43,18 @@ var cases = []struct{ cmd, a string }{
 	{"flutter test --coverage || true", "trun flutter test --coverage || true"},
 	{"pytest \\\n  -n auto", "trun pytest \\\n  -n auto"},
 
+	// 0008, CA-2.
+	{"cd app && fvm flutter test --no-pub", "cd app && trun fvm flutter test --no-pub"},
+	{"fvm exec dart test", "trun fvm exec dart test"},
+	{"fvm exec sh -c 'cd app && flutter test'", "trun fvm exec sh -c 'cd app && flutter test'"},
+	{"fvm flutter build apk", "trun fvm flutter build apk"},
+	{"node node_modules/vitest/vitest.mjs run", "trun node node_modules/vitest/vitest.mjs run"},
+	{"fvm flutter run", ""},
+	{"fvm flutter --version", ""},
+	{"fvm install", ""},
+	{"fvm flutter analyze", ""},
+	{"npx eslint src", ""},
+
 	{"trun pytest", ""},
 	{"cd api && trun FOO=1 pytest -n auto", ""},
 	{"~/.local/bin/trun pytest", ""},

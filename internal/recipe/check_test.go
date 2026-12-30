@@ -19,12 +19,16 @@ func TestChecks(t *testing.T) {
 		"pytest --cov app":  "pytest: pytest --collect-only -q",
 		"timeout 60 pytest": "pytest: pytest --collect-only -q",
 		"python manage.py test apps.web --parallel 4 --settings=config.tests --pythonpath src": "django: python manage.py check --settings=config.tests --pythonpath src",
-		"python manage.py migrate":      "",
-		"npm test":                      "vitest: vitest --version",
-		"npx playwright test a.spec.ts": "playwright: npx playwright --version",
-		"tsc --noEmit":                  "tsc: tsc --version",
-		"node x.js":                     "",
-		"cd app && flutter test && cd .. && jest": "flutter: app$ flutter --version | jest: jest --version",
+		"python manage.py migrate":                        "",
+		"npm test":                                        "vitest: vitest --version",
+		"npx playwright test a.spec.ts":                   "playwright: npx playwright --version",
+		"tsc --noEmit":                                    "tsc: tsc --version",
+		"node x.js":                                       "",
+		"cd app && fvm flutter test --no-pub":             "flutter: app$ fvm flutter --version",
+		"fvm exec sh -c 'cd app && flutter test'":         "flutter: app$ fvm flutter --version",
+		"cd app && fvm dart analyze":                      "dart: app$ fvm dart --version",
+		"node --no-warnings node_modules/.bin/eslint src": "eslint: node --no-warnings node_modules/.bin/eslint --version",
+		"cd app && flutter test && cd .. && jest":         "flutter: app$ flutter --version | jest: jest --version",
 	} {
 		argv := []string{"bash", "-c", cmd}
 		rs := of(d, "", argv...)

@@ -99,7 +99,7 @@ func TestCauseFromAnotherMachine(t *testing.T) {
 	x := tr(1, "a", 2)
 	p.Enqueue(x)
 	waits(t, p.Evaluate(t0), 1)
-	p.Confirm(x, 2, []Wait{{Cause: CausePause, MS: 1400}}, t0.Add(1500*time.Millisecond))
+	p.Confirm(x, 2, 0, []Wait{{Cause: CausePause, MS: 1400}}, t0.Add(1500*time.Millisecond))
 	same(t, "room in the end", x.Waited, Wait{Cause: CauseReply, MS: 100}, Wait{Cause: CausePause, MS: 1400})
 
 	y := tr(2, "b", 2)
@@ -183,7 +183,7 @@ func TestStoppedWinsOverTheReply(t *testing.T) {
 	p.Paused = false
 	p.Evaluate(t0.Add(1500 * time.Millisecond))
 	// It was held for longer than it was waited for: the causes still add up to the wait.
-	p.Confirm(x, 2, []Wait{{Cause: CausePause, MS: 4300}}, t0.Add(4500*time.Millisecond))
+	p.Confirm(x, 2, 0, []Wait{{Cause: CausePause, MS: 4300}}, t0.Add(4500*time.Millisecond))
 	same(t, "waited", x.Waited, Wait{Cause: CauseStopped, MS: 500}, Wait{Cause: CausePause, MS: 4000})
 }
 

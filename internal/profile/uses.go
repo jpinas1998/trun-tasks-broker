@@ -1,7 +1,6 @@
 package profile
 
 import (
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,8 +19,9 @@ type Usage struct {
 	From       string   // where that comes from, for --dry-run
 	Open       bool     // a variable of the machine where it runs could make it use what is common
 	Writes     bool     // in its folder: it does not overlap with anything else there (R-4)
-	Repeatable bool     // all of it is tests and builds that trun knows (R-11)
-	Types      bool     // it only checks types: it reads its folder and nothing else (R-7)
+	Repeatable bool     // all of it is tests, builds and checks that trun knows (R-11)
+	Types      bool     // it only checks types, or the code: it reads its folder and nothing else (R-7)
+	Checks     bool     // it only reads, and some part is a check of the code (0008, R-6)
 }
 
 // Runner names all its parts together, for the pairs of R-7.
@@ -82,10 +82,11 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 		} else if !slices.Contains(u.Runners, runner) {
 			u.Runners = append(u.Runners, runner)
 		}
-		types := kind == Build && alone
-		u.Types = u.Types && types
+		types := kind == Check || kind == Build && alone
+		u.Types, u.Checks = u.Types && types, u.Checks || kind == Check
 		u.Repeatable = u.Repeatable && kind != Script
-		u.Writes = u.Writes || kind != Test && !types
+		// Flutter makes build/unit_test_assets again each time: another one there would lose it.
+		u.Writes = u.Writes || kind != Test && !types || kind == Test && runner == "flutter"
 		if d.Task != nil {
 			continue
 		}
@@ -117,11 +118,16 @@ func Uses(argv, vars, env []string, cwd string, d Declares) Usage {
 		add(d.Task...)
 		u.From, u.Open = Declared, false
 	}
+	u.Checks = u.Checks && u.Types
 	slices.Sort(u.Runners)
 	slices.Sort(u.Resources)
 	u.Open = u.Open && !slices.Contains(u.Resources, Common)
 	return u
 }
+
+// Check is the kind of what only reads the code to say what is wrong with it. As a profile, it is
+// still a script (0008, R-6).
+const Check = "check"
 
 // what says which runner a part is, which kind of job and whether, as it comes, it has nothing in
 // common with others.
@@ -131,14 +137,12 @@ func what(o part, w []string) (runner, kind string, alone bool) {
 	switch {
 	case n == "tsc" || n == "vue-tsc":
 		return n, Build, !slices.Contains(w, "-b") && !slices.Contains(w, "--build") && noEmit(w, o.dir)
+	case onlyReads(w):
+		return n, Check, true
 	case slices.Contains(ownKinds, n):
 		return n, Test, true
 	case (n == "flutter" || n == "dart") && sub("test"):
-		device := slices.ContainsFunc(o.word, func(x string) bool {
-			x = option(x)
-			return x == "-d" || x == "--device-id" || strings.Contains(filepath.ToSlash(x), "integration_test")
-		})
-		return n, Test, !device
+		return n, Test, n != "flutter" || !onDevice(o.word)
 	case n == "django" && slices.Contains(w, "test"), n == "playwright" && sub("test"):
 		return n, Test, false
 	case (n == "next" || n == "vite" || n == "flutter") && sub("build"):

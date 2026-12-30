@@ -1,6 +1,6 @@
 // Now: what is running, where, what is waiting and what is left free (R-4 to R-7).
 import { h, live, button, link, headline, section, square, stroke, color, who, whatItDoes, pathOf, elapsed, count, since, upper, machine, nameOf, post, attempt, wentWrong, repaint, copy, list, cancel, cancelling, focusOn } from '/base.js';
-import { waits as whyItWaits } from '/job.js';
+import { waits as whyItWaits, withCores } from '/job.js';
 
 // notTaking says why a machine cannot take a job now; empty if it can.
 export function notTaking(m) {
@@ -11,8 +11,17 @@ export function notTaking(m) {
   if (m.held_back) return `CPU at ${m.cpu} %`;
   return '';
 }
-const inUse = m => (m.running_jobs || []).reduce((n, c) => n + c.cores, 0);
-export const freeOn = m => notTaking(m) ? 0 : Math.max(0, m.budget - inUse(m));
+// What a job takes from the budget has tenths (0009): added up, they are rounded again.
+const tenths = n => Math.round(n * 10) / 10;
+const taken = c => c.cores_taken || c.cores;
+const inUse = m => (m.running_jobs || []).reduce((n, c) => n + taken(c), 0);
+// takenBy says what is taken of a machine, and by which projects (0009, R-8).
+export const takenBy = m => {
+  const by = new Map();
+  for (const c of m.running_jobs || []) by.set(c.repo, (by.get(c.repo) || 0) + taken(c));
+  return by.size ? `${tenths(inUse(m))} of ${m.budget} cores: ${list([...by].map(([repo, n]) => `${tenths(n)} with ${repo}`))}.` : '';
+};
+export const freeOn = m => notTaking(m) ? 0 : tenths(Math.max(0, m.budget - inUse(m)));
 
 export function via(m, withMS) {
   if (m.self) return 'This machine';
@@ -21,35 +30,48 @@ export function via(m, withMS) {
   return withMS && m.latency_ms ? `${r}, ${Math.round(m.latency_ms)} ms` : r;
 }
 
-// A little bar for each core: in the colour of the project that uses it, grey if it is free, a
-// dot if it is for you and a dash if it cannot be used now.
+// A little bar for each core: in the colour of the project that takes it, or of each one if they
+// share it; grey if it is free, a dot if it is for you and a dash if it cannot be used now.
 export function cores(m, cls = '') {
   const down = m.state === 'down', says = [], is = [];
   const add = (n, c, style) => { for (let i = 0; i < n; i++) is.push(h('i', { class: c, style })); };
   const total = Math.max(m.logical_cores, m.budget);
-  let left = total;
+  let at = 0; // how far they are taken
+  const parts = [], no = notTaking(m); // of each bar: a colour, and how much of it
   if (down) add(total, 'dash');
   if (!down) for (const c of m.running_jobs || []) {
-    const n = Math.min(c.cores, left);
-    left -= n;
-    add(n, '', { '--c': color(c) });
-    says.push(`${n} with ${c.repo}`);
+    const from = at;
+    at = tenths(Math.min(at + taken(c), total));
+    for (let i = Math.floor(from); i < at; i++) (parts[i] ||= []).push([color(c), tenths(Math.min(at, i + 1) - Math.max(from, i))]);
+    says.push(`${tenths(at - from)} with ${c.repo}`);
   }
-  const l = Math.min(freeOn(m), left), yours = Math.min(Math.max(0, total - m.budget), left - l), unused = left - l - yours;
+  parts.forEach((p, i) => add(1, '', { '--c': fill(p, !no && i < m.budget) }));
+  const left = total - parts.length;
+  const l = no ? 0 : Math.min(Math.max(0, m.budget - parts.length), left), yours = Math.min(Math.max(0, total - m.budget), left - l), unused = left - l - yours;
   if (!down) {
     add(l, '');
     add(unused, 'dash');
     add(yours, 'yours');
   }
-  if (l) says.push(`${l} free`);
-  if (unused) says.push(`${unused} not in use`);
-  if (yours) says.push(`${yours} for you`);
+  for (const [n, what] of [[freeOn(m), 'free'], [no ? m.budget - at : 0, 'that cannot be used now'], [total - Math.max(at, m.budget), 'for you']]) if (tenths(n) > 0) says.push(`${tenths(n)} ${what}`);
   return h('div', { role: 'img', 'aria-label': down ? 'Offline' : `${total} cores: ${list(says)}`, class: `cores ${cls}`, style: { '--n': total } }, is);
 }
 
+// fill is the background of a bar, from below, with a line where each job ends: two of the same
+// project have the same colour. What is left of it is grey only if a job can take it.
+function fill(parts, free) {
+  if (parts.length === 1 && parts[0][1] === 1) return parts[0][0];
+  let at = 0;
+  const stops = parts.map(([c, n]) => {
+    const from = at * 100, to = (at = tenths(at + n)) * 100;
+    return to < 100 ? `${c} ${from}% calc(${to}% - 1px), var(--background) calc(${to}% - 1px) calc(${to}% + 1px)` : `${c} ${from}% ${to}%`;
+  });
+  return `linear-gradient(to top, ${stops.join(', ')}, ${free ? 'var(--cell)' : 'transparent'} calc(${at * 100}% + 1px))`;
+}
+
 export function device(m, below) {
-  const no = !m.self && m.state === 'down' ? '' : notTaking(m);
-  return h('li', { key: m.key }, cores(m), h('div', null, h('a', { href: `/machines/${m.key}`, class: 'name' + (m.state === 'down' && !m.self ? ' faint' : '') }, m.name), h('div', { class: 'below' }, below || via(m) + (no ? `. ${no}` : ''))));
+  const down = m.state === 'down', no = !m.self && down ? '' : notTaking(m), n = down ? 0 : tenths(inUse(m));
+  return h('li', { key: m.key }, cores(m), h('div', null, h('a', { href: `/machines/${m.key}`, class: 'name' + (m.state === 'down' && !m.self ? ' faint' : '') }, m.name), h('div', { class: 'below' }, below || via(m) + (n ? `. ${n} of ${m.budget} cores` : '') + (no ? `. ${no}` : ''))));
 }
 
 export function launch() {
@@ -63,7 +85,7 @@ export function where(t) {
   const n = nameOf(t.peer);
   if (t.state === 'copying') return `Copying the code to ${n}`;
   if (t.state === 'installing') return `Installing dependencies on ${n}`;
-  return n;
+  return t.cores ? `${n}, with ${withCores(t.cores, t.cores_taken)}` : n;
 }
 
 const STEPS = [['Sign in with the same Tailscale account', 'On all of them. That way trun knows they are yours and finds them by itself.'], ['Install trun on the others', 'One line in their terminal.'], ['Choose which ones are linked', 'From any of them. The others find out.']];
@@ -105,7 +127,7 @@ export function now() {
     beats: () => live.snapshot?.jobs.length > 0 || live.snapshot && prepared(live.snapshot).length > 0,
     view() {
       const f = live.snapshot, running = f.jobs.filter(t => t.state !== 'queued'), waiting = f.jobs.filter(t => t.state === 'queued');
-      const free = f.peers.reduce((n, m) => n + freeOn(m), 0), onlyOne = f.peers.length < 2, prep = prepared(f), nothing = !f.jobs.length && !prep.length;
+      const free = tenths(f.peers.reduce((n, m) => n + freeOn(m), 0)), onlyOne = f.peers.length < 2, prep = prepared(f), nothing = !f.jobs.length && !prep.length;
       const pause = button(f.paused ? 'Resume' : 'Pause', () => attempt(() => post(`/queue/${f.paused ? 'resume' : 'pause'}`), s), f.paused ? 'primary' : '', { key: 'pause' });
       if (isAlone()) return first(s);
       const some = `${count(running.length, 'job', 'jobs')} running.`, queued = `${count(waiting.length, 'job', 'jobs')} waiting.`;

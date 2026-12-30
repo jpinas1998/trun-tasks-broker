@@ -40,6 +40,9 @@ func TestDoesNotLeave(t *testing.T) {
 		{"pytest -c../x.ini", "outside the project"}, {"pytest web/../web/a.py", ""}, {"go test ./...", ""}, {"bash -c 'cd .. && pytest'", "outside the project"}, {"bash -c 'cat ~/x'", "outside the project"},
 		{"pytest data/a.csv", "outside the project"}, {"pytest " + d + "/data/a.csv", "outside the project"}, {"pytest inside/a.test.ts", ""}, {".venv/bin/python -m pytest", ""},
 		{"venv/bin/python manage.py test --noinput", ""}, {"/usr/x/venv/bin/python manage.py test", "outside the project"},
+		{"sh -c 'pytest > /tmp/x.txt'", "outside the project"}, {"sh -c 'pytest > /tmp/x=1.txt'", "outside the project: /tmp/x=1.txt"}, {"sh -c 'pytest $(< /tmp/list)'", "outside the project"},
+		{"sh -c '> /tmp/log; pytest'", "outside the project"}, {"sh -c 'pytest > $HOME/res.txt'", "outside the project"}, {"sh -c 'pytest > a,b:c.txt'", ""}, {"sh -c 'pytest > /dev/shm/x'", "outside the project"}, {"sh -c 'cd web && jest &> ../../x'", "outside the project"}, {"sh -c 'pytest < ~/x'", "outside the project"},
+		{"sh -c 'pytest > x.txt 2>&1'", ""}, {"sh -c 'cd web && jest > ../x 2> /dev/null'", ""},
 		{"CONF=/etc/x pytest", "outside the project"}, {"URL=http://localhost:3000/a pytest", ""},
 	}
 	away := t.TempDir()
@@ -72,8 +75,10 @@ func TestAlias(t *testing.T) {
 	if r := Alias([]string{"pytest", e + "/web/a.py", "--rootdir=" + e, d + "/web"}, []string{"X=" + e + "/web/not-there"}, d, d); len(r) != 1 || r[e] != d {
 		t.Errorf("%v", r)
 	}
-	if r := Alias([]string{"bash", "-c", "pytest " + e + "/web"}, nil, d, d); r[e] != d {
-		t.Errorf("inside a sh -c: %v", r)
+	for _, x := range []string{"pytest " + e + "/web", "pytest < " + e + "/web/a.py"} {
+		if r := Alias([]string{"bash", "-c", x}, nil, d, d); r[e] != d {
+			t.Errorf("inside a sh -c, %s: %v", x, r)
+		}
 	}
 	sub := filepath.Join(filepath.Dir(e), "sub")
 	_ = os.Symlink(d+"/web", sub)
@@ -84,10 +89,12 @@ func TestAlias(t *testing.T) {
 
 // CA-9 of 0003: what a machine has to have for a command.
 func TestToolsAndNeeds(t *testing.T) {
-	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run"}}`})
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","app":"fvm dart test"}}`, ".fvmrc": `{"flutter": "3.47.9"}`})
 	for cmd, uses := range map[string]string{"npm test": "node npm x", "uv run pytest": "uv x", "python manage.py test": "python x", "flutter test": "flutter x", "dart test": "dart x",
+		"fvm flutter test": "fvm flutter3.47.9 x", "fvm exec melos run test": "fvm flutter3.47.9 x", "fvm install": "x", "npm run app": "fvm flutter3.47.9 npm x",
+		"node --test": "node x", "node node_modules/.bin/eslint src": "node x",
 		"go test ./...": "go x", "make check": "make x", "bash x.sh": "x"} {
-		if h := strings.Join(Tools(strings.Fields(cmd), d, []string{"", "x"}), " "); h != uses {
+		if h := strings.Join(Tools(strings.Fields(cmd), d, d, []string{"", "x"}), " "); h != uses {
 			t.Errorf("%s uses %q, not %q", cmd, h, uses)
 		}
 	}
@@ -113,12 +120,30 @@ func TestLeaves(t *testing.T) {
 		{"npm run build", "dist", true, false}, {"npm run build:web", "apps/web/.next", true, false}, {"npm run build:odd", "", false, false},
 		{"npm run build:env", ".next", true, false}, {"npm run build:pre", "", false, false}, {"npm run types", "", false, false},
 		{"rm -rf dist", "", false, false}, {"npm run clean", "", false, false}, {"npm run build:clean", "dist", true, false}, {"npm run build:wipe", "", false, false},
+		{"eslint src", "", true, true}, {"fvm flutter analyze", "", true, true}, {"eslint --cache src", "", false, false}, {"fvm flutter test", "", false, false},
 		{"make", "", false, false}, {"flutter build apk", "", false, false}, {"python x.py", "", false, false},
+		{"sh -c 'eslint . 2>&1 >/dev/null'", "", true, true}, {"sh -c 'next build < in'", ".next", true, false},
 	}
 	for _, c := range cases {
-		s, knowledge, kinds := Leaves(strings.Fields(c.cmd), d, d)
+		s, knowledge, kinds := Leaves(shell.Segments(c.cmd)[0].Words, d, d)
 		if strings.Join(s, " ") != c.leaves || knowledge != c.knowledge || kinds != c.kinds {
 			t.Errorf("%s: leaves %q, known %v, types %v", c.cmd, s, knowledge, kinds)
+		}
+	}
+}
+
+// 0008, R-8: what a redirection writes in the project, whatever launches it.
+func TestWritten(t *testing.T) {
+	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"lint":"eslint . > r.json","test":"cd web && vitest run > ../out/t.txt"}}`, "web/a.ts": ""})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(d, link); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, q := range map[string]string{"npm run lint": "r.json", "npm test": "out/t.txt", "sh -c 'pytest > run.log 2>&1'": "run.log", "sh -c 'next build &> web/build.log'": "web/build.log",
+		"sh -c '> a.txt; pytest'": "a.txt", "sh -c '(eslint .; cd web) >> r.txt'": "r.txt", "sh -c 'pytest > " + link + "/x'": "x",
+		"sh -c 'pytest > $DIR/x'": "$DIR/x", "sh -c 'pytest < in'": "", "sh -c 'pytest > /dev/null 2>&1'": "", "sh -c 'pytest > /tmp/x'": "", "sh -c 'pytest > ~/x'": "", "pytest": ""} {
+		if f := Written(shell.Segments(cmd)[0].Words, d, d); f != q {
+			t.Errorf("%s: %q", cmd, f)
 		}
 	}
 }
@@ -151,7 +176,7 @@ func TestReports(t *testing.T) {
 func TestInstallsItself(t *testing.T) {
 	d := homeWith(t, map[string]string{"package.json": `{"scripts":{"test":"vitest run","all":"npm ci && vitest run"}}`})
 	for cmd, q := range map[string]bool{"uv run pytest": true, "npx vitest run": true, "npm run all": true, "uv sync && pytest": true, "pip install -r x && pytest": true, "python -m pip install x && pytest": true,
-		"npm test": false, "pytest": false, "poetry run pytest": false, ".venv/bin/pytest": false, "npm exec vitest": true} {
+		"npm test": false, "pytest": false, "poetry run pytest": false, ".venv/bin/pytest": false, "npm exec vitest": true, "fvm exec uv run pytest": true, "fvm exec pytest": false} {
 		if InstallsItself([]string{"bash", "-c", cmd}, d) != q {
 			t.Errorf("%s", cmd)
 		}

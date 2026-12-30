@@ -18,11 +18,11 @@ import (
 	"trun/internal/channel"
 	"trun/internal/config"
 	"trun/internal/environ"
+	"trun/internal/history"
 	"trun/internal/link"
 	"trun/internal/mirror"
 	"trun/internal/plan"
 	"trun/internal/proc"
-	"trun/internal/process"
 	"trun/internal/profile"
 	"trun/internal/remote"
 	"trun/internal/system"
@@ -91,14 +91,14 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 				break
 			}
 			y := d.plan.Cede(p, time.Now())
-			r.Cores, r.Reason, r.Waits, r.Cause = y.Cores, y.Reason, y.Retry, y.Cause
+			r.Cores, r.Takes, r.Reason, r.Waits, r.Cause = y.Cores, y.Takes, y.Reason, y.Retry, y.Cause
 		}
 		if r.Cores > 0 {
 			d.serial++ // the name of the systemd unit must not clash with that of one of our own
 			lim := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 1_000_000+d.serial)
 			r.Uses, x.RunningJob.Uses = p.Uses, p.Uses
 			r.Limit, r.FirstRun = lim.TextLine, d.knowledge.trial(x.Request)
-			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, time.Now()
+			x.RunningJob.Origin, x.RunningJob.Since, x.RunningJob.Cores, x.RunningJob.Takes, x.RunningJob.StartedAt = e.Key, d.name(e.Key), r.Cores, r.Takes, time.Now()
 			g = &guest{runs: x.RunningJob, e: e, aside: asideFor(lim, fmt.Sprintf("#%d from %s", k.ID, x.RunningJob.Since), true)}
 			d.guests[k] = g
 			d.getsIn(p, false)
@@ -147,7 +147,7 @@ func (d *Daemon) finishing(k plan.Key, p *plan.Job, x asksRoom) *plan.Wait {
 		if d.local.InTheWay(p, o) {
 			return w
 		}
-		if d.local.Budget-d.local.InUse() < min(x.Request.Cores, d.local.Budget) {
+		if !d.local.GivesAll(p) {
 			w.Cause = plan.CauseCores
 			return w
 		}
@@ -275,7 +275,7 @@ func (d *Daemon) readingEnviron(ctx context.Context) {
 			}
 		}
 		d.mu.Unlock()
-		caps := system.Capabilities(process.ValueOf(env, "PATH"))
+		caps := system.Capabilities(env)
 		d.mu.Lock()
 		d.environ = env
 		d.setCapabilities(caps)
@@ -436,6 +436,15 @@ func (d *Daemon) note(a Learned) {
 	}
 	if a.Together != nil && a.Peer == d.local.Key {
 		d.together(*a.Together)
+	}
+	if a.Fits > 0 && d.hist != nil { // whoever launches is the one that says the steps
+		of := history.Of{Project: a.Project, Fingerprint: a.Fingerprint, Runner: a.Runner}
+		if a.Unsure {
+			of.Runner = ""
+		}
+		if err := d.hist.Fits(of, a.Peer, a.Fits, time.Now()); err != nil {
+			d.reg.Printf("that it passes with %d cores could not be saved: %v", a.Fits, err)
+		}
 	}
 	if a.Loaded != nil && a.Peer == "" {
 		d.loadedHere(a.Project, a.Loaded)

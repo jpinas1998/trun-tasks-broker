@@ -497,7 +497,6 @@ func TestRemoteRepeat(t *testing.T) {
 func TestRemoteUsual(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
-	a.trun("config", "set", "admission.local_preference_s", "1")
 	c.eq["b"].trun("config", "set", "os.mac_policy", "none") // in the background, with the rest of the tests at once, it takes seconds
 	d := a.project("p", map[string]string{"pytest.sh": "echo runs on $MACHINE\n" + passes})
 	for i := range 60 {
@@ -507,7 +506,15 @@ func TestRemoteUsual(t *testing.T) {
 		}
 	}
 	a.launches("p", "pytest").es(t, "first", 0, "runs on b")
-	a.launches("p", "pytest").es(t, "it usually takes milliseconds", 0, "runs on a")
+	x := a.state().Recent[0]
+	copied := time.Duration(x.SyncMS) * time.Millisecond
+	own := x.End.Sub(x.Start) - copied
+	if copied < 100*time.Millisecond {
+		t.Fatalf("it says nothing: the copy took %s", copied)
+	}
+	// It would only be over the limit if the copy counted, however busy the machine is.
+	a.trun("config", "set", "admission.local_preference_s", fmt.Sprintf("%.3f", (own+copied/2).Seconds()))
+	a.launches("p", "pytest").es(t, "it usually takes less than that", 0, "runs on a")
 }
 
 // R-8 and R-18: a known build does not leave if its folder is a repository: it would be lost.

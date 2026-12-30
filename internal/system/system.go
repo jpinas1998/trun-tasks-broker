@@ -143,7 +143,7 @@ func sessionDir() string {
 
 // Tools that are announced, with the name used in `requires`.
 var tools = []struct{ program, name string }{{"python3", "python"}, {"uv", "uv"}, {"poetry", "poetry"}, {"pipenv", "pipenv"},
-	{"node", "node"}, {"npm", "npm"}, {"pnpm", "pnpm"}, {"yarn", "yarn"}, {"bun", "bun"}, {"deno", "deno"}, {"flutter", "flutter"}, {"dart", "dart"},
+	{"node", "node"}, {"npm", "npm"}, {"pnpm", "pnpm"}, {"yarn", "yarn"}, {"bun", "bun"}, {"deno", "deno"}, {"fvm", "fvm"}, {"flutter", "flutter"}, {"dart", "dart"},
 	{"go", "go"}, {"cargo", "cargo"}, {"docker", "docker"}, {"xcrun", "ios"}, {"make", "make"}, {"java", "java"}, {"gradle", "gradle"}, {"mvn", "mvn"},
 	{"php", "php"}, {"composer", "composer"}, {"ruby", "ruby"}, {"bundle", "bundle"}, {"dotnet", "dotnet"}, {"ffmpeg", "ffmpeg"}, {"git", "git"}}
 
@@ -158,14 +158,15 @@ var withVersion = map[string]string{"python": "--version", "node": "--version", 
 
 var reVersion = regexp.MustCompile(`\d+(?:\.\d+)+`)
 
-// Capabilities this machine announces with a given PATH: the system and the tools, followed by
+// Capabilities this machine announces with a given environment: the system and the tools, followed by
 // their version if known ("python 3.12.4").
-func Capabilities(path string) []string { return capabilities(path, true) }
+func Capabilities(env []string) []string { return capabilities(env, true) }
 
 // PresentOnes is the same without asking for the versions: it is immediate.
-func PresentOnes(path string) []string { return capabilities(path, false) }
+func PresentOnes(env []string) []string { return capabilities(env, false) }
 
-func capabilities(path string, versions bool) []string {
+func capabilities(env []string, versions bool) []string {
+	path := valueOf(env, "PATH")
 	so := runtime.GOOS
 	if so == "darwin" {
 		so = "macos"
@@ -194,8 +195,41 @@ func capabilities(path string, versions bool) []string {
 	for _, v := range slices.Sorted(maps.Keys(pythons(path))) { // each one on its own: a project may need a specific one
 		r = append(r, "python"+v)
 	}
+	for _, v := range Flutters(env) {
+		r = append(r, "flutter"+v)
+	}
 	return r
 }
+
+func valueOf(env []string, name string) (v string) {
+	for _, x := range env {
+		if n, s, _ := strings.Cut(x, "="); n == name {
+			v = s
+		}
+	}
+	return v
+}
+
+// Flutters are the versions of Flutter that fvm has installed whole: without its Dart, fvm would
+// download the rest with the first job (0008, R-3).
+func Flutters(env []string) (r []string) {
+	d := valueOf(env, "FVM_CACHE_PATH")
+	if d == "" {
+		h, err := os.UserHomeDir()
+		if d = filepath.Join(h, "fvm"); err != nil {
+			return nil
+		}
+	}
+	es, _ := os.ReadDir(filepath.Join(d, "versions"))
+	for _, x := range es {
+		if st, err := os.Stat(filepath.Join(d, "versions", x.Name(), "bin/cache/dart-sdk")); err == nil && st.IsDir() && reFlutter.MatchString(x.Name()) {
+			r = append(r, x.Name())
+		}
+	}
+	return r
+}
+
+var reFlutter = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // pythons are the programs of a PATH that are a specific version of Python, by it: "3.12" → its
 // path. The ones uv installed count: they are Python as any other.

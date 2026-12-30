@@ -52,7 +52,7 @@ Opening it:
 Now:
 
 - **R-4** At the top, how many jobs are running and how many cores are free. Below, each machine with a little bar per
-  core: in the colour of the project using it, grey if it is free, a dot if it is for you and a dash if it cannot be
+  core: in the colour of each project using it, grey if it is free, a dot if it is for you and a dash if it cannot be
   used now. With each one, its network or since when it has not answered. Free is what can take a job now: a machine
   that takes none paints no greys and does not count, and says why: "CPU at 92 %", "Not used", "Another version" or
   "Low on disk".

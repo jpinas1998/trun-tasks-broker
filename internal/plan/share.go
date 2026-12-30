@@ -121,9 +121,9 @@ func (p *Plan) EachJob(f func(*Job)) {
 
 // capped is the job that fills the limit of its project on a machine (R-15): between two with
 // different settings, both limits are met.
-func (m *Machine) capped(t *Job) (o *Job, limit int) {
+func (m *Machine) capped(t *Job, also ...*Job) (o *Job, limit int) {
 	n := 0
-	for _, x := range m.every() {
+	for _, x := range slices.Concat(m.every(), also) {
 		if x.Project != t.Project || x.Trial {
 			continue
 		}
@@ -186,6 +186,7 @@ type Turn struct {
 	*Job
 	Since, last time.Time
 	unlisted    time.Time // since when its machine does not say that it has it in the queue
+	held        bool      // something other than the pause has kept it out (0011, R-4)
 }
 
 const (
@@ -245,13 +246,13 @@ func (t *Job) holds(since, now time.Time) bool {
 type ahead struct {
 	room map[string]*Job   // it waits for any room there: nobody goes in before
 	own  map[string][]*Job // it only stops the ones that get in its way
-	kept map[string]int    // cores a turn is about to take
+	kept map[string]share  // what the turns are about to take
 	who  map[string]*Job   // the first one that is about to take them
 	now  time.Time
 }
 
 func newAhead(now time.Time) *ahead {
-	return &ahead{map[string]*Job{}, map[string][]*Job{}, map[string]int{}, map[string]*Job{}, now}
+	return &ahead{map[string]*Job{}, map[string][]*Job{}, map[string]share{}, map[string]*Job{}, now}
 }
 
 // waits notes down what a queued job is waiting for.
@@ -279,7 +280,7 @@ func (a *ahead) keeps(p *Plan, u *Turn) {
 		if a.own[here.Key] = append(a.own[here.Key], u.Job); o != nil {
 			return
 		}
-		a.kept[here.Key] += min(u.Requested, h.free)
+		a.kept[here.Key] = a.kept[here.Key].plus(h.share)
 		if a.who[here.Key] == nil {
 			a.who[here.Key] = u.Job
 		}
@@ -291,8 +292,8 @@ func (a *ahead) keeps(p *Plan, u *Turn) {
 	}
 }
 
-// before is the job in front that keeps t out of m although there is room; free are the cores
-// left to it. room says that the one in front waits for any room, and not only for its own.
+// before is the job in front that keeps t out of m although there is room; in h stays what is
+// left to it. any says that the one in front waits for any room, and not only for its own.
 func (a *ahead) before(m *Machine, t *Job, h *room) (o *Job, any bool) {
 	if o := a.room[m.Key]; o != nil {
 		return o, true
@@ -307,8 +308,10 @@ func (a *ahead) before(m *Machine, t *Job, h *room) (o *Job, any bool) {
 			}
 		}
 	}
-	if h.free -= a.kept[m.Key]; h.free < 1 {
-		return a.who[m.Key], true
+	if k := a.kept[m.Key]; k.cores > 0 {
+		if h.share = m.gives(t, k); h.alone || h.cores < 1 {
+			return a.who[m.Key], true
+		}
 	}
 	return nil, false
 }

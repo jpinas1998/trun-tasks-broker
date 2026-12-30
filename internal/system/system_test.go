@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -66,5 +67,29 @@ func TestSizeWithLinks(t *testing.T) {
 	}
 	if _, own = Written(d, time.Now().Add(time.Hour)); own != 2*PerFile {
 		t.Errorf("%d, and nothing has been written afterwards", own)
+	}
+}
+
+// 0008, R-3: the versions of Flutter that fvm has whole, where the terminal of the person says.
+func TestFlutters(t *testing.T) {
+	d := t.TempDir()
+	for _, f := range []string{"versions/3.47.9/bin/cache/dart-sdk", "versions/3.48.0/bin", "versions/stable/bin/cache/dart-sdk", "bin"} {
+		if err := os.MkdirAll(filepath.Join(d, f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(d, "bin/fvm"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"PATH=" + d + "/bin", "FVM_CACHE_PATH=" + d}
+	if vs := Flutters(env); !slices.Equal(vs, []string{"3.47.9"}) {
+		t.Errorf("%q", vs)
+	}
+	if caps := PresentOnes(env); !slices.Contains(caps, "fvm") || !slices.Contains(caps, "flutter3.47.9") || slices.Contains(caps, "flutter") {
+		t.Errorf("%q", caps)
+	}
+	t.Setenv("HOME", d)
+	if vs := Flutters(nil); len(vs) != 0 {
+		t.Errorf("without the variable it looks in ~/fvm: %q", vs)
 	}
 }

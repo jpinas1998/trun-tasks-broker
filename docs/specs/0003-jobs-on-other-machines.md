@@ -42,12 +42,13 @@ Which machine it goes to:
   changed on two that are not connected, 0002 decides (D-12); one that was down gets the change when it comes back. A
   new machine goes in last.
 - **R-2** "In my order": the first of the list that can give all the cores asked for; if none can, the first with any
-  free. "To the most idle one": the one with the most free cores; in a tie, the order. The pause between two jobs of
+  free. "To the most idle one": the one with the most left (0009, R-5); in a tie, the order. The pause between two jobs of
   one machine (RF-16) does not change the order: if that is all the first one lacks, it is waited for.
 - **R-3** A machine can do a job if it has the system and the tools it needs and does not carry the mark of R-20 or R-21
   for that project. And it admits it right now if it is connected, with "Use" on, the same version of trun and disk
   (R-15), below its CPU limit (or completely idle: RF-17) and with no job in its way (0006 R-1). The tools come from
-  `requires`, the runner and the lockfile; `xcodebuild` and `flutter build ios`, `ipa` or `macos` need a Mac.
+  `requires`, the runner, the lockfile and `.fvmrc` (0008); `xcodebuild` and `flutter build ios`, `ipa` or `macos` need
+  a Mac.
 - **R-28** Two folders, on the same machine or on two, are the same project if they share their `[project] name`; with
   none, the owner and repository of their `origin`, however it is written; with no `origin`, the name of the
   repository's main folder, which its worktrees share; and without git, the folder's name. "One per project", the marks
@@ -78,13 +79,14 @@ What stays where it is launched:
   git history (`-o`, `--onlyChanged`, `--only-changed`, `--changed`, `--changedSince`, `--lastCommit`, `--affected`); a
   project with submodules or with another repository inside (its own worktrees do not count, and are not copied); the
   home folder; without git, a folder over 500 MB; and one that has, in the command or in the terminal, a variable of
-  `stay_here` (`[copy]` of `config.toml`). The same if the option is inside an npm, pnpm or yarn script.
-  `trun --dry-run` says the reason.
+  `stay_here` (`[copy]` of `config.toml`). 0008 adds `fvm` with no exact version, what `>` writes and, without
+  `--host`, a test on a device or a `node --env-file` that git ignores. The same inside an npm, pnpm or yarn script.
+  `trun --dry-run` says why.
 - **R-9** A build or a script only goes to another machine if trun knows which files it leaves: those the project
-  declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit`:
-  none). It stays if trun does not know, if git tracks those outputs, or if there is a `.env*` here that git ignores,
-  even inside an ignored folder, and the project has not declared it (R-13): without it, the build would end well with
-  empty values. The summary says why it stayed and how to declare it.
+  declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit` and
+  the checks of 0008: none). It stays if trun does not know, if git tracks those outputs, or if there is a `.env*` here
+  that git ignores, even inside an ignored folder, and the project has not declared it (R-13): without it, the build
+  would end well with empty values. The summary says why it stayed and how to declare it.
 
 The copy of the code:
 
@@ -102,9 +104,9 @@ The copy of the code:
   last one not with Cargo or Maven).
 - **R-13** What git ignores is not copied and the variables of your terminal do not travel, except the ones written in
   the command and a fixed list with no secrets: `LANG`, `LC_ALL`, `TZ`, `CI`, `TERM`, `COLUMNS`, `NO_COLOR`,
-  `FORCE_COLOR` and the agent's mark. The project can ask for those it needs in `.trun.toml` (to install, 0012, R-2):
+  `FORCE_COLOR` and the agent's mark. The project asks for what it needs in `.trun.toml` (0012):
   `[copy] include = [".env.test"]` and `variables = ["DATABASE_URL"]`; and you, in `config.toml`, `variables` for all
-  projects. Which of them reach the installation, in 0012 (R-2). If a job fails there with an undeclared `.env` here, the summary says so.
+  projects. If a job fails there with an undeclared `.env` here, the summary says so.
 - **R-14** What the project needs is installed there first, and again if it changes. What it is, and how it is
   prepared beforehand, is in 0007 (R-1 to R-13).
 - **R-15** Copies not used in 30 days, or of a folder that no longer exists (being unreadable is not enough), are
@@ -135,14 +137,14 @@ Running there:
 
 For the result to be trusted:
 
-- **R-20** The first time a test or a build fails on a machine where that command has never passed, trun repeats it
-  where it was launched, and the result here always counts. Only that same command passing counts as having passed. If
-  the same tests fail here (or, with no parser, code and output are the same), the machine is taken as good for that
-  command; if unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others fail,
-  that machine stops getting that command or, with a build, that runner of that project, with the reason in sight,
+- **R-20** The first time a test, a build or a check fails on a machine where that command has never passed, trun
+  repeats it where it was launched, and the result here always counts. Only that same command passing counts as having
+  passed. If the same tests fail here (or, with no parser, code and output are the same), the machine is taken as good
+  for that command; if unclear whether the reason is the same, nothing is noted. If here it passes, fewer fail or others
+  fail, that machine stops getting that command or, with a build, that runner of that project, with the reason in sight,
   until `.trun.toml` or the lockfile change, 24 hours go by or "Try again" is pressed; then it counts as the first time
-  again. If the code changed between the two runs, the result here counts and nothing is marked. A mark does not count
-  for the machine that launches. If it overlapped, 0006 R-10. If some tests did not load there, 0007 R-17.
+  again. If the code changed between the two, nothing is marked. A mark does not count for the machine that launches.
+  If it overlapped, 0006 R-10. With extra cores, 0011 R-8. If some tests did not load there, 0007 R-17.
 - **R-31** While it is not known which one counts, an agent gets the output at the end, only the one that counts, and a
   notice that it is the first time (0006 R-12). In a terminal, or if the machine was already tried, it is shown live
   and, if it is repeated, it says before the second run that this one counts. If cut off halfway through the repeat, it
@@ -156,8 +158,8 @@ For the result to be trusted:
   this machine cannot do for lack of system or tools. Then the result there counts, the summary says "First time on Mac
   mini, unchecked" and the machine still counts as untried. If this machine is only busy, the job waits its turn, and
   if `--max-wait` runs out first, the result there counts, unchecked; with "Use" off, it is still checked, with a
-  notice. `--timeout` counts for each run. Every failure on another machine ends with how to check it here:
-  `trun --local …`.
+  notice. `--timeout` counts for each run. Every failure elsewhere ends with how to check it:
+  `trun --local …`, or fewer cores (0011).
 - **R-21** If a tool is missing there or the dependencies do not install, the job goes on to the next machine and that
   one gets no more of them, with the reason, until what 0007 says (R-13 to R-16) or "Try again" is pressed.
 - **R-22** If the copy fails, it is sent again whole and, if that fails, the job goes on to the next machine.
@@ -165,12 +167,12 @@ For the result to be trusted:
 If it is cut off halfway:
 
 - **R-23** A machine that loses the connection with whoever launched the job ends it in under 20 s and frees its cores.
-- **R-24** Tests and builds are relaunched once on the next machine with room, with a notice; if cut off again, they
-  run where they were launched. If they cannot (`--host`, `forbid`), 76, as in R-25.
-- **R-25** A script is never repeated on its own, neither by R-20 nor by R-24, because it could do the same thing
-  twice: it ends with `LINK_LOST` and code 76, and says that it may or may not have finished. With `repeat = true` in
-  its profile, it is treated as a test. If cut off before starting, it does go to another machine; and its own 127 is
-  not taken for a missing tool.
+- **R-24** Tests, builds and checks are relaunched once on the next machine with room, with a notice; if cut off again,
+  they run where they were launched. If they cannot (`--host`, `forbid`), 76, as in R-25.
+- **R-25** Any other script is never repeated on its own (R-20, R-24), because it could do the same thing twice: it ends
+  with `LINK_LOST` and code 76, and says that it may or may not have finished. With `repeat = true` in its profile, it
+  is treated as a test. If cut off before starting, it does go to another machine; and its own 127 is not taken for a
+  missing tool.
 - **R-26** `local_fallback` still rules by profile or project. `allow`: the normal case. `forbid`: it never runs where
   it was launched, not even by order; once the wait of R-7 is over, or if R-8 does not let it out, 75 and
   `FALLBACK_FORBIDDEN`. `warn`: it marks as "not equivalent" only what came back here because no other could.
@@ -180,7 +182,7 @@ If it is cut off halfway:
 - **CA-1** Given my order NucBox, PC, Mac and the default pause between jobs, when I launch at once three tests of
   different projects that fit on NucBox, then all three go to NucBox; if only one fits, they go to the three in that
   order; and if the order is changed from another machine, the next job already follows it.
-- **CA-2** Given "To the most idle one", then each job goes to the one with the most free cores.
+- **CA-2** Given "To the most idle one", then each job goes to the one with the most cores left.
 - **CA-3** Given an uncommitted change and a new file, when a test that depends on them runs on another machine, then
   it sees them; and here `git status`, `git stash list`, `git log` and the `.git` folder stay identical.
 - **CA-4** Given a queued job, when I edit a file before it starts, then it runs with the edit.
@@ -398,7 +400,7 @@ None.
 - **D-19** (al escribirla) What counts as short, and what is low disk? → Under 20 s and under 5 GB (R-4, R-15).
   - Por qué: below 20 s, copying costs more than it saves.
   - Otras opciones: B) other figures, set in the configuration.
-- **D-20** (al programar) And an open pipe that brings nothing yet? → A test or a build still leaves, and another silent pipe waits there; if data arrives later, it is ended there and run here (R-8). A script stays.
+- **D-20** (al programar) And an open pipe that brings nothing yet? → A test or a build still leaves, and another silent pipe waits there; if data arrives later, it is ended there and run here (R-8). A script stays; a check, no.
   - Por qué: some tools leave the input open without using it; closing it there would change the result, and here they would never be shared out.
   - Otras opciones: B) stay here with any pipe.
 - **D-21** (al programar) How long does the room another machine gives last? → As long as the connection that asked for it, not renewed every 30 s or expiring at 90.

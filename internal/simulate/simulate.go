@@ -36,6 +36,8 @@ type Job struct {
 	MS        []int64 `json:"ms,omitempty"`        // how long it takes on each machine
 	Estimated []bool  `json:"estimated,omitempty"` // on the ones where it did not run
 	LeftMS    int64   `json:"left_ms,omitempty"`   // it never started: how long it waited
+	Used      float64 `json:"used,omitempty"`      // cores, on average, if it was measured and got all it asked for (0009)
+	Most      int     `json:"most,omitempty"`      // the ones it could use up, of a test that trun can give more to (0011)
 }
 
 // Runners are the only names a job may have.
@@ -124,15 +126,28 @@ const (
 
 // Run plays the whole history, with a planner on each machine that asks the others for room, as
 // trund does. The CPU holds nothing back: how busy it was is not in the history.
-func Run(h History) Result { r, _ := run(h, "resource"); return r }
+func Run(h History) Result { return run(h, rules{"resource", true, true}).Result }
 
-func run(h History, mode string) (Result, []float64) {
+// rules are the settings a history is played with.
+type rules struct {
+	mode  string // 0006, R-15
+	byUse bool   // a job takes what it is expected to use (0009, R-6)
+	climb bool   // a test that uses up its cores gets more (0011, R-9)
+}
+
+// played is what each job waited and ran, in the order of the history.
+type played struct {
+	Result
+	waits, lasts []float64 // seconds
+}
+
+func run(h History, by rules) played {
 	key := func(m int) string { return strconv.Itoa(m) }
 	plans := make([]*plan.Plan, len(h.Cores))
 	for i := range plans {
 		plans[i] = &plan.Plan{U: plan.Thresholds{High: 85, Low: 70, Spacing: spacing}, Waits: maxWait}
 		for m, n := range h.Cores {
-			plans[i].Add(&plan.Machine{Key: key(m), Name: key(m), Self: m == i, Budget: n})
+			plans[i].Add(&plan.Machine{Key: key(m), Name: key(m), Self: m == i, Budget: n, ByUse: by.byUse, TestCores: map[bool]int{true: 8}[by.climb]})
 		}
 	}
 	jobs := make([]*plan.Job, len(h.Jobs))
@@ -167,6 +182,7 @@ func run(h History, mode string) (Result, []float64) {
 			p.DropTurn(plan.Key{Origin: key(i), ID: id})
 		}
 	}
+	past, lasts := runs{}, make([]float64, len(h.Jobs))
 	var next int64 = -1 // when to look again
 	for es.Len() > 0 {
 		e := heap.Pop(es).(event)
@@ -175,10 +191,12 @@ func run(h History, mode string) (Result, []float64) {
 		case arrives:
 			x := h.Jobs[e.job]
 			t := &plan.Job{ID: e.job + 1, Project: "p" + strconv.Itoa(x.Project), Folder: "f" + strconv.Itoa(x.Folder), Fingerprint: strconv.Itoa(x.Command),
-				Mode: mode, Max: 1, Writes: x.Writes, Requested: x.Cores, Runner: x.Runner, QueuedAt: now}
+				Mode: by.mode, Max: 1, Writes: x.Writes, Requested: x.Cores, Runner: x.Runner, QueuedAt: now}
 			if x.Shares {
 				t.Uses, t.UsesHere = []string{plan.Common}, []string{plan.Common}
 			}
+			t.Expected = past.expect(x, min(x.Cores, h.Cores[x.From]))
+			t.Steps = past.steps(x, plans[x.From], now)
 			if !x.Leaves {
 				t.Here = "it cannot leave"
 			}
@@ -197,6 +215,8 @@ func run(h History, mode string) (Result, []float64) {
 		case ends:
 			t, x := jobs[e.job], h.Jobs[e.job]
 			free(e.job)
+			at, _ := strconv.Atoi(t.Machine)
+			past.add(x, at, t.Granted, now)
 			if t.Machine != key(x.From) && !t.Recheck && !slices.Contains(x.Estimated, true) { // it ran on both: it was repeated here
 				t.Recheck = true
 				plans[x.From].Requeue(t)
@@ -217,18 +237,20 @@ func run(h History, mode string) (Result, []float64) {
 				if t.Reserving {
 					m, _ := strconv.Atoi(t.Machine)
 					g := *t
-					g.Origin, g.Reserving, g.Granted, g.Machine = key(i), false, 0, ""
+					g.Origin, g.Reserving, g.Granted, g.Takes, g.Machine = key(i), false, 0, 0, ""
 					a := plans[m].Cede(&g, now)
 					if a.Cores == 0 {
 						p.Refuse(t, plan.Refusal{Reason: a.Reason, Cause: a.Cause, Until: now.Add(askAgain)}, now)
 						continue
 					}
 					guests[n] = &g
-					p.Confirm(t, a.Cores, nil, now)
+					p.Confirm(t, a.Cores, a.Takes, nil, now)
 				}
 				gone(i, t.ID)
 				m, _ := strconv.Atoi(t.Machine)
-				heap.Push(es, event{e.at + max(1, h.Jobs[n].takes(m)), ends, n})
+				ms := max(1, h.Jobs[n].takes(m, t.Granted))
+				lasts[n] += float64(ms) / 1000
+				heap.Push(es, event{e.at + ms, ends, n})
 				share()
 			}
 			again = again || len(p.Queue) > 0
@@ -251,12 +273,97 @@ func run(h History, mode string) (Result, []float64) {
 	if s := slices.Sorted(slices.Values(waits)); len(s) > 0 {
 		r.P95S = s[(95*len(s)+99)/100-1]
 	}
-	return r, waits
+	return played{r, waits, lasts}
 }
 
-func (j Job) takes(m int) int64 {
-	if m < len(j.MS) {
-		return j.MS[m]
+// runs are the ones that have ended so far, by the machine that launched them: what is known of a
+// job when it is queued (0009, R-2; 0011, R-2 and R-3).
+type runs map[[3]int][]ran
+
+type ran struct {
+	plan.Ran
+	runner    string
+	asked, at int // cores, and the machine
+}
+
+const anyCommand = -1
+
+func (r runs) add(x Job, at, cores int, now time.Time) {
+	if x.Used == 0 || cores < min(x.Cores, 2) {
+		return
 	}
-	return 0
+	lasts, cpu := x.with(cores)
+	ms := float64(x.takes(at, cores))
+	o := ran{plan.Ran{Cores: cores, Used: x.Used * cpu / lasts, Ended: now}, x.Runner, x.Cores, at}
+	o.Long = plan.IsLong(time.Duration(ms)*time.Millisecond, time.Duration(ms*o.Used)*time.Millisecond)
+	for _, c := range []int{x.Command, anyCommand} {
+		k := [3]int{x.From, x.Project, c}
+		r[k] = append(r[k], o)
+	}
+}
+
+// expect is what a job uses with some cores: the ones it asks for, or the ones of a step.
+func (r runs) expect(x Job, cores int) plan.Tenths {
+	last := func(command int) (us []float64) {
+		for _, o := range slices.Backward(r[[3]int{x.From, x.Project, command}]) {
+			if (o.Cores == cores || cores <= x.Cores && o.Cores >= cores && o.Cores <= o.asked) && (command != anyCommand || o.runner == x.Runner) {
+				if us = append(us, o.Used); len(us) == plan.LastRuns {
+					break
+				}
+			}
+		}
+		return us
+	}
+	uses, _ := plan.Expect(last(x.Command), last(anyCommand))
+	return uses
+}
+
+func (r runs) steps(x Job, p *plan.Plan, now time.Time) map[string]plan.Step {
+	if x.Most <= x.Cores {
+		return nil
+	}
+	steps := map[string]plan.Step{}
+	for at, m := range p.Machines {
+		of := func(command int) (rs []plan.Ran) {
+			for _, o := range r[[3]int{x.From, x.Project, command}] {
+				if o.at == at && o.asked == x.Cores && (command != anyCommand || o.runner == x.Runner && o.Long) {
+					rs = append(rs, o.Ran)
+				}
+			}
+			return rs
+		}
+		s := plan.StepOf(of(x.Command), of(anyCommand), x.Runner, x.Most, m, now)
+		if s.Cores > x.Cores {
+			s.Expected = r.expect(x, s.Cores)
+		}
+		steps[m.Key] = s
+	}
+	return steps
+}
+
+// with is how much longer a job lasts with some cores than with the ones it asks for, and how much more
+// CPU it spends: what was measured with two suites (0011, "Análisis").
+func (j Job) with(cores int) (lasts, cpu float64) {
+	if cores <= j.Cores || j.Most <= j.Cores {
+		return 1, 1
+	}
+	at := map[int][2]float64{2: {1, 1}, 4: {0.52, 1}, 8: {0.26, 1}}
+	if j.Runner == "pytest" {
+		at = map[int][2]float64{2: {1, 1}, 4: {0.69, 1.34}, 8: {0.57, 1.77}}
+	}
+	low, high := 2, 4
+	if cores > 4 {
+		low, high = 4, 8
+	}
+	part := float64(min(cores, 8)-low) / float64(high-low)
+	return at[low][0] + part*(at[high][0]-at[low][0]), at[low][1] + part*(at[high][1]-at[low][1])
+}
+
+// takes is how long it lasts on a machine with some cores, in ms.
+func (j Job) takes(m, cores int) int64 {
+	if m >= len(j.MS) {
+		return 0
+	}
+	lasts, _ := j.with(cores)
+	return int64(float64(j.MS[m]) * lasts)
 }

@@ -26,6 +26,9 @@ type Job struct {
 	Mode      string // "resource", and on top of it "repo" or "worktree" (0006, R-15)
 	Max       int    // with "repo", how many of its project at once on a machine
 	Requested int
+	Expected  Tenths          // what it is expected to use; 0, it is not known: what it is granted (0009, R-2)
+	Steps     map[string]Step // by machine, of a test that may be given more than it asks for (0011)
+	Fewer     string          // why it got fewer than its step (0011, R-10)
 	Runner    string
 	QueuedAt  time.Time
 
@@ -36,7 +39,7 @@ type Job struct {
 	Writes   bool     // in its folder (0006, R-4)
 	Alone    bool     // with no other of its project on that machine (0006, R-8)
 	Kind     string   // the runners of all its parts, for the pairs (0006, R-7)
-	Types    bool     // it only checks types: it clashes with nobody
+	Types    bool     // it only checks types, or the code: it clashes with nobody
 
 	Usual   time.Duration // how long it usually takes; 0, it is not known
 	Started time.Time     // when it got in
@@ -65,6 +68,7 @@ type Job struct {
 
 	Reason    string // why it is still queued
 	Granted   int
+	Takes     Tenths // from the budget of its machine, until it ends (0009, R-1)
 	Machine   string // key of the chosen machine
 	Assigned  string // why it was chosen
 	Notice    string // what the person has to be told even if it runs
@@ -138,6 +142,8 @@ type Machine struct {
 	Name         string
 	Self         bool
 	Budget       int
+	ByUse        bool // reserve = "used": a job takes from the budget what it is expected to use (0009, R-6)
+	TestCores    int  // test_cores_max; 0 in an earlier version: none gets more than it asks for (0011, R-9)
 	CPU          float64
 	HeldBack     bool
 	FreeRAM      float64 // % of its memory available; negative, not known
@@ -175,14 +181,6 @@ func (m *Machine) Running() []*Job {
 		return cmp.Or(strings.Compare(a.Origin, b.Origin), a.ID-b.ID)
 	})
 	return ts
-}
-
-func (m *Machine) InUse() int {
-	n := 0
-	for _, t := range m.every() {
-		n += t.Granted
-	}
-	return n
 }
 
 type Thresholds struct {
@@ -260,7 +258,7 @@ func (p *Plan) Enqueue(t *Job) {
 // has to be repeated.
 func (p *Plan) Requeue(t *Job) {
 	p.release(t.key())
-	t.Reserving, t.Granted, t.Machine, t.noMachineSince, t.since = false, 0, "", time.Time{}, time.Time{}
+	t.Reserving, t.Granted, t.Takes, t.Machine, t.noMachineSince, t.since = false, 0, 0, "", time.Time{}, time.Time{}
 	t.waitsFor, t.inTurn, t.knocks, t.first, t.aloneSince = nil, nil, false, true, time.Time{}
 	p.Queue = slices.Insert(p.Queue, 0, t)
 }
@@ -327,6 +325,7 @@ func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string)
 	a := newAhead(now)
 	p.line(now, func(c *Job) bool { a.waits(c); return true }, func(u *Turn) bool { a.keeps(p, u); return true })
 	d := p.decide(t, a, now)
+	t.Takes = d.takes
 	if d.knock != nil {
 		d.m = nil
 	}
@@ -337,13 +336,13 @@ func (p *Plan) Try(t *Job, now time.Time) (m *Machine, cores int, reason string)
 }
 
 // Confirm: the other machine gave room, after holding the request for the reasons it reports.
-func (p *Plan) Confirm(t *Job, cores int, held []Wait, now time.Time) {
+func (p *Plan) Confirm(t *Job, cores int, takes Tenths, held []Wait, now time.Time) {
 	t.answered(now, held)
 	t.Started = now
 	if m := p.Machine(t.Machine); m != nil {
 		m.jobs[t.key()] = t
 	}
-	t.Reserving, t.Granted, t.Reason, t.knocks = false, cores, "", false
+	t.Reserving, t.Granted, t.Takes, t.Reason, t.knocks = false, cores, takes, "", false
 	p.Queue = slices.DeleteFunc(p.Queue, func(o *Job) bool { return o == t })
 }
 
@@ -365,7 +364,7 @@ func (p *Plan) Refuse(t *Job, no Refusal, now time.Time) {
 	}
 	t.refusals[t.Machine] = refusal{no.Until, no.Reason, no.Cause, t.knocks}
 	p.release(t.key())
-	t.Reserving, t.Granted, t.Machine, t.knocks = false, 0, "", false
+	t.Reserving, t.Granted, t.Takes, t.Machine, t.knocks = false, 0, 0, "", false
 }
 
 const justStarted = "trun has just started and waits for what was already running"
@@ -424,7 +423,7 @@ func (p *Plan) look(t *Job, a *ahead, now time.Time) *Job {
 		p.Queue = slices.DeleteFunc(p.Queue, func(o *Job) bool { return o == t })
 		return t
 	case d.m != nil:
-		t.Machine, t.Granted, t.Assigned, t.Reason = d.m.Key, d.n, d.reason, ""
+		t.Machine, t.Granted, t.Takes, t.Assigned, t.Reason = d.m.Key, d.n, d.takes, d.reason, ""
 		d.m.jobs[t.key()] = t
 		if d.m.Self {
 			p.Queue = slices.DeleteFunc(p.Queue, func(o *Job) bool { return o == t })
@@ -455,6 +454,7 @@ func (p *Plan) look(t *Job, a *ahead, now time.Time) *Job {
 type decision struct {
 	m      *Machine
 	n      int
+	takes  Tenths
 	reason string
 	cause  Wait // from the first machine of the list that takes jobs and can run this one
 	notice string
@@ -537,10 +537,11 @@ func (t *Job) Missing(m *Machine) string {
 }
 
 // lacksTool says which program of the job a machine lacks. The version of Python is that of the
-// environment there is where it is launched, which works even if nobody announces it (0007, R-5).
+// environment there is where it is launched, which works even if nobody announces it (0007, R-5); that of
+// Flutter, fvm sees to it there (0008, R-3).
 func (t *Job) lacksTool(m *Machine) string {
 	if m.Self {
-		return lacks(m, slices.DeleteFunc(slices.Clone(t.Tools), IsPython))
+		return lacks(m, slices.DeleteFunc(slices.Clone(t.Tools), IsVersion))
 	}
 	return lacks(m, t.Tools)
 }
@@ -678,9 +679,8 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 	}
 
 	type option struct {
-		m    *Machine
-		free int
-		only bool // the CPU is busy with other things, but trun has nothing running: one gets in
+		m *Machine
+		room
 	}
 	var ops []option
 	for _, m := range takers {
@@ -731,7 +731,7 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 			}
 			continue
 		}
-		ops = append(ops, option{m, h.free, h.alone})
+		ops = append(ops, option{m, h})
 	}
 	if len(ops) == 0 {
 		if reason != "" && d.reason == "" {
@@ -745,15 +745,18 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 		e = ops[slices.IndexFunc(ops, func(o option) bool { return o.m.Self })]
 		stays, why = true, "it is usually short and there is room here"
 	case p.ToFreest:
-		for _, o := range ops[1:] {
-			if !o.only && (e.only || o.free > e.free) {
-				e = o
+		gives := func(o option) int {
+			if o.alone {
+				return 0
 			}
+			return o.cores
 		}
+		// Of the ones that give the most, all it asks for if they can, the one with the most left.
+		e = slices.MaxFunc(ops, func(a, b option) int { return cmp.Or(gives(a)-gives(b), int(a.left-b.left)) })
 		why = "the most idle one"
 	default: // the first one that can give it everything; if not, the first one with something (R-2)
-		free := slices.IndexFunc(ops, func(o option) bool { return !o.only })
-		every := slices.IndexFunc(ops, func(o option) bool { return !o.only && o.free >= t.Requested })
+		free := slices.IndexFunc(ops, func(o option) bool { return !o.alone })
+		every := slices.IndexFunc(ops, func(o option) bool { return !o.alone && o.cores >= t.Requested })
 		if why = "the first one of your list with room"; every > free {
 			why = "the first one of your list with all the cores it asks for"
 		}
@@ -764,12 +767,18 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 	if e.m.Self && now.Sub(e.m.lastAt) < p.U.Spacing {
 		return decision{reason: "spacing between admissions", cause: Wait{Cause: CausePause}, waits: []*Machine{e.m}} // it is worth waiting for
 	}
-	d.m, d.n, d.waits, d.turns, d.knock = e.m, min(t.Requested, e.free), nil, nil, nil
-	d.reason = fmt.Sprintf("%d of %d cores free, CPU at %.0f %%", e.free, e.m.Budget, e.m.CPU)
+	if !e.alone {
+		e.share = p.climbs(e.m, t, e.share, now)
+	}
+	d.m, d.n, d.takes, d.waits, d.turns, d.knock = e.m, e.cores, e.takes, nil, nil, nil
+	d.reason = fmt.Sprintf("%s of %d cores free, CPU at %.0f %%", e.left, e.m.Budget, e.m.CPU)
+	if e.takes < Cores(e.cores) {
+		d.reason = fmt.Sprintf("%s of %d cores free and it is expected to use %s, CPU at %.0f %%", e.left, e.m.Budget, e.takes, e.m.CPU)
+	}
 	if len(p.Machines) > 1 {
 		d.reason = why + ": " + d.reason
 	}
-	if e.only {
+	if e.alone {
 		d.reason = fmt.Sprintf("CPU at %.0f %% without trun jobs: one is admitted with 1 core", e.m.CPU)
 	}
 	if reason != "" {
@@ -831,9 +840,9 @@ func (p *Plan) skipped(t *Job, chosen *Machine, nobodyElse bool, a *ahead, now t
 	return ""
 }
 
-// room is the free cores a machine has for a job, or why it has none.
+// room is what a machine would give a job, or why it has nothing for it.
 type room struct {
-	free  int
+	share
 	alone bool // others keep the CPU busy but trun runs nothing: one gets in
 	why   string
 	cause Wait
@@ -844,18 +853,20 @@ func (p *Plan) roomFor(m *Machine, t *Job) room {
 	if o, c, why := m.occupies(t); o != nil {
 		return room{why: fmt.Sprintf("waits for %s on %s: %s", o.Name(), m.Name, why), cause: waitFor(c, o), own: true}
 	}
-	used, present := m.InUse(), len(m.every()) > 0
+	s, present := m.gives(t, share{}), len(m.every()) > 0
 	switch {
 	case present && m.FreeRAM >= 0 && m.FreeRAM < p.U.FreeRAM:
 		return room{why: fmt.Sprintf("%s has little memory left (%.0f %% available)", m.Name, m.FreeRAM), cause: Wait{Cause: CauseMemory}}
 	case m.HeldBack && present:
 		return room{why: fmt.Sprintf("CPU held back on %s (%.0f %%)", m.Name, m.CPU), cause: Wait{Cause: CauseCPU}}
 	case m.HeldBack:
-		return room{free: 1, alone: true} // RF-17
-	case m.Budget-used < 1:
-		return room{why: fmt.Sprintf("no free cores on %s (%d of %d in use)", m.Name, used, m.Budget), cause: waitFor(CauseCores, m.busiest())}
+		return room{share: share{cores: 1, takes: m.Reserves(t, 1), left: Cores(1)}, alone: true} // RF-17
+	case s.cores >= 1:
+		return room{share: s}
+	case m.full():
+		return room{why: fmt.Sprintf("the jobs on %s already have %d cores, twice its budget: the next one gets in when one ends", m.Name, m.granted()), cause: waitFor(CauseCores, m.busiest((*Job).granted))}
 	}
-	return room{free: m.Budget - used}
+	return room{why: fmt.Sprintf("not enough cores free on %s (%s of %d taken)", m.Name, m.Taken(), m.Budget), cause: waitFor(CauseCores, m.busiest((*Job).Taken))}
 }
 
 // await counts the time of R-7: the ones that can are not taking jobs now.
@@ -884,6 +895,7 @@ func (p *Plan) await(t *Job, ms []*Machine, now time.Time) decision {
 // Grant is what this machine answers to another one that asks for room (R-6).
 type Grant struct {
 	Cores  int
+	Takes  Tenths
 	Reason string
 	Cause  Wait
 	Retry  bool // only the pause between two jobs is missing
@@ -914,16 +926,21 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 	})
 	h := p.roomFor(here, t)
 	if h.why != "" {
+		mine.held = true
 		return Grant{Reason: h.why, Cause: h.cause}
 	}
 	if o, _ := a.before(here, t, &h); o != nil {
+		mine.held = true
 		return Grant{Reason: "it waits behind " + o.Name(), Cause: waitFor(CauseTurn, o)}
 	}
 	if now.Sub(here.lastAt) < p.U.Spacing {
 		return Grant{Reason: "spacing between admissions", Cause: Wait{Cause: CausePause}, Retry: true}
 	}
-	t.Granted, t.Machine = min(t.Requested, h.free), here.Key
+	if !h.alone {
+		h.share = p.climbs(here, t, h.share, now)
+	}
+	t.Granted, t.Takes, t.Machine = h.cores, h.takes, here.Key
 	here.jobs[t.key()], here.lastAt, t.Started = t, now, now
 	p.DropTurn(t.key())
-	return Grant{Cores: t.Granted}
+	return Grant{Cores: t.Granted, Takes: t.Takes}
 }

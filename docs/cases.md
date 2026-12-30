@@ -33,7 +33,13 @@ of the same project that use "what is common" go one after the other, and the re
 | `npx vue-tsc --noEmit` | build | wherever there is room | none | nothing in common |
 | `npx tsc` | build | here: trun does not know which files it leaves | none | what is common |
 | `flutter build web` | build | here: trun does not know which files it leaves | none | what is common |
-| `npx eslint src` | script | here: trun does not know which files it leaves | none | what is common |
+| `fvm flutter test` | test | wherever there is room | none | nothing in common |
+| `fvm flutter build apk` | build | here: trun does not know which files it leaves | none | what is common |
+| `fvm spawn 3.47.9 test` | script | here: trun does not know which files it leaves | none | what is common |
+| `node node_modules/vitest/vitest.mjs run` | test | wherever there is room | none | nothing in common |
+| `npx eslint src` | script | wherever there is room | none | nothing in common |
+| `fvm flutter analyze` | script | wherever there is room | none | nothing in common |
+| `npx eslint --cache src` | script | here: trun does not know which files it leaves | none | what is common |
 | `npx eslint --fix src` | script | here: it rewrites files of the project | none | what is common |
 | `go test ./...` | script | here: trun does not know which files it leaves | none | what is common |
 | `make test` | script | here: trun does not know which files it leaves | none | what is common |
@@ -48,6 +54,24 @@ of the same project that use "what is common" go one after the other, and the re
   `outputs = ["dist"]`, or `outputs = []` if it leaves nothing.
 - A test that uses a database because of a variable (`DATABASE_URL`, or one with `POSTGRES`, `MYSQL` or `MONGO` in its
   name) uses what is common. `[uses]` in `.trun.toml` says otherwise: `django = []`, or `script = ["db"]`.
+- Through `fvm`, "wherever there is room" is a machine with `fvm` and the version of Flutter that the `.fvmrc` of the
+  project pins. Without that file, with a channel in it such as `stable`, or if git ignores it, the job stays. trun does
+  not install versions: `fvm install 3.47.9` on that machine (`docs/specs/0008-known-commands.md`).
+- `flutter test` asks for 4 cores and writes in its folder: two of the same one go one after the other. With `-d` or
+  `integration_test` it stays where it is launched, unless `--host` says otherwise.
+- A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.
+- Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, also with `--host`, which then says so and does not
+  start; `> report.txt` keeps it too, unless it is among the `outputs` the project declares, or they
+  are `[]`: then it leaves. With `> $DIR/x`, which trun does not know, it stays too (0008, R-8).
+- A test of Flutter that measures times no longer runs alone in its project: `trun --alone fvm flutter test …`.
+- What a job takes from the cores of a machine is what its last runs used, not what it is granted: `trun --dry-run` says
+  how much and where that comes from. With fewer than 2 measured runs of that command, and fewer than
+  5 of its runner in the project, it takes all it is granted. To go back to that for
+  all of them: `trun config set admission.reserve asked`, on each machine (`docs/specs/0009-reserve-what-is-used.md`).
+- A pytest with `-n`, a Vitest or a Jest that takes more than a minute and uses up its 2 cores gets 4 the next time, and
+  then 8, if they are free: `trun --dry-run` says how many and why. Not if its profile or its task says `cores`. `-n 4`
+  or `--cores 2` are the most it gets, and `trun config set admission.test_cores_max 2` turns it off on that machine. If
+  it only fails with more, trun says how to check it (`docs/specs/0011-more-cores-for-long-suites.md`).
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job
@@ -57,7 +81,7 @@ of the same project that use "what is common" go one after the other, and the re
 | Uncommitted code and new files | yes, as they are on disk | nothing | R-10 |
 | Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `outputs` | R-8, R-11 |
 | What git ignores | no | `include` in `[copy]` | R-13 |
-| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves, and `trun recipe` says which of its names the tests ask for | `values` in `[copy]`, with a value only for tests; or `include`, which takes the whole file | R-9, R-13, 0007 R-7 |
+| A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves (unless the `--env-file` of `node` or `uv run` names it: 0008, R-5), and `trun recipe` says which of its names the tests ask for | `values` in `[copy]`, with a value only for tests; or `include`, which takes the whole file | R-9, R-13, 0007 R-7 |
 | Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copy]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |
 | Dependencies (`node_modules`, `.venv` or `venv`) | no: they are installed there beforehand, with the lockfiles or the requirements files that match what is installed here, and the same version of Python (`docs/specs/0007-ready-environments.md`) | `trun recipe` says what is used; `steps` or `install` in `[dependencies]` changes it | 0007 R-1 to R-5 |
 | Dependencies that another copy of the project already installed there | no: they are cloned, on a Mac, without installing; each copy has its own (`docs/specs/0012-shared-dependencies.md`) | `share` in `[dependencies]`: `true` if the project runs scripts of its own on installing that read no code of the branch, `false` never to share | 0012 R-1 to R-10 |
@@ -78,10 +102,11 @@ of the same project that use "what is common" go one after the other, and the re
 | A program is missing, the dependencies do not install or no test loads there | that machine gets no more jobs of that runner; `trun recipe` says the cause and how to fix it, and `trun recipe prepare` tries it now | R-21, 0007 R-13 to R-16 |
 | Its Python cannot make environments, as in an Ubuntu without `python3-venv` | uv makes them, if it is there; if not, `trun recipe` says what to install | 0007 R-5, D-29 |
 | Some test file does not load there and does here | it is repeated here and only that command stops going; with two different commands in a row, the runner | 0007 R-17 |
-| A test or a build fails there for the first time | it is repeated here and what comes out here counts | R-20 |
-| A test fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
+| A test, a build or a check fails there for the first time | it is repeated here and what comes out here counts | R-20 |
+| A test or a check fails there and passes here | that machine stops taking that command, for 24 hours at most | R-20, 0007 R-18 |
+| A long test that got extra cores there goes worse than here, with fewer | if it has never passed with that many, that machine is not marked: for 30 days that test gets there, at most, the ones it had here, so the next time both have the same | 0011 R-8 |
 | A build fails there and passes here | that machine stops taking that runner of the project, for 24 hours at most | R-20 |
-| The connection is cut off | a test or a build is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
+| The connection is cut off | a test, a build or a check is launched again once; a script ends with 76 and is not repeated | R-24, R-25 |
 
 ## 4. Noted down: not solved yet
 
@@ -94,7 +119,6 @@ Measured on 26/12/2026 over 1,114 jobs launched on the Ubuntu machine. The hours
 | Playwright of multitienda | 90 | 3.8 | it is launched with `--local`: on the Mac 21 pages out of 1,102 fail, 10 because of the macOS keyboard. The voltia one already leaves | study the other 11 and move the ones that depend on the machine to another command |
 | Job launched from a script read on standard input | 19 | 1.2 | it stays: it looks as if it receives data | decide whether trun can tell them apart; today, `< /dev/null` |
 | Newly created folder, without dependencies | 1 | 0 | it waits for a machine that has them ready and runs there; with no other machine, it fails here (0007 R-9, D-12) | decide whether trun prepares this machine too |
-| ESLint and type checking with a script of its own | 8 | 0.3 | it stays: it is not known what it leaves | ESLint without `--fix` could be a known case of R-9 |
 
 ## 5. How to add a case
 

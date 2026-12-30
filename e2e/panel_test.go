@@ -1209,9 +1209,17 @@ func TestPanelOffline(t *testing.T) {
 	b.launches("things", "--local", "sh", "-c", "echo hello; exit 3").es(t, "on b", 3)
 	a.launches("things", "--local", "true").es(t, "on a", 0)
 	a.until("the summary arrives", 5*time.Second, func() bool { return len(n.finishedJobs("")) == 2 })
-	var before, later string
-	n.fine("GET", "/stats", nil, nil)
-	n.asks("GET", "/stats", nil, &before)
+	figures := func() string { // without how long each machine was on, which goes on being told
+		var r struct {
+			Rows    json.RawMessage `json:"rows"`
+			Summary struct {
+				Now json.RawMessage `json:"now"`
+			} `json:"summary"`
+		}
+		n.fine("GET", "/stats", nil, &r)
+		return string(r.Rows) + "\n" + string(r.Summary.Now)
+	}
+	before := figures()
 	b.shutDown()
 	a.until("it shows that it is not there", 15*time.Second, func() bool {
 		for _, e := range n.snapshot().Peers {
@@ -1221,7 +1229,7 @@ func TestPanelOffline(t *testing.T) {
 		}
 		return false
 	})
-	if n.asks("GET", "/stats", nil, &later); later != before {
+	if later := figures(); later != before {
 		t.Errorf("the figures change:\n%s\n%s", before, later)
 	}
 	x := n.job(kb, 1)

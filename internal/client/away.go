@@ -47,11 +47,12 @@ type round struct {
 	ended       remote.End
 	collected   remote.Collected
 	commit      string
-	sameCode    bool    // here: the code was the same as in the one that came from another machine
-	data        bool    // data came through a pipe that looked empty
-	startMark   bool    // the command got to start
-	met         *around // nil if it is not known, or it does not matter
-	fingerprint string  // of the output, to compare two without a parser
+	sameCode    bool     // here: the code was the same as in the one that came from another machine
+	data        bool     // data came through a pipe that looked empty
+	startMark   bool     // the command got to start
+	met         *around  // nil if it is not known, or it does not matter
+	fingerprint string   // of the output, to compare two without a parser
+	names       []string // of the files of the project when it started, if the cores may be to blame (0011, R-7)
 
 	joined *daemon.Msg  // what it registers again with, if trund restarts
 	used   process.Used // zero if it could not be measured
@@ -84,7 +85,7 @@ func openTunnel(id int) (*Connection, error) {
 
 // runAway sends the job to the machine that has given room and waits for it to end.
 func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, waits time.Duration) *round {
-	p := &round{admission: m, away: true, began: time.Now()}
+	p := &round{admission: m, away: true, names: e.namesBefore(m), began: time.Now()}
 	argv := e.final(m.Cores)
 	p.cmd = e.censor.Redact(shell.Join(append(slices.Clone(e.vars), argv...)))
 	defer func() {
@@ -370,6 +371,15 @@ func (e *execution) stage(phase string, en daemon.Msg, d time.Duration, remark s
 	e.journey = append(e.journey, history.Stage{Phase: phase, Peer: en.Machine, Key: en.Key, MS: d.Milliseconds(), TextLine: remark})
 }
 
+// covers says whether a file is among some outputs.
+func covers(outputs []string, n string) bool {
+	return slices.ContainsFunc(outputs, func(s string) bool {
+		s = strings.TrimSuffix(s, "/")
+		ok, _ := filepath.Match(s, n)
+		return ok || strings.HasPrefix(n, s+"/")
+	})
+}
+
 // leftBehind are the files the job left there and that have not come back (R-18 and R-30).
 func (p *round) leftBehind(e *execution, ignored bool) (r []string) {
 	present := slices.Concat(p.ended.Changed, p.ended.Added)
@@ -378,12 +388,7 @@ func (p *round) leftBehind(e *execution, ignored bool) (r []string) {
 	}
 	for _, n := range present {
 		n = strings.TrimSuffix(n, "/")
-		comesBack := slices.ContainsFunc(slices.Concat(e.outputs, e.reports), func(s string) bool {
-			s = strings.TrimSuffix(s, "/")
-			ok, _ := filepath.Match(s, n)
-			return ok || strings.HasPrefix(n, s+"/")
-		})
-		if !comesBack && !slices.Contains(r, n) {
+		if !covers(slices.Concat(e.outputs, e.reports), n) && !slices.Contains(r, n) {
 			r = append(r, n)
 		}
 	}

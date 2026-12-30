@@ -7,7 +7,7 @@ const DAYS = 7, PAGE = 20, MOST = 500; // what the server gives at once
 const CAUSES = { // how it is named, and how it goes on after "because"
   resource: ['Another job uses the same', 'another job uses the same'],
   folder: ['Another job uses its folder', 'another job uses their folder'],
-  cores: ['No free cores', 'there were no free cores'],
+  cores: ['Not enough free cores', 'there were not enough free cores'],
   cpu: ['The CPU is busy', 'the CPU was busy'],
   memory: ['Little memory is left', 'little memory was left'],
   pause: ['The pause between two jobs', 'of the pause between two jobs'],
@@ -58,6 +58,14 @@ function reading(s) {
   return `${since}, ${jobs}.${p}${compared}`;
 }
 
+// counted says since when the reserved cores are counted by what is expected, and where (0009, R-9).
+function counted(ms) {
+  const on = ms.filter(m => m.reserved_since), days = new Set(on.map(m => m.reserved_since));
+  if (!on.length) return '';
+  const since = days.size === 1 && on.length === ms.filter(m => !m.not_measured).length ? `Since ${day(on[0].reserved_since)}` : upper(list(on.map(m => `on ${m.name} since ${day(m.reserved_since)}`)));
+  return `${since}, a job reserves what it is expected to use; before, all it was granted. The two are not compared.`;
+}
+
 // split is the block of History.
 export function split(s, blamed) {
   if (!s) return null;
@@ -73,7 +81,7 @@ export function split(s, blamed) {
     h('div', { class: 'columns' },
       minor('why', 'Why they wait', causes.length ? bars(causes, c => (CAUSES[c.cause] || [upper(c.cause)])[0], c => ({ cause: c.cause }), c => [h('span', null, stop(count(c.jobs, 'job', 'jobs'))), guilty(c)]) : h('p', { class: 'note' }, 'None has waited.'), 'large'),
       h('div', { class: 'small stack' },
-        minor('used', 'Cores in use', facts(s.machines.map(m => [m.name, m.not_measured ? 'not measured' : pct(Math.round(m.used_pct)) + (m.before_pct !== undefined && compared ? `, before ${pct(Math.round(m.before_pct))}` : '')]))),
+        minor('used', 'Reserved cores', [facts(s.machines.map(m => [m.name, m.not_measured ? 'not measured' : pct(Math.round(m.used_pct)) + (m.before_pct !== undefined && compared ? `, before ${pct(Math.round(m.before_pct))}` : '')])), counted(s.machines) && h('p', { class: 'note' }, counted(s.machines))]),
         minor('went', 'Where they went', facts([['To another machine', n.away], ['Launched again', n.repeated], ['With --local', n.local], ['Left without starting', n.left]].map(([a, b]) => [a, thousands(b)]))))),
     room.length > 0 && minor('room', 'They waited with free cores somewhere', bars(room, c => roomText(c.reason), c => ({ room: c.reason }), c => count(c.jobs, 'job', 'jobs'))));
 }

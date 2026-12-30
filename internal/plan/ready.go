@@ -268,11 +268,13 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 			return Grant{Reason: "another job uses its copy", Cause: waitFor(CauseFolder, o)}
 		}
 	}
-	n := min(trialCores, here.Budget-here.InUse())
+	x := *t
+	x.Requested, x.Expected = trialCores, 0 // what an installation uses is not known
+	n := here.gives(&x, share{}).cores
 	short := here.FreeRAM >= 0 && here.FreeRAM < p.U.FreeRAM
 	switch {
 	case n < 1:
-		return Grant{Reason: "it has no free cores", Cause: waitFor(CauseCores, here.busiest())}
+		return Grant{Reason: "it does not have enough free cores", Cause: waitFor(CauseCores, here.busiest((*Job).Taken))}
 	case len(present) > 0 && here.HeldBack:
 		return no(CauseCPU, fmt.Sprintf("its CPU is at %.0f %%", here.CPU))
 	case len(present) > 0 && short:
@@ -280,19 +282,33 @@ func (p *Plan) CedeTrial(t *Job, now time.Time) Grant {
 	case here.HeldBack || short:
 		n = 1
 	}
-	t.Trial, t.Granted, t.Machine, t.Started = true, n, here.Key, now
+	t.Trial, t.Granted, t.Takes, t.Machine, t.Started = true, n, Cores(n), here.Key, now
 	here.jobs[t.key()] = t
 	return Grant{Cores: n}
 }
 
-// IsPython says whether what is missing is a version of Python: machines tell each other which
-// ones they have.
+// IsPython says whether what is missing is a version of Python.
 func IsPython(missing string) bool { return strings.HasPrefix(missing, "python3.") }
+
+// IsVersion says whether what is missing is a specific version of Python or of Flutter: machines tell
+// each other which ones they have.
+func IsVersion(missing string) bool { return IsPython(missing) || flutter(missing) != "" }
+
+// flutter is the version in flutter3.47.9; empty if it is something else.
+func flutter(missing string) string {
+	if v, ok := strings.CutPrefix(missing, "flutter"); ok && v != "" && v[0] >= '0' && v[0] <= '9' {
+		return v
+	}
+	return ""
+}
 
 // Lacks says in a few words what a machine does not have.
 func Lacks(missing string) string {
 	if IsPython(missing) {
 		return "it lacks Python " + strings.TrimPrefix(missing, "python")
+	}
+	if v := flutter(missing); v != "" {
+		return "it lacks Flutter " + v + " in fvm"
 	}
 	return "it does not have " + cmp.Or(missing, "some program")
 }

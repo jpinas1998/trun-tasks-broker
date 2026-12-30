@@ -207,7 +207,7 @@ func (s *knowledge) notMissing(caps map[string]string, now time.Time) {
 // whenBack is when something missing is looked for again, if it is not going to be known that it
 // is there.
 func whenBack(missing string, now time.Time) time.Time {
-	if system.Announces(missing) || plan.IsPython(missing) {
+	if system.Announces(missing) || plan.IsVersion(missing) {
 		return time.Time{}
 	}
 	return now.Add(checkAgain)
