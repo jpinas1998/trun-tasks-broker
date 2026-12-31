@@ -410,6 +410,7 @@ func (d *Daemon) receiveTrial(e *channel.Conn, c link.Header) {
 		for _, n := range p.Needs {
 			g.trying = append(g.trying, plan.Ready{Project: p.Project, Recipe: n.Recipe, Runner: n.Runner, State: plan.Trying, When: now})
 		}
+		d.besideAll()
 		d.guests[k], g.aside = g, asideFor(lim, fmt.Sprintf("the trial for #%d from %s", x.RunningJob.ID, g.runs.Since), true)
 		a = remote.HostInfo{Peer: folderOf(g.runs.Since, e.Key), Key: e.Key, Limit: lim, Threads: d.cfg.OS.OneBlasThread, Environ: d.environ, FromScratch: d.knowledge.fromScratch(p)}
 		d.reg.Printf("trial of %s for #%d from %s: %d cores, %s", p.Project, x.RunningJob.ID, g.runs.Since, r.Cores, lim.TextLine)

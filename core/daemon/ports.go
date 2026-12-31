@@ -46,6 +46,7 @@ type knownPort struct {
 	N       int       `json:"port"`
 	Seen    time.Time `json:"seen"`
 	Without int       `json:"without,omitempty"` // runs in a row that did not open it
+	With    []int     `json:"with,omitempty"`    // the ones that a run opened next to it
 }
 
 func (k *portsOf) find(n int) int {
@@ -63,6 +64,15 @@ func (k *portsOf) knows(n int, now time.Time) (news bool) {
 	return true
 }
 
+// together notes down that a run has opened these, also if it fails later.
+func (k *portsOf) together(ns []int) {
+	for i := range k.Open {
+		if p := &k.Open[i]; slices.Contains(ns, p.N) && !within(low(ns), p.With) {
+			p.With = union(p.With, low(ns))
+		}
+	}
+}
+
 // last is what its last run that counts opened.
 func (k *portsOf) last() []int {
 	if len(k.Last) == 0 {
@@ -75,15 +85,8 @@ func (k *portsOf) last() []int {
 // never both at once.
 func (k *portsOf) instead(lows, missing []int) bool {
 	for _, gone := range missing {
-		for _, n := range lows {
-			before, both := false, false
-			for _, o := range k.Last {
-				before = before || slices.Contains(o, gone)
-				both = both || slices.Contains(o, gone) && slices.Contains(o, n)
-			}
-			if before && !both {
-				return true
-			}
+		if within([]int{gone}, slices.Concat(k.Last...)) && !within(lows, k.Open[k.find(gone)].With) {
+			return true
 		}
 	}
 	return false
@@ -195,7 +198,8 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 			k.knows(n, now)
 		}
 		if now.Before(k.Moves) { // it counts as if it had opened them, until it opens others
-			k.Last = [][]int{around, around}
+			both := union(k.inBoth(), around)
+			k.Last = [][]int{both, both}
 		}
 		return
 	}
@@ -207,6 +211,7 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 	k.When = now
 	var missing []int // of its last runs, the ones that neither it nor the ones around it had open
 	unseen := false   // it has one of its own, and this run opened none
+	jumped := false   // it opened another one while somebody had its own: perhaps because of that
 	opened, lows := slices.Sorted(slices.Values(r.open)), low(r.open)
 	for i := range k.Open {
 		p := &k.Open[i]
@@ -216,16 +221,20 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 		}
 		unseen = unseen || len(lows) == 0 && p.N < atRandom
 		if slices.Contains(around, p.N) {
+			jumped = jumped || !within(lows, p.With)
 			continue // it may have used the one of the other
+		}
+		if r.beside {
+			continue // so may it here, and nobody has looked
 		}
 		if missing = append(missing, p.N); r.looks >= enough {
 			p.Without++
 		}
 	}
-	// Neither a run that shows none of its own, nor one looked at too early that only shows some of the
-	// ones of the last run, says that the command changes port.
+	// Of the port that a command opens on its own, neither a run that shows none of them says anything, nor
+	// one that jumped, nor one looked at too early that only shows some of the last run.
 	last := low(k.last())
-	if !unseen && !(r.looks < enough && len(lows) < len(last) && within(lows, last)) {
+	if !unseen && !jumped && !(r.looks < enough && len(lows) < len(last) && within(lows, last)) {
 		if k.instead(lows, missing) || now.Before(k.Moves) && !same(lows, last) {
 			k.Moves = now.Add(portTTL)
 		}
@@ -238,6 +247,11 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 			k.knows(n, now)
 		}
 	}
+	k.together(opened)
+}
+
+func union(a, b []int) []int {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(a, b))))
 }
 
 // within says whether all the ones of a are in b.
@@ -251,9 +265,7 @@ func same(a, b []int) bool { return within(a, b) && within(b, a) }
 // held.
 func (d *Daemon) startsRun(t *plan.Job, takenBack bool) {
 	if t.Helps || t.Trial { // it runs a part of the command, or something else
-		for _, r := range d.runs {
-			r.beside = r.beside || r.ended.IsZero()
-		}
+		d.besideAll()
 		return
 	}
 	r := &run{project: t.Project, command: t.Command, half: takenBack, seen: map[int]int64{}}
@@ -271,6 +283,13 @@ func (d *Daemon) startsRun(t *plan.Job, takenBack bool) {
 		d.runs = map[plan.Key]*run{}
 	}
 	d.runs[plan.Key{Origin: t.Origin, ID: t.ID}] = r
+}
+
+// besideAll notes down in what runs here that something that is not looked at has started. With d.mu held.
+func (d *Daemon) besideAll() {
+	for _, r := range d.runs {
+		r.beside = r.beside || r.ended.IsZero()
+	}
 }
 
 // pidOf is the process of a job that runs here; 0 if it has not started. With d.mu held.
@@ -374,6 +393,9 @@ func (s *knowledge) sees(r *run, ns []int, now time.Time) (news bool) {
 		if r.open = append(r.open, n); n < atRandom && r.command != "" {
 			news = s.portsFrom(r.project, r.command).knows(n, now) || news
 		}
+	}
+	if k := s.portsOf(r.project, r.command); k != nil {
+		k.together(r.open)
 	}
 	return news
 }

@@ -96,7 +96,14 @@ func TestPortsLearnt(t *testing.T) {
 		g.ends(b, well)
 		g.want("each may have used the one of the other", "e2e", 3001, 3002)
 		g.ends(g.opens(g.begins("e2e"), 3001), well)
-		g.want("after one on its own", "e2e")
+		g.want("after one on its own", "e2e", 3001, 3002)
+		g.ends(g.opens(g.begins("e2e"), 3002), well)
+		g.want("after one of each", "e2e")
+		c, d := g.begins("e2e"), g.begins("e2e")
+		c.with, d.with = []*run{d}, []*run{c}
+		g.ends(g.opens(c, 3001), well)
+		g.ends(g.opens(d, 3002), well)
+		g.want("and at once from then on", "e2e")
 	})
 	t.Run("two at once, and the second one takes the next port", func(t *testing.T) {
 		g := newGame(t)
@@ -108,8 +115,28 @@ func TestPortsLearnt(t *testing.T) {
 		g.ends(b, well)
 		g.want("the next two wait", "e2e", 5173, 5174, 18099)
 		g.ends(g.opens(g.begins("e2e"), 18099, 5173), well)
+		g.want("after one on its own too", "e2e", 5173, 5174, 18099)
 		g.ends(g.opens(g.begins("e2e"), 18099, 5173), well)
 		g.want("what it is after two on its own", "e2e", 5173, 18099)
+	})
+	t.Run("another command has its port, and it takes the next one", func(t *testing.T) {
+		g := newGame(t)
+		g.ends(g.opens(g.begins("e2e"), 5173), well)
+		for range 2 {
+			g.ends(g.opens(g.begins("e2e", g.opens(g.begins("smoke"), 5173)), 5174), well)
+			g.ends(g.opens(g.begins("e2e"), 5173), well)
+			g.want("it has not changed", "e2e", 5173, 5174)
+		}
+		g.ends(g.opens(g.begins("e2e"), 5173), well)
+		g.want("twice in a row without the other one", "e2e", 5173)
+	})
+	t.Run("one of the system next to one of its own", func(t *testing.T) {
+		g := newGame(t)
+		g.ends(g.opens(g.begins("e2e"), 3000, 45000), well)
+		g.ends(g.opens(g.begins("e2e"), 3000, 45000), well)
+		g.want("twice", "e2e", 3000, 45000)
+		g.ends(g.opens(g.begins("e2e"), 3000), well)
+		g.want("once without it", "e2e", 3000, 45000)
 	})
 	t.Run("PORT=3002 fails the first time", func(t *testing.T) {
 		g := newGame(t)
@@ -168,10 +195,16 @@ func TestPortsLearnt(t *testing.T) {
 	})
 	t.Run("each time one of the two", func(t *testing.T) {
 		g := newGame(t)
-		for _, ns := range [][]int{{3000, 8000}, {8000}, {3000}} {
-			g.ends(g.opens(g.begins("e2e"), ns...), well)
+		g.ends(g.opens(g.begins("e2e"), 3000, 8000), well)
+		for range 3 {
+			g.ends(g.opens(g.begins("e2e"), 8000), well)
+			g.ends(g.opens(g.begins("e2e"), 3000), well)
+			g.want("they have been seen together", "e2e", 3000, 8000)
 		}
-		g.want("they have been seen together", "e2e", 3000, 8000)
+		g.ends(g.opens(g.begins("lint"), 3000, 8000), badly)
+		g.ends(g.opens(g.begins("lint"), 8000), well)
+		g.ends(g.opens(g.begins("lint"), 3000), well)
+		g.want("also if that run failed", "lint", 3000, 8000)
 	})
 	t.Run("it changes, and cannot open the one of another", func(t *testing.T) {
 		g := newGame(t)
@@ -182,6 +215,11 @@ func TestPortsLearnt(t *testing.T) {
 		g.want("from then on", "e2e", 18099)
 		g.ends(g.opens(g.begins("e2e"), 3001), well)
 		g.want("until it opens another", "e2e")
+		g.ends(g.opens(g.begins("e2e"), 4000), well)
+		g.ends(g.opens(g.begins("e2e"), 4000), well)
+		g.want("it settles", "e2e", 4000)
+		g.ends(g.begins("e2e", a), Ran{OK: true, Busy: true})
+		g.want("its own too", "e2e", 4000, 18099)
 	})
 	t.Run("it moves for good", func(t *testing.T) {
 		g := newGame(t)
@@ -295,6 +333,13 @@ func TestPortsInUse(t *testing.T) {
 		if g.ends(r, busy); len(g.s.muted("web", "e2e", g.now)) != 0 {
 			t.Error("it was not alone")
 		}
+		g.ends(g.opens(g.begins("e2e"), 3000), well)
+		for range 3 {
+			r = g.begins("e2e")
+			r.beside = true
+			g.ends(r, well)
+		}
+		g.want("it may have used that one", "e2e", 3000)
 	})
 	t.Run("those around had nothing open", func(t *testing.T) {
 		g := newGame(t)
@@ -354,6 +399,10 @@ func TestLookPorts(t *testing.T) {
 	look("it has just started", time.Second, 0, 0)
 	look("the first one", time.Second, 1, 1)
 	look("too soon", time.Second, 1, 1)
+	d.besideAll()
+	if !r.beside {
+		t.Error("a trial that starts later is next to it too")
+	}
 	fails, ports = true, []int{3000}
 	look("it cannot look", 5*time.Second, 1, 2)
 	fails = false
@@ -453,7 +502,7 @@ func TestMetInItsFolder(t *testing.T) {
 		here bool
 	}{{plan.Job{Folder: "a", Unknown: true}, true}, {plan.Job{Folder: "b", Unknown: true}, false}, {plan.Job{Folder: "a"}, false}} {
 		c.x.ID = i + 1
-		if o.meets(&c.x, "a"); o.With[i].Here != c.here || o.With[i].Unknown != c.x.Unknown {
+		if o.meets(&c.x, "a"); o.With[i].Here != c.here || o.With[i].Unknown != c.x.Unknown || o.With[i].Says != c.x.Says {
 			t.Errorf("%+v: %+v", c.x, o.With[i])
 		}
 	}
