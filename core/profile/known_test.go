@@ -29,6 +29,8 @@ func TestKnownChecks(t *testing.T) {
 		{"ruff check --add-noqa .", rewrites},
 		{"ruff check -o out.txt .", leaves},
 		{"ruff check --output-file=out.txt .", leaves},
+		{"ruff check -oout.txt .", leaves},
+		{"ruff check -qoout.txt .", leaves},
 		{"ruff check --watch .", waits},
 		{"ruff check -w .", waits},
 		{"ruff rule E501", script},
@@ -49,6 +51,9 @@ func TestKnownChecks(t *testing.T) {
 		{"pylint src", checks},
 		{"pylint --output-format=json src", checks},
 		{"pylint --output=x.txt src", leaves},
+		{"pylint --output-format=json:out.json,colorized src", leaves},
+		{"pylint -f json:out.json src", leaves},
+		{"pylint -f json src", checks},
 		{"mypy src", checks},
 		{"python -m mypy --strict src", checks},
 		{"mypy --junit-xml=types.xml src", leaves},
@@ -62,6 +67,7 @@ func TestKnownChecks(t *testing.T) {
 		{"npx prettier --check src", checks},
 		{"npx prettier src", checks},
 		{"npx prettier -w src", rewrites},
+		{"npx prettier -lw src", rewrites},
 		{"pnpm prettier --write src", rewrites},
 		{"node node_modules/prettier/bin/prettier.cjs --check src", checks},
 		{"npx stylelint 'src/**/*.css'", stays},
@@ -242,10 +248,19 @@ func TestEnvirons(t *testing.T) {
 		for i := range got {
 			got[i], _ = filepath.Rel(d, got[i])
 		}
+		got = slices.DeleteFunc(got, func(x string) bool { _, err := os.Stat(filepath.Join(d, x)); return err != nil })
 		slices.Sort(got)
 		slices.Sort(c.want)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s in %s: %v, and not %v", c.cmd, c.root, got, c.want)
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(d, "a/node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"a", "b"} { // while it is installed again, the link leads nowhere
+		if root := filepath.Join(d, c); !slices.Contains(Environs([]string{"npm", "ci"}, root, root), filepath.Join(d, "a/node_modules")) {
+			t.Errorf("in %s, one that is not there: %v", c, Environs([]string{"npm", "ci"}, root, root))
 		}
 	}
 }

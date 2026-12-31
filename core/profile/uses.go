@@ -20,7 +20,7 @@ type Usage struct {
 	From       string   // where that comes from, for --dry-run
 	Folder     []string // what it writes in its folder, if another one could write the same: a path, or what it is (0016, R-2)
 	Open       bool     // a variable of the machine where it runs could make it use its database
-	Writes     bool     // it needs its folder for itself (0016, R-2)
+	Writes     bool     // it needs the whole folder (0016, R-2)
 	Unknown    bool     // some part is something trun does not know
 	Installs   bool     // it puts dependencies in place
 	Repeatable bool     // all of it is tests, builds and checks that trun knows (R-11)

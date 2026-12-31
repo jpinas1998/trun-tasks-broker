@@ -32,7 +32,7 @@ type deed struct {
 	test         bool   // of a framework trun knows, whatever it leaves: a variable may give it a database
 	types        bool   // it only reads the code
 	shares       string // in its project, as it comes; empty, nothing
-	whole        bool   // it needs its folder for itself
+	whole        bool   // it needs the whole folder
 	writes       string // what it writes there, if another one could write the same
 	unknown      bool   // trun does not know what it does
 }
@@ -183,7 +183,17 @@ func verdict(w []string, dir string) (is isCheck, because string) {
 		}
 		return ""
 	}
-	if x := has(c.rewrites); x != "" {
+	// Among others it counts for what it does to the code, and not to say that it only checks: it may
+	// be the value of another one.
+	glued := func(ps []string) string {
+		for _, x := range w[1:] {
+			if i := slices.IndexFunc(ps, func(p string) bool { _, ok := together(p, x); return ok }); i >= 0 {
+				return ps[i]
+			}
+		}
+		return ""
+	}
+	if x := cmpOr(has(c.rewrites), glued(c.rewrites)); x != "" {
 		return rewritesCode, x
 	}
 	if c.only != nil && has(c.only) == "" {
@@ -194,10 +204,40 @@ func verdict(w []string, dir string) (is isCheck, because string) {
 			return rewritesCode, "`fix = true` in " + f
 		}
 	}
-	if x := has(c.leaves); x != "" {
+	if x := cmpOr(has(c.leaves), glued(c.leaves)); x != "" {
 		return leavesFile, x
 	}
+	if len(pylintFiles(w)) > 0 {
+		return leavesFile, "--output-format"
+	}
 	return onlyChecks, ""
+}
+
+// together says whether an option of one letter is among others in one word, as in `-lw`, and what
+// comes after it: in `-oout.txt`, its value.
+func together(p, x string) (v string, ok bool) {
+	if len(p) != 2 || p[1] == '-' || len(x) < 3 || x[0] != '-' || x[1] == '-' {
+		return "", false
+	}
+	letters, _, _ := strings.Cut(x[1:], "=")
+	i := strings.IndexByte(letters, p[1])
+	if i < 0 {
+		return "", false
+	}
+	return strings.TrimPrefix(x[i+2:], "="), true
+}
+
+// pylintFiles are the ones that its formats name, as in `--output-format=json:out.json,text`.
+func pylintFiles(w []string) (fs []string) {
+	if w[0] != "pylint" {
+		return nil
+	}
+	for f := range strings.SplitSeq(cmpOr(valueOf(w, "--output-format"), valueOf(w, "-f")), ",") {
+		if _, to, ok := strings.Cut(f, ":"); ok {
+			fs = append(fs, to)
+		}
+	}
+	return fs
 }
 
 // check says whether a part reads the code to say what is wrong with it, whatever else it does.
@@ -213,11 +253,16 @@ func checkLeaves(w []string) (fs []string) {
 		return nil
 	}
 	for i, x := range w {
-		n, v, together := strings.Cut(x, "=")
+		n, v, hasIt := strings.Cut(x, "=")
 		if !slices.ContainsFunc(c.leaves, func(p string) bool { return glob(p, n) }) {
+			for _, p := range c.leaves {
+				if v, ok := together(p, x); ok {
+					fs = append(fs, cmpOr(v, strings.Join(w[min(i+1, len(w)):min(i+2, len(w))], "")))
+				}
+			}
 			continue
 		}
-		if !together && i+1 < len(w) {
+		if !hasIt && i+1 < len(w) {
 			v = w[i+1]
 		}
 		switch {
@@ -232,7 +277,7 @@ func checkLeaves(w []string) (fs []string) {
 		}
 		fs = append(fs, v)
 	}
-	return fs
+	return append(fs, pylintFiles(w)...)
 }
 
 // ruffFixes is the configuration that makes `ruff check` rewrite the code, as it looks for it: the
@@ -311,11 +356,21 @@ func readRuff(file string) (c ruffConfig, ok bool) {
 }
 
 // Environs are the folders with the dependencies a command may use, where they really are: several
-// worktrees may link to one (0016, R-2).
+// worktrees may link to one (0016, R-2). One that is not there counts too: it may be being installed.
 func Environs(argv []string, cwd, root string) (r []string) {
 	add := func(d string) {
-		if d, err := filepath.EvalSymlinks(d); err == nil && !slices.Contains(r, d) {
-			r = append(r, d)
+		x, err := filepath.EvalSymlinks(d)
+		if err != nil {
+			if to, err := os.Readlink(d); err == nil {
+				d = place(to, filepath.Dir(d))
+			}
+			if x, err = filepath.EvalSymlinks(filepath.Dir(d)); err != nil {
+				return
+			}
+			x = filepath.Join(x, filepath.Base(d))
+		}
+		if !slices.Contains(r, x) {
+			r = append(r, x)
 		}
 	}
 	dirs := []string{root, cwd}
