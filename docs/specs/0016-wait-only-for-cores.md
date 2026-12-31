@@ -426,7 +426,7 @@ None.
 
 ## Resultado
 
-Written, reviewed and tried on both systems, but not installed. To close it, two days of use are missing (CA-14). The
+Written, reviewed, tried and installed on both systems on 2026-12-31. To close it, two days of use are missing (CA-14). The
 harness does not recognise the tests in Go either (told in 0002). In `docs/results/0016-wait-only-for-cores.md`, the
 figures.
 

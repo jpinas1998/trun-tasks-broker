@@ -37,5 +37,10 @@ RNF-01 are 80 % on average and 5 s in a row above 90 %.
 
 ## Two days of use (CA-14)
 
-Pending: `trun stats --days 2`, two days after it is installed. Before, each job waited 67 s on average, and it has to
-be at least 40 % less.
+Pending: `trun stats --days 2`, from 2027-01-02 at 19:10 on. Each job has to wait at least 40 % less than before, and
+less than 2 % of the ones that can be repeated may end "unchecked".
+
+- **Installed** on both machines on 2026-12-31 at 19:08, compiled from `4f90502`, with nothing running nor queued.
+- **Checked then:** a job sent each way, and on each machine two scripts of two worktrees of one project at once. They
+  are 6 jobs of a few seconds, and they are in the history.
+- **Before:** 67 s per job in the 4,859 of 29 to 31/12; 65 s in the 3,791 of the two days before installing it.
