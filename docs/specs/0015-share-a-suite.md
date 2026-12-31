@@ -356,7 +356,7 @@ None: D-5 was the one left, and it is accepted.
 
 ## Resultado
 
-In 0.3.0, on both machines, but for the panel (R-18), which came later. Not closed: CA-15 is not met in its three runs, and the
+In 0.3.0, on both machines, but for the panel (R-18), which came in 0.3.1. Not closed: CA-15 is not met in its three runs, and the
 harness does not recognise the tests in Go (told in 0002).
 
 CA-15, with a real suite of 15,569 tests and other jobs running on both machines. All the runs were green, with the same tests:

@@ -8,7 +8,7 @@ import (
 
 // Set by the build (Makefile).
 var (
-	Number = "0.3.0"
+	Number = "0.3.1"
 	Date   = "0" // seconds since 1970 of the commit, or of the build if there are uncommitted changes
 )
 
