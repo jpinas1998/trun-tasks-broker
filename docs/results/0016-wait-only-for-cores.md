@@ -1,7 +1,17 @@
 # Results of 0016 · a job waits only for cores
 
-Measured by hand, for CA-14 and CA-15 of `docs/specs/0016-wait-only-for-cores.md`. The Ubuntu is a mini PC of 16
+Measured for CA-14 and CA-15 of `docs/specs/0016-wait-only-for-cores.md`. The Ubuntu is a mini PC of 16
 threads with a budget of 12 cores.
+
+## The wait in the simulator (RNF-25)
+
+The same jobs through the planner of before and of now (`go test ./core/simulate`). It counts neither the CPU limit nor
+the jobs repeated alone, so the proportion is what matters.
+
+| Jobs | Before | Now | |
+|---|---|---|---|
+| The ones kept in the repository | 79.1 h, 95 % within 425 s | 39.0 h, 95 % within 181 s | −51 % |
+| 4,859 of both machines, from 29 to 31/12 | 65.3 h | 24.1 h | −63 % |
 
 ## The CPU with scripts next to the suites (CA-15)
 

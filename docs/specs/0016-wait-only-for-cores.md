@@ -426,7 +426,9 @@ None.
 
 ## Resultado
 
-_Pendiente: written on closing._
+Written and reviewed, but not installed. It cannot be closed yet: CA-7 has not been run on a real Mac, whose ports are
+read in another way, and CA-14 asks for two days of use. The harness does not recognise the tests in Go either (told in
+0002). The figures, in `docs/results/0016-wait-only-for-cores.md`.
 
 ## Registro del ciclo
 
@@ -439,9 +441,10 @@ _Pendiente: written on closing._
 | 2026-12-31 | ronda 2 | 2 serious, 5 important and 3 minor, almost all of the ports. Accepted all 10; in the fifth, with the exit through `[uses]` instead of counting the variables |
 | 2026-12-31 | ronda 3 | 0 serious, 4 important and 2 minor. Accepted all 6; in the fourth, no pair is kept apart instead of one per command |
 | 2026-12-31 | aprobación | "it is time that trun knows those commands, support all of that… and all the improvements you tell me", and later "trun has to be independent of the projects that use it". The report was shown before the code |
-| 2026-12-31 | desarrollo | D-27 to D-30. In the simulator the wait goes from 79.1 to 39.0 h (−51 %; its 95th percentile, from 425 to 181 s); with the 4,859 jobs of 29 to 31/12, from 65.3 to 24.1 h (−63 %) |
-| 2026-12-31 | puerta | `harness gate feature` green. The first time it was red because `/tmp` was full: with `TMPDIR` on the disk it passes. After the review it was red because of the time: the whole output of every job was read at its end to see if it speaks of a port, and one of 199 MB took 39 s instead of 10. Now the lines that cannot say it are dropped first, and it takes 10 again |
-| 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong; a look that failed counted. In the texts: they told an agent to do without `--local` for a test that reads the git history. All of it corrected, with D-31 to D-33 |
-| 2026-12-31 | revisión | Round 2, with 3 reviewers: nothing serious. In the ports: a command that had already changed forgot the new one if it was not seen once, and two at once were taken for a change. In the texts: the example of `[uses]` made all the scripts wait again, and the panel lost the machine and the project. Corrected, with D-35 and D-36 |
-| 2026-12-31 | pruebas | CA-15: 30 minutes with 4 suites and 4 scripts, 731 jobs with no failure, 74 % on average and 5 s at most above 90 %, with other sessions working. In `docs/results/0016-wait-only-for-cores.md` |
-| 2026-12-31 | revisión | Round 3 and last, with 2 reviewers: nothing serious. A run that took the next port because of its neighbour still made its command lose its own, and trun promised to keep apart two that `[uses]` lets run at once if the other one declared it. Corrected, with the sequences they followed as tests |
+| 2026-12-31 | desarrollo | D-27 to D-30. In the simulator the wait goes down 51 % (`docs/results/0016-wait-only-for-cores.md`) |
+| 2026-12-31 | puerta | `harness gate feature` green, with `TMPDIR` on the disk because `/tmp` was full. After the first review it was red because of the time: the whole output of a job was read at its end, and one of 199 MB took 39 s instead of 10. Now the lines that cannot speak of a port are dropped first, and it takes 10 again |
+| 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong. In the texts: they told an agent to do without `--local` for a test that reads the git history. Corrected, with D-31 to D-33 |
+| 2026-12-31 | revisión | Round 2, with 3 reviewers: nothing serious. In the ports: a command that had changed forgot the new one if it was not seen once. In the texts: the example of `[uses]` made all the scripts wait again. Corrected, with D-35 and D-36 |
+| 2026-12-31 | pruebas | CA-15 passes, with other sessions working: 731 jobs in 30 minutes with no failure, 74 % on average and 5 s at most above 90 % |
+| 2026-12-31 | revisión | Round 3 and last, with 2 reviewers: nothing serious. A run that took the next port because of its neighbour still made its command lose its own, and trun promised to keep apart two that `[uses]` lets run at once if the other one declared it. Corrected, with their sequences as tests |
+| 2026-12-31 | puerta | `harness gate feature` green. The one before was red in two tests: with the disk busy, trund took 5 s to start and the client waits 3 (RF-11) |
