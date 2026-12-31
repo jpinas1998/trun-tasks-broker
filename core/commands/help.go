@@ -150,8 +150,8 @@ Which machine
 
   A server, a port, a browser or a temporary folder that the command itself opens or creates is no
   reason for --local: it opens it wherever it runs, and trun learns its ports so that two do not
-  clash. The git history does not travel with the code: a command trun does not know already stays
-  on this machine, but a test that reads it does need --local.
+  clash. The git history does not travel with the code. The commands that trun does not know stay
+  on this machine anyway, but a test that reads the history needs --local.
 
   --host is only to try something on one machine, and --alone, to check a failure that may come from
   another job of the same project running at the same time. --dry-run says what it would do.
@@ -159,11 +159,15 @@ Which machine
 
 What waits for what
   On one machine the jobs of a project run at once and only wait for cores, unless trun knows that
-  they share something: the database, the browser, a port or what they write in their folder. It
-  does not look inside your scripts. If two of them cannot run at once, say it in .trun.toml:
+  they share something: the database, the browser, a device, the dependencies, a port or what they
+  write in their folder. It does not look inside a Makefile or a shell script. If one of those uses
+  the database of the project, say it in .trun.toml, by its program:
 
     [uses]
-    script = ["db"]
+    make = ["database"]
+
+  Every ` + "`make`" + ` of the project then waits for the others and for the tests that use it, and what
+  trun learnt of their ports no longer counts.
 
 How it ended
   The line [trun] ■ sums up the result, with each failure and its file and line. The exit code is

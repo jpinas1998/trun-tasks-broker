@@ -37,8 +37,8 @@ machine and returns the same output and exit code.
   machine, such as a running server, and it has to say what:
   ` + "`trun --local --reason \"uses the server running on localhost:3000\" …`" + `.
   A server, a port, a browser or a temporary folder that the command itself opens or creates is no
-  reason. The git history does not travel with the code: a command trun does not know already
-  stays here, but a test that reads it does need ` + "`--local`" + `.
+  reason. The git history does not travel with the code. The commands that trun does not know
+  stay here anyway, but a test that reads the history needs ` + "`--local`" + `.
 - In your scripts, put ` + "`trun`" + ` before each heavy command, not before the whole script.
 - Exit 75: it never ran; read why before retrying. Exit 76: it was cut off halfway; check whether
   it finished before repeating it.

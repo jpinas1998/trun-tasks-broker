@@ -19,7 +19,7 @@ func TestMessage(t *testing.T) {
 	}
 	for _, m := range []string{m, LocalMsg} {
 		m = strings.Join(strings.Fields(m), " ")
-		for _, x := range []string{"already on this machine", "a browser or a temporary folder that the command itself opens or creates", "The git history does not travel with the code: a command trun does not know already stays here, but a test that reads it does need --local"} {
+		for _, x := range []string{"already on this machine", "a browser or a temporary folder that the command itself opens or creates", "The git history does not travel with the code. The commands that trun does not know stay here anyway, but a test that reads the history needs --local"} {
 			if !strings.Contains(m, x) {
 				t.Errorf("%q is missing in\n%s", x, m)
 			}

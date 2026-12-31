@@ -73,14 +73,14 @@ func onlyLocal(ops []string) bool {
 }
 
 const LocalMsg = `Blocked by trun: --local keeps the job on this machine even if another one is free.
-Remove it and trun will choose the machine; if something cannot leave, it already stays on its own.
+Remove it and trun will choose the machine; what it knows that cannot leave stays on its own.
 If it needs something that is already on this machine, such as a running server, say what:
 
     trun --local --reason "uses the server at localhost:3000" <command>
 
 A server, a port, a browser or a temporary folder that the command itself opens or creates is no
-reason. The git history does not travel with the code: a command trun does not know already stays
-here, but a test that reads it does need --local.
+reason. The git history does not travel with the code. The commands that trun does not know stay
+here anyway, but a test that reads the history needs --local.
 `
 
 func Msg(corrected string) string {
@@ -94,8 +94,8 @@ It may have to queue: give it the longest timeout you can, or launch it in the b
 Do not add --local or --host: trun chooses the machine with room. --local is only for what
 needs something already on this machine, such as a running server, and not for a server, a port,
 a browser or a temporary folder that the command itself opens or creates. The git history does
-not travel with the code: a command trun does not know already stays here, but a test that reads
-it does need --local.
+not travel with the code. The commands that trun does not know stay here anyway, but a test that
+reads the history needs --local.
 In your scripts, put `+"`trun`"+` before each heavy command, not before the whole script.
 `, strings.ReplaceAll(corrected, "\n", "\n    "))
 }

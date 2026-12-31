@@ -10,8 +10,11 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/BurntSushi/toml"
+
 	"trun/core/commands"
 	"trun/core/daemon"
+	"trun/core/profile"
 	"trun/core/version"
 )
 
@@ -193,11 +196,33 @@ func TestInstructionsAreShort(t *testing.T) {
 func TestInstructionsOnLocal(t *testing.T) {
 	for _, s := range []string{Instructions, commands.Guide()} {
 		s = strings.Join(strings.Fields(s), " ")
-		for _, x := range []string{"A server, a port, a browser or a temporary folder that the command itself opens or creates is no reason", "The git history does not travel with the code: a command trun does not know already stays", "but a test that reads it does need"} {
+		for _, x := range []string{"A server, a port, a browser or a temporary folder that the command itself opens or creates is no reason", "The git history does not travel with the code. The commands that trun does not know stay", "but a test that reads the history needs"} {
 			if !strings.Contains(s, x) {
 				t.Errorf("%q is missing in\n%s", x, s)
 			}
 		}
+	}
+}
+
+// 0016, R-11: how a project says that what trun does not know shares something, with the name it uses.
+func TestGuideOnUses(t *testing.T) {
+	var c struct{ Uses map[string][]string }
+	g := commands.Guide()
+	i := strings.Index(g, "    [uses]\n")
+	if i < 0 {
+		t.Fatal(g)
+	}
+	block, _, _ := strings.Cut(g[i:], "\n\n")
+	if _, err := toml.Decode(block, &c); err != nil || len(c.Uses["make"]) != 1 {
+		t.Fatalf("%v in %q", err, block)
+	}
+	d := profile.Declares{Runners: c.Uses}
+	tests := profile.Uses([]string{"python", "manage.py", "test"}, nil, nil, "/", profile.Declares{})
+	if u := profile.Uses([]string{"make", "e2e"}, nil, nil, "/", d); !slices.Equal(u.Resources, tests.Resources) {
+		t.Errorf("make uses %v, and the tests of Django %v", u.Resources, tests.Resources)
+	}
+	if u := profile.Uses([]string{"node", "x.js"}, nil, nil, "/", d); len(u.Resources) != 0 {
+		t.Errorf("the other scripts go on as they were: %v", u.Resources)
 	}
 }
 
