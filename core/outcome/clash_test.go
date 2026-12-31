@@ -33,3 +33,20 @@ func TestSigns(t *testing.T) {
 		}
 	}
 }
+
+// Each sign goes through the hints, also in capitals and with a colour in the middle, and a line that
+// has none costs nothing: it is done with the whole output of every job.
+func TestHints(t *testing.T) {
+	for says, sign := range map[string]string{
+		"PORT 80 IS BEING USED": PortInUse, "port is already allocated": PortInUse, "port 80 is taken": PortInUse, "address already in\x1b[0m use": PortInUse,
+		"https://x is already used": PortInUse, "3 other sessions using the database": DatabaseInUse, "Database schema is locked": DatabaseLocked, "sqlite_busy": DatabaseLocked,
+	} {
+		if got := Signs(strings.NewReader("one\n" + says + "\nthree")); !slices.Equal(got, []string{sign}) {
+			t.Errorf("%q: %q", says, got)
+		}
+	}
+	plain := strings.Repeat("a line of a test that says NOTHING of a clash\n", 10_000)
+	if n := testing.AllocsPerRun(3, func() { Signs(strings.NewReader(plain)) }); n > 20 {
+		t.Errorf("%.0f allocations for 10,000 lines that say nothing", n)
+	}
+}

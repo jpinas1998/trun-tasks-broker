@@ -2,10 +2,10 @@ package outcome
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 // The signs that two jobs got in each other's way, by what they say to the person (0006, R-7).
@@ -26,13 +26,32 @@ var signs = []struct {
 	{DatabaseLocked, regexp.MustCompile(`(?i)\bdatabase (?:table |schema )?is locked|SQLITE_BUSY`)},
 }
 
+// hints are pieces, in lower case, of what the signs say: a line without any of them has no sign. The
+// output of every job is read at its end, and may take 200 MB.
+var hints = [][]byte{[]byte("eaddrinuse"), []byte("in use"), []byte("being used"), []byte("already used"), []byte("allocated"), []byte("taken"), []byte("database"), []byte("sqlite_busy")}
+
+// mayHint says whether a line is worth a closer look. low is room to work in.
+func mayHint(l, low []byte) (bool, []byte) {
+	low = append(low[:0], l...)
+	for i, c := range low {
+		if c == 0x1b { // a colour may be in the middle of what it says
+			return true, low
+		} else if 'A' <= c && c <= 'Z' {
+			low[i] = c + 'a' - 'A'
+		}
+	}
+	return slices.ContainsFunc(hints, func(h []byte) bool { return bytes.Contains(low, h) }), low
+}
+
 // Signs says which signs of a clash there are in an output.
 func Signs(r io.Reader) (found []string) {
 	b := bufio.NewReaderSize(r, 64<<10)
+	var low []byte
 	for {
 		l, err := b.ReadSlice('\n') // a longer line is looked at in pieces
-		if s := string(l); strings.TrimSpace(s) != "" {
-			s = ansi.ReplaceAllString(s, "")
+		var may bool
+		if may, low = mayHint(l, low); may {
+			s := ansi.ReplaceAllString(string(l), "")
 			for _, x := range signs {
 				if !slices.Contains(found, x.what) && x.re.MatchString(s) {
 					found = append(found, x.what)
