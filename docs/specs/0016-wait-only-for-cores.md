@@ -114,8 +114,9 @@ The ports a command opens:
   - A run that opens a port under 32768 teaches it at once. One over it, which the system gives at random, only if the
     last two runs opened it.
   - If a run opens another port under 32768 instead of the one known, from then on and for 30 days that command only
-    counts what its last two runs opened, whatever the number. It is not instead if both have been seen in one run, or
-    if one that it overlapped with had the other one open: it may have used it.
+    counts what its last two runs opened, whatever the number. It is not instead if a run has ever opened both. One
+    that opens another port while somebody it overlapped with has its own open teaches nothing: it may have taken the
+    next one because of that.
   - If its output speaks of a port in use, it learns the ports that the jobs it overlapped with had open, of any
     project: it may be the one that could not open it, and may have passed against the server of the other. They count
     even if that command changes port, until it opens others. That it is said in the summary, and with which command
@@ -163,8 +164,8 @@ Agents:
 - **R-12** `trun --dry-run`, `trun status` and the panel say what a job shares by its new name: "both use the database
   of shop", "both use the browser of shop", "both open port 9099", "both write coverage/", "the same command is
   already running in this folder". If the one it waits for is of another project, they say of which, and if it is on
-  another machine, its number there: `mini/7`. In `trun status` the reason goes in a row of its own. Of a command trun
-  does not know, `--dry-run` says so, and not that it shares nothing.
+  another machine, its number there: `mini/7`; the panel, with no numbers (0003, R-7). In `trun status` the reason
+  goes in a row of its own. Of a command trun does not know, `--dry-run` says so, and not that it shares nothing.
 
 ## Criterios de aceptación
 
@@ -187,7 +188,7 @@ Agents:
 - **CA-7** Given a script that opens port 18099 and has run once, when it is launched from two worktrees, or from
   another project with a command that also opens it, then the second one waits and says "both open port 18099". Given
   one that opens a free port each time, or `PORT=3001 make e2e` and `PORT=3002 make e2e`, then from the third run on
-  they run at once; if the first two were already at once, after one more on its own. Given `script = []`, then they
+  they run at once; if the first two were already at once, after one more of each. Given `script = []`, then they
   run at once from the first.
 - **CA-8** Given two scripts that open the same port for the first time at once, the same command or two different
   ones, of the same project or of two, and the one that could not open it passes saying "address already in use",
@@ -272,10 +273,10 @@ Agents:
 - **A far-reaching decision changes:** until now, what is unknown was supposed to clash; from now on, that it does
   not. ADR 0005, which amends 0003.
 - `docs/SPEC.md`: 3.3, RF-18, 6.1, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table; RF-29 and RF-94 already cover
-  what is new as they are. 0006 R-2, R-4 and R-7 point here; 0006 R-18, CA-3, CA-4 and CA-10 too; 0008 R-6 and CA-3
-  (`fvm flutter build` no longer uses what is common) and 0014 R-3, CA-1 and CA-4 (nor does `go test -bench`: whoever
-  measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the last column and the new rows. `README.md`
-  if it tells the rule.
+  what is new as they are. 0006 R-2, R-3, R-4, R-7 and R-9 point here; 0006 R-18, CA-3, CA-4 and CA-10 too; 0008 R-6
+  and CA-3 (`fvm flutter build` no longer uses what is common) and 0014 R-3, CA-1 and CA-4 (nor does `go test -bench`:
+  whoever measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the last column and the new rows.
+  `README.md` if it tells the rule.
 - **No project changes, and none has to declare anything.** One that declared `script = […]` because of its unittest,
   its `vue-cli-service` or its checks has to name them, as with Go in 0014.
 - A name declared in `[uses]`, such as `vitest = ["db"]`, no longer waits for the scripts of a project that declares
@@ -399,9 +400,9 @@ None.
 - **D-34** (idea) "Try again" on a project that is ready, to forget its ports from the panel → Out.
   - Por qué: today the button is only there if something is marked. Meanwhile there is `[uses]`, and a port is forgotten after two runs without it.
   - Otras opciones: B) show the ports of each project in Machines, with the button.
-- **D-35** (al programar) Two at once open a different port the first time: does the command change port? → It is not known yet: they wait for each other once more (R-8, CA-7).
+- **D-35** (al programar) A run opens another port while its neighbour has the one of the command: does the command change port? → That run says nothing: they wait for each other until each one is seen on its own (R-8, CA-7).
   - Por qué: the second may have used the server of the first and taken the next free port for the rest, as Vite does. Believing that it changes left both without protection for good.
-  - Otras opciones: B) believe that it changes, which was in the rule and saves that wait to `PORT=…`.
+  - Otras opciones: B) believe that it changes, which was in the rule and saves two waits to `PORT=…`.
 - **D-36** (al programar) What does it say after a clash if the project declares `[uses]`, or if trun does not know one of the two? → That it does not keep them apart, and that it is said in `[uses]`.
   - Por qué: "from now on they do not run at once" was not true there, and the agent took it as solved.
   - Otras opciones: B) say nothing.
@@ -419,7 +420,8 @@ None.
   another machine arrives by the channel. What it learns is in `~/.trun/projects.json`, and "Try again" forgets it.
 - **Repeating alone.** A check that failed next to something unknown of its folder goes back to the queue needing its
   folder, and not alone in its project (`core/client/alone.go`).
-- **What is seen.** `--dry-run` gains `folder` and `ports`; the panel says the reason next to who it waits for.
+- **What is seen.** `--dry-run` gains `folder`, `ports` and `unknown`; the panel says the reason next to who it waits
+  for.
 
 ## Resultado
 
@@ -440,3 +442,5 @@ _Pendiente: written on closing._
 | 2026-12-31 | puerta | `harness gate feature` green. The first time it was red because `/tmp` was full: with `TMPDIR` on the disk it passes. After the review it was red because of the time: the whole output of every job was read at its end to see if it speaks of a port, and one of 199 MB took 39 s instead of 10. Now the lines that cannot say it are dropped first, and it takes 10 again |
 | 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong; a look that failed counted. In the texts: they told an agent to do without `--local` for a test that reads the git history. All of it corrected, with D-31 to D-33 |
 | 2026-12-31 | revisión | Round 2, with 3 reviewers: nothing serious. In the ports: a command that had already changed forgot the new one if it was not seen once, and two at once were taken for a change. In the texts: the example of `[uses]` made all the scripts wait again, and the panel lost the machine and the project. Corrected, with D-35 and D-36 |
+| 2026-12-31 | pruebas | CA-15: 30 minutes with 4 suites and 4 scripts, 731 jobs with no failure, 74 % on average and 5 s at most above 90 %, with other sessions working. In `docs/results/0016-wait-only-for-cores.md` |
+| 2026-12-31 | revisión | Round 3 and last, with 2 reviewers: nothing serious. A run that took the next port because of its neighbour still made its command lose its own, and trun promised to keep apart two that `[uses]` lets run at once if the other one declared it. Corrected, with the sequences they followed as tests |

@@ -154,8 +154,8 @@ Settings and what is seen:
 - **CA-2** Given two `manage.py test` of the same project and one `vitest run`, then the Django ones go one after the
   other, and Vitest waits for neither.
 - **CA-3** Given `sh -c "vitest run && playwright test"`, an `npm test` that does `playwright test && vitest run`, and
-  `next build`, then the first two use `browser` and the third nothing (0016, R-1); and `npm run typecheck`, which does `tsc --noEmit`, and
-  `rm -rf coverage && vitest run`, do not.
+  `next build`, then the first two use `browser` and the third nothing (0016, R-1); and `npm run typecheck`, which does
+  `tsc --noEmit`, and `rm -rf coverage && vitest run` use nothing either.
 - **CA-4** Given `USE_REDIS=1 pytest`, with that variable in `stay_here`; `TEST_USE_POSTGRES=1 pytest --local` with a
   single machine; and an npm script that does `TEST_USE_POSTGRES=1 vitest run`, then all three use `database`; with
   `DATABASE_URL=sqlite://` or `TEST_USE_POSTGRES=0`, they do not. And if the variable is only in the terminal of the
