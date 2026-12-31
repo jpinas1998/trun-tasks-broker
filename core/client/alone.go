@@ -149,7 +149,8 @@ func (e *execution) look(p *round) {
 	if len(p.met.with) > 0 || e.crowded != nil {
 		p.met.signs = signs
 	} else if busy && ran.Others && !slices.Contains(ran.Muted, outcome.PortInUse) { // a port is of the machine, whatever the project (0016, R-8)
-		e.remark("Its output speaks of %s, and it overlapped with jobs of other projects. To check it: %s.", outcome.PortInUse, "trun "+e.censor.Redact(e.original))
+		e.remark("Its output speaks of %s, and jobs of other projects were running: it may have used the server of one of them. If both open it, the next time they wait for each other. To check it: %s.",
+			outcome.PortInUse, "trun "+e.censor.Redact(e.original))
 	}
 }
 
@@ -159,12 +160,12 @@ func (e *execution) suspicion(p *round) string {
 		return ""
 	}
 	why := ""
-	if p.state == "failed" && p.met.inFolder() && e.mayRepeatAlone() { // it may have read a file half written (0016, R-5)
-		why = "it failed, and trun does not know what one of them does in their folder"
+	if s := p.met.sign(); s != "" && !e.usage.Types {
+		why = "its output speaks of " + s
+	} else if p.state == "failed" && p.met.inFolder() && e.mayRepeatAlone() { // with something trun does not know, even if the two are proven (0016, R-5)
+		why = "it failed, perhaps for reading a file half written in its folder"
 	} else if e.usage.Types {
 		return ""
-	} else if s := p.met.sign(); s != "" {
-		why = "its output speaks of " + s
 	} else if p.state == "failed" && p.met.unproven() {
 		why = "it failed, and it is not known whether they can run at once"
 	}
@@ -183,7 +184,13 @@ func (e *execution) suspicion(p *round) string {
 func (e *execution) repeatAlone(p *round, why string) bool {
 	m := p.admission
 	if !e.mayRepeatAlone() || e.stdin.received() || e.typed.Load() || p.output.spilled() {
-		e.remark("It overlapped with %s, and %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
+		check := "To check it"
+		if !e.mayRepeatAlone() { // a script does again whatever it does
+			if check = "If it can run twice, to check it"; p.state == "failed" {
+				check = "Read the failure first. " + check
+			}
+		}
+		e.remark("It overlapped with %s, and %s. %s: %s.", p.met.names(), why, check, e.aloneCommand())
 		e.alone = history.Unchecked
 		return false
 	}
@@ -283,7 +290,7 @@ func (e *execution) settle(v, q *round, equal bool) {
 		return
 	case len(gone) > 0:
 		x.How, x.Sign, e.alone = daemon.Clashed, gone[0], history.Clash
-		e.remark("Repeated alone: it clashed with %s (%s): %s.%s", who, gone[0], digest, e.apart(v, " From now on they do not run at once on "+v.admission.Machine+"."))
+		e.remark("Repeated alone: it clashed with %s (%s): %s.%s", who, gone[0], digest, e.apart(v, gone[0]))
 	case better && v.met.inFolder():
 		x.How, e.alone = daemon.Flaky, history.Flaky
 		e.remark("Repeated alone because it overlapped with %s: %s. It may have read a file half written.", who, digest)
@@ -302,14 +309,17 @@ func (e *execution) settle(v, q *round, equal bool) {
 	}
 }
 
-// apart says that a clash keeps the two apart, if it does: with something trun does not know it does
-// not, and a port is learnt (0016, R-4 and R-8).
-func (e *execution) apart(p *round, says string) string {
+// apart says what comes of a clash: it keeps the two apart, but not with something trun does not know,
+// and a port is learnt (0016, R-4 and R-8).
+func (e *execution) apart(p *round, sign string) string {
 	o := daemon.Overlap{Unknown: e.usage.Unknown}
-	if !slices.ContainsFunc(p.met.with, o.KeptApart) {
-		return ""
+	switch {
+	case slices.ContainsFunc(p.met.with, o.KeptApart):
+		return " From now on they do not run at once on " + p.admission.Machine + "."
+	case sign == outcome.PortInUse:
+		return " If both open it, the next time they wait for each other."
 	}
-	return says
+	return ""
 }
 
 // wentWell counts in favour of the ones it overlapped with.

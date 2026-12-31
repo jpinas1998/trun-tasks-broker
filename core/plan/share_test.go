@@ -39,7 +39,7 @@ func TestClash(t *testing.T) {
 		{"two names", shares(1, "o/a", "a", 1, "db"), shares(2, "o/a", "b", 1, "web"), "", ""},
 		{"of two projects", shares(1, "o/a", "a", 1, Common), shares(2, "o/b", "b", 1, Common), "", ""},
 		{"the same folder", shares(1, "o/a", "a", 1), shares(2, "o/a", "a", 1), "", ""},
-		{"the same folder, and one writes", writes(shares(1, "o/a", "a", 1)), shares(2, "o/a", "a", 1), CauseFolder, "one of the two needs their folder for itself"},
+		{"the same folder, and one writes", writes(shares(1, "o/a", "a", 1)), shares(2, "o/a", "a", 1), CauseFolder, "one of the two needs the whole folder"},
 		{"two that write in two folders", writes(shares(1, "o/a", "a", 1)), writes(shares(2, "o/a", "b", 1)), "", ""},
 		{"one per worktree", tree(shares(1, "o/a", "a", 1)), shares(2, "o/a", "a", 1), CauseFolder, "one per worktree"},
 		// 0016, CA-1: what trun does not know waits for nobody of its project.
@@ -64,7 +64,7 @@ func TestClash(t *testing.T) {
 		{"the same report and output", leaves(shares(1, "o/a", "a", 1), "coverage"), leaves(shares(2, "o/a", "a", 1), "coverage/"), CauseFolder, "both write coverage/"},
 		{"two reports", leaves(shares(1, "o/a", "a", 1), "x.xml"), leaves(shares(2, "o/a", "a", 1), "coverage/"), "", ""},
 		{"the same report of two folders", leaves(shares(1, "o/a", "a", 1), "coverage/"), leaves(shares(2, "o/a", "b", 1), "coverage/"), "", ""},
-		{"it needs its folder whole", writes(shares(1, "o/a", "a", 1)), script(shares(2, "o/a", "a", 1), "make test"), CauseFolder, "needs their folder for itself"},
+		{"it needs its folder whole", writes(shares(1, "o/a", "a", 1)), script(shares(2, "o/a", "a", 1), "make test"), CauseFolder, "needs the whole folder"},
 		// CA-5: one of an earlier version.
 		{"an earlier version and a database", writes(shares(1, "o/a", "a", 1, Common)), shares(2, "o/a", "b", 1, profile.Database), CauseResource, "both use what is common in a"},
 		{"an earlier version and a script", writes(shares(1, "o/a", "a", 1, Common)), script(shares(2, "o/a", "b", 1), "make test"), "", ""},
@@ -74,7 +74,7 @@ func TestClash(t *testing.T) {
 		{"two ports", opens(shares(1, "o/a", "a", 1), 3001), opens(shares(2, "o/a", "b", 1), 3002), "", ""},
 		{"the project says what it shares", says(opens(shares(1, "o/a", "a", 1), 9099)), opens(shares(2, "o/a", "b", 1), 9099), "", ""},
 		{"a trial opens nothing", trial(opens(shares(1, "o/a", "a", 1), 9099)), opens(shares(2, "o/a", "b", 1), 9099), "", ""},
-		{"alone", alone(shares(1, "o/a", "a", 1)), shares(2, "o/a", "b", 1), CauseResource, "runs alone"},
+		{"alone", alone(shares(1, "o/a", "a", 1)), shares(2, "o/a", "b", 1), CauseResource, "has to run alone"},
 	} {
 		p, m := newOne(8)
 		if got, why := m.clash(c.a, c.b); got != c.want || !strings.Contains(why, c.why) {

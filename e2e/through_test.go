@@ -69,7 +69,7 @@ func TestAtOnceThrough(t *testing.T) {
 		{what: "the same folder", jobs: [][]string{flutter("one"), flutter("one", "test/a_test.dart")}, in: 1, reason: "both write build/unit_test_assets"},
 		{what: "a check and a script", jobs: [][]string{{"one", "node", "x.js"}, {"one", "eslint", "src"}}, in: 2},
 		{what: "a check, a script and a test", jobs: [][]string{{"one", "node", "x.js"}, {"two", "eslint", "src"}, {"two", "vitest", "run"}}, in: 3},
-		{what: "a check that writes", jobs: [][]string{{"one", "node", "x.js"}, {"one", "eslint", "--fix", "src"}}, in: 1, reason: "one of the two needs their folder for itself"},
+		{what: "a check that writes", jobs: [][]string{{"one", "node", "x.js"}, {"one", "eslint", "--fix", "src"}}, in: 1, reason: "one of the two needs the whole folder"},
 	} {
 		c.check(e, q)
 	}

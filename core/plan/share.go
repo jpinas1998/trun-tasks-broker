@@ -91,7 +91,7 @@ func (m *Machine) clash(t, o *Job) (c Cause, why string) {
 	}
 	if t.Project == o.Project && !t.Trial && !o.Trial { // a trial only uses its copy
 		if t.Alone || o.Alone {
-			return CauseResource, "one of the two runs alone"
+			return CauseResource, "one of the two has to run alone"
 		}
 		if r := shared(t.usesOn(m), o.usesOn(m)); r == Common {
 			return CauseResource, "both use what is common in " + Short(t.Project)
@@ -107,9 +107,9 @@ func (m *Machine) clash(t, o *Job) (c Cause, why string) {
 	if t.Folder == o.Folder {
 		switch {
 		case !m.Self || t.Origin != "" || o.Origin != "":
-			return CauseFolder, "its copy there is for one job at a time"
+			return CauseFolder, "its copy on " + m.Name + " is for one job at a time"
 		case t.Writes || o.Writes:
-			return CauseFolder, "one of the two needs their folder for itself"
+			return CauseFolder, "one of the two needs the whole folder"
 		case t.Unknown && o.Unknown && t.Fingerprint != "" && t.Fingerprint == o.Fingerprint:
 			return CauseFolder, "the same command is already running in this folder"
 		case bothLeave(t.Leaves, o.Leaves) != "":
@@ -191,6 +191,15 @@ func (m *Machine) occupies(t *Job) (o *Job, c Cause, why string) {
 		return o, CauseResource, why
 	}
 	return nil, "", ""
+}
+
+// ofAnother says of which project is the one in the way, if it is not of the same one: whoever looks
+// at the jobs of a project does not see it.
+func (t *Job) ofAnother(o *Job) string {
+	if o.Project == t.Project || o.Project == "" {
+		return ""
+	}
+	return " of " + Short(o.Project)
 }
 
 // Short is the name of a project without its owner.

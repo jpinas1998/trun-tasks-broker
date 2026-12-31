@@ -223,7 +223,7 @@ func TestBrowserWaits(t *testing.T) {
 		{"both use the browser of shop", []string{"one", "playwright", "test"}, []string{"two", "playwright", "test"}},
 		{"both write coverage/", []string{"one", "vitest", "run", "--coverage"}, []string{"one", "vitest", "run", "--coverage"}},
 		{"the same command is already running in this folder", []string{"one", "make", "test"}, []string{"one", "make", "test"}},
-		{"one of the two needs their folder for itself", []string{"one", "make", "test"}, []string{"one", "npm", "ci"}},
+		{"one of the two needs the whole folder", []string{"one", "make", "test"}, []string{"one", "npm", "ci"}},
 	} {
 		os.Remove(q + "/in")
 		os.Remove(q + "/go")
@@ -239,5 +239,18 @@ func TestBrowserWaits(t *testing.T) {
 		e.write(q+"/go", "")
 		a.ends(t).es(t, "the first one", 0)
 		b.ends(t).es(t, "the second one", 0)
+	}
+	// What cannot be seen with one machine: a port of another project, and what another machine says
+	// of its own jobs, whose numbers are not the ones here.
+	for reason, want := range map[string]string{
+		"waits for #99 (make) of api on here: both open port 9099":                             "Waiting for another job: both open port 9099",
+		"mini cannot now: waits for mini/1 (make) of api on mini: both open port 9099":         "Waiting for another job on mini: both open port 9099",
+		"mini cannot now: waits for another job (pytest) on mini: its copy on mini is for one": "Waiting for another job on mini: its copy on mini is for one",
+		"mini cannot now: not enough cores free on mini (4 of 4 taken)":                        "Not enough free cores on mini",
+	} {
+		var got string
+		if p.js("(await import('/job.js')).waits("+quote(reason)+", '')", &got); got != want {
+			t.Errorf("%s: %q", reason, got)
+		}
 	}
 }

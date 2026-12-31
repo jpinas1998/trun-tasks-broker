@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
 	"time"
 
 	"trun/core/channel"
@@ -120,7 +121,7 @@ func (d *Daemon) reserve(t *job, key string) {
 		if m != nil {
 			name = m.Name
 		}
-		until, reason := now.Add(noAsk), name+" cannot now: "+r.Reason
+		until, reason := now.Add(noAsk), name+" cannot now: "+numbers.ReplaceAllString(r.Reason, name+"/$1")
 		switch {
 		case err != nil:
 			until, reason = now.Add(noCall), name+" does not answer"
@@ -139,6 +140,10 @@ func (d *Daemon) reserve(t *job, key string) {
 	d.trials(t, now)
 	d.evaluate()
 }
+
+// numbers are those of the jobs that a machine names in its reasons: here, `mini/7`, as in the rest
+// of the screens.
+var numbers = regexp.MustCompile(`#(\d+)`)
 
 // NoGap: it is not worth waiting to run alone (0006, R-8).
 const NoGap = "NO_GAP"

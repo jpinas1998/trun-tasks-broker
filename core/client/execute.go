@@ -501,15 +501,20 @@ func (e *execution) shares(u profile.Usage, ports []int) string {
 	} else if len(u.Resources) > 0 {
 		s = strings.Join(u.Resources, ", ")
 	}
-	s += " (" + u.From + ")"
+	if s += " (" + u.From + ")"; u.Unknown && len(u.Resources) == 0 && u.From == profile.BuiltIn {
+		s = "trun does not know what it shares: it only waits for cores, unless `[uses]` in .trun.toml says so"
+	}
 	switch {
 	case e.use.Writes:
-		s += ", and it needs its folder for itself"
+		s += ", and it needs the whole folder"
 	case len(e.use.Folder) > 0:
 		s += ", and it writes " + strings.Join(e.use.Folder, ", ")
 	}
 	for i, n := range ports {
-		s += fmt.Sprintf("%s %d", map[bool]string{true: ", and it opens port", false: ","}[i == 0], n)
+		s += fmt.Sprintf("%s %d", map[bool]string{true: "; in its last runs here it opened port", false: ","}[i == 0], n)
+	}
+	if len(ports) > 0 {
+		s += " (what `[uses]` declares rules over it)"
 	}
 	return s
 }

@@ -153,7 +153,7 @@ type Use struct {
 	Says   bool     `json:"says,omitempty"`   // the project declares it
 	Open   bool     `json:"open,omitempty"`   // on the others, a variable of theirs could make it use its database
 	Names  []string `json:"names,omitempty"`  // the variables of that kind it brings, which hold over theirs
-	Writes bool     `json:"writes,omitempty"` // it needs its folder for itself
+	Writes bool     `json:"writes,omitempty"` // it needs the whole folder
 	Kind   string   `json:"kind"`             // the runners of all its parts
 	Types  bool     `json:"types,omitempty"`  // it only checks types: it reads its folder and nothing else
 

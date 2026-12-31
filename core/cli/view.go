@@ -158,7 +158,10 @@ func paint(e *daemon.State, w int) string {
 	}
 	line("\nQUEUED")
 	for _, t := range e.Queue {
-		line("  %d. #%-4d %-8s %s · %s", t.Position, t.ID, text.Duration(time.Since(t.QueuedAt)), who(t.Job), t.Reason)
+		line("  %d. #%-4d %-8s %s", t.Position, t.ID, text.Duration(time.Since(t.QueuedAt)), who(t.Job))
+		if t.Reason != "" { // in a row of its own: at its end is what they share
+			line("       %s", t.Reason)
+		}
 	}
 	if len(e.Queue) == 0 {
 		line("  Nothing queued")

@@ -54,7 +54,7 @@ func TestAtOnce(t *testing.T) {
 		{what: "the same script twice in it", jobs: [][]string{make("one", "test"), make("one", "test")}, in: 1, reason: "the same command is already running in this folder"},
 		{what: "two that leave the same", jobs: [][]string{{"one", "vitest", "run", "--coverage"}, {"one", "vitest", "run", "--coverage"}}, in: 1,
 			reason: "both write coverage/"},
-		{what: "a build of that folder", jobs: [][]string{make("one", "test"), {"one", "vite", "build"}}, in: 1, reason: "one of the two needs their folder for itself"},
+		{what: "a build of that folder", jobs: [][]string{make("one", "test"), {"one", "vite", "build"}}, in: 1, reason: "one of the two needs the whole folder"},
 		{what: "what config.toml says of a project", jobs: [][]string{{"one", "python", "manage.py", "test"}, {"two", "python", "manage.py", "test"}}, in: 2, before: func() {
 			f := filepath.Join(e.home, "config.toml")
 			e.write(f, reads(f)+"\n[project.\"acme/shop\".uses]\ndjango = []\n")

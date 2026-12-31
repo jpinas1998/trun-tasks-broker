@@ -223,3 +223,33 @@ func TestRemained(t *testing.T) {
 		t.Error(r)
 	}
 }
+
+// 0016, CA-6: what fails next to something unknown of its folder is repeated even if the two are
+// proven, and what is said of it.
+func TestSuspicion(t *testing.T) {
+	proven := daemon.Met{ID: 1, Name: "#1 (make)", Proven: true, Unknown: true}
+	inFolder, new := proven, proven
+	inFolder.Here, new.Proven = true, false
+	for _, c := range []struct {
+		what         string
+		state        string
+		met          daemon.Met
+		signs        []string
+		types, twice bool
+		want         string
+	}{
+		{"proven, in another folder", "failed", proven, nil, false, true, ""},
+		{"proven, in its folder", "failed", inFolder, nil, false, true, "half written"},
+		{"a check", "failed", inFolder, []string{outcome.PortInUse}, true, true, "half written"},
+		{"a script", "failed", inFolder, nil, false, false, ""},
+		{"it goes well", "ok", inFolder, nil, false, true, ""},
+		{"not proven", "failed", new, nil, false, true, "not known whether they can run at once"},
+		{"a sign goes first", "failed", inFolder, []string{outcome.PortInUse}, false, true, "its output speaks of " + outcome.PortInUse},
+	} {
+		e := &execution{usage: profile.Usage{Types: c.types, Repeatable: c.twice}}
+		got := e.suspicion(&round{state: c.state, met: &around{with: []daemon.Met{c.met}, signs: c.signs}})
+		if got != c.want && (c.want == "" || !strings.Contains(got, c.want)) {
+			t.Errorf("%s: %q, and not %q", c.what, got, c.want)
+		}
+	}
+}

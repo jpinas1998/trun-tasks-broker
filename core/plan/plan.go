@@ -38,7 +38,7 @@ type Job struct {
 	UsesHere []string // the same, where it was launched: there it sees its terminal
 	OwnMode  bool     // Mode is its project's, and not the common setting
 	Says     bool     // the project says so: what was learnt does not hold over it
-	Writes   bool     // it needs its folder for itself (0016, R-2)
+	Writes   bool     // it needs the whole folder (0016, R-2)
 	Leaves   []string // what it writes in its folder, if another one could write the same
 	Unknown  bool     // trun does not know what it does
 	Environs []string // the folders with its dependencies, where they really are
@@ -864,7 +864,7 @@ type room struct {
 
 func (p *Plan) roomFor(m *Machine, t *Job) room {
 	if o, c, why := m.occupies(t); o != nil {
-		return room{why: fmt.Sprintf("waits for %s on %s: %s", o.Name(), m.Name, why), cause: waitFor(c, o), own: true}
+		return room{why: fmt.Sprintf("waits for %s%s on %s: %s", o.Name(), t.ofAnother(o), m.Name, why), cause: waitFor(c, o), own: true}
 	}
 	s, present := m.gives(t, share{}), len(m.every()) > 0
 	switch {

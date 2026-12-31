@@ -31,7 +31,7 @@ type Job struct {
 	Runner    string   `json:"runner"`
 	Uses      []string `json:"uses,omitempty"`    // of its project (0016, R-1)
 	Writes    []int    `json:"writes,omitempty"`  // in its folder: what, by number (0016, R-2)
-	Whole     bool     `json:"whole,omitempty"`   // it needs its folder for itself
+	Whole     bool     `json:"whole,omitempty"`   // it needs the whole folder
 	Unknown   bool     `json:"unknown,omitempty"` // trun does not know what it does
 	Cores     int      `json:"cores"`
 	Leaves    bool     `json:"leaves,omitempty"`    // it could go to another machine

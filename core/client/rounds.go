@@ -634,7 +634,7 @@ func (e *execution) compare(there, here *round, equal bool) {
 	case better && there.met != nil && len(there.met.with) > 0 && there.met.sign() != "": // the overlap is to blame, and not the machine (0006, R-10)
 		why, e.alone = history.NotKnown, history.Clash
 		e.note(daemon.Learned{Peer: there.admission.Key, Together: &daemon.Together{ID: there.admission.ID, How: daemon.Clashed, Sign: there.met.sign()}})
-		e.remark("Repeated here: %s. There it clashed with %s (%s)%s.", digest, there.met.names(), there.met.sign(), e.apart(there, ": from now on they do not run at once on "+where))
+		e.remark("Repeated here: %s. There it clashed with %s (%s).%s", digest, there.met.names(), there.met.sign(), e.apart(there, there.met.sign()))
 	case better:
 		test := e.class.Name == profile.Test
 		only := there.state != "ok" && (test || e.usage.Checks) // it says nothing of the rest of its runner (0007, R-17, R-18; 0008, R-6)

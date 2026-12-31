@@ -95,7 +95,7 @@ func (e *pc) repeats(what string) {
 	e.t.Helper()
 	e.until(what, 30*time.Second, func() bool {
 		q := e.state().Queue
-		return len(q) == 1 && strings.Contains(q[0].Reason, "one of the two runs alone")
+		return len(q) == 1 && strings.Contains(q[0].Reason, "one of the two has to run alone")
 	})
 }
 
@@ -422,7 +422,7 @@ func TestClashInItsFolder(t *testing.T) {
 		e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 && times(q+"/runs") == 1 })
 		e.write(q+"/go-"+near, "")
 		r := l.ends(t)
-		r.es(t, c.command[0], 0, "trun does not know what one of them does in their folder", "Repeated alone", "(make)", "!(sh)", "!TS2304")
+		r.es(t, c.command[0], 0, "perhaps for reading a file half written in its folder", "Repeated alone", "(make)", "!(sh)", "!TS2304")
 		if r.out != c.out || times(q+"/runs") != 2 {
 			t.Errorf("%v: it ran %d times: %q", c.command, times(q+"/runs"), r.out)
 		}

@@ -13,7 +13,11 @@ export function waits(reason, from) {
   if (!reason) return 'About to start';
   const forOne = n => { const t = live.snapshot?.jobs.find(t => t.from === from && t.id === Number(n)); return t ? `Waiting for ${who(t)}` : 'Waiting for another job'; };
   let m;
-  if (m = /#(\d+)(?: \([^)]*\))?(?: on [^:]+: (.+))?/.exec(reason)) return forOne(m[1]) + (m[2] ? `: ${m[2]}` : '');
+  if (m = /^(.+?) cannot now: (.+)$/.exec(reason)) { // said by that machine, of the jobs it has
+    const o = /^waits for [^:]+ on [^:]+: (.+)$/.exec(m[2]);
+    return o ? `Waiting for another job on ${m[1]}: ${o[1]}` : waits(m[2], from);
+  }
+  if (m = /#(\d+)(?: \([^)]*\))?(?:(?: of [^:]+?)? on [^:]+: (.+))?/.exec(reason)) return forOne(m[1]) + (m[2] ? `: ${m[2]}` : '');
   if (m = /^another job .* on (.+)$/.exec(reason)) return `Waiting for another job on ${m[1]}`;
   if (m = /^(?:not enough cores free|no free cores) on (.+) \(/.exec(reason)) return `Not enough free cores on ${m[1]}`; // the second one, of 0.2
   if (m = /^the jobs on (.+) already have/.exec(reason)) return `The jobs on ${m[1]} already have twice its cores for trun`;
