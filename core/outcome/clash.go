@@ -30,13 +30,11 @@ var signs = []struct {
 // output of every job is read at its end, and may take 200 MB.
 var hints = [][]byte{[]byte("eaddrinuse"), []byte("in use"), []byte("being used"), []byte("already used"), []byte("allocated"), []byte("taken"), []byte("database"), []byte("sqlite_busy")}
 
-// mayHint says whether a line is worth a closer look. low is room to work in.
+// mayHint says whether a line without colours is worth a closer look. low is room to work in.
 func mayHint(l, low []byte) (bool, []byte) {
 	low = append(low[:0], l...)
 	for i, c := range low {
-		if c == 0x1b { // a colour may be in the middle of what it says
-			return true, low
-		} else if 'A' <= c && c <= 'Z' {
+		if 'A' <= c && c <= 'Z' {
 			low[i] = c + 'a' - 'A'
 		}
 	}
@@ -48,10 +46,13 @@ func Signs(r io.Reader) (found []string) {
 	b := bufio.NewReaderSize(r, 64<<10)
 	var low []byte
 	for {
-		l, err := b.ReadSlice('\n') // a longer line is looked at in pieces
+		l, err := b.ReadSlice('\n')        // a longer line is looked at in pieces
+		if bytes.IndexByte(l, 0x1b) >= 0 { // a colour may be in the middle of what it says
+			l = ansi.ReplaceAll(l, nil)
+		}
 		var may bool
 		if may, low = mayHint(l, low); may {
-			s := ansi.ReplaceAllString(string(l), "")
+			s := string(l)
 			for _, x := range signs {
 				if !slices.Contains(found, x.what) && x.re.MatchString(s) {
 					found = append(found, x.what)
