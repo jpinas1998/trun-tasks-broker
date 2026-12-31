@@ -136,21 +136,23 @@ def main():
     threads = [threading.Thread(target=loop, args=s) for s in suites]
     for t in threads:
         t.start()
-    granted = budget = most = 0
+    granted = budget = most = looks = beside = 0
 
     def look():
-        nonlocal granted, budget, most
+        nonlocal granted, budget, most, looks, beside
         while time.time() < end:
             try:
                 s = json.loads(subprocess.run([trun, 'status', '--json'], env=env, capture_output=True, text=True).stdout)
             except ValueError:
                 s = {}
+            runners = [x.get('runner') == 'sh' for x in s.get('running') or []]
+            looks, beside = looks + 1, beside + (True in runners and False in runners)
             each = [x.get('cores_granted', 0) for x in s.get('running') or []]
             granted, most = max(granted, sum(each)), max([most] + each)
             budget = max([budget] + [m['budget'] for m in s.get('machines') or []])
             time.sleep(2)
 
-    if a.waiting or a.long:
+    if a.waiting or a.long or a.scripts:
         threads.append(threading.Thread(target=look))
         threads[-1].start()
     cpu = measure(seconds)
@@ -165,6 +167,9 @@ def main():
     print(f'{len(cpu)} s measured · average CPU {mean:.0f} % · maximum {max(cpu)} % · longest streak over 90 %: {worst} s')
     print(f'{len(codes)} jobs, {sum(1 for c in codes if c)} with an exit other than 0')
     full = most >= had > 2 if a.long else not a.waiting or granted >= 2 * budget > 0
+    if a.scripts:
+        full = full and beside * 2 > looks
+        print(f'a script next to a suite in {beside} of {looks} looks{"" if beside * 2 > looks else ": this does not measure the two at once, launch more"}')
     if a.long:
         print(f'one of them had {most} cores{"" if full else f": none got the {had} it can have, launch fewer" if had > 2 else ": alone it never got more than 2, so this measures nothing"}')
     if a.waiting:
