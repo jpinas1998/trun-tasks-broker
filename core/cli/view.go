@@ -159,8 +159,12 @@ func paint(e *daemon.State, w int) string {
 	line("\nQUEUED")
 	for _, t := range e.Queue {
 		line("  %d. #%-4d %-8s %s", t.Position, t.ID, text.Duration(time.Since(t.QueuedAt)), who(t.Job))
-		if t.Reason != "" { // in a row of its own: at its end is what they share
-			line("       %s", t.Reason)
+		if r := t.Reason; r != "" { // apart: at its end is what they share, and it is not cut off
+			if i := strings.LastIndex(r, ": "); i > 0 && len([]rune(r))+7 > w {
+				line("       %s", r[:i+1])
+				r = "  " + r[i+2:]
+			}
+			line("       %s", r)
 		}
 	}
 	if len(e.Queue) == 0 {

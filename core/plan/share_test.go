@@ -479,7 +479,7 @@ func TestWhoKeeps(t *testing.T) {
 	x := shares(3, "y", "c", 1)
 	x.QueuedAt = t0.Add(2 * time.Second)
 	p.Enqueue(x)
-	if p.Evaluate(t0.Add(2 * time.Second)); x.Reason != "it waits behind another job (jest)" {
+	if p.Evaluate(t0.Add(2 * time.Second)); x.Reason != "it waits behind another job (jest) of w" {
 		t.Errorf("%q", x.Reason)
 	}
 }

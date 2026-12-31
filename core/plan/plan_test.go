@@ -179,7 +179,7 @@ func TestNobodyOvertakesByCapacity(t *testing.T) {
 	p.Enqueue(b)
 	p.Enqueue(c)
 	waits(t, p.Evaluate(t0))
-	if c.Reason != "it waits behind #2 (vitest)" {
+	if c.Reason != "it waits behind #2 (vitest) of b" {
 		t.Error(c.Reason)
 	}
 }

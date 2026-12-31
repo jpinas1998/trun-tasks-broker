@@ -244,9 +244,11 @@ func TestBrowserWaits(t *testing.T) {
 	// of its own jobs, whose numbers are not the ones here.
 	for reason, want := range map[string]string{
 		"waits for #99 (make) of api on here: both open port 9099":                             "Waiting for another job: both open port 9099",
-		"mini cannot now: waits for mini/1 (make) of api on mini: both open port 9099":         "Waiting for another job on mini: both open port 9099",
+		"mini cannot now: waits for mini/1 (make) of api on mini: both open port 9099":         "Waiting for another job of api on mini: both open port 9099",
 		"mini cannot now: waits for another job (pytest) on mini: its copy on mini is for one": "Waiting for another job on mini: its copy on mini is for one",
 		"mini cannot now: not enough cores free on mini (4 of 4 taken)":                        "Not enough free cores on mini",
+		"mini cannot now: it waits behind mini/7 (pytest)":                                     "Waiting for its turn on mini",
+		"mini cannot now: it is being updated":                                                 "mini cannot now: it is being updated",
 	} {
 		var got string
 		if p.js("(await import('/job.js')).waits("+quote(reason)+", '')", &got); got != want {

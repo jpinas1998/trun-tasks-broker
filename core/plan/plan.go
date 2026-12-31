@@ -728,7 +728,7 @@ func (p *Plan) decide(t *Job, a *ahead, now time.Time) decision {
 			continue
 		}
 		if o != nil {
-			d.reason = "it waits behind " + o.Name()
+			d.reason = "it waits behind " + o.Name() + t.ofAnother(o)
 			if any {
 				d.waits = append(d.waits, m)
 			} else {
@@ -953,7 +953,7 @@ func (p *Plan) Cede(t *Job, now time.Time) Grant {
 	}
 	if o, _ := a.before(here, t, &h); o != nil {
 		mine.held = true
-		return Grant{Reason: "it waits behind " + o.Name(), Cause: waitFor(CauseTurn, o)}
+		return Grant{Reason: "it waits behind " + o.Name() + t.ofAnother(o), Cause: waitFor(CauseTurn, o)}
 	}
 	if now.Sub(here.lastAt) < p.U.Spacing {
 		return Grant{Reason: "spacing between admissions", Cause: Wait{Cause: CausePause}, Retry: true}
