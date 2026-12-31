@@ -2,10 +2,11 @@ package outcome
 
 import (
 	"os"
+	"slices"
 	"testing"
 )
 
-// The outputs in testdata are real: pytest 9.2, Django 5.2, Vitest 5.1 and Jest 30.5.
+// The outputs in testdata are real: pytest 9.2, Django 5.2, Vitest 5.1, Jest 30.5 and the unittest of Python 3.14.
 func TestParse(t *testing.T) {
 	py := []Failure{{"test_a.py", 7, "test_fails", "assert -1 == 3"}, {"test_a.py", 10, "TestThings::test_blows_up", "ValueError: odd value"}}
 	django := []Failure{{"store/tests/test_price.py", 45, "Setup.setUpClass", "RuntimeError: no store"},
@@ -36,6 +37,18 @@ func TestParse(t *testing.T) {
 		{"vitest_not_loaded", "vitest", 1, 0, 0, []Failure{{"bad.test.ts", 1, "", "Error: Cannot find module './not-there' imported from /project/bad.test.ts"}}},
 		{"jest_not_loaded", "jest", 1, 0, 0, []Failure{{"jt/bad.test.js", 0, "Test suite failed to run", "Cannot find module './not-there' from 'bad.test.js'"}}},
 		{"django_not_loaded", "django", 0, 1, 0, []Failure{{"store/tests/broken_test.py", 1, "", "ModuleNotFoundError: No module named 'not_there'"}}},
+	}
+	// 0016, CA-9: on its own it is known by its command; without it, it is one more of Django.
+	own, err := os.ReadFile("testdata/unittest_failures.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Failure{{"tests/test_price.py", 12, "Price.test_broken", "RuntimeError: no store"}, {"tests/test_price.py", 9, "Price.test_bad", "AssertionError: 2 != 3"}}
+	for _, runner := range []string{"unittest", ""} {
+		r := Parse(runner, string(own))
+		if r == nil || r.Runner != map[string]string{"unittest": "unittest", "": "django"}[runner] || r.OK != 1 || r.Failed != 2 || r.Skipped != 1 || !slices.Equal(r.Failures, want) {
+			t.Errorf("unittest (%q): %+v", runner, r)
+		}
 	}
 	for _, c := range cases {
 		b, err := os.ReadFile("testdata/" + c.cardFile + ".txt")

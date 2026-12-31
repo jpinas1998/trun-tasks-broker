@@ -50,7 +50,7 @@ func (r *Digest) LoadsNothing() bool {
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07]*\x07")
 
-var parsers = map[string]func([]string) *Digest{"pytest": pytest, "vitest": vitest, "jest": jest, "django": django}
+var parsers = map[string]func([]string) *Digest{"pytest": pytest, "vitest": vitest, "jest": jest, "django": django, "unittest": unittest}
 
 // Knows says whether trun can read that runner's summary. If it can and there is no summary, it
 // did not get to run.
@@ -210,6 +210,15 @@ func django(l []string) *Digest {
 		bad = r.Failed
 	}
 	r.OK = max(0, n-r.Skipped-bad)
+	return r
+}
+
+// unittest is what Django runs, and it ends the same way (0016, R-10).
+func unittest(l []string) *Digest {
+	r := django(l)
+	if r != nil {
+		r.Runner = "unittest"
+	}
 	return r
 }
 
