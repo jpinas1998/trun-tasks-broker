@@ -1,6 +1,6 @@
 # trun — Functional and technical specification v1
 
-Version 1.8 · 30/12/2026 · Joaquín
+Version 1.9 · 31/12/2026 · Joaquín
 
 > This file is the original since 1.3. Version 1.2 is at https://claude.ai/artifact/FcmqK1GLuEUazTgT43Q2vr
 
@@ -108,7 +108,7 @@ flowchart TD
 The coordinator evaluates it every 0.5 s and each time a job arrives or ends, for the first job in the queue that can move:
 
 1. It discards the machines that are offline, with "Use" off, with another version of trun, without the capabilities the job requires or marked for that project (RF-93).
-2. It discards the ones already running a job of the same project that uses the same thing (RF-18), and the ones that do not have its environment (RF-102). On different machines they do not wait for each other.
+2. It discards the ones already running a job that uses the same thing (RF-18), and the ones that do not have its environment (RF-102). On different machines they do not wait for each other.
 3. It discards the ones whose CPU is held back (above `cpu_high` and not yet below `cpu_low`), unless they are running nothing: then they admit one with 1 core. With little memory, the same, without lowering the cores (RF-101).
 4. It discards the ones where neither what it is expected to use nor 1 whole core fits (RF-14). If the chosen one has admitted something less than `admit_spacing_s` ago, it is waited for.
 5. It chooses according to RF-47 and asks the chosen one for room. Each machine decides about itself: if it says no, on to the next one.
@@ -144,7 +144,7 @@ There are 103 requirements: 95 belong to v1 (RF-76 only in part), 6 to v2 and 2 
 | RF-15 | Admission must have two thresholds for the total CPU: do not admit above `cpu_high` (85 %) and admit again below `cpu_low` (70 %). | v1 |
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
-| RF-18 | On one machine, two jobs of the same project must not run at once if they use the same thing: Vitest, Jest, pytest, Flutter, Go, `tsc` and ESLint use nothing in common; Django, Playwright, builds, scripts and anything unknown go one at a time. It can be changed per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006. | v1 |
+| RF-18 | On one machine, a job must wait only for cores, CPU or memory, unless another one uses the same: the database of its project (Django, migrations), its browser (Playwright), a device, its dependencies, a port or what both write in their folder. What is unknown does not wait. It can be changed per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006 and 0016. | v1 |
 | RF-19 | The queue of each machine must be FIFO. A job that waits must not keep back others that fit on machines that are no good for it, nor those of other projects. | v1 |
 | RF-20 | If a client disappears (process dead, connection closed), its lease must be released in less than 2 s locally. | v1 |
 | RF-99 | When `trund` restarts, the jobs under way go on and are counted again. Until all of them are back, or 5 s pass, no new one is admitted, not from another machine either. | v1 |
@@ -393,9 +393,9 @@ stay_here = ["USE_POSTGRES"]  # with one of these, the job does not leave here
 
 | Profile | Detects | Cores | Remote | Local fallback | Outputs |
 |---|---|---|---|---|---|
-| test | pytest, py.test, vitest, jest, playwright test, flutter test, dart test, go test, manage.py test, `npm/pnpm/yarn test*` | 2, or more (RF-14); flutter test and go test, 4 | yes | allow | — |
-| build | next build, vite build, tsc, vue-tsc, flutter build, `npm/pnpm/yarn run build` | 4 | if its outputs are known | allow | declared per project, or the known ones |
-| script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; checks (eslint, go vet, flutter or dart analyze), 2 | if its outputs are known | allow | declared per project, or the known ones |
+| test | pytest, py.test, unittest, vitest, jest, playwright test, flutter test, dart test, go test, manage.py test, vue-cli-service test:unit, `npm/pnpm/yarn test*` | 2, or more (RF-14); flutter test and go test, 4 | yes | allow | — |
+| build | next build, vite build, vue-cli-service build, tsc, vue-tsc, flutter build, `npm/pnpm/yarn run build` | 4 | if its outputs are known | allow | declared per project, or the known ones |
+| script | the user's patterns (for example `python scripts/heavy_*.py`, `ffmpeg *`) | 4; checks (eslint, ruff, mypy, prettier, go vet, flutter analyze… 0016), 2 | if its outputs are known | allow | declared per project, or the known ones |
 | interactive | next dev, vite, `--watch`, flutter run, simulators | — | never | — | — |
 | docker (v2) | docker build, docker compose build | 4 | over the channel | allow | image on the worker |
 
@@ -422,7 +422,7 @@ values = { SECRET_KEY = "only-for-tests" }
 outputs = ["dist"]  # they come back at the end
 
 [uses]
-django = []  # nothing in common with other jobs
+django = []  # nothing shared
 
 [profile.test]
 cores = 4
@@ -648,7 +648,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 |---|---|---|---|
 | CA-01 | `trun python -c "import sys; print('x'); sys.exit(3)"` | It prints `x`, the output is identical to the command's without trun and the exit code is 3. | RF-01, RF-02 |
 | CA-02 | Launch at once on the Mac, without the Linux, 4 suites with `pytest -n auto` and `vitest run` for 30 min, measuring the CPU every second. | CPU above 90 % for 5 s in a row at most; average below 80 %; every job ends with its correct exit code. | RNF-01, RF-13 to RF-17, RF-24, RF-26 |
-| CA-03 | On the same machine and at once, from different worktrees of the same repo, two Django jobs and a Vitest one, and one from another repo. | The Django ones, one after the other; the rest do not wait. | RF-18, RF-19 |
+| CA-03 | On the same machine and at once, from different worktrees of the same repo, two Django jobs, a Vitest one and two scripts, and one from another repo. | The Django ones, one after the other; the rest do not wait. | RF-18, RF-19 |
 | CA-04 | `kill -9` on a queued trun and on another that is running. | Cores released in less than 2 s; no child process alive. | RF-20, RNF-07, RNF-08 |
 | CA-05 | `trun --timeout 5 sleep 60` | Exit 124 in less than 16 s; no process alive. | RF-05 |
 | CA-06 | With the queue full, `trun --max-wait 3 pytest` | Exit 75 after 3–4 s, with the message to try again. | RF-06 |
@@ -699,7 +699,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | Risk | Effect | Mitigation |
 |---|---|---|
 | Differences between macOS and Linux (paths, capitals in file names, native binaries) | A test passes on one and fails on the other. | Repetition the first time (RF-93); the result says where it ran; `macos` capability to pin tests; local fallback policy `warn`. |
-| Tests that need services (database, Docker), or that clash when they coincide | They fail on another machine if the service does not exist. | Repetition the first time (RF-93); `docker` capability, `requires` per task and `stay_here` (RF-94); alone if they clash (RF-101). |
+| Tests that need services (database, Docker), or that clash when they coincide | They fail if the service does not exist, or read that of another. | Repetition the first time (RF-93); `docker`, `requires` and `stay_here` (RF-94); alone if they clash (RF-101); ports are learnt (RF-18). |
 | Agents' Bash timeouts | The agent cuts off a job that was only queued. | `trun setup --timeouts`; a periodic queue message; `--max-wait` with exit 75. |
 | Tests that modify files (`jest -u`, generators) | The changes stay on the other machine. | Those commands stay where they are launched (RF-94); `outputs` (RF-45). |
 | The service does not find the tools of your terminal | `command not found` on the other machine. | The PATH of its interactive shell is read (RF-49); `trun doctor` detects it. |
@@ -718,7 +718,7 @@ Test environment: a Mac, a desktop Linux and three repos: Python with pytest-xdi
 | One `trund` on each machine, symmetric | Workers without a daemon | Each one protects its CPU and can send jobs. |
 | A channel of trun's own between machines, with the Tailscale account as proof | SSH, which was the plan until 1.3 | The same on every system, with no passwords or keys to paste. |
 | The person sets the order | Preference for one's own machine or for a system | All are equal; the person knows which one they prefer. |
-| Lock by resource (1.5) | One per project, from 1.1 | Most of them share nothing, and it was nearly all the waiting. |
+| Lock by resource (1.5), and only by what is known to clash (1.9) | One per project, from 1.1 | Most share nothing, and it was nearly all the waiting. |
 | A hook that blocks | Only instructions in `CLAUDE.md` | Only blocking guarantees use. |
 | Web panel served by trund | Native desktop app | The same on every system, without compiling. |
 | Take inspiration from rr (Road Runner) without using it | Adopt rr | It does not share out by CPU or make agents use it, and has no panel. |
@@ -733,6 +733,7 @@ Every change of scope, requirement or screen goes here first, with why and the I
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
+| 31/12/2026 | 1.9 | What trun does not know waited for its whole project: 83 % of the wait. | 3.3, RF-18, 6.3, 6.4, CA-03, 10.3, 10.4 |
 | 30/12/2026 | 1.8 | A long pytest left other machines idle. | RF-83 to RF-85, 6.2, 6.4, 7.1, 9.1 |
 | 30/12/2026 | 1.7.1 | `go test` counted as an unknown script; a repeat alone waited 5 minutes. | RF-18, RF-93, RF-94, 6.3 |
 | 30/12/2026 | 1.7 | Agents were told of trun by hand, and `trun pause --help` paused. | RF-60, RF-61, RF-74, RF-79, RF-103, 2, 6.1, 7 |
@@ -740,18 +741,15 @@ Every change of scope, requirement or screen goes here first, with why and the I
 | 29/12/2026 | 1.5.4 | The long tests ran with 2 cores while others were free. | RF-14, RF-93, 6.2, 6.3, 6.5 |
 | 29/12/2026 | 1.5.3 | Only half of the cores reserved were used. | 1.4, 2, 3.3, RF-09, RF-14, RF-47, 6.2, 6.5, P-01, 10.3 |
 | 29/12/2026 | 1.5.2 | `fvm`, `node …/vitest`, ESLint and `flutter analyze` counted as unknown scripts; what `>` writes was not seen. | RF-18, RF-29, RF-39, RF-46, RF-53, RF-93, RF-94, 6.3, 10.1 |
-| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores: six times slower. | RF-24 |
-| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. Everything in English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
+| 29/12/2026 | 1.5.1 | A job that started with the CPU high stayed on the E-cores. | RF-24 |
+| 28/12/2026 | 1.5 | Measuring the wait, lock by resource, ready environments, clean-up. English. | 3.3, 4, RF-01, RF-18, RF-39, RF-41, RF-43, RF-74, RF-93, RF-100 to RF-102, RNF-18, RNF-25, 6.1, 6.2, 6.4, 6.5, 7.1, 9.1, CA-03, 10.4 |
 | 26/12/2026 | 1.4.8 | Django tests did not leave; one Playwright failure vetoed them all. | RF-26, RF-27, RF-30, RF-64, RF-93 to RF-95, 6.2 |
-| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left: `--local`, another npm and one-day vetoes. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
-| 25/12/2026 | 1.4.6 | Tests that ask git for the files failed there. | RF-37 |
-| 25/12/2026 | 1.4.5 | A temporary test vetoed the project's for a day. | RF-93 |
-| 25/12/2026 | 1.4.4 | Agents are told that trun chooses the machine. When `trund` restarted, two jobs of one project could coincide. | RF-08, RF-58, RF-99, 7.2, 7.5 |
-| 25/12/2026 | 1.4.3 | For the panel: API routes, live output and downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
-| 25/12/2026 | 1.4.2 | What comes back neither deletes nor overwrites the person's files; its secrets are covered up. | RF-45, RF-94, RNF-14, 7.5 |
-| 25/12/2026 | 1.4.1 | The room another machine gives lasts as long as its connection; configurable minimum disk. | RF-51, RF-56, 6.2 |
-| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of its own instead of SSH; Windows, as H2b; new panel. Approved by Joaquín. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
-| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, console menu, and the panel in H2. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
-| 15/11/2026 | 1.2 | trun is written in Go, a single binary with the panel embedded. | 10.4, 10.5, RNF-16 |
+| 26/12/2026 | 1.4.7 | Only 21 of 714 jobs left. | RF-08, RF-39, RF-58, RF-93, 7.1, 7.2, 7.5 |
+| 25/12/2026 | 1.4.4 to 1.4.6 | Agents are told that trun chooses the machine. After a restart of `trund`, two jobs of one project could coincide. A temporary test vetoed the project's. Tests that ask git for the files failed. | RF-08, RF-37, RF-58, RF-93, RF-99, 7.2, 7.5 |
+| 25/12/2026 | 1.4.3 | API routes, live output, downloads. | 2, 3.1, RF-39, RF-44, RF-55, RF-78, RF-79, RF-88, RF-60, RF-72, RNF-07, RNF-11, RNF-12, RNF-21, 6.1, 6.2, 6.3, 6.5, 7.1 to 7.5, 8.1, 8.2 |
+| 25/12/2026 | 1.4.1, 1.4.2 | The room another machine gives lasts as long as its connection; minimum disk. What comes back neither deletes nor overwrites the person's files. | RF-45, RF-51, RF-56, RF-94, RNF-14, 6.2, 7.5 |
+| 25/12/2026 | 1.4 | Several equal machines, in the order the person chooses; a channel of its own instead of SSH; Windows, as H2b; new panel. | 1.1 to 1.4, 2, 3, RF-18, RF-19, RF-34 to RF-37, RF-40 to RF-42, RF-44 to RF-49, RF-52 to RF-55, RF-57, RF-78 to RF-80, RF-82, RF-86, RF-87, RF-89, RF-90, RF-92 to RF-98, RNF-01, RNF-05, RNF-10, RNF-11, RNF-13, RNF-15 to RNF-17, RNF-21, 6, 7, 8, 9, 10 |
+| 25/12/2026 | 1.3 | Link with the Tailscale account, local network first, console menu. | RF-48, RF-49, RF-78, RF-79, RF-86 to RF-92, RNF-10, RNF-13, RNF-16, RNF-17, CA-22, P-06, 7.3, 9.1 |
+| 15/11/2026 | 1.2 | Written in Go, a single binary. | 10.4, 10.5, RNF-16 |
 | 15/11/2026 | 1.1 | One job per repo on each machine, not per worktree: worktrees share the database and ports. | RF-18, 3.3, 6.2, 6.4, P-01, P-04, CA-03, CA-15 |
 | 15/11/2026 | 1.0 | Initial version. | All |

@@ -1,6 +1,6 @@
 # 0003 · Only the jobs that use the same thing wait for each other
 
-**State:** accepted · **Date:** 2026-12-28 · **Spec:** [0006](../specs/0006-lock-by-resource.md)
+**State:** accepted, amended by [0005](0005-what-is-unknown-does-not-wait.md) · **Date:** 2026-12-28 · **Spec:** [0006](../specs/0006-lock-by-resource.md)
 
 ## Context
 

@@ -29,4 +29,4 @@ States: `borrador` (draft) → `aprobada` (approved) → `en desarrollo` (being 
 | [0013](0013-setup-and-agents-cli.md) | Setup offers to tell your agents about trun, and a command line they can use without guessing | en desarrollo |
 | [0014](0014-go-tests.md) | Go tests count as tests, and repeating a job alone waits less | en desarrollo |
 | [0015](0015-share-a-suite.md) | A long pytest suite is run by several machines at once | en desarrollo |
-| [0016](0016-wait-only-for-cores.md) | A job waits only for cores, and trun knows more commands | aprobada |
+| [0016](0016-wait-only-for-cores.md) | A job waits only for cores, and trun knows more commands | en desarrollo |

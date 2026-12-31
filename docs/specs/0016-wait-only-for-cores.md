@@ -1,6 +1,6 @@
 # 0016 · A job waits only for cores, and trun knows more commands
 
-**Estado:** aprobada
+**Estado:** en desarrollo
 **Asked by:** Joaquín, in the conversation · **Date:** 2026-12-31 · **Branch:** `feat/wait-for-cores-only`
 
 It changes the rule of [0006](0006-lock-by-resource.md): what trun does not know no longer waits for the rest of its
@@ -255,10 +255,10 @@ Agents:
 
 - **A far-reaching decision changes:** until now, what is unknown was supposed to clash; from now on, that it does
   not. ADR 0005, which amends 0003.
-- `docs/SPEC.md`: RF-18, RF-29, RF-94, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table. 0006 R-2, R-4 and R-7 point
-  here; 0008 CA-3 (`fvm flutter build` no longer uses what is common) and 0014 R-3 (nor does `go test -bench`: whoever
-  measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the last column and the new rows. `README.md`
-  if it tells the rule.
+- `docs/SPEC.md`: 3.3, RF-18, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table; RF-29 and RF-94 already cover what is
+  new as they are. 0006 R-2, R-4 and R-7 point here; 0008 CA-3 (`fvm flutter build` no longer uses what is common) and
+  0014 R-3 (nor does `go test -bench`: whoever measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the
+  last column and the new rows. `README.md` if it tells the rule.
 - **No project changes, and none has to declare anything.** One that declared `script = […]` because of its unittest,
   its `vue-cli-service` or its checks has to name them, as with Go in 0014.
 - A name declared in `[uses]`, such as `vitest = ["db"]`, no longer waits for the scripts of a project that declares

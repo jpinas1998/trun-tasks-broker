@@ -17,7 +17,7 @@ It shares the work out among one person's machines (Mac and Linux; Windows, late
 - Language: Go. A single binary `trun` that is also `trund` and `trun hook`, with the web panel embedded.
 - Everything written in the repository is in English (RNF-18).
 - Between machines: an encrypted connection of its own, over the local network rather than over Tailscale (`docs/adr/0001-own-channel-between-machines.md`).
-- Default concurrency: on each machine, two jobs of a project wait for each other only if they use the same thing (`docs/adr/0003-lock-by-resource.md`).
+- Default concurrency: on each machine, a job waits only for cores, unless another one is known to use the same thing (`docs/adr/0003-lock-by-resource.md`, amended by `docs/adr/0005-what-is-unknown-does-not-wait.md`).
 - Copying the code to another machine: a git store of its own per folder in `~/.trun/objects`; the person's repository (or its `.git`) is never touched and nothing is pushed to GitHub (`docs/adr/0002-copy-with-its-own-git-store.md`).
 - What is installed on another machine: once in `~/.trun/store`, and each copy has a clone of its own (`docs/adr/0004-dependencies-are-cloned.md`).
 
