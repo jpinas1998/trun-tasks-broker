@@ -50,7 +50,9 @@ ones first, which were point 4 of the analysis; and clashes between different pr
 Who waits for whom:
 
 - **R-1** On one machine, two jobs of the same project (0003, R-28) do not run at once if they use any resource in
-  common. If not, they run at once while there are cores. On different machines they never wait for each other.
+  common. If not, they run at once while there are cores. On different machines they never wait for each other. Two
+  that open the same port, or an installation and whoever links to it, also wait if they are of two projects (0016,
+  R-2 and R-7).
 - **R-2** What each job uses, if the project does not say otherwise: the table of [0016](0016-wait-only-for-cores.md)
   (R-1). The one there was here gave `common` to Django, Playwright, builds, scripts and whatever trun does not know,
   and they went one at a time. What is looked at is what the command has inside, not its name or its profile: `sh -c`,
@@ -68,9 +70,9 @@ Who waits for whom:
   but not R-4. A job that uses `common` also waits for those that use a name of their own, and the other way round:
   trun does not know whether it is the same thing.
 - **R-6** A job that cannot get in because of this does not lose its turn: while it waits, no later job of its project
-  that gets in its way enters the machine where it is going to run. Those that do not get in its way and those of other
-  projects do. There are also turns between machines, and this changes 0003 (D-15): the one that launches keeps asking
-  for room every 3 s even if it sees the machine busy, and the other one keeps its turn from the first request,
+  that gets in its way, or of another one that opens its port (0016, R-7), enters the machine where it is going to
+  run. The rest do. There are also turns between machines, and this changes 0003 (D-15): the one that launches keeps
+  asking for room every 3 s even if it sees the machine busy, and the other one keeps its turn from the first request,
   whatever is missing (the same resource as another job, cores, CPU or memory). Those that reach its queue later go
   behind. It lets the turn go if the job gets into another machine, is cancelled or leaves the queue, or after 10 s
   without asking.
@@ -114,13 +116,14 @@ If two clash:
   whatever it is called, except with `repeat = true`; the summary says what it overlapped with. Neither is what was
   cancelled (also with Ctrl-C in its terminal), ran out of time, or received data on its standard input or somebody's
   answers in the terminal, which would no longer be there. With `--host` it is, because it is on the same machine.
-- **R-12** The output that is read is a single one. Without a terminal, a test or a build holds its output from the
-  start and at the end releases only the one that counts, as in 0003 R-31; if it is cut off, it releases what it has.
-  On starting it says how to see it meanwhile: `trun logs <id> -f`. It is not held by those that are not repeated
-  because of an overlap (R-7 and R-11), nor with "One per repo" or `--alone`, which overlap with nobody. If
-  it goes over 32 MB, it is released and no longer repeated: the summary says what it overlapped with and the command
-  to check it. In a terminal it is shown live, and before the second one a line says that it is the one that counts.
-  None of this changes what is held and repeated because it is the first time on another machine (0003, R-20 and R-31).
+- **R-12** The output that is read is a single one. Without a terminal, a test, a build or a check (0016, R-5) holds
+  its output from the start and at the end releases only the one that counts, as in 0003 R-31; if it is cut off, it
+  releases what it has. On starting it says how to see it meanwhile: `trun logs <id> -f`. It is not held by those that
+  are not repeated because of an overlap (R-7 and R-11), nor with "One per repo" or `--alone`, which overlap with
+  nobody. If it goes over 32 MB, it is released and no longer repeated: the summary says what it overlapped with and
+  the command to check it. In a terminal it is shown live, and before the second one a line says that it is the one
+  that counts. None of this changes what is held and repeated because it is the first time on another machine (0003,
+  R-20 and R-31).
 
 That it fits on the machine:
 
@@ -164,13 +167,14 @@ Settings and what is seen:
   after the other; from two folders, the latter go at once; and `tsc --noEmit` and `vitest run` of the same one, also.
   Two jobs from the same folder do not share the copy on another machine.
 - **CA-6** Given `[uses] django = []`, then two Django of two folders overlap, and two Playwright do not. With
-  `script = ["db"]` and `playwright = ["web"]`, a script and a Playwright overlap; and with only the first, they do
-  not. Two `flutter test integration_test` go one after the other, and two `flutter test` of two folders, at once.
-- **CA-7** Given jobs that keep arriving with `uses = ["db"]`, also from another machine, then a script that waits gets
-  in as soon as the ones that were there when it arrived finish; and those of other projects do not stop. Given a
-  machine with jobs of its own that never stop, whether they use `common` or are Vitest waiting for cores, a script
-  that another machine sends it with `--host` gets in as soon as the ones that were there when it asked finish. If it
-  is cancelled while it waits, the next one gets in at once; if its machine goes off, in 10 s at most.
+  `script = ["db"]` and `playwright = ["web"]`, a script and a Playwright overlap, and with only the first too (0016,
+  R-1).
+  Two `flutter test integration_test` go one after the other, and two `flutter test` of two folders, at once.
+- **CA-7** Given jobs that keep arriving with `uses = ["db"]`, also from another machine, then a script that declares
+  `common` gets in as soon as the ones that were there when it arrived finish; and those of other projects do not stop.
+  Given a machine with jobs of its own that never stop, whether they use `common` or are Vitest waiting for cores, a
+  script that another machine sends it with `--host` gets in as soon as the ones that were there when it asked finish.
+  If it is cancelled while it waits, the next one gets in at once; if its machine goes off, in 10 s at most.
 - **CA-8** Given two tests that use the same port without saying so, when they clash, whether the one that got in first
   or the second fails, then the one that fails is repeated alone even if the pair was proven and a third one of the
   project, of any runner, wants to get in; the code is 0, the summary says which one it clashed with, and that pair no
@@ -292,7 +296,7 @@ None.
 - **D-1** (al escribirla, delicada) Is "one per project" removed? → Yes, by default: only those that use the same thing wait for each other (R-1).
   - Por qué: it is almost all of the wait, and half of the jobs share nothing.
   - Otras opciones: B) leave it and let each project change it; C) two at once for everyone, which waits less but puts together those that clash.
-- **D-2** (al escribirla) Are those that share something split by kind (database, browser, scripts)? → No: all of them one at a time (R-2).
+- **D-2** (al escribirla) Are those that share something split by kind (database, browser, scripts)? → No: all of them one at a time (R-2). 0016: yes, and scripts share nothing.
   - Por qué: a script can use anything. Splitting them would save about 7 h more of wait in the simulation. With the corrected history (D-18) it is half an hour. It is the next step if 0005 says it is worth it, and each project can already do it with `[uses]`.
   - Otras opciones: B) split them from the start: that is the figure of 22 h I gave you in the conversation, with more risk of clashes.
 - **D-3** (al escribirla) And pytest, which sometimes uses a database? → It runs at once, unless a variable says that it uses one (R-2, R-3).
@@ -313,7 +317,7 @@ None.
 - **D-8** (al escribirla) Can a project with many agents keep the machine to itself? → It can fill it, but the others get in by order of arrival (R-14).
   - Por qué: in the simulation no project with more than 25 jobs waited longer than today. It was not so (D-18). 0005 will tell whether it weighs.
   - Otras opciones: B) always keep room for a second project.
-- **D-9** (ronda 1) And two jobs from the same folder? → At once only if neither writes in it (R-4).
+- **D-9** (ronda 1) And two jobs from the same folder? → At once only if neither writes in it (R-4). 0016 (R-2): unless both write the same or one needs it whole.
   - Por qué: a build remakes files that another one is reading. It costs 2 h more of wait in the simulation.
   - Otras opciones: B) only separate two that write the same thing.
 - **D-10** (ronda 2) How long is the wait to repeat alone? → 5 minutes, and none if it is known that there will be no gap; after that the first result counts, given as "unchecked" (R-8).

@@ -80,13 +80,14 @@ What stays where it is launched:
   project with submodules or with another repository inside (its own worktrees do not count, and are not copied); the
   home folder; without git, a folder over 500 MB; and one that has, in the command or in the terminal, a variable of
   `stay_here` (`[copy]` of `config.toml`). 0008 adds `fvm` with no exact version, what `>` writes and, without
-  `--host`, a test on a device or a `node --env-file` that git ignores. The same inside an npm, pnpm or yarn script.
+  `--host`, a test on a device or a `node --env-file` that git ignores. 0016 (R-9), `stylelint` and more that rewrite. The same inside an npm, pnpm or yarn script.
   `trun --dry-run` says why.
 - **R-9** A build or a script only goes to another machine if trun knows which files it leaves: those the project
-  declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build`: `dist`; `tsc --noEmit` and
-  the checks of 0008: none). It stays if trun does not know, if git tracks those outputs, or if there is a `.env*` here
-  that git ignores, even inside an ignored folder, and the project has not declared it (R-13): without it, the build
-  would end well with empty values. The summary says why it stayed and how to declare it.
+  declares in `outputs` (empty: none) or the known ones (`next build`: `.next`; `vite build` and
+  `vue-cli-service build`: `dist`; `tsc --noEmit` and the checks of 0008 and 0016: none). It stays if trun does not know, if git tracks
+  those outputs, or if there is a `.env*` here that git ignores, even inside an ignored folder, and the project has not
+  declared it (R-13): without it, the build would end well with empty values. The summary says why it stayed and how to
+  declare it.
 
 The copy of the code:
 

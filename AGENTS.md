@@ -47,6 +47,8 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
 
 - A command, an option or a code of trun is declared once, in `core/commands`, and is in section 7 of the SPEC: a test
   compares them.
+- What a program shares, whether it needs its folder whole and whether it only checks are said in
+  `core/profile/known.go` (0016), and it has its row in `docs/cases.md`: a test compares them.
 - `docs/SPEC.md` is the source of truth: a change of scope is written there (10.6) before it is in the code.
 - The output and the exit code of the command are never altered; what trun says goes to stderr
   (`core/client/output.go`). One exception: a shared suite (0015, R-13 and R-15).

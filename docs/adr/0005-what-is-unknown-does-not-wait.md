@@ -20,9 +20,10 @@ three ways, and none of them depends on a project:
   own kind; and in one folder, the ones that write the same thing or need it whole.
 - **By what it does:** trun looks at which ports each command opens and remembers them. Two that open the same one wait for
   each other, whatever their projects.
-- **By what the project says,** with `[uses]`, which rules over the rest.
+- **By what the project says,** with `[uses]`, which rules over the other two, but not over what is of the folder.
 
-What is not known beforehand is still found out: a doubtful result is repeated alone (0003).
+What is not known beforehand is still found out: a doubtful result is repeated alone (0003). If one of the two is
+unknown, a clash does not keep them apart: only its port is learnt.
 
 ## Alternatives discarded
 

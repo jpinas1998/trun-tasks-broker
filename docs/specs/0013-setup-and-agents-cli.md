@@ -155,7 +155,7 @@ The command line:
   versions of trun call (`daemon`, `executor`, `environ`, `entorno`, `hook`, and `--version --completa`), go on accepting what they
   do today.
 - **R-18** `trun help agents` prints a guide for agents: how to launch, what each exit code means and what to do, how to see
-  their jobs and their output, what to do if something fails only on the other machine, and what belongs to a person.
+  their jobs and their output, what waits for what (0016), what to do if something fails only on the other machine, and what belongs to a person.
 - **R-19** `trun --help` includes the exit codes of trun and mentions `trun help <command>` and `trun help agents`.
 - **R-20** `trun status --here` shows only the jobs of the project of that folder, in all its worktrees and from all the
   machines: those running, those queued with their reason, and the last five that finished among those launched on this
@@ -268,8 +268,9 @@ With instructions of the person's own, before the question or instead of it: "`~
 instructions about trun, so it is not touched. To use trun's, delete yours and run `trun setup --instructions`". An agent is told
 to follow them and not to delete them.
 
-**The block.** The first mark carries the version, to know whether it is an earlier one, and a fingerprint of the text, to know
-whether somebody changed it:
+**The block,** as it was then: 0016 (R-11) says more of `--local`, and today's text is in
+`core/install/instructions.go`. The first mark carries the version, to know whether it is an earlier one, and a
+fingerprint of the text, to know whether somebody changed it:
 
 ```
 <!-- trun:start 0.3.0+1798700000 5f2c9a · written by `trun setup`, which keeps it up to date. To remove it, delete from here to trun:end, both lines included -->

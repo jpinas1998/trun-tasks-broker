@@ -73,7 +73,8 @@ When a suite is shared:
 - **R-1** A pytest is shared out if all this holds. The rest run whole, as today, and nothing is said but in R-19:
   - it can leave (0003, R-8), has more than one worker, and its folder is in git;
   - it was not launched with `--local`, `--host`, `--cores` nor `--alone`;
-  - it uses nothing in common with others (0006, R-2, R-3 and R-5) and the project declares no `outputs` for its tests;
+  - it shares nothing with others of its project (0016, R-1 and R-3) and the project declares no `outputs` for its
+    tests;
   - every option it carries, on the command line, in `PYTEST_ADDOPTS` or in the settings of the project, and every plugin
     that is loaded, is on a list of the ones trun knows to be harmless. Out of it are the ones that stop before
     the end, choose by the last run, write a report, measure coverage, shuffle or repeat tests, open a debugger or only list

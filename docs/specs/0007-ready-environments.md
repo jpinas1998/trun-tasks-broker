@@ -129,7 +129,8 @@ Checking:
   - pytest: its arguments and `--collect-only -q`, without those for reports, coverage, workers or how much it writes
     (`-q`, `-v`). What counts is the exit code and the tests it lists, not the summary.
   - Django: `manage.py check`, only with `--settings` and `--pythonpath`.
-  - Vitest, Jest, Playwright, Flutter, the known builds and the checks of 0008: that they start with `--version`.
+  - Vitest, Jest, Playwright, Flutter, the known builds and the checks of 0008 and 0016: that they start with
+    `--version`; unittest, with `--help`.
   - A script is not checked, because that would do its work: with its dependencies installed, it is ready.
 
   The project can set another command per runner: `check = { pytest = "…" }`. A command that names a path that does not

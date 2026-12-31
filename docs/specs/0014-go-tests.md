@@ -72,8 +72,8 @@ suites of Go (0011); and splitting a suite between machines, with the times of e
 - **R-4** If it rewrites the files it compares with, it stays where it is launched: with any option that starts with
   `-update`, also after `-args`, or with a variable of the command, also exported inside it, that has `UPDATE`
   in its name.
-- **R-5** The file of `-coverprofile` comes back, and it writes in its folder, as with the coverage of the others (0003,
-  R-18; 0006, R-4).
+- **R-5** The file of `-coverprofile` comes back, and two that leave the same one in a folder wait for each other, as
+  with the coverage of the others (0003, R-18; 0016, R-2).
 - **R-6** `go vet` counts as the checks of 0008 (R-6): 2 cores, nothing in common, it leaves, and the hook lets it
   through. With `-fix`, `-vettool`, `-toolexec` or `-mod=mod`, also in the `GOFLAGS` of the command, R-3 holds for it.
 - **R-7** A command of Go only goes to a machine that has `go`. trun installs nothing for it: `go` itself downloads there

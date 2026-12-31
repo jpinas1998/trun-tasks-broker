@@ -77,8 +77,8 @@ needs it whole and any other. "Itself" is the same command again. The rest wait 
   the scripts of the project wait for whatever the others share.
 - trun learns which TCP ports each command opens, and two that open the same one on a machine wait for each other,
   whatever their projects. The first time it does not know it yet (0016, R-6 to R-8).
-- What installs dependencies also waits for the jobs of another worktree whose `node_modules` or `venv` is a link to the
-  same one, and they for it (0016, R-2).
+- What installs dependencies also waits for the jobs of another worktree whose `node_modules`, `venv` or `.venv` is a
+  link to the same one, and they for it (0016, R-2).
 - Through `fvm`, "wherever there is room" is a machine with `fvm` and the version of Flutter that the `.fvmrc` of the
   project pins. Without that file, with a channel in it such as `stable`, or if git ignores it, the job stays. trun does
   not install versions: `fvm install 3.47.9` on that machine (`docs/specs/0008-known-commands.md`).
@@ -93,7 +93,7 @@ needs it whole and any other. "Itself" is the same command again. The rest wait 
 - Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, also with `--host`, which then says so and does not
   start; `> report.txt` keeps it too, unless it is among the `outputs` the project declares, or they
   are `[]`: then it leaves. With `> $DIR/x`, which trun does not know, it stays too (0008, R-8).
-- A test of Flutter that measures times no longer runs alone in its project: `trun --alone fvm flutter test …`.
+- A test of Flutter or a `go test -bench` that measures times does not run alone in its project: `trun --alone …`.
 - What a job takes from the cores of a machine is what its last runs used, not what it is granted: `trun --dry-run` says
   how much and where that comes from. With fewer than 2 measured runs of that command, and fewer than
   5 of its runner in the project, it takes all it is granted. To go back to that for
@@ -103,13 +103,13 @@ needs it whole and any other. "Itself" is the same command again. The rest wait 
   or `--cores 2` are the most it gets, and `trun config set admission.test_cores_max 2` turns it off on that machine. If
   it only fails with more, trun says how to check it (`docs/specs/0011-more-cores-for-long-suites.md`).
 - A pytest with `-n` that has more than a minute left is also run by a second machine with room that nobody wants: each
-  file goes to the first that asks, what fails there is run again next to the rest, and the line `[trun] ■` gives the total,
-  because pytest only counts its part. It runs whole with coverage, reports or an option or plugin that trun does not
-  know, if a conftest sums the tests up or notes each result, if it uses something in common or declares `outputs`, if it
-  was sent to a machine where that command has never passed, if a script launches it, and with `--whole`, `--local`, `--host`, `--cores` or
-  `--alone`. `share = false` in `[profile.test]` turns it off in a project; `share = true` says that it does not matter
-  that the hooks of its conftest see only a part of the tests, and trun says when that is all that is missing
-  (`docs/specs/0015-share-a-suite.md`).
+  file goes to the first that asks, what fails there is run again next to the rest, and the line `[trun] ■` gives the
+  total, because pytest only counts its part. It runs whole with coverage, reports or an option or plugin that trun
+  does not know, if a conftest sums the tests up or notes each result, if it shares something with its project or
+  declares `outputs`, if it was sent to a machine where that command has never passed, if a script launches it, and
+  with `--whole`, `--local`, `--host`, `--cores` or `--alone`. `share = false` in `[profile.test]` turns it off in a
+  project; `share = true` says that it does not matter that the hooks of its conftest see only a part of the tests, and
+  trun says when that is all that is missing (`docs/specs/0015-share-a-suite.md`).
 - Even if it can leave, a job that usually takes less than 20 s stays where it is launched if there is room (R-4).
 
 ## 2. What travels with the job

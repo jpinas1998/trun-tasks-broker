@@ -52,8 +52,9 @@ tests of Flutter together, which belongs to each project.
   that was written, with `fvm`. `fvm` followed by anything else stays as today. A test of Flutter with `-d` or `integration_test`
   stays where it is launched unless `--host` says otherwise, with `fvm` or without it: the device is of that machine.
 - **R-2** `flutter test` asks for 4 cores, with `fvm` or without it, unless the person or the project says otherwise.
-  Its workers are the cores it gets, as today (RF-26): a smaller number written by hand is respected. It writes in its
-  folder (0006, R-4): two of the same folder go one after the other, and two of different worktrees, at once.
+  Its workers are the cores it gets, as today (RF-26): a smaller number written by hand is respected. It writes
+  `build/unit_test_assets` in its folder (0016, R-2): two of the same folder go one after the other, and two of
+  different worktrees, at once.
 - **R-3** A command that goes through `fvm` asks for `fvm` and for the version of Flutter the project pins, and never for
   the `flutter` or `dart` of the PATH. Where it is launched, only `fvm` is looked at. The version is the one in the
   closest `.fvmrc`, from the folder where `fvm` starts upwards, without leaving the project; if git ignores that file, it
@@ -73,13 +74,14 @@ tests of Flutter together, which belongs to each project.
   a single part that trun knows as a test, a build or a check asks for the cores that part would; any other, as today.
 - **R-6** `eslint`, `flutter analyze` and `dart analyze` count as `tsc --noEmit` does in what they use, in what they
   write, in whether they leave and in what is repeated: they use nothing in common, do not write in their folder, leave
-  also with a silent pipe as input, are repeated if they fail the first time on another machine or the connection is cut
-  off, and never because of an overlap (0006, R-7), except with something unknown in their folder (0016, R-5). If one fails there and passes here, only that command stops going, as
-  with a test (0007, R-18). They stop counting so with an option that writes: `--fix` and the ones that start like that,
-  `--cache`, `--output-file`, `-o`, `--write`, `--init`, `--inspect-config`, `--suppress-all`, `--suppress-rule` or
-  `--prune-suppressions`. With any option, they ask for 2 cores. What a check leaves on another machine does not come
-  back, and it is no reason to repeat it or to stop sending it. They are still scripts for the hook, which lets them
-  through without trun, as today.
+  also with a silent pipe as input, are repeated if they fail the first time on another machine or the connection is
+  cut off, and never because of an overlap (0006, R-7), except with something unknown in their folder (0016, R-5). If
+  one fails there and passes here, only that command stops going, as with a test (0007, R-18). They stop counting so
+  with an option that writes: `--fix` and the ones that start like that, `--cache`, `--output-file`, `-o`, `--write`,
+  `--init`, `--inspect-config`, `--suppress-all`, `--suppress-rule` or `--prune-suppressions`. With any option, they
+  ask for 2 cores. What a check leaves on another machine does not come back, and it is no reason to repeat it or to
+  stop sending it. They are still scripts for the hook, which lets them through without trun, as today. 0016 (R-9)
+  adds `ruff`, `mypy`, `prettier` and others.
 - **R-7** What the project declares in `.trun.toml` or in `config.toml` still rules over all of this: its `[uses]`, and
   its profiles, whose cores are the ones asked for by any command they recognise by a pattern, or whose profile has its
   own. A task that names a profile has the cores of that profile, unless it is the one of what it runs.
@@ -98,7 +100,8 @@ tests of Flutter together, which belongs to each project.
   `trun`, with the same command after it. With `fvm flutter run`, `fvm flutter --version`, `fvm install` or
   `fvm flutter analyze`, it says nothing.
 - **CA-3** Given `fvm flutter test integration_test`, `fvm flutter build apk` and `fvm spawn 3.47.9 test`, then the
-  first one uses the device of its project and stays where it is launched, and the other two share nothing (0016, R-1).
+  first one uses the device of its project and stays where it is launched, and the other two share nothing with their
+  project; the build needs its whole folder (0016, R-1 and R-2).
 - **CA-4** Given a project that pins 3.47.9, then its `fvm flutter test`, and `fvm exec sh -c "cd app && flutter test"`,
   go to another machine that has `fvm` with that version, and there the dependencies are installed with
   `fvm flutter pub get`, as `trun recipe` says even before the first one. If that machine only has another version, or no `fvm`, they do not go there and
@@ -112,11 +115,11 @@ tests of Flutter together, which belongs to each project.
   then they count as `tsc --noEmit`, `vitest run`, `playwright test` and `eslint src`, also in their workers.
   `node scripts/task.mjs` stays a script. An `npm run lint` that does `eslint .` asks for 2 cores, and an `npm test` that
   does `node --test`, for 2 as today.
-- **CA-7** Given `eslint src` and a script of the same project, or `eslint src` and `vitest run` of the same folder, with
-  "All that do not clash", then they run at once. `eslint --fix src` waits, and stays where it is launched;
-  `sh -c "eslint src > report.txt"` also stays, without waiting. Given `fvm flutter analyze` launched with a silent pipe
-  as input and this machine full, then it goes to another one that can, with 2 cores; and if it fails there and passes
-  here, the `fvm flutter test` of that project still go there.
+- **CA-7** Given `eslint src` and a script of the same project, or `eslint src` and `vitest run` of the same folder,
+  with "All that do not clash", then they run at once. `eslint --fix src` waits only for what runs in its folder
+  (0016, R-2), and stays where it is launched; `sh -c "eslint src > report.txt"` also stays, without waiting. Given
+  `fvm flutter analyze` launched with a silent pipe as input and this machine full, then it goes to another one that
+  can, with 2 cores; and if it fails there and passes here, the `fvm flutter test` of that project still go there.
 - **CA-8** Given `[uses] flutter = ["phone"]` in the project, then two `fvm flutter test` of it go one after the other.
 - **CA-9** Given the jobs of 29/12/2026, then with these rules the wait goes down at least 40 % with "One per worktree"
   and with "All that do not clash", compared with the same setting without them. Each job is classified by its command, not

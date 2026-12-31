@@ -122,7 +122,7 @@ There are 103 requirements: 95 belong to v1 (RF-76 only in part), 6 to v2 and 2 
 
 | ID | Requirement | Version |
 |---|---|---|
-| RF-01 | `trun [options] [VAR=value…] <command>` must run the command in the current directory and return its standard output and error live, without altering them; those of a test or a build without a terminal, when it ends (0006). | v1 |
+| RF-01 | `trun [options] [VAR=value…] <command>` must run the command in the current directory and return its standard output and error live, without altering them; those of a test, build or check with no terminal, at the end (0006). | v1 |
 | RF-02 | trun's exit code must be the command's. If the command dies from a signal N, it must return 128+N. | v1 |
 | RF-03 | While it waits its turn, trun must print on stderr its position in the queue, the jobs running, the CPU and the reason for the wait, at most once every 15 s or when the position changes. | v1 |
 | RF-04 | On starting, trun must print a line `[trun] ▶` with profile, machine, cores, OS limit, time waited and the final command if it differs from the original. | v1 |
@@ -145,7 +145,7 @@ There are 103 requirements: 95 belong to v1 (RF-76 only in part), 6 to v2 and 2 
 | RF-16 | Between two admissions on the same machine at least `admit_spacing_s` seconds (1.5 s) must pass, so that the CPU measurement reflects the previous job. | v1 |
 | RF-17 | If the CPU is above the threshold but no job is running, one must be admitted with 1 core, so that the queue never stops. | v1 |
 | RF-18 | On one machine, a job must wait only for cores, CPU or memory, unless another one uses the same: the database of its project (Django, migrations), its browser (Playwright), a device, its dependencies, a port or what both write in their folder. What is unknown does not wait. It can be changed per project, with `uses` or to one, "per worktree" or N. They are the same project if they share `[project] name` or, without it, `origin`. Detail in 0006 and 0016. | v1 |
-| RF-19 | The queue of each machine must be FIFO. A job that waits must not keep back others that fit on machines that are no good for it, nor those of other projects. | v1 |
+| RF-19 | The queue of each machine must be FIFO. A job that waits must not keep back others that fit where it cannot go, nor those that share nothing with it. | v1 |
 | RF-20 | If a client disappears (process dead, connection closed), its lease must be released in less than 2 s locally. | v1 |
 | RF-99 | When `trund` restarts, the jobs under way go on and are counted again. Until all of them are back, or 5 s pass, no new one is admitted, not from another machine either. | v1 |
 | RF-21 | It must be possible to pause and resume the queue. While paused, the jobs under way finish and no new ones are admitted. | v1 |
@@ -221,7 +221,7 @@ There are 103 requirements: 95 belong to v1 (RF-76 only in part), 6 to v2 and 2 
 | ID | Requirement | Version |
 |---|---|---|
 | RF-63 | At the end, trun must print a summary line `[trun] ■` with exit code, duration, machine and, if the runner is known, passed, failed and skipped. | v1 |
-| RF-64 | It must parse the output of pytest, Django, Vitest and Jest to get the counts and the list of failures with file, line and message (already with local paths). | v1 |
+| RF-64 | It must parse the output of pytest, unittest, Django, Vitest and Jest: the counts and each failure with file (local path), line and message. | v1 |
 | RF-65 | If the runner did not run any test, the summary must say so explicitly ("0 tests run"), even if the exit code is 0. | v1 |
 | RF-66 | With `--json` or `TRUN_FORMAT=json`, trun must emit JSON events on stderr per phase (queue, admission, synchronisation, dependencies, run, result) without altering the command's output. | v1 |
 | RF-67 | trun's own errors must carry a stable code and a suggestion to fix them (section 7.5). | v1 |
@@ -269,7 +269,7 @@ There are 103 requirements: 95 belong to v1 (RF-76 only in part), 6 to v2 and 2 
 | RF-97 | The panel must show and manage what belongs to all the connected machines, whichever one it is opened on. Detail in 0004. | v1 |
 | RF-98 | The panel must be able to put the hook on the connected machines, in each Claude Code folder they use, and remove it, when a person asks for it. | v1 |
 | RF-100 | trun must store how long and why each job waits, even if it never starts, and the CPU and memory it uses, and say whether the targets are met. Detail in 0005. | v1 |
-| RF-101 | If what a test or a build gave may have come from coinciding with another of its project, trun must repeat it alone and, if they clash, keep them apart. With less than 15 % of memory available, a machine with something running admits no more (0006). | v1 |
+| RF-101 | If what a test, build or check gave may come from coinciding with another of its project, trun must repeat it alone and, if both are known and clash, keep them apart. With less than 15 % of memory free, a machine running something admits no more (0006, 0016). | v1 |
 | RF-102 | trun must prepare and check in the background the environments of the other machines, and not send them jobs if they are broken or half done. A broken one says its cause once (0007). What is installed is reused by the other copies, each with its own clone, if the disk can clone (0012). | v1 |
 | RF-103 | Every command must explain itself with `--help`, doing nothing else, and reject what it does not know with exit 2. `trun help agents` is the guide for agents. A test checks that section 7 matches the code (0013). | v1 |
 
@@ -733,7 +733,7 @@ Every change of scope, requirement or screen goes here first, with why and the I
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
-| 31/12/2026 | 1.9 | What trun does not know waited for its project: 83 % of the wait. | 3.3, RF-18, 6.1, 6.3, 6.4, CA-03, 10.3, 10.4 |
+| 31/12/2026 | 1.9 | The unknown waited for its project: 83 % of the wait. | 3.3, RF-01, RF-18, RF-19, RF-64, RF-101, 6.1, 6.3, 6.4, CA-03, 10.3, 10.4 |
 | 30/12/2026 | 1.8 | A long pytest left other machines idle. | RF-83 to RF-85, 6.2, 6.4, 7.1, 9.1 |
 | 30/12/2026 | 1.7.1 | `go test` counted as an unknown script; a repeat alone waited 5 minutes. | RF-18, RF-93, RF-94, 6.3 |
 | 30/12/2026 | 1.7 | Agents were told of trun by hand, and `trun pause --help` paused. | RF-60, RF-61, RF-74, RF-79, RF-103, 2, 6.1, 7 |

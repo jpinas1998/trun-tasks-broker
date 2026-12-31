@@ -222,8 +222,8 @@ Agents:
 - `core/profile/uses.go`: `Uses` adds up what `what` says of each part: what a part shares in its project and in its
   folder. `Usage` gains `Folder`, the things of its folder it writes, next to `Resources`; `Writes` stays for the ones
   that need it whole. The names of R-1 go next to `Common`.
-- `core/profile/known.go`, new: the table of R-9. `what` and `check` are there too, and `languages`, `Tools` and
-  `StaysHere` too.
+- `core/profile/known.go`, new: the table of R-9. `what` and `check` are there too. In `leave.go`, `StaysHere`,
+  `Leaves` and `Reports` look at it, and `languages` has the new programs.
 - `core/profile/profile.go`: `unittest` and `vue-cli-service` in the patterns of their profiles.
 - `core/outcome`: unittest is read with the reader of Django. `core/recipe`: it comes with Python, and is checked with
   `--help`.
@@ -272,11 +272,12 @@ Agents:
 
 - **A far-reaching decision changes:** until now, what is unknown was supposed to clash; from now on, that it does
   not. ADR 0005, which amends 0003.
-- `docs/SPEC.md`: 3.3, RF-18, 6.1, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table; RF-29 and RF-94 already cover
-  what is new as they are. 0006 R-2, R-3, R-4, R-7 and R-9 point here; 0006 R-18, CA-3, CA-4 and CA-10 too; 0008 R-6
-  and CA-3 (`fvm flutter build` no longer uses what is common) and 0014 R-3, CA-1 and CA-4 (nor does `go test -bench`:
-  whoever measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the last column and the new rows.
-  `README.md` if it tells the rule.
+- `docs/SPEC.md`: 3.3, RF-01, RF-18, RF-19, RF-64, RF-101, 6.1, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table;
+  RF-29 and RF-94 already cover what is new as they are. 0006 R-1 to R-4, R-6, R-7, R-9, R-12, R-18, CA-3, CA-4, CA-6,
+  CA-7 and CA-10 point here; 0003 R-9, 0005 R-4 and R-15, 0007 R-13, 0014 R-5 and 0015 R-1 too; 0008 R-6 and CA-3 (`fvm flutter build`
+  no longer uses what is common) and 0014 R-3, CA-1 and CA-4 (nor does `go test -bench`: whoever
+  measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the last column and the new rows. `README.md`
+  if it tells the rule.
 - **No project changes, and none has to declare anything.** One that declared `script = […]` because of its unittest,
   its `vue-cli-service` or its checks has to name them, as with Go in 0014.
 - A name declared in `[uses]`, such as `vitest = ["db"]`, no longer waits for the scripts of a project that declares

@@ -22,7 +22,7 @@ agent_stop_seconds = 120
 
 [budgets]
 # The product specification is a single file on purpose: it is the only reference (docs/SPEC.md, 1).
-docs_file_exceptions = { "docs/SPEC.md" = 70957 }
+docs_file_exceptions = { "docs/SPEC.md" = 70955 }
 
 [doc_paths.ignored]
 "package-lock.json" = "lockfile of the repos of trun's users, not of this one"
