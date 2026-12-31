@@ -502,7 +502,11 @@ func (e *execution) shares(u profile.Usage, ports []int) string {
 		s = strings.Join(u.Resources, ", ")
 	}
 	if s += " (" + u.From + ")"; u.Unknown && len(u.Resources) == 0 && u.From == profile.BuiltIn {
-		s = "trun does not know this command, and takes it that it shares nothing with others of the project (if it does, declare it in `[uses]` of .trun.toml)"
+		but := ""
+		if len(ports) > 0 {
+			but = ", apart from its ports,"
+		}
+		s = "trun does not know this command, and takes it that" + but + " it shares nothing with others of the project (if it does, declare it in `[uses]` of .trun.toml)"
 	}
 	switch {
 	case e.use.Writes:

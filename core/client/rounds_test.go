@@ -16,6 +16,7 @@ import (
 	"trun/core/plan"
 	"trun/core/profile"
 	"trun/core/remote"
+	"trun/core/text"
 )
 
 func res(ok, bad, om int, failures ...string) *outcome.Digest {
@@ -251,5 +252,56 @@ func TestSuspicion(t *testing.T) {
 		if got != c.want && (c.want == "" || !strings.Contains(got, c.want)) {
 			t.Errorf("%s: %q, and not %q", c.what, got, c.want)
 		}
+	}
+}
+
+// 0016, D-36: after a clash it only says that they are kept apart if they are.
+func TestApart(t *testing.T) {
+	const declared, keeps, ports, nothing = "What `[uses]` declares", "From now on they do not run at once on mini.", "the next time they wait for each other", "trun does not keep them apart"
+	known := daemon.Met{ID: 1, Name: "#1 (django)"}
+	says, unknown := known, known
+	says.Says, unknown.Unknown = true, true
+	mine := profile.Usage{From: profile.BuiltIn}
+	for _, c := range []struct {
+		what string
+		mine profile.Usage
+		with []daemon.Met
+		sign string
+		want string
+	}{
+		{"both known", mine, []daemon.Met{known}, "", keeps},
+		{"it declares", profile.Usage{From: profile.Declared}, []daemon.Met{known}, outcome.PortInUse, declared},
+		{"the other one declares", mine, []daemon.Met{says}, "", declared},
+		{"the other one declares, and it is a port", mine, []daemon.Met{says}, outcome.PortInUse, declared},
+		{"one of the two around it declares", mine, []daemon.Met{says, known}, "", keeps},
+		{"the other one is unknown", mine, []daemon.Met{unknown}, "a database", nothing},
+		{"it is unknown", profile.Usage{From: profile.BuiltIn, Unknown: true}, []daemon.Met{known}, "a database", nothing},
+		{"unknown, and it is a port", mine, []daemon.Met{unknown}, outcome.PortInUse, ports},
+	} {
+		e := &execution{usage: c.mine}
+		if got := e.apart(&round{admission: daemon.Msg{Machine: "mini"}, met: &around{with: c.with}}, c.sign); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, and not %q", c.what, got, c.want)
+		}
+	}
+}
+
+// What is offered to check it goes to the same place, and warns if running it twice may do harm.
+func TestAgain(t *testing.T) {
+	e := &execution{original: "make e2e", censor: text.NewCensor(nil), o: Options{Local: true, Reason: "uses localhost:3000"}}
+	if got := e.again("--alone"); got != "trun --alone --local --reason 'uses localhost:3000' make e2e" {
+		t.Error(got)
+	}
+	e.o = Options{Host: "mini"}
+	if got := e.again(); got != "trun --host mini make e2e" {
+		t.Error(got)
+	}
+	for state, want := range map[string]string{"failed": "Read the failure first. If it can run twice, to check it", "ok": "If it can run twice, to check it"} {
+		if got := e.toCheck(&round{state: state}); got != want {
+			t.Errorf("%s: %q", state, got)
+		}
+	}
+	e.usage.Repeatable = true
+	if got := e.toCheck(&round{state: "failed"}); got != "To check it" {
+		t.Error(got)
 	}
 }

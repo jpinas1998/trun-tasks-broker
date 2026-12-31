@@ -219,7 +219,11 @@ func (e *execution) toCheck(p *round) string {
 
 // again is the command that runs it once more, where it has to be.
 func (e *execution) again(options ...string) string {
-	if options = append([]string{"trun"}, options...); e.o.Local {
+	options = append([]string{"trun"}, options...)
+	if e.o.Host != "" {
+		options = append(options, "--host", e.o.Host)
+	}
+	if e.o.Local {
 		if options = append(options, "--local"); e.o.Reason != "" {
 			options = append(options, "--reason", e.o.Reason)
 		}
@@ -233,7 +237,7 @@ func (e *execution) waitsForPort() string {
 	if e.usage.From == profile.Declared {
 		return ""
 	}
-	return " If both open that port, the next time they wait for each other."
+	return " If both open that port, the next time they wait for each other, unless the other one declares `[uses]`."
 }
 
 // notAlone gives back the request to how it was before repeating.
@@ -337,12 +341,15 @@ func (e *execution) settle(v, q *round, equal bool) {
 // apart says what comes of a clash: it keeps the two apart, but not with something trun does not know,
 // and a port is learnt (0016, R-4 and R-8). What the project declares rules over both.
 func (e *execution) apart(p *round, sign string) string {
-	o := daemon.Overlap{Unknown: e.usage.Unknown}
+	o, says := daemon.Overlap{Unknown: e.usage.Unknown}, func(m daemon.Met) bool { return m.Says }
+	declared := " What `[uses]` declares in .trun.toml lets them run at once: if they share something, say it there."
 	switch {
 	case e.usage.From == profile.Declared:
-		return " What `[uses]` declares in .trun.toml lets them run at once: if they share something, say it there."
-	case slices.ContainsFunc(p.met.with, o.KeptApart):
+		return declared
+	case slices.ContainsFunc(p.met.with, func(m daemon.Met) bool { return !m.Says && o.KeptApart(m) }):
 		return " From now on they do not run at once on " + p.admission.Machine + "."
+	case slices.ContainsFunc(p.met.with, says):
+		return declared
 	case sign == outcome.PortInUse:
 		return e.waitsForPort()
 	}

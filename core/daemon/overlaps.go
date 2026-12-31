@@ -32,6 +32,7 @@ type Met struct {
 	Proven bool   `json:"proven,omitempty"`
 	Fine   bool   `json:"fine,omitempty"` // the other one has already said that it went well
 
+	Says    bool `json:"says,omitempty"`    // its project declares what it shares: what is learnt does not hold over it
 	Unknown bool `json:"unknown,omitempty"` // trun does not know what it does
 	Here    bool `json:"here,omitempty"`    // nor, therefore, what it changes in the folder they share (0016, R-5)
 }
@@ -248,7 +249,7 @@ func (o *Overlap) meets(x *plan.Job, folder string) bool {
 	if slices.ContainsFunc(o.With, func(m Met) bool { return m.Origin == x.Origin && m.ID == x.ID }) {
 		return false
 	}
-	o.With = append(o.With, Met{Origin: x.Origin, ID: x.ID, Kind: x.Kind, Types: x.Types, Toml: x.Toml, Unknown: x.Unknown, Here: x.Unknown && x.Folder == folder})
+	o.With = append(o.With, Met{Origin: x.Origin, ID: x.ID, Kind: x.Kind, Types: x.Types, Toml: x.Toml, Says: x.Says, Unknown: x.Unknown, Here: x.Unknown && x.Folder == folder})
 	return true
 }
 
