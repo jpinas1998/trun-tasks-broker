@@ -32,7 +32,8 @@ What is not known beforehand is still found out: a doubtful result is repeated a
 
 ## Consequences
 
-- With the same history, the wait goes from 65.2 h to 23.5 h, and the longest from 106 to 21 minutes.
+- With the same history, the wait goes from 65.2 h to 23.5 h, and the longest from 106 to 21 minutes. As it was built, to
+  24.1 h.
 - The first time two commands coincide on a port, one of them fails or reads the server of the other: the summary says it,
   and from then on they wait for each other.
 - Two scripts that share something trun does not see, such as a database, may get in each other's way until the project

@@ -733,7 +733,7 @@ Every change of scope, requirement or screen goes here first, with why and the I
 
 | Date | Document version | Change | IDs affected |
 | --- | --- | --- | --- |
-| 31/12/2026 | 1.9 | What trun does not know waited for its whole project: 83 % of the wait. | 3.3, RF-18, 6.3, 6.4, CA-03, 10.3, 10.4 |
+| 31/12/2026 | 1.9 | What trun does not know waited for its project: 83 % of the wait. | 3.3, RF-18, 6.1, 6.3, 6.4, CA-03, 10.3, 10.4 |
 | 30/12/2026 | 1.8 | A long pytest left other machines idle. | RF-83 to RF-85, 6.2, 6.4, 7.1, 9.1 |
 | 30/12/2026 | 1.7.1 | `go test` counted as an unknown script; a repeat alone waited 5 minutes. | RF-18, RF-93, RF-94, 6.3 |
 | 30/12/2026 | 1.7 | Agents were told of trun by hand, and `trun pause --help` paused. | RF-60, RF-61, RF-74, RF-79, RF-103, 2, 6.1, 7 |

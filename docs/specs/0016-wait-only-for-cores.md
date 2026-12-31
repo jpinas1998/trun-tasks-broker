@@ -83,9 +83,9 @@ What a job waits for:
 - **R-2** In the same folder of the same machine, they also wait for each other in these cases, which replace the
   first sentence of 0006 R-4. On another machine the copy is still for one job at a time.
   - One of them needs the folder for itself: a build that replaces its output (Next, Vite, Flutter, `vue-cli-service`,
-    `xcodebuild`); what installs dependencies; `rm`; and what rewrites the code (R-9). What installs also waits for
-    the jobs of other folders whose environment (`node_modules`, `venv` or `.venv`) is a link to the same one, and
-    they for it.
+    `xcodebuild`); what installs dependencies; `rm` and `rimraf`; and what rewrites the code (R-9). What installs also
+    waits for the jobs of other folders whose environment (`node_modules`, `venv` or `.venv`) is a link to the same
+    one, and they for it, also while that one is not there because it is being installed again.
   - Both write the same thing: two `flutter test`; two `tsc` or `vue-tsc` that leave files; two that leave the same
     report or the same `outputs`; or the same command, if trun does not know it. It is the same if its folder inside
     the project, its variables and its words are, as its fingerprint already says.
@@ -104,7 +104,8 @@ What a job waits for:
 The ports a command opens:
 
 - **R-6** Each machine looks at which TCP ports the processes of its jobs listen on, its own and those of others: in
-  one go for all of them, shortly after one starts and then every 5 s. It learns them for that command in that
+  one go for all of them, shortly after one starts and then every 5 s. When it cannot look, nobody has been looked
+  at. It learns them for that command in that
   project: its folder inside the project and its words, without its variables nor the path of its program.
 - **R-7** On one machine, two jobs that open the same port, as learnt from their earlier runs there, wait for each
   other, whatever their projects and their folders. The reason says the port: "both open port 9099". If the project
@@ -112,15 +113,16 @@ The ports a command opens:
 - **R-8** What is known of a command changes like this:
   - A run that opens a port under 32768 teaches it at once. One over it, which the system gives at random, only if the
     last two runs opened it.
-  - If a run opens another port instead of the one known, from then on and for 30 days that command only counts what
-    its last two runs opened, whatever the number.
+  - If a run opens another port under 32768 instead of the one known, from then on and for 30 days that command only
+    counts what its last two runs opened, whatever the number.
   - If its output speaks of a port in use, it learns the ports that the jobs it overlapped with had open, of any
     project: it may be the one that could not open it, and may have passed against the server of the other. That it is
     said in the summary, and with which command it is checked, is already in 0006 (R-7 and R-11). If the same is said
-    with nobody around, it does not count for that command for 30 days.
+    with nobody around, it does not count for that command for 30 days. After a restart of trund it is not known who
+    was around.
   - A port is forgotten after 30 days without being seen, with "Try again", or after two runs in a row that ended
-    well, did not open it and overlapped with nobody who had it open. A run that fails, or that was not looked at,
-    changes nothing.
+    well, did not open it and overlapped with nobody who had it open. A run that fails, or that was
+    looked at less than twice, does not make it forget: it may open it later.
 
 Commands it starts to know:
 
@@ -141,9 +143,10 @@ Commands it starts to know:
   | `stylelint` | without the next ones; it always stays where it is launched | `--fix` | `-o`, `--output-file`, `--cache` |
   | `vue-cli-service lint` | `--no-fix` | without it | – |
 
-  With `--watch` (`-w` in `pyright` and `ruff check`) they are a waiting mode, and do not go through the queue.
-  `fix = true` in the configuration of ruff counts as `--fix`, unless it has `--no-fix`: on another machine what it
-  fixes would be lost. The rest of the configuration files is not read.
+  An option of one letter counts too among others or with its value next to it (`-lw`, or `-o` and the file in one word), and so does a
+  format of `pylint` with a file (`json:out.json`). With `--watch` (`-w` in `pyright` and `ruff check`) they are a
+  waiting mode, and do not go through the queue. `fix = true` in the configuration of ruff counts as `--fix`, unless
+  it has `--no-fix`: on another machine what it fixes would be lost. The rest of the configuration files is not read.
 - **R-10** `python -m unittest` is a test: 2 cores, it can leave with the environment of the project (0007), it is
   repeated, its summary is read as that of Django and the hook asks for `trun`. `vue-cli-service test:unit` is a test
   too, and `vue-cli-service build`, a build that leaves `dist` or its `--dest`.
@@ -151,11 +154,13 @@ Commands it starts to know:
 Agents:
 
 - **R-11** The text for agents, `trun help agents` and the message of the hook say that a server, a port, a browser or
-  a temporary folder that the command itself opens or creates is no reason for `--local`; and that a command that
-  needs what is not in the copy, such as its git history, already stays without it if trun does not know it.
+  a temporary folder that the command itself opens or creates is no reason for `--local`; and that the git
+  history does not travel with the code: a command trun does not know already stays, but a test that reads it needs
+  `--local`. `trun help agents` also says how a project declares that two of its scripts cannot run at once.
 - **R-12** `trun --dry-run`, `trun status` and the panel say what a job shares by its new name: "both use the database
   of shop", "both use the browser of shop", "both open port 9099", "both write coverage/", "the same command is
-  already running in this folder".
+  already running in this folder". If the one it waits for is of another project, they say of which. Of a command
+  trun does not know, `--dry-run` says so, and not that it shares nothing.
 
 ## Criterios de aceptación
 
@@ -163,7 +168,8 @@ Agents:
   then they run at once.
 - **CA-2** Given two of the same row of R-1 of one project (two `manage.py test`; a `manage.py migrate` and a pytest
   with `DATABASE_URL=postgres://…`; two Playwright; two `flutter test -d`; two `npm ci`), then they go one after the
-  other. Two of different rows, or any of them and a script, run at once. Given two worktrees whose `node_modules` is the same one by a link, a `npm ci` in one waits for a `make test` in the other, and the other way round.
+  other. Two of different rows, or any of them and a script, run at once. Given two worktrees whose `node_modules` is
+  the same one by a link, a `npm ci` in one waits for a `make test` in the other, and the other way round.
 - **CA-3** Given one folder: `make test`, `pytest`, `tsc --noEmit` and `python -m unittest` run at once; two
   `flutter test`, two `vitest run --coverage`, and twice `make test` go one after the other; `make test` and
   `make lint` run at once; and `next build`, `npm ci`, `rm -rf dist`, `eslint --fix` or `ruff format` wait for
@@ -187,8 +193,9 @@ Agents:
   then they are tests, with 2 cores, nothing in common and able to leave, and the hook asks for `trun`; the summary of
   a unittest that fails names its tests; and `vue-cli-service build --dest out` brings back `out`.
 - **CA-10** Given each row of R-9, then: with what only checks, it is a check that can leave and the hook says
-  nothing; with what rewrites the code, it stays and has its folder for itself; with what leaves a file, and with
-  `stylelint`, it stays; and with `--watch` it does not queue. `ruff check` with `fix = true` in its configuration rewrites the code.
+  nothing; with what rewrites the code, it stays and has the whole folder; with what leaves a file, and with
+  `stylelint`, it stays; and with `--watch` it does not queue. `ruff check` with `fix = true` in its configuration
+  rewrites the code.
 - **CA-11** Given the history of `core/simulate`, which knows neither ports nor what a project declares, then the wait
   goes down at least 25 %, the longest one does not grow, and no project with more than 25 jobs waits, per job, 2
   minutes more.
@@ -206,13 +213,14 @@ Agents:
 
 ## Diseño
 
-- `core/profile/uses.go`: `what` also returns what a part shares in its project and in its folder. `Usage` gains
-  `Folder`, the things of its folder it writes, next to `Resources`; `Writes` stays for the ones that need it whole.
-  The names of R-1 go next to `Common`.
-- `core/profile/known.go`, new: the table of R-9. `check`, in `through.go`, looks at it; `languages`, `Tools` and
+- `core/profile/uses.go`: `Uses` adds up what `what` says of each part: what a part shares in its project and in its
+  folder. `Usage` gains `Folder`, the things of its folder it writes, next to `Resources`; `Writes` stays for the ones
+  that need it whole. The names of R-1 go next to `Common`.
+- `core/profile/known.go`, new: the table of R-9. `what` and `check` are there too, and `languages`, `Tools` and
   `StaysHere` too.
 - `core/profile/profile.go`: `unittest` and `vue-cli-service` in the patterns of their profiles.
-- `core/outcome`: unittest is read with the reader of Django.
+- `core/outcome`: unittest is read with the reader of Django. `core/recipe`: it comes with Python, and is checked with
+  `--help`.
 - `core/proc`: `Listening(pids)`, the ports they listen on: `/proc` on Linux and `lsof` on macOS, which `core/system`
   already uses.
 - `core/daemon/ports.go`, new: `trund` already knows the process of each job it runs, also those of others. It looks
@@ -242,16 +250,16 @@ Agents:
 | CA-3 | `core/profile/uses_test.go`, `core/plan/share_test.go` and `e2e/share_test.go` |
 | CA-4 | `core/profile/uses_test.go` and `e2e/share_test.go` |
 | CA-5 | `core/plan/share_test.go` |
-| CA-6 | `e2e/clash_test.go` |
+| CA-6 | `core/client/rounds_test.go` and `e2e/clash_test.go` |
 | CA-7 | `core/proc/ports_test.go`, `core/daemon/ports_test.go` and `e2e/ports_test.go`, on Linux and on macOS |
 | CA-8 | `core/daemon/ports_test.go` and `e2e/ports_test.go` |
-| CA-9 | `core/profile/known_test.go`, `core/hook/hook_test.go` and `core/outcome/outcome_test.go` |
+| CA-9 | `core/profile/known_test.go`, `core/hook/hook_test.go`, `core/outcome/outcome_test.go` and `core/recipe/check_test.go` |
 | CA-10 | `core/profile/known_test.go` and `core/hook/hook_test.go` |
 | CA-11 | `core/simulate/rule_test.go` |
 | CA-12 | `core/plan/share_test.go` |
 | CA-13 | `core/install/instructions_test.go`, `core/hook/hook_test.go`, `core/plan/share_test.go` and `e2e/share_test.go`; the panel, `e2e/browser_split_test.go` |
 | CA-15 | manual: `python3 e2e/ca02.py` for 30 minutes, as in 0006 |
-| CA-16 | `core/daemon/overlaps_test.go` |
+| CA-16 | `core/daemon/ports_test.go` |
 | CA-14 | manual: `trun stats --days 2` two days after installing it, saved in `docs/results/` |
 
 ## Impacto
@@ -367,12 +375,24 @@ None.
 - **D-28** (al programar) Are two `flutter test` of different packages of one worktree kept apart? → No: what they write is compared with its folder (R-2).
   - Por qué: each one makes the `build/unit_test_assets` of its own package.
   - Otras opciones: B) compare only the name, which would make a monorepo wait for nothing.
-- **D-29** (al programar) What does it say when one of the two needs the folder whole? → "one of the two needs their folder for itself".
+- **D-29** (al programar) What does it say when one of the two needs the folder whole? → "one of the two needs the whole folder".
   - Por qué: "writes in their folder" is now also true of two that run at once.
   - Otras opciones: B) leave it as it was.
 - **D-30** (al programar) Does looking at the ports have a limit? → Yes: `lsof` is stopped after 5 s, and nothing is learnt that time (R-6).
   - Por qué: with a network disk that does not answer it hangs, and trun cannot stop anyone for that.
   - Otras opciones: B) none, as on Linux, where only `/proc` is read.
+- **D-31** (al programar) Does a port that the system gives at random say that the command changes port? → No: only another one under 32768 (R-8).
+  - Por qué: a browser test opens its own, always the same, and one at random for the driver. Seen once without its own, trun stopped knowing it, and two of them passed against one server.
+  - Otras opciones: B) any port, which was in the rule.
+- **D-32** (al programar) Is a short run enough to forget a port? → No: it takes two looks, some 6 s (R-8).
+  - Por qué: the first look comes early, and the command may open it later. What is short makes the others wait little.
+  - Otras opciones: B) look every second, which on macOS is an `lsof` each time.
+- **D-33** (al programar) What does it say when a script fails next to others? → That the failure is read first, and how to check it if it can run twice.
+  - Por qué: now nearly everything overlaps, and whoever reads "to check it" would launch a migration again.
+  - Otras opciones: B) say nothing if there is no sign, which hides that it was not alone.
+- **D-34** (idea) "Try again" on a project that is ready, to forget its ports from the panel → Out.
+  - Por qué: today the button is only there if something is marked. Meanwhile there is `[uses]`, and a port is forgotten after two runs without it.
+  - Otras opciones: B) show the ports of each project in Machines, with the button.
 
 ## Solución
 
@@ -405,3 +425,5 @@ _Pendiente: written on closing._
 | 2026-12-31 | ronda 3 | 0 serious, 4 important and 2 minor. Accepted all 6; in the fourth, no pair is kept apart instead of one per command |
 | 2026-12-31 | aprobación | "it is time that trun knows those commands, support all of that… and all the improvements you tell me", and later "trun has to be independent of the projects that use it". The report was shown before the code |
 | 2026-12-31 | desarrollo | D-27 to D-30. In the simulator the wait goes from 79.1 to 39.0 h (−51 %; its 95th percentile, from 425 to 181 s); with the 4,859 jobs of 29 to 31/12, from 65.3 to 24.1 h (−63 %) |
+| 2026-12-31 | puerta | `harness gate feature` green. The first time it was red because `/tmp` was full: with `TMPDIR` on the disk it passes |
+| 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong; a look that failed counted. In the texts: they told an agent to do without `--local` for a test that reads the git history. All of it corrected, with D-31 to D-33 |
