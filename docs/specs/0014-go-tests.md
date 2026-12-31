@@ -57,11 +57,11 @@ suites of Go (0011); and splitting a suite between machines, with the times of e
 - **R-1** `go test`, also behind what trun already sees through (RF-29), with `-C` in any of its two places, and inside a
   `sh -c` or an npm script, is a test: the `test` profile, nothing in common with others of its project, it does not write
   in its folder, it can be repeated, it leaves, and the hook asks for `trun`. A database variable still makes it use
-  `common` (0006, R-3). `-C` counts as a `cd` for everything it reads and writes.
+  `database` (0016, R-1). `-C` counts as a `cd` for everything it reads and writes.
 - **R-2** It asks for 4 cores, as today and as `flutter test`, whatever its options. From the budget it takes the ones it
   is known to use (0009). trun does not touch its `-p` nor its `-parallel`.
 - **R-3** With an option that leaves something, that runs another program or that measures, trun does not know what it
-  leaves: it uses `common`, writes in its folder, stays where it is launched unless the project declares its `outputs`,
+  leaves: it shares nothing (0016, R-1), stays where it is launched unless the project declares its `outputs`,
   and is not launched twice (an exception to 0003, R-20). They are `-c`, `-o`, `-bench`, `-fuzz`, `-exec`, `-toolexec`,
   `-outputdir`, `-artifacts`, `-trace`, `-cpuprofile`, `-memprofile`, `-blockprofile`, `-mutexprofile`, `-gocoverdir` and
   `-mod=mod`, with one dash or two, with `test.` in front or without it, and also inside the `GOFLAGS` of the command,

@@ -97,8 +97,8 @@ tests of Flutter together, which belongs to each project.
 - **CA-2** Given an agent that launches `fvm flutter test` or `fvm exec dart test` without trun, then the hook asks for
   `trun`, with the same command after it. With `fvm flutter run`, `fvm flutter --version`, `fvm install` or
   `fvm flutter analyze`, it says nothing.
-- **CA-3** Given `fvm flutter test integration_test`, `fvm flutter build apk` and `fvm spawn 3.47.9 test`, then all three
-  use what is common in their project, and the first one stays where it is launched.
+- **CA-3** Given `fvm flutter test integration_test`, `fvm flutter build apk` and `fvm spawn 3.47.9 test`, then the
+  first one uses the device of its project and stays where it is launched, and the other two share nothing (0016, R-1).
 - **CA-4** Given a project that pins 3.47.9, then its `fvm flutter test`, and `fvm exec sh -c "cd app && flutter test"`,
   go to another machine that has `fvm` with that version, and there the dependencies are installed with
   `fvm flutter pub get`, as `trun recipe` says even before the first one. If that machine only has another version, or no `fvm`, they do not go there and

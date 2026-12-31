@@ -51,25 +51,16 @@ Who waits for whom:
 
 - **R-1** On one machine, two jobs of the same project (0003, R-28) do not run at once if they use any resource in
   common. If not, they run at once while there are cores. On different machines they never wait for each other.
-- **R-2** What each job uses, if the project does not say otherwise:
-
-  | What runs | What it uses |
-  |---|---|
-  | Vitest, Jest, pytest, `flutter test`, `dart test`, `go test` (0014), `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008 | nothing in common |
-  | Django (`manage.py test`), Playwright, `flutter test` with `integration_test` or `-d`, the other builds, scripts, the quality gate and everything trun does not know | `common` |
-
-  `common` is a single resource per project: all those of the second row go one at a time among themselves, and do not
-  get in the way of those of the first. What is looked at is what the command has inside, not its name or its profile:
-  `sh -c`, an npm script or a task use what all their commands use, and one from the second row is enough to use
-  `common`. `cd`, `echo`, `true` and `rm` do not count.
-- **R-3** A job of the first row goes on to use `common` if it has a database variable set (`DATABASE_URL`, or a name
+- **R-2** What each job uses, if the project does not say otherwise: the table of [0016](0016-wait-only-for-cores.md)
+  (R-1). The one there was here gave `common` to Django, Playwright, builds, scripts and whatever trun does not know,
+  and they went one at a time. What is looked at is what the command has inside, not its name or its profile: `sh -c`,
+  an npm script or a task use what all their commands use. `cd`, `echo`, `true` and `rm` do not count.
+- **R-3** A known test goes on to use `database` (0016) if it has a database variable set (`DATABASE_URL`, or a name
   with `POSTGRES`, `MYSQL` or `MONGO`) or one of `stay_here`. The ones looked at are those it will see where it runs:
   the ones in the command, also those written inside a `sh -c`, an npm script or a task; the ones that travel; the test
   values of 0007; and the ones of that machine's terminal, which checks it when giving room. Also with `--local` and
   with a single machine. Empty, 0, `false`, `no` or `off` do not count; a SQLite `DATABASE_URL` does not either.
-- **R-4** In the same folder, a job that writes in it does not overlap with any other. Builds, scripts, the gate, the
-  unknown ones of the second row, `flutter test`, `rm` and any that leaves files (`--coverage`, `--junitxml`,
-  `outputs`) write. And on another machine the copy still belongs to a single job (0003, R-12): another one
+- **R-4** In the same folder, who waits for whom is said by 0016 (R-2). On another machine the copy still belongs to a single job (0003, R-12): another one
   from the same folder waits or goes to another machine.
 - **R-5** The project can say it by runner in `.trun.toml`, in a `[uses]` table: `django = []`, if it uses nothing in
   common; or with whatever names it wants, `playwright = ["web"]`, and only those that share one wait for each other.
@@ -97,7 +88,7 @@ If two clash:
 
   The runner of a job is that of all its parts: `npm run typecheck` is `tsc`, and `tsc --noEmit && vitest run`, `tsc`
   and Vitest. `tsc --noEmit`, `vue-tsc --noEmit` and the checks of 0008, alone, are neither repeated nor form a pair:
-  they only read, and R-4 takes care of that.
+  they only read. What fails next to something unknown of its folder is repeated too (0016, R-5).
 - **R-8** Alone means with no other job of its project on that machine, with the turn of R-6. It waits 3 minutes at
   most (0014, R-12), and not at all if any of those it has to wait for usually needs longer to finish (the median of 0003, R-4,
   minus what it has been running). If there is no gap, or `--max-wait` runs out, the last result before that counts,
@@ -110,6 +101,7 @@ If two clash:
   but the count of R-7 goes back to zero, and its failures are still repeated. What is learned only holds between jobs
   with the same `.trun.toml` and section of the project in `config.toml`, and what is declared in `uses`
   overrides it. If the code changed between the two, the second one counts and nothing is learned. With extra cores, 0011 R-8.
+  A clash with something trun does not know keeps nobody apart (0016, R-4).
 - **R-10** What fails for the first time on another machine is repeated where it was launched, as until now (0003,
   R-20, R-27 and R-30; 0007, R-17), whether it overlapped there or not: it runs under R-1, not alone. So is a repeat
   alone that fails on a machine where that command has never passed. If the same tests fail here and with no sign of a

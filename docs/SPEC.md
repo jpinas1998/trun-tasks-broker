@@ -329,7 +329,7 @@ There are two levels: the global one of each machine in `~/.trun/config.toml` an
 | `~/.trun/logs/<id>.log` | Full output of each job, with an expiry. |
 | `~/.trun/key` | The machine's own key (0600). It never leaves it. |
 | `~/.trun/group.json` | Linked machines, with their public key, name, order and common settings (0600). |
-| `~/.trun/projects.json` | Which projects this machine can do, and why not the others. |
+| `~/.trun/projects.json` | Which projects it can do, why not the others, and ports. |
 | `~/.trun/bin/` | The program for each system, to install it on others. |
 | `~/.trun/objects/` | A git store of its own per folder, outside the user's repo. |
 | `~/.trun/sessions.json`, `~/.trun/token` | Fingerprint of the panel's sessions and local token for programs (0600). |

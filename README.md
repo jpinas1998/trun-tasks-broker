@@ -35,7 +35,7 @@ flowchart LR
 
 1. **It waits.** Each machine lends trun three quarters of its cores. A job goes in when there is room for what it is
    expected to use; with the CPU above 85 %, only one, and with a single core. trun knows what your tests used last time.
-   It does not forget.
+   It does not forget. Worktrees of one project run at once, and only queue for the same database, browser or port.
 2. **It chooses the machine:** the first one of your list with room. On the one you are typing on, jobs run with low
    priority, so the cursor still moves while the build agonises.
 3. **It copies the code**, uncommitted changes included. Your branch and your `.git` are not touched and nothing goes
