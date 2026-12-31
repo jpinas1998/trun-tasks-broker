@@ -85,8 +85,8 @@ func TestGoCommands(t *testing.T) {
 		if is != c.is {
 			t.Errorf("%s counts as %s, and not as %s", c.cmd, is, c.is)
 		}
-		if common := slices.Contains(u.Resources, Common); common != (c.is == script) || u.Writes != common {
-			t.Errorf("%s uses %v and writes: %v", c.cmd, u.Resources, u.Writes)
+		if len(u.Resources) > 0 || u.Unknown != (c.is == script) || u.Writes != strings.Contains(c.cmd, "vet -fix") { // 0016, R-1 and R-2
+			t.Errorf("%s uses %v, needs its folder: %v, and is unknown: %v", c.cmd, u.Resources, u.Writes, u.Unknown)
 		}
 		kind, reason, back := decide(words(c.cmd), d)
 		if heavy := Classify(Rules(config.Default(), nil), argv, d).Heavy; heavy != strings.Contains(c.cmd, "test") {
@@ -122,7 +122,7 @@ func TestGoCommands(t *testing.T) {
 func TestGoWithDatabase(t *testing.T) {
 	d := t.TempDir()
 	a := words("go test ./...")
-	if u := Uses(a, []string{"DATABASE_URL=postgres://x"}, nil, d, Declares{}); !slices.Equal(u.Resources, []string{Common}) {
+	if u := Uses(a, []string{"DATABASE_URL=postgres://x"}, nil, d, Declares{}); !slices.Equal(u.Resources, []string{Database}) {
 		t.Errorf("with a database it uses %v", u.Resources)
 	}
 	for _, c := range []string{"go test ./...", "go build ./..."} {

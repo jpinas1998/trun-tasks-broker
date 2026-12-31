@@ -14,7 +14,8 @@ import (
 
 // ofPackages are the files of a package that are its program.
 var ofPackages = map[string]string{"typescript/bin/tsc": "tsc", "vue-tsc/bin/vue-tsc.js": "vue-tsc", "vitest/vitest.mjs": "vitest", "jest/bin/jest.js": "jest",
-	"@playwright/test/cli.js": "playwright", "playwright/cli.js": "playwright", "vite/bin/vite.js": "vite", "next/dist/bin/next": "next", "eslint/bin/eslint.js": "eslint"}
+	"@playwright/test/cli.js": "playwright", "playwright/cli.js": "playwright", "vite/bin/vite.js": "vite", "next/dist/bin/next": "next", "eslint/bin/eslint.js": "eslint",
+	"prettier/bin/prettier.cjs": "prettier", "stylelint/bin/stylelint.mjs": "stylelint", "@vue/cli-service/bin/vue-cli-service.js": "vue-cli-service"}
 
 // ofModules says which program a file of node_modules is; empty if trun does not know it.
 func ofModules(file string) string {
@@ -63,21 +64,6 @@ func EnvFiles(argv []string, cwd string) (r []string) {
 	return r
 }
 
-// check says whether a part only reads the code to say what is wrong with it, and whether one of
-// its options makes it write something (R-6).
-func check(w []string) (is, writes bool) {
-	if isGo(w, "vet") {
-		return true, goLeavesFiles(w, nil)
-	}
-	is = w[0] == "eslint" || (w[0] == "flutter" || w[0] == "dart") && len(w) > 1 && w[1] == "analyze"
-	return is, is && slices.ContainsFunc(w[1:], func(x string) bool {
-		n := option(x)
-		return strings.HasPrefix(n, "--fix") || slices.Contains([]string{"--cache", "--output-file", "-o", "--write", "--init", "--inspect-config", "--suppress-all", "--suppress-rule", "--prune-suppressions"}, n)
-	})
-}
-
-func onlyReads(w []string) bool { is, writes := check(w); return is && !writes }
-
 // Fvm are the folders a command starts fvm from to launch something else with the Flutter of the
 // project; empty if it does not (R-3).
 func Fvm(argv []string, cwd string) (r []string) {
@@ -106,8 +92,7 @@ func onDevice(word []string) bool {
 // OnDevice says whether a command has a test of Flutter that needs a device of the machine (R-1).
 func OnDevice(argv []string, cwd string) bool {
 	return slices.ContainsFunc(parts(argv, cwd, 0), func(o part) bool {
-		_, kind, alone := what(o, normalize(o.word))
-		return base(o.word[0]) == "flutter" && kind == Test && !alone
+		return what(o, normalize(o.word)).shares == Device
 	})
 }
 

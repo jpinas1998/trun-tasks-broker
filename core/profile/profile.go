@@ -60,10 +60,10 @@ func baseRules() map[string]*Rule {
 			"pnpm start*", "pnpm dev*", "pnpm run start*", "pnpm run dev*", "pnpm run *watch*",
 			"yarn start*", "yarn dev*", "yarn run start*", "yarn run dev*", "yarn run *watch*"}},
 		Test: {Name: Test, Cores: 2, Remote: true, LocalFallback: "allow", base: []string{
-			"pytest", "py.test", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test", "go test",
+			"pytest", "py.test", "unittest", "vitest", "jest", "playwright test", "flutter test", "dart test", "manage.py test", "go test", "vue-cli-service test:unit",
 			"npm test*", "npm t", "npm run test*", "pnpm test*", "pnpm t", "pnpm run test*", "yarn test*", "yarn run test*"}},
 		Build: {Name: Build, Cores: 4, Remote: true, LocalFallback: "allow", base: []string{
-			"next build", "tsc", "vue-tsc", "vite build", "flutter build",
+			"next build", "tsc", "vue-tsc", "vite build", "flutter build", "vue-cli-service build",
 			"npm run build*", "pnpm build*", "pnpm run build*", "yarn build*", "yarn run build*"}},
 		Script: {Name: Script, Cores: 4, Remote: true, LocalFallback: "allow"},
 	}
@@ -251,7 +251,7 @@ func single(argv []string, cwd string) (w []string, name string) {
 	if isGo(w, "test") { // whatever it leaves (0014, R-2)
 		return w, Test
 	}
-	if reads, _ := check(w); reads {
+	if check(w) {
 		return w, Script
 	} else if name == Script {
 		return nil, ""
@@ -261,10 +261,9 @@ func single(argv []string, cwd string) (w []string, name string) {
 
 func coresFor(rs []Rule, w []string, name string) int {
 	r, _ := Find(rs, name)
-	reads, _ := check(w)
 	switch {
 	case r.ownCores:
-	case reads:
+	case check(w):
 		r.Cores = 2
 	case (w[0] == "flutter" || w[0] == "go") && name == Test:
 		r.Cores = 4
@@ -412,7 +411,8 @@ func unwrap(a []string) []int {
 	return levels
 }
 
-var binaries = []string{"jest", "vitest", "playwright", "tsc", "vue-tsc", "next", "vite", "eslint"}
+var binaries = []string{"jest", "vitest", "playwright", "tsc", "vue-tsc", "next", "vite", "eslint", "prettier", "stylelint", "pyright", "vue-cli-service",
+	"prisma", "knex", "drizzle-kit", "sequelize", "sequelize-cli", "typeorm"}
 
 func shellText(a []string) (string, bool) {
 	if !slices.Contains([]string{"sh", "bash", "zsh", "dash"}, base(a[0])) {
@@ -498,13 +498,13 @@ func beforeDashes(a []string) []string {
 }
 
 func watches(a []string) bool {
-	tsc := base(a[0]) == "tsc" || base(a[0]) == "vue-tsc"
+	short := slices.Contains([]string{"tsc", "vue-tsc", "pyright", "ruff"}, base(a[0])) // for the rest, -w is something else
 	for _, x := range beforeDashes(a)[1:] {
 		switch x {
 		case "--watch", "--watchAll", "--watch=true", "--watchAll=true":
 			return true
 		case "-w":
-			if tsc {
+			if short {
 				return true
 			}
 		}

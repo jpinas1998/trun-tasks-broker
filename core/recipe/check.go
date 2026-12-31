@@ -72,6 +72,8 @@ func Checks(rs []Recipe, argv []string, cwd, root string, own map[string]string)
 			c.Argv, c.Lists = append(first, collecting(p.Word[1:])...), true
 		case p.Runner == "django":
 			c.Argv = append(append(first, "check"), only(p.Word[1:], "--settings", "--pythonpath")...)
+		case p.Runner == "unittest": // it has no --version
+			c.Argv = append(first, "--help")
 		default:
 			c.Argv = append(first, "--version")
 		}
@@ -194,6 +196,8 @@ func Bare(rs []Recipe, argv []string, cwd, root string, find func(name, dir stri
 			}
 			if name == "django" {
 				name = "django-admin"
+			} else if name == "unittest" && len(p.Before) > 0 { // it comes with Python
+				name = p.Before[0]
 			}
 		case p.Language == Node:
 			for d := p.Dir; ; d = filepath.Dir(d) {

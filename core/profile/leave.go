@@ -175,9 +175,14 @@ func StaysHere(argv, vars []string, cwd, root string) string {
 		if !inside(o.dir, root) {
 			return "it names a path outside the project: " + o.dir
 		}
-		r := base(o.word[0])
+		r, w := base(o.word[0]), normalize(o.word)
 		if watches(o.word) || r == "vitest" && len(o.word) > 1 && (o.word[1] == "watch" || o.word[1] == "dev") {
 			return "it stays waiting for changes (watch mode)"
+		}
+		if is, because := verdict(w, o.dir); is == rewritesCode && r != "go" {
+			return "it rewrites files of the project (" + because + ")"
+		} else if c, _ := checkerOf(w); is != notCheck && c.stays != "" {
+			return c.stays
 		}
 		ws := o.word[1:]
 		if r == "go" {
@@ -339,7 +344,18 @@ func Needs(argv []string, cwd string) (r []string) {
 
 var languages = map[string]string{"pytest": "python", "python": "python", "django": "python", "flutter": "dart", "dart": "dart",
 	"vitest": "node", "jest": "node", "playwright": "node", "tsc": "node", "vue-tsc": "node", "next": "node", "vite": "node", "node": "node",
-	"npm": "node", "pnpm": "node", "yarn": "node", "npx": "node", "tsx": "node", "ts-node": "node", "eslint": "node", "turbo": "node", "nx": "node"}
+	"npm": "node", "pnpm": "node", "yarn": "node", "npx": "node", "tsx": "node", "ts-node": "node", "eslint": "node", "turbo": "node", "nx": "node",
+	"unittest": "python", "ruff": "python", "black": "python", "isort": "python", "flake8": "python", "pylint": "python", "mypy": "python",
+	"prettier": "node", "stylelint": "node", "vue-cli-service": "node", "pyright": "node"}
+
+// languageOf is the language of what a part needs installed. pyright is a package of the two.
+func languageOf(o part) string {
+	n := base(o.word[0])
+	if n == "pyright" && (o.environ != "" || len(o.before) > 0 && slices.Contains([]string{"python", "uv", "poetry", "pipenv"}, base(o.before[0]))) {
+		return "python"
+	}
+	return languages[n]
+}
 
 // Part is one of the commands that are going to be run, seen from outside.
 type Part struct {
@@ -357,9 +373,8 @@ type Part struct {
 // Parts unfolds a command into the ones that are going to be run.
 func Parts(argv []string, cwd string) (r []Part) {
 	for _, o := range parts(argv, cwd, 0) {
-		n := base(o.word[0])
-		_, kind, _ := what(o, normalize(o.word))
-		r = append(r, Part{Runner: n, Kind: kind, Language: languages[n], Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Fvm: o.fvm, Vars: o.vars})
+		x := what(o, normalize(o.word))
+		r = append(r, Part{Runner: x.runner, Kind: x.kind, Language: languageOf(o), Word: o.word, Before: o.before, Dir: o.dir, Environ: o.environ, Fvm: o.fvm, Vars: o.vars})
 	}
 	return r
 }
@@ -465,7 +480,7 @@ func Tools(argv []string, cwd, root string, install []string) (r []string) {
 				add(FlutterTool(v))
 			}
 		}
-		switch l := languages[n]; {
+		switch l := languageOf(o); {
 		case l == "node":
 			add("node")
 		case l == "dart" && o.fvm != "":
@@ -517,9 +532,7 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 				}
 			}
 			continue
-		case (w[0] == "tsc" || w[0] == "vue-tsc") && !slices.Contains(w, "-b") && !slices.Contains(w, "--build") && noEmit(w, o.dir):
-			continue
-		case onlyReads(w):
+		case what(o, w).types:
 			continue
 		case homeDir([]string{"next", "build"}, w):
 			stdout = ".next"
@@ -530,6 +543,8 @@ func Leaves(argv []string, cwd, root string) (outputs []string, knowledge, kinds
 			}
 		case homeDir([]string{"vite", "build"}, w):
 			stdout = cmpOr(valueOf(w, "--outDir"), "dist")
+		case homeDir([]string{"vue-cli-service", "build"}, w):
+			stdout = cmpOr(valueOf(w, "--dest"), "dist")
 		default:
 			return nil, false, false
 		}
@@ -586,7 +601,7 @@ func valueOf(w []string, n string) string {
 }
 
 // Reports are the files the command itself asks to be written (R-18), relative to the root:
-// --junitxml, --outputFile and the coverage ones. A folder ends in /.
+// --junitxml, --outputFile, the coverage ones and what a check leaves (0016, R-9). A folder ends in /.
 func Reports(argv []string, cwd, root string) (r []string) {
 	for _, o := range parts(argv, cwd, 0) {
 		add := func(f string) {
@@ -609,6 +624,9 @@ func Reports(argv []string, cwd, root string) (r []string) {
 			}
 		}
 		w := o.word[1:]
+		for _, f := range checkLeaves(normalize(o.word)) {
+			add(f)
+		}
 		switch base(o.word[0]) {
 		case "pytest":
 			add(cmpOr(valueOf(w, "--junitxml"), valueOf(w, "--junit-xml")))

@@ -39,19 +39,37 @@ func TestMapOfCases(t *testing.T) {
 		case comesBack != c[3]:
 			t.Errorf("from %s comes back %s, and the map says %s", c[0], comesBack, c[3])
 		}
-		argv, uses := shell.Segments(c[0])[0].Words, "nothing in common"
-		if kind == Interactive {
-			uses = "–"
-		} else if len(Uses(argv, nil, nil, d, Declares{}).Resources) > 0 {
-			uses = "what is common"
+		shares := "–"
+		if kind != Interactive {
+			shares = sharing(shell.Segments(c[0])[0].Words, d)
 		}
-		if uses != c[4] {
-			t.Errorf("%s uses %s, and the map says %s", c[0], uses, c[4])
+		if shares != c[4] {
+			t.Errorf("%s shares %s, and the map says %s", c[0], shares, c[4])
 		}
 	}
 	if n < 20 {
 		t.Errorf("only %d cases of the map were read", n)
 	}
+}
+
+// sharing says what a command shares with others, as the map tells it (0016, R-1 and R-2).
+func sharing(argv []string, dir string) string {
+	vars, argv := Assignments(argv)
+	u := Uses(argv, vars, nil, dir, Declares{})
+	r := slices.Clone(u.Resources)
+	for _, f := range slices.Concat(u.Folder, Reports(argv, dir, dir)) {
+		r = append(r, strings.TrimPrefix(f, dir+"/")+" in its folder")
+	}
+	if u.Writes {
+		r = append(r, "its whole folder")
+	}
+	if u.Unknown {
+		r = append(r, "itself in its folder")
+	}
+	if len(r) == 0 {
+		return "nothing"
+	}
+	return strings.Join(r, ", ")
 }
 
 // decide joins what the client looks at before sending a job (core/client/leave.go).

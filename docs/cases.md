@@ -7,68 +7,89 @@ To see at a glance what trun does with each kind of command, and to note down wh
 ## 1. By kind of command
 
 "Wherever there is room" is any machine; "here" is the machine where it is launched, with the reason. The output and the
-exit code always come back; then it says which files come back too, and what the command uses: on one machine, two jobs
-of the same project that use "what is common" go one after the other, and the rest at once
-(`docs/specs/0006-lock-by-resource.md`).
+exit code always come back; then it says which files come back too, and what the command shares: on one machine, two jobs of a
+project that share a name go one after the other, and so do two of one folder that write the same thing in it, or one that
+needs it whole and any other. "Itself" is the same command again. The rest wait only for cores
+(`docs/specs/0016-wait-only-for-cores.md`).
 
-| Command | Kind | Where it runs | Files that come back | What it uses |
+| Command | Kind | Where it runs | Files that come back | What it shares |
 |---|---|---|---|---|
-| `npx vitest run` | test | wherever there is room | none | nothing in common |
-| `npm test` | test | wherever there is room | none | nothing in common |
-| `npx jest` | test | wherever there is room | none | nothing in common |
-| `pytest -n auto` | test | wherever there is room | none | nothing in common |
-| `flutter test` | test | wherever there is room | none | nothing in common |
-| `venv/bin/python manage.py test` | test | wherever there is room | none | what is common |
-| `npx playwright test` | test | wherever there is room | none | what is common |
-| `npx vitest run --coverage` | test | wherever there is room | `coverage/` | nothing in common |
-| `pytest --junitxml=report.xml` | test | wherever there is room | `report.xml` | nothing in common |
-| `npx vitest run -u` | test | here: it rewrites files of the project | none | nothing in common |
-| `npx vitest run --changed` | test | here: it looks at the git history | none | nothing in common |
-| `npx vitest run --config /tmp/other.mjs` | test | here: it names a path outside the project | none | nothing in common |
+| `npx vitest run` | test | wherever there is room | none | nothing |
+| `npm test` | test | wherever there is room | none | nothing |
+| `npx jest` | test | wherever there is room | none | nothing |
+| `pytest -n auto` | test | wherever there is room | none | nothing |
+| `flutter test` | test | wherever there is room | none | `build/unit_test_assets` in its folder |
+| `venv/bin/python manage.py test` | test | wherever there is room | none | `database` |
+| `npx playwright test` | test | wherever there is room | none | `browser` |
+| `npx vitest run --coverage` | test | wherever there is room | `coverage/` | `coverage/` in its folder |
+| `pytest --junitxml=report.xml` | test | wherever there is room | `report.xml` | `report.xml` in its folder |
+| `npx vitest run -u` | test | here: it rewrites files of the project | none | nothing |
+| `npx vitest run --changed` | test | here: it looks at the git history | none | nothing |
+| `npx vitest run --config /tmp/other.mjs` | test | here: it names a path outside the project | none | nothing |
 | `npx vitest watch` | interactive | here: it stays waiting for changes | none | – |
 | `npm run dev` | interactive | here: it is a development server | none | – |
-| `npx next build` | build | wherever there is room | `.next` | what is common |
-| `npx vite build` | build | wherever there is room | `dist` | what is common |
-| `npx tsc --noEmit` | build | wherever there is room | none | nothing in common |
-| `npx vue-tsc --noEmit` | build | wherever there is room | none | nothing in common |
-| `npx tsc` | build | here: trun does not know which files it leaves | none | what is common |
-| `flutter build web` | build | here: trun does not know which files it leaves | none | what is common |
-| `fvm flutter test` | test | wherever there is room | none | nothing in common |
-| `fvm flutter build apk` | build | here: trun does not know which files it leaves | none | what is common |
-| `fvm spawn 3.47.9 test` | script | here: trun does not know which files it leaves | none | what is common |
-| `node node_modules/vitest/vitest.mjs run` | test | wherever there is room | none | nothing in common |
-| `npx eslint src` | script | wherever there is room | none | nothing in common |
-| `fvm flutter analyze` | script | wherever there is room | none | nothing in common |
-| `npx eslint --cache src` | script | here: trun does not know which files it leaves | none | what is common |
-| `npx eslint --fix src` | script | here: it rewrites files of the project | none | what is common |
-| `go test ./...` | test | wherever there is room | none | nothing in common |
-| `go test -coverprofile=cover.out ./...` | test | wherever there is room | `cover.out` | nothing in common |
-| `go vet ./...` | script | wherever there is room | none | nothing in common |
-| `go test -c ./api` | test | here: trun does not know which files it leaves | none | what is common |
-| `go test -bench=. ./api` | test | here: it measures how long this machine takes | none | what is common |
-| `go test ./api -update` | test | here: it rewrites files of the project | none | nothing in common |
-| `go build ./...` | script | here: trun does not know which files it leaves | none | what is common |
-| `make test` | script | here: trun does not know which files it leaves | none | what is common |
-| `node scripts/task.mjs` | script | here: trun does not know which files it leaves | none | what is common |
-| `bash scripts/gate.sh` | script | here: trun does not know which files it leaves | none | what is common |
-| `bash /tmp/loose.sh` | script | here: it names a path outside the project | none | what is common |
+| `npx next build` | build | wherever there is room | `.next` | its whole folder |
+| `npx vite build` | build | wherever there is room | `dist` | its whole folder |
+| `npx tsc --noEmit` | build | wherever there is room | none | nothing |
+| `npx vue-tsc --noEmit` | build | wherever there is room | none | nothing |
+| `npx tsc` | build | here: trun does not know which files it leaves | none | what tsc leaves in its folder |
+| `flutter build web` | build | here: trun does not know which files it leaves | none | its whole folder |
+| `fvm flutter test` | test | wherever there is room | none | `build/unit_test_assets` in its folder |
+| `fvm flutter build apk` | build | here: trun does not know which files it leaves | none | its whole folder |
+| `fvm spawn 3.47.9 test` | script | here: trun does not know which files it leaves | none | itself in its folder |
+| `node node_modules/vitest/vitest.mjs run` | test | wherever there is room | none | nothing |
+| `npx eslint src` | script | wherever there is room | none | nothing |
+| `fvm flutter analyze` | script | wherever there is room | none | nothing |
+| `npx eslint --cache src` | script | here: trun does not know which files it leaves | none | `.eslintcache` in its folder |
+| `npx eslint --fix src` | script | here: it rewrites files of the project | none | its whole folder |
+| `python -m unittest` | test | wherever there is room | none | nothing |
+| `npx vue-cli-service test:unit` | test | wherever there is room | none | nothing |
+| `npx vue-cli-service build --dest out` | build | wherever there is room | `out` | its whole folder |
+| `npm ci` | script | here: trun does not know which files it leaves | none | `dependencies`, its whole folder |
+| `alembic upgrade head` | script | here: trun does not know which files it leaves | none | `database`, itself in its folder |
+| `ruff check .` | script | wherever there is room | none | nothing |
+| `ruff check --fix .` | script | here: it rewrites files of the project | none | its whole folder |
+| `ruff format --check .` | script | wherever there is room | none | nothing |
+| `black .` | script | here: it rewrites files of the project | none | its whole folder |
+| `mypy src` | script | wherever there is room | none | nothing |
+| `mypy --junit-xml=types.xml src` | script | here: trun does not know which files it leaves | none | `types.xml` in its folder |
+| `npx prettier --check src` | script | wherever there is room | none | nothing |
+| `npx stylelint src` | script | here: its configuration may ask stylelint to rewrite | none | nothing |
+| `go test ./...` | test | wherever there is room | none | nothing |
+| `go test -coverprofile=cover.out ./...` | test | wherever there is room | `cover.out` | `cover.out` in its folder |
+| `go vet ./...` | script | wherever there is room | none | nothing |
+| `go test -c ./api` | test | here: trun does not know which files it leaves | none | itself in its folder |
+| `go test -bench=. ./api` | test | here: it measures how long this machine takes | none | itself in its folder |
+| `go test ./api -update` | test | here: it rewrites files of the project | none | nothing |
+| `go build ./...` | script | here: trun does not know which files it leaves | none | itself in its folder |
+| `make test` | script | here: trun does not know which files it leaves | none | itself in its folder |
+| `node scripts/task.mjs` | script | here: trun does not know which files it leaves | none | itself in its folder |
+| `bash scripts/gate.sh` | script | here: trun does not know which files it leaves | none | itself in its folder |
+| `bash /tmp/loose.sh` | script | here: it names a path outside the project | none | itself in its folder |
 
 - A script run with `npm run`, `pnpm` or `yarn` counts as the commands it has inside: a single one that trun does not
   know is enough for it to stay. In a monorepo, `npm test -w web`, `pnpm --filter web test` or `yarn workspace web test`
   count as the script of that package; for several at once (`pnpm -r test`, `turbo run test`) trun does not see which.
 - "Trun does not know which files it leaves" is fixed by declaring it in the project's `.trun.toml`:
   `outputs = ["dist"]`, or `outputs = []` if it leaves nothing.
-- A test that uses a database because of a variable (`DATABASE_URL`, or one with `POSTGRES`, `MYSQL` or `MONGO` in its
-  name) uses what is common. `[uses]` in `.trun.toml` says otherwise: `django = []`, or `script = ["db"]`.
+- A test with a variable of a database (`DATABASE_URL`, or one with `POSTGRES`, `MYSQL` or `MONGO` in its name) shares
+  `database`. `[uses]` in `.trun.toml` says otherwise: `django = []`, or `script = ["db"]`; with `script = ["common"]`,
+  the scripts of the project wait for whatever the others share.
+- trun learns which TCP ports each command opens, and two that open the same one on a machine wait for each other,
+  whatever their projects. The first time it does not know it yet (0016, R-6 to R-8).
+- What installs dependencies also waits for the jobs of another worktree whose `node_modules` or `venv` is a link to the
+  same one, and they for it (0016, R-2).
 - Through `fvm`, "wherever there is room" is a machine with `fvm` and the version of Flutter that the `.fvmrc` of the
   project pins. Without that file, with a channel in it such as `stable`, or if git ignores it, the job stays. trun does
   not install versions: `fvm install 3.47.9` on that machine (`docs/specs/0008-known-commands.md`).
 - `go test` and `go vet` stay if their module needs a folder out of the project or a `go.work` that git ignores, or if this
   machine has a `GOFLAGS` or a `GOWORK` of its own; and with files, or tests, for a single system or processor, they only go
   to machines with that one (`docs/specs/0014-go-tests.md`).
-- `flutter test` asks for 4 cores and writes in its folder: two of the same one go one after the other. With `-d` or
-  `integration_test` it stays where it is launched, unless `--host` says otherwise.
-- A check (ESLint, `flutter analyze`, `dart analyze`) with an option that writes counts as a script.
+- `flutter test` asks for 4 cores. With `-d` or `integration_test` it stays where it is launched, unless `--host` says
+  otherwise, and shares `device`.
+- A check with an option that writes counts as a script. They are ESLint, `flutter analyze`, `dart analyze`, `go vet`,
+  `ruff`, `black`, `isort`, `flake8`, `pylint`, `mypy`, `pyright`, `prettier`, `stylelint` and `vue-cli-service lint`: which
+  options, in 0016, R-9.
 - Inside a `sh -c` or an npm script, `> /tmp/x` keeps any job here, also with `--host`, which then says so and does not
   start; `> report.txt` keeps it too, unless it is among the `outputs` the project declares, or they
   are `[]`: then it leaves. With `> $DIR/x`, which trun does not know, it stays too (0008, R-8).
