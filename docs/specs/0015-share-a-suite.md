@@ -345,7 +345,21 @@ None: D-5 was the one left, and it is accepted.
 
 ## Resultado
 
-_Pendiente: written on closing._
+In 0.3.0, on both machines. Not closed: the panel is left (R-18), CA-15 is not met in its three runs, and the harness does not
+recognise the tests in Go (told in 0002).
+
+CA-15, with a real suite of 15,569 tests and other jobs running on both machines. All the runs were green, with the same tests:
+
+| Run | Machines | Time |
+|---|---|---|
+| whole | Mac, 6 and 5 cores | 292 s and 339 s |
+| whole | Linux, 8 cores | 347 s and 241 s |
+| shared | Linux with 8 cores and the Mac with 6 | 183 s and 177 s |
+| shared | Mac with 3 cores and Linux with 2: neither had more room | 299 s |
+
+The best whole run is 241 s, and 75 % of it is 181 s: of the three shared ones, one is below, another is 2 s above, and the one
+with 5 cores in all is far from it. What sets the floor with room is one file that takes 145 s by itself: the helper ended a
+minute before the main run, with nothing left to ask for. The 1,120 s of all the files would be 80 s among those 14 cores.
 
 ## Registro del ciclo
 
@@ -358,3 +372,5 @@ _Pendiente: written on closing._
 | 2026-12-30 | desarrollo | Layer by layer. Playing the history of 0005 40 times (CA-14), the suites that can be shared wait and run 10.6 % less (±0.7) and what the rest wait does not change (-0.6 % ±1.3) |
 | 2026-12-30 | ronda 3 | Three reviewers without context, on the code: the result, the life of the helper, and the spec against the code. 8 serious, 6 of them proved with a real pytest. False greens: a helper that is ended does not tell what fails at the end of the session, and a failure on skipping was lost after a late answer. False reds with nothing shared: a conftest that sets `PYTHONPATH` or forbids the network on being imported. A report of the main process with half of the tests, and Ctrl-C at a terminal with the main run away, which launched pytest again. All corrected, each with its test, and the medium and minor ones too |
 | 2026-12-30 | ronda 3, segunda vuelta | The first reviewer again, on the corrections, with pytest 7.4, 8.3, 9.0 and 9.2: seven of the eight right. A conftest could still see what trun adds to `PYTHONPATH`: now it is taken out on loading the plugin, before any conftest, and put back only for the workers |
+| 2026-12-31 | desarrollo | Measured with a real suite (CA-15), which was not shared because of two hooks of its conftest that do nothing without a variable of theirs, and nothing said so: R-19, CA-21, D-16 and `share = true` come from there |
+| 2026-12-31 | puerta | Green on the Mac. One run before it went over its time in a group of the e2e, with a long job of another machine running there at the same time |
