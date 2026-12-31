@@ -7,12 +7,13 @@ const lasted = t => new Date(t.t_end) - new Date(t.t_start);
 const took = ms => ms < 100 ? 'less than 0.1 s' : lasts(ms);
 const tests = n => count(n, 'test', 'tests');
 
-// waits explains why a job is still in the queue, with names and not with numbers (0003, R-7).
+// waits explains why a job is still in the queue, with names and not with numbers (0003, R-7), and what
+// it shares with the one it waits for (0016, R-12).
 export function waits(reason, from) {
   if (!reason) return 'About to start';
   const forOne = n => { const t = live.snapshot?.jobs.find(t => t.from === from && t.id === Number(n)); return t ? `Waiting for ${who(t)}` : 'Waiting for another job'; };
   let m;
-  if (m = /#(\d+)/.exec(reason)) return forOne(m[1]);
+  if (m = /#(\d+)(?: \([^)]*\))?(?: on [^:]+: (.+))?/.exec(reason)) return forOne(m[1]) + (m[2] ? `: ${m[2]}` : '');
   if (m = /^another job .* on (.+)$/.exec(reason)) return `Waiting for another job on ${m[1]}`;
   if (m = /^(?:not enough cores free|no free cores) on (.+) \(/.exec(reason)) return `Not enough free cores on ${m[1]}`; // the second one, of 0.2
   if (m = /^the jobs on (.+) already have/.exec(reason)) return `The jobs on ${m[1]} already have twice its cores for trun`;
