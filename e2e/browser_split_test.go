@@ -248,6 +248,7 @@ func TestBrowserWaits(t *testing.T) {
 		"mini cannot now: waits for another job (pytest) on mini: its copy on mini is for one": "Waiting for another job on mini: its copy on mini is for one",
 		"mini cannot now: not enough cores free on mini (4 of 4 taken)":                        "Not enough free cores on mini",
 		"mini cannot now: it waits behind mini/7 (pytest)":                                     "Waiting for its turn on mini",
+		"mini cannot now: it waits behind mini/7 (pytest) of api":                              "Waiting for its turn on mini, behind a job of api",
 		"mini cannot now: it is being updated":                                                 "mini cannot now: it is being updated",
 	} {
 		var got string

@@ -16,7 +16,7 @@ export function waits(reason, from) {
   if (m = /^(.+?) cannot now: (.+)$/.exec(reason)) { // said by that machine, of the jobs it has
     const [, name, why] = m, o = /^waits for [^:]+?( of [^:]+?)? on [^:]+: (.+)$/.exec(why);
     if (o) return `Waiting for another job${o[1] || ''} on ${name}: ${o[2]}`;
-    if (why.startsWith('it waits behind ')) return `Waiting for its turn on ${name}`;
+    if (m = /^it waits behind .+?\)( of .+)?$/.exec(why)) return `Waiting for its turn on ${name}${m[1] ? `, behind a job${m[1]}` : ''}`;
     return why.includes(name) || why.startsWith('spacing') ? waits(why, from) : reason;
   }
   if (m = /#(\d+)(?: \([^)]*\))?(?:(?: of [^:]+?)? on [^:]+: (.+))?/.exec(reason)) return forOne(m[1]) + (m[2] ? `: ${m[2]}` : '');
