@@ -486,7 +486,7 @@ func (e *execution) dryRun() int {
 		}
 	}
 	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": known, "expected_from": r.From, "step": r.Climbs,
-		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "folder": append([]string{}, e.use.Folder...), "ports": append([]int{}, r.Ports...), "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
+		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "unknown": u.Unknown, "writes": e.use.Writes, "folder": append([]string{}, e.use.Folder...), "ports": append([]int{}, r.Ports...), "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
 		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
 		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, step, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
 	return 0
@@ -502,7 +502,7 @@ func (e *execution) shares(u profile.Usage, ports []int) string {
 		s = strings.Join(u.Resources, ", ")
 	}
 	if s += " (" + u.From + ")"; u.Unknown && len(u.Resources) == 0 && u.From == profile.BuiltIn {
-		s = "trun does not know what it shares: it only waits for cores, unless `[uses]` in .trun.toml says so"
+		s = "trun does not know this command, and takes it that it shares nothing with others of the project (if it does, declare it in `[uses]` of .trun.toml)"
 	}
 	switch {
 	case e.use.Writes:
@@ -511,10 +511,10 @@ func (e *execution) shares(u profile.Usage, ports []int) string {
 		s += ", and it writes " + strings.Join(e.use.Folder, ", ")
 	}
 	for i, n := range ports {
-		s += fmt.Sprintf("%s %d", map[bool]string{true: "; in its last runs here it opened port", false: ","}[i == 0], n)
+		s += fmt.Sprintf("%s %d", map[bool]string{true: "; it waits for whatever opens port", false: " or"}[i == 0], n)
 	}
 	if len(ports) > 0 {
-		s += " (what `[uses]` declares rules over it)"
+		s += ", learnt from earlier runs here (`[uses]` rules over it)"
 	}
 	return s
 }

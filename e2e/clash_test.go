@@ -248,7 +248,7 @@ func TestClashOutput(t *testing.T) {
 	e.runs("the other one", q+"/hold")
 	e.launches("two", "--cores", "1", "sh", "x.sh").es(t, "a script is not repeated", 3, "it fails", "!repeated alone")
 	if _, err := exec.LookPath("npm"); err == nil {
-		e.launches("two", "--cores", "1", "npm", "run", "build:release").es(t, "nor what does something unknown", 1, "It overlapped with #", "(vitest)", "!repeated alone")
+		e.launches("two", "--cores", "1", "npm", "run", "build:release").es(t, "nor what does something unknown", 1, "It overlapped with #", "(vitest)", "Read the failure first. If it can run twice, to check it: trun --alone npm run build:release", "!repeated alone")
 		if b, _ := os.ReadFile(q + "/published"); strings.Count(string(b), "published") != 1 {
 			t.Errorf("published: %q", b)
 		}

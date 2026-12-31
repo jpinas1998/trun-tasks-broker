@@ -109,7 +109,10 @@ func (e *pc) wait(q, port string, first, second []string) {
 	b := e.starts(e.en(second[0], append([]string{"--cores", "1"}, second[1:]...)...))
 	e.until("the second one waits", 10*time.Second, func() bool { return len(e.state().Queue) == 1 })
 	contains(e.t, e.state().Queue[0].Reason, "both open port "+port)
-	e.launches(second[0], append([]string{"--dry-run"}, second[1:]...)...).es(e.t, "what it would do", 0, "both open port "+port, "it opened port "+port)
+	if (first[0] == "api") != (second[0] == "api") { // of another project, it says of which
+		contains(e.t, e.state().Queue[0].Reason, " of shop on ")
+	}
+	e.launches(second[0], append([]string{"--dry-run"}, second[1:]...)...).es(e.t, "what it would do", 0, "both open port "+port, "trun does not know this command", "it waits for whatever opens port "+port)
 	e.write(q+"/go", "")
 	a.ends(e.t).es(e.t, "the first one", 0, "!address already in use")
 	b.ends(e.t).es(e.t, "the second one", 0, "!address already in use")
@@ -167,7 +170,7 @@ func TestPortsClash(t *testing.T) {
 			first := []string{"one", "sh", "srv.sh"}
 			rs := e.serve(q, first, second)
 			rs[0].es(t, "the one that has it", 0, "!in use")
-			rs[1].es(t, "the one that could not", 0, "address already in use", "ts output speaks of a port in use", "o check it: trun ")
+			rs[1].es(t, "the one that could not", 0, "address already in use", "ts output speaks of a port in use", "If it can run twice, to check it: trun ")
 			if got := e.opens(second[0], second[1:]...); !strings.Contains(fmt.Sprint(got), p) {
 				t.Fatalf("it knows %v", got)
 			}

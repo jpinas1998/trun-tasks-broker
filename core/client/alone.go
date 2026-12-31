@@ -15,6 +15,7 @@ import (
 	"trun/core/outcome"
 	"trun/core/plan"
 	"trun/core/profile"
+	"trun/core/shell"
 	"trun/core/text"
 )
 
@@ -65,8 +66,10 @@ func (a *around) names() string {
 
 // mayRepeatAlone says whether this job, as it is, can be run twice where it is (R-11).
 func (e *execution) mayRepeatAlone() bool {
-	return (e.usage.Repeatable || e.class.Repeat) && !e.o.Alone
+	return e.repeatable() && !e.o.Alone
 }
+
+func (e *execution) repeatable() bool { return e.usage.Repeatable || e.class.Repeat }
 
 // holdsHere: until it is known which run counts, an agent does not see two outputs (R-12). With
 // one job at a time per project there is nothing to overlap with.
@@ -149,8 +152,8 @@ func (e *execution) look(p *round) {
 	if len(p.met.with) > 0 || e.crowded != nil {
 		p.met.signs = signs
 	} else if busy && ran.Others && !slices.Contains(ran.Muted, outcome.PortInUse) { // a port is of the machine, whatever the project (0016, R-8)
-		e.remark("Its output speaks of %s, and jobs of other projects were running: it may have used the server of one of them. If both open it, the next time they wait for each other. To check it: %s.",
-			outcome.PortInUse, "trun "+e.censor.Redact(e.original))
+		e.remark("Its output speaks of %s, and jobs of other projects were running: it may have used the server of one of them.%s %s: %s.",
+			outcome.PortInUse, e.waitsForPort(), e.toCheck(p), e.again())
 	}
 }
 
@@ -184,13 +187,7 @@ func (e *execution) suspicion(p *round) string {
 func (e *execution) repeatAlone(p *round, why string) bool {
 	m := p.admission
 	if !e.mayRepeatAlone() || e.stdin.received() || e.typed.Load() || p.output.spilled() {
-		check := "To check it"
-		if !e.mayRepeatAlone() { // a script does again whatever it does
-			if check = "If it can run twice, to check it"; p.state == "failed" {
-				check = "Read the failure first. " + check
-			}
-		}
-		e.remark("It overlapped with %s, and %s. %s: %s.", p.met.names(), why, check, e.aloneCommand())
+		e.remark("It overlapped with %s, and %s. %s: %s.", p.met.names(), why, e.toCheck(p), e.again("--alone"))
 		e.alone = history.Unchecked
 		return false
 	}
@@ -209,7 +206,35 @@ func (e *execution) repeatAlone(p *round, why string) bool {
 	return true
 }
 
-func (e *execution) aloneCommand() string { return "trun --alone " + e.censor.Redact(e.original) }
+// toCheck goes before a command that runs it again: a script does again whatever it does.
+func (e *execution) toCheck(p *round) string {
+	switch {
+	case e.repeatable():
+		return "To check it"
+	case p.state == "failed":
+		return "Read the failure first. If it can run twice, to check it"
+	}
+	return "If it can run twice, to check it"
+}
+
+// again is the command that runs it once more, where it has to be.
+func (e *execution) again(options ...string) string {
+	if options = append([]string{"trun"}, options...); e.o.Local {
+		if options = append(options, "--local"); e.o.Reason != "" {
+			options = append(options, "--reason", e.o.Reason)
+		}
+	}
+	return e.censor.Redact(shell.Join(options) + " " + e.original)
+}
+
+// waitsForPort is what comes of two that opened the same one (0016, R-8), unless the project says what
+// it shares (R-7).
+func (e *execution) waitsForPort() string {
+	if e.usage.From == profile.Declared {
+		return ""
+	}
+	return " If both open that port, the next time they wait for each other."
+}
 
 // notAlone gives back the request to how it was before repeating.
 func (e *execution) notAlone() (v *round) {
@@ -241,7 +266,7 @@ func (e *execution) noGap(c *Connection, why string) int {
 		e.whyHere(p.admission)
 	}
 	e.alone = history.Unchecked
-	e.remark("Unchecked: it overlapped with %s, and it could not be repeated alone: %s. To check it: %s.", p.met.names(), why, e.aloneCommand())
+	e.remark("Unchecked: it overlapped with %s, and it could not be repeated alone: %s. To check it: %s.", p.met.names(), why, e.again("--alone"))
 	return e.finish(c, p)
 }
 
@@ -310,16 +335,18 @@ func (e *execution) settle(v, q *round, equal bool) {
 }
 
 // apart says what comes of a clash: it keeps the two apart, but not with something trun does not know,
-// and a port is learnt (0016, R-4 and R-8).
+// and a port is learnt (0016, R-4 and R-8). What the project declares rules over both.
 func (e *execution) apart(p *round, sign string) string {
 	o := daemon.Overlap{Unknown: e.usage.Unknown}
 	switch {
+	case e.usage.From == profile.Declared:
+		return " What `[uses]` declares in .trun.toml lets them run at once: if they share something, say it there."
 	case slices.ContainsFunc(p.met.with, o.KeptApart):
 		return " From now on they do not run at once on " + p.admission.Machine + "."
 	case sign == outcome.PortInUse:
-		return " If both open it, the next time they wait for each other."
+		return e.waitsForPort()
 	}
-	return ""
+	return " trun does not keep them apart: if they share something, say it in `[uses]` of .trun.toml (`trun help agents`)."
 }
 
 // wentWell counts in favour of the ones it overlapped with.
