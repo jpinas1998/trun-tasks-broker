@@ -232,7 +232,13 @@ func pylintFiles(w []string) (fs []string) {
 	if w[0] != "pylint" {
 		return nil
 	}
-	for f := range strings.SplitSeq(cmpOr(valueOf(w, "--output-format"), valueOf(w, "-f")), ",") {
+	formats := cmpOr(valueOf(w, "--output-format"), valueOf(w, "-f"))
+	for _, x := range w[1:] {
+		if v, ok := strings.CutPrefix(x, "-f"); ok && formats == "" {
+			formats = v
+		}
+	}
+	for f := range strings.SplitSeq(formats, ",") {
 		if _, to, ok := strings.Cut(f, ":"); ok {
 			fs = append(fs, to)
 		}
@@ -361,7 +367,11 @@ func Environs(argv []string, cwd, root string) (r []string) {
 	add := func(d string) {
 		x, err := filepath.EvalSymlinks(d)
 		if err != nil {
-			if to, err := os.Readlink(d); err == nil {
+			for range 10 { // a link to a link, or to itself
+				to, err := os.Readlink(d)
+				if err != nil {
+					break
+				}
 				d = place(to, filepath.Dir(d))
 			}
 			if x, err = filepath.EvalSymlinks(filepath.Dir(d)); err != nil {

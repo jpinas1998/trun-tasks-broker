@@ -33,6 +33,7 @@ func TestKnownChecks(t *testing.T) {
 		{"ruff check -qoout.txt .", leaves},
 		{"ruff check --watch .", waits},
 		{"ruff check -w .", waits},
+		{"ruff check -qw .", waits},
 		{"ruff rule E501", script},
 		{"ruff clean", script},
 		{"ruff format --check .", checks},
@@ -53,7 +54,10 @@ func TestKnownChecks(t *testing.T) {
 		{"pylint --output=x.txt src", leaves},
 		{"pylint --output-format=json:out.json,colorized src", leaves},
 		{"pylint -f json:out.json src", leaves},
+		{"pylint -fjson:out.json src", leaves},
 		{"pylint -f json src", checks},
+		{"pylint -fjson src", checks},
+		{"isort -cv src", rewrites}, // it is not known if it is a value: it stays, just in case
 		{"mypy src", checks},
 		{"python -m mypy --strict src", checks},
 		{"mypy --junit-xml=types.xml src", leaves},
@@ -223,12 +227,12 @@ func TestEnvirons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, x := range []string{"a/node_modules", "a/api/venv/bin", "b/api", "c/node_modules"} {
+	for _, x := range []string{"a/node_modules", "a/api/venv/bin", "b/api", "c/node_modules", "e"} {
 		if err := os.MkdirAll(filepath.Join(d, x), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for link, to := range map[string]string{"b/node_modules": "a/node_modules", "b/api/venv": "a/api/venv"} {
+	for link, to := range map[string]string{"b/node_modules": "a/node_modules", "e/node_modules": "b/node_modules", "b/api/venv": "a/api/venv"} {
 		if err := os.Symlink(filepath.Join(d, to), filepath.Join(d, link)); err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +262,7 @@ func TestEnvirons(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(d, "a/node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"a", "b"} { // while it is installed again, the link leads nowhere
+	for _, c := range []string{"a", "b", "e"} { // while it is installed again, the link leads nowhere
 		if root := filepath.Join(d, c); !slices.Contains(Environs([]string{"npm", "ci"}, root, root), filepath.Join(d, "a/node_modules")) {
 			t.Errorf("in %s, one that is not there: %v", c, Environs([]string{"npm", "ci"}, root, root))
 		}

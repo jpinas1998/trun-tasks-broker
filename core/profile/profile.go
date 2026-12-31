@@ -503,10 +503,9 @@ func watches(a []string) bool {
 		switch x {
 		case "--watch", "--watchAll", "--watch=true", "--watchAll=true":
 			return true
-		case "-w":
-			if short {
-				return true
-			}
+		}
+		if _, among := together("-w", x); short && (x == "-w" || among) {
+			return true
 		}
 	}
 	return false

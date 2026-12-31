@@ -52,6 +52,7 @@ func TestUses(t *testing.T) {
 		{cmd: "sleep 5", want: "|script|unknown"},
 		{cmd: "sh -c 'while [ ! -e x ]; do sleep 1; done; vitest run'", want: "|vitest|open unknown"},
 		// 0008: through fvm and node, and the checks.
+		{cmd: "npx rimraf dist", want: "|script|whole"},
 		{cmd: "sh -c 'cd packages/ui && flutter test'", want: "|flutter|open +packages/ui/build/unit_test_assets repeatable"}, // not what the ones of another package write
 		{cmd: "fvm flutter test", want: "|flutter|open +build/unit_test_assets repeatable"},
 		{cmd: "fvm exec sh -c 'cd app && dart test'", want: "|dart|open repeatable"},
