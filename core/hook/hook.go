@@ -79,8 +79,8 @@ If it needs something that is already on this machine, such as a running server,
     trun --local --reason "uses the server at localhost:3000" <command>
 
 A server, a port, a browser or a temporary folder that the command itself opens or creates is no
-reason. Nor is what is not in the copy, such as the git history: a command trun does not know
-already stays here.
+reason. The git history does not travel with the code: a command trun does not know already stays
+here, but a test that reads it does need --local.
 `
 
 func Msg(corrected string) string {
@@ -93,8 +93,9 @@ trun waits its turn, adjusts the workers and returns the real output and exit co
 It may have to queue: give it the longest timeout you can, or launch it in the background.
 Do not add --local or --host: trun chooses the machine with room. --local is only for what
 needs something already on this machine, such as a running server, and not for a server, a port,
-a browser or a temporary folder that the command itself opens or creates. Nor for what is not in
-the copy, such as the git history: a command trun does not know already stays here.
+a browser or a temporary folder that the command itself opens or creates. The git history does
+not travel with the code: a command trun does not know already stays here, but a test that reads
+it does need --local.
 In your scripts, put `+"`trun`"+` before each heavy command, not before the whole script.
 `, strings.ReplaceAll(corrected, "\n", "\n    "))
 }

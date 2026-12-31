@@ -65,7 +65,7 @@ var Job = Command{
 		{Name: "--cores", Value: "N", valid: positive, needs: "a whole number from 1", Help: "cores it asks for, and the most it gets (by default, those of its profile, and a long test that uses them up may get more)"},
 		{Name: "--timeout", Value: "S", valid: moreThanZero, needs: "seconds, such as 300", Help: "terminates it after S seconds and returns 124"},
 		{Name: "--max-wait", Value: "S", valid: seconds, needs: "seconds, such as 60", Help: "leaves the queue after S seconds and returns 75"},
-		{Name: "--local", Help: "only here, if it needs something on this machine; otherwise trun chooses"},
+		{Name: "--local", Help: "only here, if it needs something already on this machine; otherwise trun chooses"},
 		{Name: "--reason", Value: "TEXT", valid: written, needs: "a text", Help: "with --local, what it needs from this machine; an agent has to say it"},
 		{Name: "--host", Value: "NAME", valid: written, needs: "the name of a machine", Help: "only on that machine"},
 		{Name: "--alone", Help: "with no other job of its project on that machine, to check a failure or measure times"},

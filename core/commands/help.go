@@ -146,16 +146,24 @@ Which machine
   trun chooses it. Do not add --local or --host. If a job needs something that is already on this
   machine, such as a running server or its database, say what:
 
-    trun --local --reason "uses localhost:3000" npx playwright test
+    trun --local --reason "uses the server running on localhost:3000" npx playwright test
 
   A server, a port, a browser or a temporary folder that the command itself opens or creates is no
   reason for --local: it opens it wherever it runs, and trun learns its ports so that two do not
-  clash. Nor is what is not in the copy, such as the git history: a command trun does not know
-  already stays on this machine.
+  clash. The git history does not travel with the code: a command trun does not know already stays
+  on this machine, but a test that reads it does need --local.
 
   --host is only to try something on one machine, and --alone, to check a failure that may come from
   another job of the same project running at the same time. --dry-run says what it would do.
   --no-rewrite is only if changing the number of workers alters what you are testing.
+
+What waits for what
+  On one machine the jobs of a project run at once and only wait for cores, unless trun knows that
+  they share something: the database, the browser, a port or what they write in their folder. It
+  does not look inside your scripts. If two of them cannot run at once, say it in .trun.toml:
+
+    [uses]
+    script = ["db"]
 
 How it ended
   The line [trun] ■ sums up the result, with each failure and its file and line. The exit code is

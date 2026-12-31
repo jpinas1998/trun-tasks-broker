@@ -193,7 +193,7 @@ func TestInstructionsAreShort(t *testing.T) {
 func TestInstructionsOnLocal(t *testing.T) {
 	for _, s := range []string{Instructions, commands.Guide()} {
 		s = strings.Join(strings.Fields(s), " ")
-		for _, x := range []string{"A server, a port, a browser or a temporary folder that the command itself opens or creates is no reason", "Nor is what is not in the copy, such as the git history: a command trun does not know already stays"} {
+		for _, x := range []string{"A server, a port, a browser or a temporary folder that the command itself opens or creates is no reason", "The git history does not travel with the code: a command trun does not know already stays", "but a test that reads it does need"} {
 			if !strings.Contains(s, x) {
 				t.Errorf("%q is missing in\n%s", x, s)
 			}
