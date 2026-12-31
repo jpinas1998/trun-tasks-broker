@@ -222,12 +222,12 @@ func (t *job) release() {
 // again gives back to the queue a job that had already left: it was cut off, something was
 // missing there or it has to be checked here. With d.mu held.
 func (d *Daemon) again(t *job, p *Request) {
-	if p.Alone && p.Again { // it ran with others of its project around it, and is repeated alone (0006, R-8)
+	if p.Again { // it ran with others of its project around it, and is repeated alone (0006, R-8; 0016, R-5)
 		m := d.local
 		if x := d.plan.Machine(p.Host); x != nil && p.Here == "" {
 			m = x
 		}
-		if why := d.noGap(t.plan, m); why != "" {
+		if why := d.noGap(t.plan, m, !p.Alone); why != "" {
 			t.release()
 			t.cx.send(Msg{T: "none", ID: t.reg.ID, Code: NoGap, Reason: why})
 			return

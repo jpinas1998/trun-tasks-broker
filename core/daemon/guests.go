@@ -34,6 +34,7 @@ type guest struct {
 	e    *channel.Conn
 
 	aside *aside
+	pid   int // of its executor
 
 	// Only if it is a trial (trials.go)
 	trying  []plan.Ready
@@ -82,10 +83,11 @@ func (d *Daemon) receiveJob(e *channel.Conn, c link.Header) {
 			r.Reason, r.Cause = d.noRoom(), plan.Wait{Cause: plan.CauseMachine}
 		default:
 			d.setMachines()
+			p.Ports = d.knowledge.ports(p.Project, p.Command, time.Now())
 			if u := x.Request.Use; !looked && u != nil && u.Open {
 				if v := profile.OfMachine(d.environ, d.cfg.Copy.StayHere, u.Names); v != "" {
-					p.Uses = []string{plan.Common}
-					d.reg.Printf("#%d from %s uses what is common here, because of %s", k.ID, d.name(e.Key), v)
+					p.Uses = append(slices.Clip(p.Uses), profile.Database)
+					d.reg.Printf("#%d from %s uses the database of its project here, because of %s", k.ID, d.name(e.Key), v)
 				}
 			}
 			looked = true
@@ -204,7 +206,7 @@ func (d *Daemon) executor(a remote.HostInfo, g *guest) (c *exec.Cmd, enters io.W
 		return nil, nil, nil, err
 	}
 	d.mu.Lock()
-	if g.aside != nil {
+	if g.pid = c.Process.Pid; g.aside != nil {
 		g.aside.pid = c.Process.Pid
 	}
 	d.mu.Unlock()
@@ -442,7 +444,14 @@ func (d *Daemon) inUse(folder string) bool {
 
 // note stores what was learnt from a job, here or on the machine that ran it.
 func (d *Daemon) note(a Learned) {
+	here := a.Ran != nil && a.Peer == d.local.Key
+	if here && a.Ran.Busy {
+		d.lookPorts(time.Now(), true) // the other one may not have been looked at since it opened it
+	}
 	d.mu.Lock()
+	if here {
+		d.ran(*a.Ran)
+	}
 	if a.Stays != "" {
 		d.knowledge.Stay[ofCommand(a.Project, a.Fingerprint)] = a.Stays
 	}
@@ -475,7 +484,7 @@ func (d *Daemon) note(a Learned) {
 		l.state.Marks = append(l.state.Marks, m)
 	}
 	d.mu.Unlock()
-	if d.network == nil || a.Peer == "" || a.Peer == d.network.Self() || a.Mark == nil && !a.Good && !a.DidInstall && a.Together == nil && a.NotInstalled == nil && a.LoadsNothing == "" {
+	if d.network == nil || a.Peer == "" || a.Peer == d.network.Self() || a.Mark == nil && !a.Good && !a.DidInstall && a.Together == nil && a.Ran == nil && a.NotInstalled == nil && a.LoadsNothing == "" {
 		return
 	}
 	if err := d.network.Send(a.Peer, "learned", a); err != nil {
@@ -485,6 +494,9 @@ func (d *Daemon) note(a Learned) {
 
 // learn: another machine tells how a job of its own that ran here went.
 func (d *Daemon) learn(a Learned) {
+	if a.Ran != nil && a.Ran.Busy {
+		d.lookPorts(time.Now(), true)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
@@ -493,6 +505,9 @@ func (d *Daemon) learn(a Learned) {
 	d.knowledge.notMissing(d.local.Capabilities, now)
 	if a.Together != nil {
 		d.together(*a.Together)
+	}
+	if a.Ran != nil {
+		d.ran(*a.Ran)
 	}
 	if a.Mark != nil {
 		d.reg.Printf("this machine is marked for %s: %s", a.Project, a.Mark.Reason)
@@ -505,6 +520,7 @@ func (d *Daemon) tryAgain(project string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.knowledge.tryIt(project)
+	d.portsChange()
 	d.knowledge.tryRecipes(project, time.Now())
 	d.saveKnown()
 	d.rereadEnviron()

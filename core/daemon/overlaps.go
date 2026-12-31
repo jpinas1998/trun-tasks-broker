@@ -31,6 +31,9 @@ type Met struct {
 	Toml   string `json:"toml,omitempty"`
 	Proven bool   `json:"proven,omitempty"`
 	Fine   bool   `json:"fine,omitempty"` // the other one has already said that it went well
+
+	Unknown bool `json:"unknown,omitempty"` // trun does not know what it does
+	Here    bool `json:"here,omitempty"`    // nor, therefore, what it changes in the folder they share (0016, R-5)
 }
 
 // Overlap is what a job had around it while it ran.
@@ -39,6 +42,7 @@ type Overlap struct {
 	Toml    string    `json:"toml,omitempty"`
 	Kind    string    `json:"kind"`
 	Command string    `json:"command"` // its fingerprint
+	Unknown bool      `json:"unknown,omitempty"`
 	With    []Met     `json:"with,omitempty"`
 	Others  bool      `json:"others,omitempty"` // there was something of another project too
 	Muted   []string  `json:"muted,omitempty"`  // signs that do not count for this command
@@ -136,7 +140,9 @@ func (s *knowledge) noteTogether(o *Overlap, x Together, now time.Time) {
 		case Flaky:
 			p.Streak = 0
 		case Clashed:
-			p.Streak, p.Sign = 0, x.Sign
+			if p.Streak, p.Sign = 0, x.Sign; !o.KeptApart(m) {
+				break
+			}
 			until := now.Add(firstApart)
 			// If it was already running when the last one was noted, it is the same clash, told by
 			// the other one.
@@ -175,6 +181,10 @@ func (s *knowledge) forgetPairs(now time.Time) {
 	}
 }
 
+// KeptApart says whether a clash with another one keeps the two apart. With something trun does not
+// know it does not: the pair would be of all the scripts of that program (0016, R-4).
+func (o *Overlap) KeptApart(m Met) bool { return !m.Types && !o.Unknown && !m.Unknown }
+
 func keyText(k plan.Key) string { return fmt.Sprintf("%s/%d", k.Origin, k.ID) }
 
 func overlapsPath() string { return config.Path("overlaps.json") }
@@ -191,6 +201,7 @@ func readOverlaps() map[string]*Overlap {
 // after a restart keeps what it had. With d.mu held.
 func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 	now := time.Now()
+	d.startsRun(t, takenBack)
 	d.forgetOverlaps(now)
 	k := keyText(plan.Key{Origin: t.Origin, ID: t.ID})
 	o := d.overlaps[k]
@@ -202,7 +213,7 @@ func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 		}
 		o, d.overlaps[k] = n, n
 	}
-	o.Project, o.Toml, o.Kind, o.Command = t.Project, t.Toml, t.Kind, t.Fingerprint
+	o.Project, o.Toml, o.Kind, o.Command, o.Unknown = t.Project, t.Toml, t.Kind, t.Fingerprint, t.Unknown
 	if !takenBack || o.When.IsZero() { // the one taken back is still the same run, and what clashed in it, the same clash
 		o.When = now
 	}
@@ -219,8 +230,8 @@ func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 			o.Others, other.Others = true, true
 			continue
 		}
-		changed = o.meets(x) || changed
-		changed = other.meets(t) || changed
+		changed = o.meets(x, t.Folder) || changed
+		changed = other.meets(t, x.Folder) || changed
 	}
 	if changed {
 		d.saveOverlaps()
@@ -231,12 +242,12 @@ func (o *Overlap) pairWith(m Met) plan.Pair {
 	return plan.PairOf(o.Project, o.Kind, o.Toml, m.Kind, m.Toml)
 }
 
-// meets notes down another one of its project, once.
-func (o *Overlap) meets(x *plan.Job) bool {
+// meets notes down another one of its project, once. folder is the one of whoever meets it.
+func (o *Overlap) meets(x *plan.Job, folder string) bool {
 	if slices.ContainsFunc(o.With, func(m Met) bool { return m.Origin == x.Origin && m.ID == x.ID }) {
 		return false
 	}
-	o.With = append(o.With, Met{Origin: x.Origin, ID: x.ID, Kind: x.Kind, Types: x.Types, Toml: x.Toml})
+	o.With = append(o.With, Met{Origin: x.Origin, ID: x.ID, Kind: x.Kind, Types: x.Types, Toml: x.Toml, Unknown: x.Unknown, Here: x.Unknown && x.Folder == folder})
 	return true
 }
 
@@ -333,11 +344,11 @@ func (d *Daemon) together(x Together) {
 	d.tellOthers()
 }
 
-// noGap says why it is not worth waiting to run alone on a machine: one of those that have to
-// finish first usually needs too long. With d.mu held.
-func (d *Daemon) noGap(t *plan.Job, m *plan.Machine) string {
+// noGap says why it is not worth waiting to run alone on a machine, or in its folder: one of those
+// that have to finish first usually needs too long. With d.mu held.
+func (d *Daemon) noGap(t *plan.Job, m *plan.Machine, inFolder bool) string {
 	for _, o := range m.Everything() {
-		if o.Project != t.Project || o.Origin == t.Origin && o.ID == t.ID || o.Usual == 0 {
+		if o.Project != t.Project || inFolder && o.Folder != t.Folder || o.Origin == t.Origin && o.ID == t.ID || o.Usual == 0 {
 			continue
 		}
 		if left := o.Usual - time.Since(o.Started); left > plan.AloneWait {

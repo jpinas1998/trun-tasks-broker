@@ -59,6 +59,7 @@ type Msg struct {
 	Takes    plan.Tenths `json:"cores_taken,omitempty"` // of them, from the budget (0009); in dry, what it is expected to use
 	From     string      `json:"from,omitempty"`        // dry: where that comes from
 	Climbs   *plan.Step  `json:"climbs,omitempty"`      // dry: how many it could get there, and why (0011, R-10)
+	Ports    []int       `json:"ports,omitempty"`       // dry: the ones it opens here, as learnt (0016, R-7)
 	// cores: what is known of a test with others than these (0011, R-7)
 	Passed   int               `json:"passed_cores,omitempty"` // the most it has ever passed with
 	Fewer    *history.Job      `json:"fewer,omitempty"`        // the last one with fewer, if it failed
@@ -115,6 +116,7 @@ type Request struct {
 	Lock        string            `json:"lock,omitempty"`
 	Toml        string            `json:"toml,omitempty"`
 	Fingerprint string            `json:"fingerprint,omitempty"` // of the command and its folder
+	Command     string            `json:"command,omitempty"`     // the same, without its variables nor where its program is (0016, R-6)
 	Avoid       map[string]string `json:"avoid,omitempty"`
 	Recheck     bool              `json:"recheck,omitempty"`
 	WasMissing  bool              `json:"was_missing,omitempty"`
@@ -143,17 +145,22 @@ type Request struct {
 	NoTrial bool        `json:"no_trial,omitempty"` // it names something that does not travel
 }
 
-// Use is what a job shares with others of its project, as whoever launches it sees it (0006,
-// R-1 to R-5).
+// Use is what a job shares with others of its project and of its folder, as whoever launches it sees
+// it (0016, R-1 to R-3).
 type Use struct {
 	Here   []string `json:"here,omitempty"`   // on the machine that launches it, with its terminal
 	Away   []string `json:"away,omitempty"`   // on the others, with what travels
 	Says   bool     `json:"says,omitempty"`   // the project declares it
-	Open   bool     `json:"open,omitempty"`   // on the others, a variable of theirs could make it use what is common
+	Open   bool     `json:"open,omitempty"`   // on the others, a variable of theirs could make it use its database
 	Names  []string `json:"names,omitempty"`  // the variables of that kind it brings, which hold over theirs
-	Writes bool     `json:"writes,omitempty"` // in its folder
+	Writes bool     `json:"writes,omitempty"` // it needs its folder for itself
 	Kind   string   `json:"kind"`             // the runners of all its parts
 	Types  bool     `json:"types,omitempty"`  // it only checks types: it reads its folder and nothing else
+
+	Folder   []string `json:"folder,omitempty"`   // what it writes in its folder, if another one could write the same
+	Unknown  bool     `json:"unknown,omitempty"`  // trun does not know what it does
+	Environs []string `json:"environs,omitempty"` // where its dependencies really are
+	Installs bool     `json:"installs,omitempty"` // and it changes them
 }
 
 // kind are the runners of all its parts (0006, R-7).
@@ -174,7 +181,7 @@ func (p *Request) putInto(t *plan.Job) {
 	t.Project, t.Folder, t.Mode, t.Max = p.Project, p.Folder, p.Mode, p.Max
 	t.Host, t.Here, t.LocalReason, t.Forbid, t.Requires, t.Tools = p.Host, p.Here, p.LocalReason, p.Forbid, p.Requires, p.Tools
 	t.Lock, t.Toml, t.Avoid, t.Recheck, t.WasMissing = p.Lock, p.Toml, p.Avoid, p.Recheck, p.WasMissing
-	t.NotHere, t.OwnWait, t.Fingerprint = p.NotHere, p.OwnWait, p.Fingerprint
+	t.NotHere, t.OwnWait, t.Fingerprint, t.Command = p.NotHere, p.OwnWait, p.Fingerprint, p.Command
 	t.Needs, t.Setting, t.Around, t.Bare, t.NoTrial = p.Needs, p.Setting, p.Around, p.Bare, p.NoTrial
 	t.OwnMode, t.Alone, t.Says, t.Usual = p.OwnMode, p.Alone, false, time.Duration(p.UsualMS)*time.Millisecond
 	if t.Expected, t.Steps = p.Expected, nil; p.Step > 0 {
@@ -182,6 +189,7 @@ func (p *Request) putInto(t *plan.Job) {
 	}
 	if u := p.Use; u != nil {
 		t.UsesHere, t.Uses, t.Says, t.Writes, t.Kind, t.Types = u.Here, u.Away, u.Says, u.Writes, u.Kind, u.Types
+		t.Leaves, t.Unknown, t.Environs, t.Installs = u.Folder, u.Unknown, u.Environs, u.Installs
 	} else { // whoever does not say it could use anything
 		t.UsesHere, t.Uses, t.Writes, t.Kind, t.OwnMode = []string{plan.Common}, []string{plan.Common}, true, p.Runner, true
 	}
@@ -210,6 +218,7 @@ type Learned struct {
 	Mark        *plan.Mark `json:"mark,omitempty"`
 	Stays       string     `json:"stays,omitempty"`
 	Together    *Together  `json:"together,omitempty"` // how it ended, if it overlapped with others of its project
+	Ran         *Ran       `json:"ran,omitempty"`      // how it ended there, whatever it had around it
 
 	// Of the recipes (0007)
 	Needs        []plan.Need   `json:"needs,omitempty"`

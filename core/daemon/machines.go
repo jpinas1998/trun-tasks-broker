@@ -278,6 +278,9 @@ func (d *Daemon) messageArrives(key, kind string, body json.RawMessage) {
 			if a.Together != nil {
 				a.Together.Origin = key
 			}
+			if a.Ran != nil {
+				a.Ran.Origin = key
+			}
 			d.learn(a)
 		}
 	case "cancel_trial":

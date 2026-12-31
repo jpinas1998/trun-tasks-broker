@@ -25,8 +25,11 @@ func StartedAt(pid int) int64 {
 
 // Tree returns the process, its descendants and the members of the groups they lead (that is how
 // grandchildren that are already orphans get in).
-func Tree(root int) []Proc {
-	ps := List()
+func Tree(root int) []Proc { return TreeIn(List(), root) }
+
+// TreeIn is the same, in a list that has already been taken.
+func TreeIn(ps []Proc, root int) []Proc {
+	ps = slices.Clone(ps)
 	inside := map[int]bool{root: true}
 	groups := map[int]bool{}
 	if !slices.ContainsFunc(ps, func(p Proc) bool { return p.PID == root }) {

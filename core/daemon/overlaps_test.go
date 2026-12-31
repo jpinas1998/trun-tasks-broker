@@ -107,19 +107,26 @@ func TestNoGap(t *testing.T) {
 	}}
 	d := &Daemon{}
 	job := &plan.Job{ID: 7, Project: "web"}
-	if d.noGap(job, m) == "" {
+	if d.noGap(job, m, false) == "" {
 		t.Error("20 minutes are left")
 	}
 	m.Guests[0].Started = time.Now().Add(-26 * time.Minute)
-	if d.noGap(job, m) == "" { // 0014, R-12
+	if d.noGap(job, m, false) == "" { // 0014, R-12
 		t.Error("4 minutes are left")
 	}
 	m.Guests[0].Started = time.Now().Add(-28 * time.Minute)
-	if s := d.noGap(job, m); s != "" {
+	if s := d.noGap(job, m, false); s != "" {
 		t.Errorf("2 minutes are left: %s", s)
 	}
+	m.Guests[0].Started, m.Guests[0].Folder, job.Folder = time.Now(), "other", "mine" // 0016, R-5: a check only waits for its folder
+	if s := d.noGap(job, m, true); s != "" {
+		t.Errorf("it is in another folder: %s", s)
+	}
+	if m.Guests[0].Folder = "mine"; d.noGap(job, m, true) == "" {
+		t.Error("it is in its folder")
+	}
 	m.Guests[0].Usual, m.Guests[0].Started = 0, time.Now()
-	if s := d.noGap(job, m); s != "" {
+	if s := d.noGap(job, m, false); s != "" {
 		t.Errorf("it is not known: %s", s)
 	}
 }

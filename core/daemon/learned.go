@@ -27,6 +27,7 @@ type knowledge struct {
 	Stay     map[string]string `json:"stay,omitempty"`
 
 	Pairs   []*pair              `json:"pairs,omitempty"`   // runners that overlap here (0006, R-7 to R-9)
+	Ports   []*portsOf           `json:"ports,omitempty"`   // the ones each command opens here (0016, R-8)
 	Recipes []kept               `json:"recipes,omitempty"` // how the ones of other machines are here (0007, R-14)
 	Muted   map[string]time.Time `json:"muted,omitempty"`   // signs of a clash that a command gives also when alone
 }
@@ -68,6 +69,7 @@ func (s *knowledge) marks(now time.Time) (r []plan.Mark) {
 func (s *knowledge) save(now time.Time) error {
 	s.Marks = s.marks(now)
 	s.forgetPairs(now)
+	s.forgetPorts(now)
 	s.forgetRecipes(now)
 	for k, p := range s.PastOnes {
 		if now.Sub(p.When) > forgetPast {
@@ -134,6 +136,7 @@ func (s *knowledge) note(a Learned, now time.Time) {
 func (s *knowledge) tryIt(project string) {
 	s.Marks = slices.DeleteFunc(s.Marks, func(m plan.Mark) bool { return project == "" || m.Project == project })
 	s.Pairs = slices.DeleteFunc(s.Pairs, func(p *pair) bool { return project == "" || p.Project == project })
+	s.Ports = slices.DeleteFunc(s.Ports, func(k *portsOf) bool { return project == "" || k.Project == project })
 	if project == "" {
 		s.Muted = map[string]time.Time{}
 	}

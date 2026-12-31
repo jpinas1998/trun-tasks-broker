@@ -132,6 +132,8 @@ type Daemon struct {
 	said           map[string]time.Time // when it was last said that a recipe is broken on a machine
 	loaded         []loadedOne          // what has loaded here, for the machines where the same code does not
 	overlaps       map[string]*Overlap  // who ran with whom here, by machine/number
+	runs           map[plan.Key]*run    // what the ones that run here have open (ports.go)
+	looking        sync.Mutex           // before mu: one look at the ports at a time
 	names          repo.Names           // the projects of each short name
 	environ        []string             // what the person's terminal sees; nil until it is read
 	disk           int64
@@ -235,6 +237,7 @@ func ServeAll() error {
 		d.mu.Unlock()
 	}
 	go d.readingEnviron(ctx)
+	go d.watchPorts(ctx)
 	d.looksWhetherItShares() // before anybody asks for it
 	go d.cleaningUp(ctx)
 	go func() {
@@ -752,6 +755,7 @@ func (d *Daemon) planFor(id int, p *Request) *plan.Job {
 func (d *Daemon) fill(t *plan.Job, p *Request) {
 	t.Usual, t.Expected, _ = d.expects(p)
 	t.Steps = d.steps(p)
+	t.Ports = d.knowledge.ports(t.Project, t.Command, time.Now())
 }
 
 // steps is how many cores a test is worth giving on each machine (0011, R-1 to R-5).
@@ -987,7 +991,9 @@ func (d *Daemon) reply(m Msg) Msg {
 		}
 		if !r.Away {
 			l := system.Limiting(d.cfg.OS, d.local.CPU, r.Cores, 0)
-			r.Limit = &l
+			if r.Limit = &l; !p.Says {
+				r.Ports = p.Ports
+			}
 		}
 		return r
 	case "hello":
