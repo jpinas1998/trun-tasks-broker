@@ -8,11 +8,14 @@ import (
 	"time"
 )
 
-// This file decides which jobs of one project get in each other's way (docs/specs/0006) and who
-// goes first when they do, also between machines.
+// This file decides which jobs get in each other's way (docs/specs/0006 and 0016) and who goes first
+// when they do, also between machines.
 
-// Common is what everything trun cannot tell apart uses, one per project (R-2).
+// Common is what waits for whatever the others of its project use (0016, R-3).
 const Common = "common"
+
+// ofProject are the names trun gives to what it knows that jobs share in their project (0016, R-1).
+var ofProject = []string{"database", "browser", "device", "dependencies"}
 
 // Pair are two runners of a project, each with the configuration its job carries: what is learnt
 // from them overlapping only holds for the jobs with the same ones (R-9).
@@ -51,23 +54,49 @@ func shared(a, b []string) string {
 	case slices.Contains(a, Common) || slices.Contains(b, Common):
 		return Common
 	}
+	return both(a, b)
+}
+
+// both is what two jobs have in the two lists; the zero value if nothing.
+func both[T comparable](a, b []T) (r T) {
+	if i := slices.IndexFunc(a, func(x T) bool { return slices.Contains(b, x) }); i >= 0 {
+		return a[i]
+	}
+	return r
+}
+
+// bothLeave is what two jobs write in their folder: `coverage` and `coverage/` are the same.
+func bothLeave(a, b []string) string {
 	for _, x := range a {
-		if slices.Contains(b, x) {
-			return x
+		for _, y := range b {
+			if strings.TrimSuffix(x, "/") == strings.TrimSuffix(y, "/") {
+				return max(x, y) // the one that says it is a folder
+			}
 		}
 	}
 	return ""
 }
 
-// clash says why two jobs cannot be on a machine at once; an empty cause if they can. What they use
-// goes before their folder: in another one they would wait all the same. The caps of R-15 are apart.
+// clash says why two jobs cannot be on a machine at once; an empty cause if they can. A port and an
+// environment are of the machine, whatever the project (0016, R-2 and R-7). What they use goes before
+// their folder: in another one they would wait all the same. The caps of R-15 are apart.
 func (m *Machine) clash(t, o *Job) (c Cause, why string) {
+	if m.Self && !t.Trial && !o.Trial {
+		if n := both(t.Ports, o.Ports); n != 0 && !t.Says && !o.Says {
+			return CauseResource, fmt.Sprintf("both open port %d", n)
+		}
+		if t.Origin == "" && o.Origin == "" && t.Folder != o.Folder && (t.Installs || o.Installs) && both(t.Environs, o.Environs) != "" {
+			return CauseResource, "one of the two installs the dependencies they share"
+		}
+	}
 	if t.Project == o.Project && !t.Trial && !o.Trial { // a trial only uses its copy
 		if t.Alone || o.Alone {
 			return CauseResource, "one of the two runs alone"
 		}
 		if r := shared(t.usesOn(m), o.usesOn(m)); r == Common {
 			return CauseResource, "both use what is common in " + Short(t.Project)
+		} else if slices.Contains(ofProject, r) {
+			return CauseResource, "both use the " + r + " of " + Short(t.Project)
 		} else if r != "" {
 			return CauseResource, "both use " + r
 		}
@@ -80,7 +109,11 @@ func (m *Machine) clash(t, o *Job) (c Cause, why string) {
 		case !m.Self || t.Origin != "" || o.Origin != "":
 			return CauseFolder, "its copy there is for one job at a time"
 		case t.Writes || o.Writes:
-			return CauseFolder, "one of the two writes in their folder"
+			return CauseFolder, "one of the two needs their folder for itself"
+		case t.Unknown && o.Unknown && t.Fingerprint != "" && t.Fingerprint == o.Fingerprint:
+			return CauseFolder, "the same command is already running in this folder"
+		case bothLeave(t.Leaves, o.Leaves) != "":
+			return CauseFolder, "both write " + bothLeave(t.Leaves, o.Leaves)
 		case t.Project == o.Project && (t.Mode == "worktree" || o.Mode == "worktree"):
 			return CauseFolder, "one per worktree"
 		}

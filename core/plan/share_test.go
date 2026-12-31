@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"trun/core/profile"
 )
 
 // shares is a job that uses that in its project; without anything, nothing in common.
@@ -11,12 +13,18 @@ func shares(id int, project, folder string, n int, uses ...string) *Job {
 	return &Job{ID: id, Project: project, Folder: folder, Mode: "resource", Max: 1, Requested: n, Runner: "r", Kind: "r", Uses: uses, UsesHere: uses}
 }
 
-// 0006, R-1, R-4, R-5 and R-9 (CA-1, CA-3): who gets in whose way on the machine where they are launched.
+// 0006, R-1, R-5 and R-9, and 0016, R-1 to R-3 and R-7 (CA-1 to CA-3, CA-5, CA-13): who gets in whose way on the machine where they are launched.
 func TestClash(t *testing.T) {
 	writes := func(t *Job) *Job { t.Writes = true; return t }
 	tree := func(t *Job) *Job { t.Mode = "worktree"; return t }
 	alone := func(t *Job) *Job { t.Alone = true; return t }
 	says := func(t *Job) *Job { t.Says = true; return t }
+	script := func(t *Job, words string) *Job { t.Unknown, t.Fingerprint = true, words; return t }
+	leaves := func(t *Job, fs ...string) *Job { t.Leaves = fs; return t }
+	opens := func(t *Job, ns ...int) *Job { t.Ports = ns; return t }
+	installs := func(t *Job) *Job { t.Installs, t.Writes = true, true; return t }
+	with := func(t *Job, es ...string) *Job { t.Environs = es; return t }
+	trial := func(t *Job) *Job { t.Trial = true; return t }
 	for _, c := range []struct {
 		name string
 		a, b *Job
@@ -31,9 +39,41 @@ func TestClash(t *testing.T) {
 		{"two names", shares(1, "o/a", "a", 1, "db"), shares(2, "o/a", "b", 1, "web"), "", ""},
 		{"of two projects", shares(1, "o/a", "a", 1, Common), shares(2, "o/b", "b", 1, Common), "", ""},
 		{"the same folder", shares(1, "o/a", "a", 1), shares(2, "o/a", "a", 1), "", ""},
-		{"the same folder, and one writes", writes(shares(1, "o/a", "a", 1)), shares(2, "o/a", "a", 1), CauseFolder, "one of the two writes in their folder"},
+		{"the same folder, and one writes", writes(shares(1, "o/a", "a", 1)), shares(2, "o/a", "a", 1), CauseFolder, "one of the two needs their folder for itself"},
 		{"two that write in two folders", writes(shares(1, "o/a", "a", 1)), writes(shares(2, "o/a", "b", 1)), "", ""},
 		{"one per worktree", tree(shares(1, "o/a", "a", 1)), shares(2, "o/a", "a", 1), CauseFolder, "one per worktree"},
+		// 0016, CA-1: what trun does not know waits for nobody of its project.
+		{"two scripts of two worktrees", script(shares(1, "o/a", "a", 1), "make test"), script(shares(2, "o/a", "b", 1), "make test"), "", ""},
+		{"a script and a build", script(shares(1, "o/a", "a", 1), "make test"), writes(shares(2, "o/a", "b", 1)), "", ""},
+		// CA-2: each one waits for its own kind.
+		{"two databases", shares(1, "o/a", "a", 1, profile.Database), shares(2, "o/a", "b", 1, profile.Database), CauseResource, "both use the database of a"},
+		{"two browsers", shares(1, "o/a", "a", 1, profile.Browser), shares(2, "o/a", "b", 1, profile.Browser), CauseResource, "both use the browser of a"},
+		{"two devices", shares(1, "o/a", "a", 1, profile.Device), shares(2, "o/a", "b", 1, profile.Device), CauseResource, "both use the device of a"},
+		{"two installations", shares(1, "o/a", "a", 1, profile.Dependencies), shares(2, "o/a", "b", 1, profile.Dependencies), CauseResource, "both use the dependencies of a"},
+		{"a database and a browser", shares(1, "o/a", "a", 1, profile.Database), shares(2, "o/a", "b", 1, profile.Browser), "", ""},
+		{"a database and a script", shares(1, "o/a", "a", 1, profile.Database), script(shares(2, "o/a", "b", 1), "make test"), "", ""},
+		{"an environment that is the same one", installs(with(shares(1, "o/a", "a", 1), "a/node_modules")), with(shares(2, "o/a", "b", 1), "b/venv", "a/node_modules"), CauseResource, "one of the two installs the dependencies they share"},
+		{"of another project too", installs(with(shares(1, "o/a", "a", 1), "a/venv")), with(shares(2, "o/b", "b", 1), "a/venv"), CauseResource, "installs"},
+		{"two environments", installs(with(shares(1, "o/a", "a", 1), "a/node_modules")), with(shares(2, "o/a", "b", 1), "b/node_modules"), "", ""},
+		{"nobody installs", with(shares(1, "o/a", "a", 1), "a/node_modules"), with(shares(2, "o/a", "b", 1), "a/node_modules"), "", ""},
+		// CA-3: in one folder.
+		{"two scripts of a folder", script(shares(1, "o/a", "a", 1), "make test"), script(shares(2, "o/a", "a", 1), "make lint"), "", ""},
+		{"a script and a test of a folder", script(shares(1, "o/a", "a", 1), "make test"), shares(2, "o/a", "a", 1), "", ""},
+		{"the same script twice", script(shares(1, "o/a", "a", 1), "make test"), script(shares(2, "o/a", "a", 1), "make test"), CauseFolder, "the same command is already running in this folder"},
+		{"the same report", leaves(shares(1, "o/a", "a", 1), "x.xml", "coverage/"), leaves(shares(2, "o/a", "a", 1), "coverage/"), CauseFolder, "both write coverage/"},
+		{"the same report and output", leaves(shares(1, "o/a", "a", 1), "coverage"), leaves(shares(2, "o/a", "a", 1), "coverage/"), CauseFolder, "both write coverage/"},
+		{"two reports", leaves(shares(1, "o/a", "a", 1), "x.xml"), leaves(shares(2, "o/a", "a", 1), "coverage/"), "", ""},
+		{"the same report of two folders", leaves(shares(1, "o/a", "a", 1), "coverage/"), leaves(shares(2, "o/a", "b", 1), "coverage/"), "", ""},
+		{"it needs its folder whole", writes(shares(1, "o/a", "a", 1)), script(shares(2, "o/a", "a", 1), "make test"), CauseFolder, "needs their folder for itself"},
+		// CA-5: one of an earlier version.
+		{"an earlier version and a database", writes(shares(1, "o/a", "a", 1, Common)), shares(2, "o/a", "b", 1, profile.Database), CauseResource, "both use what is common in a"},
+		{"an earlier version and a script", writes(shares(1, "o/a", "a", 1, Common)), script(shares(2, "o/a", "b", 1), "make test"), "", ""},
+		// CA-7: a port is of the machine.
+		{"the same port", opens(shares(1, "o/a", "a", 1), 3000, 9099), opens(shares(2, "o/a", "b", 1), 9099), CauseResource, "both open port 9099"},
+		{"the same port of two projects", opens(shares(1, "o/a", "a", 1), 9099), opens(shares(2, "o/b", "b", 1), 9099), CauseResource, "both open port 9099"},
+		{"two ports", opens(shares(1, "o/a", "a", 1), 3001), opens(shares(2, "o/a", "b", 1), 3002), "", ""},
+		{"the project says what it shares", says(opens(shares(1, "o/a", "a", 1), 9099)), opens(shares(2, "o/a", "b", 1), 9099), "", ""},
+		{"a trial opens nothing", trial(opens(shares(1, "o/a", "a", 1), 9099)), opens(shares(2, "o/a", "b", 1), 9099), "", ""},
 		{"alone", alone(shares(1, "o/a", "a", 1)), shares(2, "o/a", "b", 1), CauseResource, "runs alone"},
 	} {
 		p, m := newOne(8)
@@ -64,11 +104,42 @@ func TestClash(t *testing.T) {
 	if c, _ := m.clash(says(a), b); c != "" {
 		t.Error("what is declared holds over what was learnt")
 	}
+	// 0016, R-7: which ports are open somewhere else is for that machine to say.
+	_, other, _, _ := group(8, 0, 8)
+	if c, why := other.clash(opens(shares(1, "o/a", "a", 1), 9099), opens(shares(2, "o/a", "b", 1), 9099)); c != "" {
+		t.Errorf("%q %q", c, why)
+	}
 	// On another machine the copy of a folder is for one at a time, even if nobody writes.
 	_, n, _, _ := group(8, 0, 8)
 	if c, why := n.clash(shares(1, "o/a", "a", 1), shares(2, "o/a", "a", 1)); c != CauseFolder || !strings.Contains(why, "copy") {
 		t.Errorf("%q %q", c, why)
 	}
+}
+
+// 0016, CA-12: without cores or memory for it, a script waits for that, and not for its project.
+func TestOnlyForCores(t *testing.T) {
+	script := func(id int, folder string) *Job {
+		x := shares(id, "o/a", folder, 4)
+		x.Unknown, x.Fingerprint = true, "make test"
+		return x
+	}
+	p, m := newOne(8)
+	p.Enqueue(script(1, "a"))
+	p.Enqueue(script(2, "b"))
+	x := script(3, "c")
+	p.Enqueue(x)
+	waits(t, p.Evaluate(t0), 1, 2)
+	if x.Cause.Cause != CauseCores || strings.Contains(x.Reason, "both") {
+		t.Errorf("%q %+v", x.Reason, x.Cause)
+	}
+	p.Remove(Key{"", 1})
+	p.U.FreeRAM, m.FreeRAM = 15, 10
+	waits(t, p.Evaluate(t0))
+	if x.Cause.Cause != CauseMemory {
+		t.Errorf("%q %+v", x.Reason, x.Cause)
+	}
+	m.FreeRAM = 20
+	waits(t, p.Evaluate(t0), 3)
 }
 
 // 0006, R-3: the terminal where it is launched may make it use more than on another machine.

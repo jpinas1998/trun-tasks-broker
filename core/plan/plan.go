@@ -38,7 +38,12 @@ type Job struct {
 	UsesHere []string // the same, where it was launched: there it sees its terminal
 	OwnMode  bool     // Mode is its project's, and not the common setting
 	Says     bool     // the project says so: what was learnt does not hold over it
-	Writes   bool     // in its folder (0006, R-4)
+	Writes   bool     // it needs its folder for itself (0016, R-2)
+	Leaves   []string // what it writes in its folder, if another one could write the same
+	Unknown  bool     // trun does not know what it does
+	Environs []string // the folders with its dependencies, where they really are
+	Installs bool     // and it changes them
+	Ports    []int    // the ones it opens on this machine, as learnt from its earlier runs (0016, R-7)
 	Alone    bool     // with no other of its project on that machine (0006, R-8)
 	Kind     string   // the runners of all its parts, for the pairs (0006, R-7)
 	Types    bool     // it only checks types, or the code: it clashes with nobody
@@ -58,6 +63,7 @@ type Job struct {
 	Forbid      bool              // never where it is launched
 	Short       bool              // it is usually short: it stays if there is room (R-4)
 	Fingerprint string            // of the command
+	Command     string            // the same, with other variables (0016, R-6)
 	Lock, Toml  string            // fingerprints of the lockfile and of .trun.toml, for the marks
 	Avoid       map[string]string // machines that are no longer tried, and why
 
