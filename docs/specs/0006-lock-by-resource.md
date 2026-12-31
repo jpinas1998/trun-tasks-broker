@@ -144,7 +144,7 @@ Settings and what is seen:
   one, it holds for neither and a notice says so. It overrides the global profiles, and the repository's `.trun.toml`
   overrides it, key by key.
 - **R-18** A job that waits because of this, because of its folder or because of the cap of R-15 says what it uses and
-  who has it: "waits for #2334 (django): both use what is common in voltia". `trun --dry-run` says what the command
+  who has it: "waits for #2334 (django): both use the database of voltia". `trun --dry-run` says what the command
   uses and where that comes from: built in, from a variable, or declared.
 
 ## Criterios de aceptación
@@ -154,10 +154,10 @@ Settings and what is seen:
 - **CA-2** Given two `manage.py test` of the same project and one `vitest run`, then the Django ones go one after the
   other, and Vitest waits for neither.
 - **CA-3** Given `sh -c "vitest run && playwright test"`, an `npm test` that does `playwright test && vitest run`, and
-  `next build`, then all three use `common`; and `npm run typecheck`, which does `tsc --noEmit`, and
+  `next build`, then the first two use `browser` and the third nothing (0016, R-1); and `npm run typecheck`, which does `tsc --noEmit`, and
   `rm -rf coverage && vitest run`, do not.
 - **CA-4** Given `USE_REDIS=1 pytest`, with that variable in `stay_here`; `TEST_USE_POSTGRES=1 pytest --local` with a
-  single machine; and an npm script that does `TEST_USE_POSTGRES=1 vitest run`, then all three use `common`; with
+  single machine; and an npm script that does `TEST_USE_POSTGRES=1 vitest run`, then all three use `database`; with
   `DATABASE_URL=sqlite://` or `TEST_USE_POSTGRES=0`, they do not. And if the variable is only in the terminal of the
   other machine, there too.
 - **CA-5** Given `next build` and `tsc --noEmit` of the same folder, or two `vitest run --coverage`, then they go one
@@ -182,7 +182,7 @@ Settings and what is seen:
   Given `echo 1 | trun pytest` that clashes, it is not repeated, and the summary says what it overlapped with.
 - **CA-10** Given a really broken test that always overlaps with another, then it is repeated 3 times at most on that
   machine, comes out red with its failures and the pair is proven; the fourth failure is not repeated. If it only
-  overlaps with a `tsc --noEmit`, it is never repeated; a `tsc --noEmit` that fails is not either; and
+  overlaps with a `tsc --noEmit`, it is never repeated; a `tsc --noEmit` that fails is not either, unless there is something unknown in its folder (0016, R-5); and
   `sh -c "tsc --noEmit && vitest run"` is.
 - **CA-11** Given a flaky test that fails when it overlaps and passes when alone, without a sign, 5 times, then all 5
   times the green counts and the pair keeps overlapping.

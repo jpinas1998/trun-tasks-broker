@@ -114,15 +114,17 @@ The ports a command opens:
   - A run that opens a port under 32768 teaches it at once. One over it, which the system gives at random, only if the
     last two runs opened it.
   - If a run opens another port under 32768 instead of the one known, from then on and for 30 days that command only
-    counts what its last two runs opened, whatever the number.
+    counts what its last two runs opened, whatever the number. It is not instead if both have been seen in one run, or
+    if one that it overlapped with had the other one open: it may have used it.
   - If its output speaks of a port in use, it learns the ports that the jobs it overlapped with had open, of any
-    project: it may be the one that could not open it, and may have passed against the server of the other. That it is
-    said in the summary, and with which command it is checked, is already in 0006 (R-7 and R-11). If the same is said
-    with nobody around, it does not count for that command for 30 days. After a restart of trund it is not known who
-    was around.
+    project: it may be the one that could not open it, and may have passed against the server of the other. They count
+    even if that command changes port, until it opens others. That it is said in the summary, and with which command
+    it is checked, is already in 0006 (R-7 and R-11). If the same is said with nobody around, it does not count for
+    that command for 30 days. After a restart of trund it is not known who was around.
   - A port is forgotten after 30 days without being seen, with "Try again", or after two runs in a row that ended
-    well, did not open it and overlapped with nobody who had it open. A run that fails, or that was
-    looked at less than twice, does not make it forget: it may open it later.
+    well, did not open it and overlapped with nobody who had it open. A run that fails, or that was looked at less
+    than twice, does not make it forget: it may open it later. One that shows none of its own ports only counts for
+    this.
 
 Commands it starts to know:
 
@@ -143,10 +145,11 @@ Commands it starts to know:
   | `stylelint` | without the next ones; it always stays where it is launched | `--fix` | `-o`, `--output-file`, `--cache` |
   | `vue-cli-service lint` | `--no-fix` | without it | – |
 
-  An option of one letter counts too among others or with its value next to it (`-lw`, or `-o` and the file in one word), and so does a
-  format of `pylint` with a file (`json:out.json`). With `--watch` (`-w` in `pyright` and `ruff check`) they are a
-  waiting mode, and do not go through the queue. `fix = true` in the configuration of ruff counts as `--fix`, unless
-  it has `--no-fix`: on another machine what it fixes would be lost. The rest of the configuration files is not read.
+  An option of one letter counts too among others or with its value next to it (`-lw`, or `-o` and the file in one
+  word), except to say that it only checks, since it may be the value of another one; and so does a format of `pylint`
+  with a file (`json:out.json`). With `--watch` (`-w` in `pyright` and `ruff check`) they are a waiting mode, and do
+  not go through the queue. `fix = true` in the configuration of ruff counts as `--fix`, unless it has `--no-fix`: on
+  another machine what it fixes would be lost. The rest of the configuration files is not read.
 - **R-10** `python -m unittest` is a test: 2 cores, it can leave with the environment of the project (0007), it is
   repeated, its summary is read as that of Django and the hook asks for `trun`. `vue-cli-service test:unit` is a test
   too, and `vue-cli-service build`, a build that leaves `dist` or its `--dest`.
@@ -159,8 +162,9 @@ Agents:
   `--local`. `trun help agents` also says how a project declares that two of its scripts cannot run at once.
 - **R-12** `trun --dry-run`, `trun status` and the panel say what a job shares by its new name: "both use the database
   of shop", "both use the browser of shop", "both open port 9099", "both write coverage/", "the same command is
-  already running in this folder". If the one it waits for is of another project, they say of which. Of a command
-  trun does not know, `--dry-run` says so, and not that it shares nothing.
+  already running in this folder". If the one it waits for is of another project, they say of which, and if it is on
+  another machine, its number there: `mini/7`. In `trun status` the reason goes in a row of its own. Of a command trun
+  does not know, `--dry-run` says so, and not that it shares nothing.
 
 ## Criterios de aceptación
 
@@ -183,7 +187,8 @@ Agents:
 - **CA-7** Given a script that opens port 18099 and has run once, when it is launched from two worktrees, or from
   another project with a command that also opens it, then the second one waits and says "both open port 18099". Given
   one that opens a free port each time, or `PORT=3001 make e2e` and `PORT=3002 make e2e`, then from the third run on
-  they run at once. Given `script = []`, then they run at once from the first.
+  they run at once; if the first two were already at once, after one more on its own. Given `script = []`, then they
+  run at once from the first.
 - **CA-8** Given two scripts that open the same port for the first time at once, the same command or two different
   ones, of the same project or of two, and the one that could not open it passes saying "address already in use",
   whichever ends first, then its summary says it and from then on they wait for each other. Given that later it fails
@@ -266,10 +271,11 @@ Agents:
 
 - **A far-reaching decision changes:** until now, what is unknown was supposed to clash; from now on, that it does
   not. ADR 0005, which amends 0003.
-- `docs/SPEC.md`: 3.3, RF-18, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table; RF-29 and RF-94 already cover what is
-  new as they are. 0006 R-2, R-4 and R-7 point here; 0008 CA-3 (`fvm flutter build` no longer uses what is common) and
-  0014 R-3 (nor does `go test -bench`: whoever measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the
-  last column and the new rows. `README.md` if it tells the rule.
+- `docs/SPEC.md`: 3.3, RF-18, 6.1, 6.3, 6.4, 10.3, 10.4, CA-03 and the change table; RF-29 and RF-94 already cover
+  what is new as they are. 0006 R-2, R-4 and R-7 point here; 0006 R-18, CA-3, CA-4 and CA-10 too; 0008 R-6 and CA-3
+  (`fvm flutter build` no longer uses what is common) and 0014 R-3, CA-1 and CA-4 (nor does `go test -bench`: whoever
+  measures times asks for `--alone`, as in 0008 D-10). `docs/cases.md`: the last column and the new rows. `README.md`
+  if it tells the rule.
 - **No project changes, and none has to declare anything.** One that declared `script = […]` because of its unittest,
   its `vue-cli-service` or its checks has to name them, as with Go in 0014.
 - A name declared in `[uses]`, such as `vitest = ["db"]`, no longer waits for the scripts of a project that declares
@@ -393,6 +399,12 @@ None.
 - **D-34** (idea) "Try again" on a project that is ready, to forget its ports from the panel → Out.
   - Por qué: today the button is only there if something is marked. Meanwhile there is `[uses]`, and a port is forgotten after two runs without it.
   - Otras opciones: B) show the ports of each project in Machines, with the button.
+- **D-35** (al programar) Two at once open a different port the first time: does the command change port? → It is not known yet: they wait for each other once more (R-8, CA-7).
+  - Por qué: the second may have used the server of the first and taken the next free port for the rest, as Vite does. Believing that it changes left both without protection for good.
+  - Otras opciones: B) believe that it changes, which was in the rule and saves that wait to `PORT=…`.
+- **D-36** (al programar) What does it say after a clash if the project declares `[uses]`, or if trun does not know one of the two? → That it does not keep them apart, and that it is said in `[uses]`.
+  - Por qué: "from now on they do not run at once" was not true there, and the agent took it as solved.
+  - Otras opciones: B) say nothing.
 
 ## Solución
 
@@ -427,3 +439,4 @@ _Pendiente: written on closing._
 | 2026-12-31 | desarrollo | D-27 to D-30. In the simulator the wait goes from 79.1 to 39.0 h (−51 %; its 95th percentile, from 425 to 181 s); with the 4,859 jobs of 29 to 31/12, from 65.3 to 24.1 h (−63 %) |
 | 2026-12-31 | puerta | `harness gate feature` green. The first time it was red because `/tmp` was full: with `TMPDIR` on the disk it passes. After the review it was red because of the time: the whole output of every job was read at its end to see if it speaks of a port, and one of 199 MB took 39 s instead of 10. Now the lines that cannot say it are dropped first, and it takes 10 again |
 | 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong; a look that failed counted. In the texts: they told an agent to do without `--local` for a test that reads the git history. All of it corrected, with D-31 to D-33 |
+| 2026-12-31 | revisión | Round 2, with 3 reviewers: nothing serious. In the ports: a command that had already changed forgot the new one if it was not seen once, and two at once were taken for a change. In the texts: the example of `[uses]` made all the scripts wait again, and the panel lost the machine and the project. Corrected, with D-35 and D-36 |

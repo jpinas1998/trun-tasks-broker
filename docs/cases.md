@@ -73,7 +73,7 @@ needs it whole and any other. "Itself" is the same command again. The rest wait 
 - "Trun does not know which files it leaves" is fixed by declaring it in the project's `.trun.toml`:
   `outputs = ["dist"]`, or `outputs = []` if it leaves nothing.
 - A test with a variable of a database (`DATABASE_URL`, or one with `POSTGRES`, `MYSQL` or `MONGO` in its name) shares
-  `database`. `[uses]` in `.trun.toml` says otherwise: `django = []`, or `script = ["db"]`; with `script = ["common"]`,
+  `database`. `[uses]` in `.trun.toml` says otherwise: `django = []`, or `make = ["database"]`; with `script = ["common"]`,
   the scripts of the project wait for whatever the others share.
 - trun learns which TCP ports each command opens, and two that open the same one on a machine wait for each other,
   whatever their projects. The first time it does not know it yet (0016, R-6 to R-8).
@@ -117,7 +117,7 @@ needs it whole and any other. "Itself" is the same command again. The rest wait 
 | What | Does it travel? | What to do if it is needed | Rule |
 |---|---|---|---|
 | Uncommitted code and new files | yes, as they are on disk | nothing | R-10 |
-| Git history | no; trun detects the options that look at it, not a script that does so inside | `--local --reason "…"` and do not declare `outputs` | R-8, R-11 |
+| Git history | no; trun detects the options that look at it, not a test or a script that does so inside, and a test leaves | `--local --reason "reads the git history"` and do not declare `outputs` | R-8, R-11 |
 | What git ignores | no | `include` in `[copy]` | R-13 |
 | A `.env` that git ignores | no; with a build, the job stays; with a test, it leaves (unless the `--env-file` of `node` or `uv run` names it: 0008, R-5), and `trun recipe` says which of its names the tests ask for | `values` in `[copy]`, with a value only for tests; or `include`, which takes the whole file | R-9, R-13, 0007 R-7 |
 | Variables of the terminal | only language, time zone, colour and the ones written in the command | `variables` in `[copy]`: in `.trun.toml`, or in `~/.trun/config.toml` for every project | R-13 |

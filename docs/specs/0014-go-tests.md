@@ -107,15 +107,15 @@ suites of Go (0011); and splitting a suite between machines, with the times of e
 
 - **CA-1** Given two `go test ./...` of two worktrees of one project, or of the same folder, and room, then they run at
   once, and the command is the one that was written. Given one with `DATABASE_URL` set, it waits for the other jobs that
-  use what is common.
+  use the database.
 - **CA-2** Given an agent that launches `go test ./...`, `cd api && go test ./...` or `go -C api test ./...` without trun,
   then the hook asks for `trun`. With `go vet ./...`, `go build ./...`, `go version` or `go test -h`, it says nothing.
 - **CA-3** Given this machine full and another one with `go`, then `go test ./...` and `go vet ./...` run there, and the
   file of `go test -C api -coverprofile=cover.out` comes back to `api/cover.out`. If that machine has no `go`, they do
   not go there.
 - **CA-4** Given `go test -c ./api`, `go test -fuzz=FuzzX ./api`, `go test --cpuprofile cpu.out ./api`,
-  `go test -mod=mod ./...`, `GOFLAGS=-mod=mod go test ./...` or `go vet -fix ./...`, then they stay, use what is common and write
-  in their folder. Given `go test ./api -args -c`, it leaves. Given `go test ./api -update`,
+  `go test -mod=mod ./...`, `GOFLAGS=-mod=mod go test ./...` or `go vet -fix ./...`, then they stay, and only the last one needs
+  the whole folder (0016). Given `go test ./api -args -c`, it leaves. Given `go test ./api -update`,
   `go test ./api -args -update-golden` or `UPDATE_SNAPS=true go test ./api`, it stays because it rewrites files.
 - **CA-5** Given a `go.mod` with `replace example.com/x => ../../other`, out of the project, then `go test` stays and
   says so; with `=> ./other` or `=> example.com/y v1.2.0`, it leaves. Given a `go.work` that git ignores, or one in a

@@ -74,7 +74,7 @@ tests of Flutter together, which belongs to each project.
 - **R-6** `eslint`, `flutter analyze` and `dart analyze` count as `tsc --noEmit` does in what they use, in what they
   write, in whether they leave and in what is repeated: they use nothing in common, do not write in their folder, leave
   also with a silent pipe as input, are repeated if they fail the first time on another machine or the connection is cut
-  off, and never because of an overlap (0006, R-7). If one fails there and passes here, only that command stops going, as
+  off, and never because of an overlap (0006, R-7), except with something unknown in their folder (0016, R-5). If one fails there and passes here, only that command stops going, as
   with a test (0007, R-18). They stop counting so with an option that writes: `--fix` and the ones that start like that,
   `--cache`, `--output-file`, `-o`, `--write`, `--init`, `--inspect-config`, `--suppress-all`, `--suppress-rule` or
   `--prune-suppressions`. With any option, they ask for 2 cores. What a check leaves on another machine does not come
