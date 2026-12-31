@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"testing"
 
+	"trun/core/commands"
 	"trun/core/daemon"
 	"trun/core/version"
 )
@@ -185,6 +186,18 @@ func TestInstructionsAreShort(t *testing.T) {
 	}
 	if ls := strings.Split(Instructions, "\n"); slices.ContainsFunc(ls, func(l string) bool { return len(l) > 125 }) {
 		t.Error("there is a line that is too long")
+	}
+}
+
+// 0016, CA-13: what is no reason for --local, there and in `trun help agents`.
+func TestInstructionsOnLocal(t *testing.T) {
+	for _, s := range []string{Instructions, commands.Guide()} {
+		s = strings.Join(strings.Fields(s), " ")
+		for _, x := range []string{"A server, a port, a browser or a temporary folder that the command itself opens or creates is no reason", "Nor is what is not in the copy, such as the git history: a command trun does not know already stays"} {
+			if !strings.Contains(s, x) {
+				t.Errorf("%q is missing in\n%s", x, s)
+			}
+		}
 	}
 }
 

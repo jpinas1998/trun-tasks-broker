@@ -9,12 +9,20 @@ import (
 	"trun/core/profile"
 )
 
-// RF-58: the message says that trun chooses the machine.
+// RF-58: the message says that trun chooses the machine. 0016, CA-13: and what is no reason to stay here.
 func TestMessage(t *testing.T) {
 	m := Msg("trun pytest")
 	for _, x := range []string{"    trun pytest\n", "Do not add --local or --host", "In your scripts, put `trun`"} {
 		if !strings.Contains(m, x) {
 			t.Errorf("%q is missing in\n%s", x, m)
+		}
+	}
+	for _, m := range []string{m, LocalMsg} {
+		m = strings.Join(strings.Fields(m), " ")
+		for _, x := range []string{"already on this machine", "a browser or a temporary folder that the command itself opens or creates", "such as the git history: a command trun does not know already stays here"} {
+			if !strings.Contains(m, x) {
+				t.Errorf("%q is missing in\n%s", x, m)
+			}
 		}
 	}
 }
@@ -63,6 +71,18 @@ var cases = []struct{ cmd, a string }{
 	{"go build ./...", ""},
 	{"go version", ""},
 	{"go test -h", ""},
+
+	// 0016, CA-9 and CA-10.
+	{"python -m unittest", "trun python -m unittest"},
+	{"cd api && venv/bin/python -m unittest discover -s tests", "cd api && trun venv/bin/python -m unittest discover -s tests"},
+	{"npx vue-cli-service test:unit", "trun npx vue-cli-service test:unit"},
+	{"npx vue-cli-service build --dest out", "trun npx vue-cli-service build --dest out"},
+	{"ruff check . && ruff format --check .", ""},
+	{"ruff check --fix .", ""},
+	{"venv/bin/python -m mypy src", ""},
+	{"black --check . && isort -c . && flake8 && pylint src", ""},
+	{"npx pyright; npx prettier --check . ; npx stylelint 'src/**/*.css'", ""},
+	{"npx vue-cli-service lint --no-fix", ""},
 
 	{"trun pytest", ""},
 	{"cd api && trun FOO=1 pytest -n auto", ""},

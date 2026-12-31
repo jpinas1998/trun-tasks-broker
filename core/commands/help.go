@@ -143,10 +143,15 @@ Launching
   Not for development servers or watch modes.
 
 Which machine
-  trun chooses it. Do not add --local or --host. If a job needs something of this machine, such as a
-  running server or its database, say what:
+  trun chooses it. Do not add --local or --host. If a job needs something that is already on this
+  machine, such as a running server or its database, say what:
 
     trun --local --reason "uses localhost:3000" npx playwright test
+
+  A server, a port, a browser or a temporary folder that the command itself opens or creates is no
+  reason for --local: it opens it wherever it runs, and trun learns its ports so that two do not
+  clash. Nor is what is not in the copy, such as the git history: a command trun does not know
+  already stays on this machine.
 
   --host is only to try something on one machine, and --alone, to check a failure that may come from
   another job of the same project running at the same time. --dry-run says what it would do.
