@@ -14,11 +14,13 @@ import (
 // command: two that open the same one wait for each other (0016, R-6 to R-8).
 
 const (
-	lookFirst = time.Second     // after it starts
-	lookAgain = 5 * time.Second // and then
-	atRandom  = 32768           // from here on, the system gives them to whoever asks for any
+	lookEach  = time.Second            // to see whose turn it is
+	lookFirst = 700 * time.Millisecond // after its process is seen: at the next one
+	lookAgain = 5 * time.Second        // and then
+	atRandom  = 32768                  // from here on, the system gives them to whoever asks for any
 	portTTL   = 30 * 24 * time.Hour
 	forgotten = 2                // runs in a row without opening it
+	enough    = 2                // looks at a run to say that it did not open something: with only the first, it was early
 	keepRuns  = 10 * time.Minute // how long one that has ended waits to know how it went
 )
 
@@ -121,12 +123,23 @@ func (s *knowledge) forgetPorts(now time.Time) {
 // run is a job that runs here, or has just ended.
 type run struct {
 	project, command string
-	began, at, ended time.Time // at: when it was last looked at
-	half             bool      // it was taken back after a restart: what it opened before is not known
-	looked, told     bool
-	open, news       []int // news, the ones that nobody knew of its command when it opened them
+	next, ended      time.Time // next: when it is its turn to be looked at; zero until it has a process
+	looks            int
+	half             bool // it was taken back after a restart: what it opened before is not known
+	told             bool
+	open             []int
 	with             []*run
 	seen             map[int]int64 // start mark of its processes, by PID: one that detaches is no longer in the tree
+}
+
+// low are the ports that the system does not give at random.
+func low(ns []int) (r []int) {
+	for _, n := range ns {
+		if n < atRandom {
+			r = append(r, n)
+		}
+	}
+	return r
 }
 
 // around are the ports that the ones it overlapped with had open.
@@ -146,7 +159,7 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 	if x.Busy && !slices.Contains(s.muted(r.project, r.command, now), outcome.PortInUse) {
 		// It may be the one that could not open it, and may have passed against the server of the
 		// other: what it opened itself says nothing.
-		if len(r.with) == 0 {
+		if len(r.with) == 0 && !r.half {
 			s.Muted[ofCommand(r.project, r.command)+"\n"+outcome.PortInUse] = now
 		}
 		for _, n := range around {
@@ -155,13 +168,16 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 		return
 	}
 	k := s.portsOf(r.project, r.command)
-	if !x.OK || !r.looked || r.half || k == nil && len(r.open) == 0 {
+	if !x.OK || r.looks == 0 || r.half || len(r.open) == 0 && (k == nil || r.looks < enough) {
 		return
 	}
 	k = s.portsFrom(r.project, r.command)
 	k.When = now
-	other := slices.ContainsFunc(r.open, func(n int) bool { return slices.Contains(r.news, n) || k.find(n) < 0 })
-	missing := false
+	opened, last, missing := slices.Clone(r.open), []int{}, false
+	slices.Sort(opened)
+	if n := len(k.Last); n > 0 {
+		last = low(k.Last[n-1])
+	}
 	for i := range k.Open {
 		p := &k.Open[i]
 		if slices.Contains(r.open, p.N) {
@@ -169,13 +185,13 @@ func (s *knowledge) noteRun(r *run, x Ran, now time.Time) {
 			continue
 		}
 		missing = true
-		if !slices.Contains(around, p.N) {
+		if !slices.Contains(around, p.N) && r.looks >= enough {
 			p.Without++
 		}
 	}
-	opened := slices.Clone(r.open)
-	slices.Sort(opened)
-	if n := len(k.Last); other && missing || now.Before(k.Moves) && n > 0 && !slices.Equal(k.Last[n-1], opened) {
+	// One at random says nothing: next to it, the one that is always the same may not have been seen.
+	other := slices.ContainsFunc(low(opened), func(n int) bool { return !slices.Contains(last, n) })
+	if len(k.Last) > 0 && (other && missing || now.Before(k.Moves) && !slices.Equal(last, low(opened))) {
 		k.Moves = now.Add(portTTL)
 	}
 	k.Open = slices.DeleteFunc(k.Open, func(p knownPort) bool { return p.Without >= forgotten })
@@ -192,7 +208,7 @@ func (d *Daemon) startsRun(t *plan.Job, takenBack bool) {
 	if t.Helps || t.Trial { // it runs a part of the command, or something else
 		return
 	}
-	r := &run{project: t.Project, command: t.Command, began: time.Now(), half: takenBack, seen: map[int]int64{}}
+	r := &run{project: t.Project, command: t.Command, half: takenBack, seen: map[int]int64{}}
 	for _, x := range d.local.Running() {
 		if o := d.runs[plan.Key{Origin: x.Origin, ID: x.ID}]; o != nil && (x.ID != t.ID || x.Origin != t.Origin) {
 			r.with, o.with = append(r.with, o), append(o.with, r)
@@ -216,7 +232,7 @@ func (d *Daemon) pidOf(k plan.Key) int {
 }
 
 func (d *Daemon) watchPorts(ctx context.Context) {
-	t := time.NewTicker(lookFirst)
+	t := time.NewTicker(lookEach)
 	defer t.Stop()
 	for {
 		select {
@@ -228,12 +244,12 @@ func (d *Daemon) watchPorts(ctx context.Context) {
 	}
 }
 
-// lookPorts looks at what the jobs that run here have open, all of them in one go (R-6). Without d.mu.
+// lookPorts looks at what the jobs that run here have open, all of them in one go, when it is the
+// turn of one of them (R-6). Without d.mu.
 func (d *Daemon) lookPorts(now time.Time, already bool) {
 	d.looking.Lock()
 	defer d.looking.Unlock()
-	pids := map[*run]int{}
-	guests := map[*run]bool{}
+	pids, guests, due := map[*run]int{}, map[*run]bool{}, false
 	d.mu.Lock()
 	for k, r := range d.runs {
 		if !d.running(keyText(k)) {
@@ -248,24 +264,32 @@ func (d *Daemon) lookPorts(now time.Time, already bool) {
 		}
 		if pid := d.pidOf(k); pid > 0 {
 			pids[r], guests[r] = pid, k.Origin != ""
-			already = already || now.Sub(r.at) >= lookAgain || !r.looked && now.Sub(r.began) >= lookFirst
+			due = due || !now.Before(r.next)
 		}
 	}
 	d.mu.Unlock()
-	if !already || len(pids) == 0 {
+	if !already && !due || len(pids) == 0 {
 		return
 	}
 	list, of := proc.List(), map[*run][]int{}
 	var all []int
 	for r, pid := range pids {
-		if of[r] = r.processes(list, pid, guests[r]); len(of[r]) > 0 {
-			all = append(all, of[r]...)
+		if of[r] = r.processes(list, pid, guests[r]); len(of[r]) == 0 {
+			continue // the copy of a guest is still being made
 		}
+		all = append(all, of[r]...)
+		if r.next.IsZero() {
+			r.next = now.Add(lookFirst)
+		}
+		already = already || !now.Before(r.next)
 	}
-	if len(all) == 0 {
+	if !already || len(all) == 0 {
 		return
 	}
-	ports := proc.Listening(all)
+	ports, ok := proc.Listening(all)
+	if !ok {
+		return // it is tried again in a second, and meanwhile nobody has looked
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	changed := false
@@ -273,22 +297,31 @@ func (d *Daemon) lookPorts(now time.Time, already bool) {
 		if len(ps) == 0 {
 			continue
 		}
-		r.looked, r.at = true, now
+		if !now.Before(r.next) {
+			r.looks, r.next = r.looks+1, now.Add(lookAgain)
+		}
 		for _, p := range ps {
-			for _, n := range ports[p] {
-				if slices.Contains(r.open, n) {
-					continue
-				}
-				r.open = append(r.open, n)
-				if n < atRandom && r.command != "" && d.knowledge.portsFrom(r.project, r.command).knows(n, now) {
-					r.news, changed = append(r.news, n), true
-				}
-			}
+			changed = d.knowledge.sees(r, ports[p], now) || changed
 		}
 	}
 	if changed {
 		d.portsChange()
+		d.saveKnown()
 	}
+}
+
+// sees notes down the ports a run has open, and says whether there was one that nobody knew of its
+// command.
+func (s *knowledge) sees(r *run, ns []int, now time.Time) (news bool) {
+	for _, n := range ns {
+		if slices.Contains(r.open, n) {
+			continue
+		}
+		if r.open = append(r.open, n); n < atRandom && r.command != "" {
+			news = s.portsFrom(r.project, r.command).knows(n, now) || news
+		}
+	}
+	return news
 }
 
 // processes are the ones of a run in a list of all of them. The executor of a job from another
@@ -310,20 +343,36 @@ func (r *run) processes(list []proc.Proc, pid int, guest bool) (pids []int) {
 	return pids
 }
 
-// ran learns from how a run that was here ended. With d.mu held.
-func (d *Daemon) ran(x Ran) {
-	r := d.runs[plan.Key{Origin: x.Origin, ID: x.ID}]
-	if r == nil || r.told {
-		return
+// told is the run that somebody says how it went; nil if it was not here or it is already known. It is
+// taken before looking at anything: the same number may start again meanwhile. Without d.mu.
+func (d *Daemon) told(x *Ran) *run {
+	if x == nil {
+		return nil
 	}
-	r.told = true
-	d.knowledge.noteRun(r, x, time.Now())
-	d.portsChange()
+	d.mu.Lock()
+	r := d.runs[plan.Key{Origin: x.Origin, ID: x.ID}]
+	if r != nil && r.told {
+		r = nil
+	} else if r != nil {
+		r.told = true
+	}
+	d.mu.Unlock()
+	if r != nil && x.Busy {
+		d.lookPorts(time.Now(), true) // the other one may not have been looked at since it opened it
+	}
+	return r
+}
+
+// ran learns from how a run that was here ended; whoever calls it saves it. With d.mu held.
+func (d *Daemon) ran(r *run, x *Ran) {
+	if r != nil {
+		d.knowledge.noteRun(r, *x, time.Now())
+		d.portsChange()
+	}
 }
 
 // portsChange passes the planner what is known now. With d.mu held.
 func (d *Daemon) portsChange() {
 	now := time.Now()
 	d.plan.EachJob(func(t *plan.Job) { t.Ports = d.knowledge.ports(t.Project, t.Command, now) })
-	d.saveKnown()
 }

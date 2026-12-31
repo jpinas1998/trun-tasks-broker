@@ -444,14 +444,12 @@ func (d *Daemon) inUse(folder string) bool {
 
 // note stores what was learnt from a job, here or on the machine that ran it.
 func (d *Daemon) note(a Learned) {
-	here := a.Ran != nil && a.Peer == d.local.Key
-	if here && a.Ran.Busy {
-		d.lookPorts(time.Now(), true) // the other one may not have been looked at since it opened it
+	var r *run
+	if a.Peer == d.local.Key {
+		r = d.told(a.Ran)
 	}
 	d.mu.Lock()
-	if here {
-		d.ran(*a.Ran)
-	}
+	d.ran(r, a.Ran)
 	if a.Stays != "" {
 		d.knowledge.Stay[ofCommand(a.Project, a.Fingerprint)] = a.Stays
 	}
@@ -494,9 +492,7 @@ func (d *Daemon) note(a Learned) {
 
 // learn: another machine tells how a job of its own that ran here went.
 func (d *Daemon) learn(a Learned) {
-	if a.Ran != nil && a.Ran.Busy {
-		d.lookPorts(time.Now(), true)
-	}
+	r := d.told(a.Ran)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
@@ -506,9 +502,7 @@ func (d *Daemon) learn(a Learned) {
 	if a.Together != nil {
 		d.together(*a.Together)
 	}
-	if a.Ran != nil {
-		d.ran(*a.Ran)
-	}
+	d.ran(r, a.Ran)
 	if a.Mark != nil {
 		d.reg.Printf("this machine is marked for %s: %s", a.Project, a.Mark.Reason)
 	}

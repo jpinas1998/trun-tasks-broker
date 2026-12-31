@@ -41,7 +41,8 @@ type Overlap struct {
 	Project string    `json:"project"`
 	Toml    string    `json:"toml,omitempty"`
 	Kind    string    `json:"kind"`
-	Command string    `json:"command"` // its fingerprint
+	Command string    `json:"command"`         // its fingerprint
+	Words   string    `json:"words,omitempty"` // the same, whatever its variables: what is learnt of its ports goes with it
 	Unknown bool      `json:"unknown,omitempty"`
 	With    []Met     `json:"with,omitempty"`
 	Others  bool      `json:"others,omitempty"` // there was something of another project too
@@ -213,7 +214,7 @@ func (d *Daemon) getsIn(t *plan.Job, takenBack bool) {
 		}
 		o, d.overlaps[k] = n, n
 	}
-	o.Project, o.Toml, o.Kind, o.Command, o.Unknown = t.Project, t.Toml, t.Kind, t.Fingerprint, t.Unknown
+	o.Project, o.Toml, o.Kind, o.Command, o.Words, o.Unknown = t.Project, t.Toml, t.Kind, t.Fingerprint, t.Command, t.Unknown
 	if !takenBack || o.When.IsZero() { // the one taken back is still the same run, and what clashed in it, the same clash
 		o.When = now
 	}
@@ -302,6 +303,9 @@ func (d *Daemon) overlapOf(origin string, id int) *Overlap {
 		m.Proven = m.Types || p != nil && p.proven(now)
 	}
 	r.Muted = d.knowledge.muted(o.Project, o.Command, now)
+	if o.Words != "" {
+		r.Muted = append(r.Muted, d.knowledge.muted(o.Project, o.Words, now)...)
+	}
 	return &r
 }
 

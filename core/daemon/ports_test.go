@@ -7,6 +7,7 @@ import (
 
 	"trun/core/outcome"
 	"trun/core/plan"
+	"trun/core/proc"
 )
 
 // The runs of a command, as the daemon notes them: what each one opened, next to which others.
@@ -17,20 +18,15 @@ type game struct {
 }
 
 func (g *game) begins(command string, with ...*run) *run {
-	r := &run{project: "web", command: command, looked: true, seen: map[int]int64{}}
+	r := &run{project: "web", command: command, looks: enough, seen: map[int]int64{}}
 	for _, o := range with {
 		r.with, o.with = append(r.with, o), append(o.with, r)
 	}
 	return r
 }
 
-// opens is what lookPorts does with what it sees.
 func (g *game) opens(r *run, ns ...int) *run {
-	for _, n := range ns {
-		if r.open = append(r.open, n); n < atRandom && g.s.portsFrom(r.project, r.command).knows(n, g.now) {
-			r.news = append(r.news, n)
-		}
-	}
+	g.s.sees(r, ns, g.now)
 	return r
 }
 
@@ -99,6 +95,33 @@ func TestPortsLearnt(t *testing.T) {
 		g.ends(b, well)
 		g.want("from the third run on", "e2e")
 	})
+	t.Run("PORT=3002 fails the first time", func(t *testing.T) {
+		g := newGame(t)
+		g.ends(g.opens(g.begins("e2e"), 3001), well)
+		g.ends(g.opens(g.begins("e2e"), 3002), badly)
+		g.ends(g.opens(g.begins("e2e"), 3001), well)
+		g.ends(g.opens(g.begins("e2e"), 3002), well)
+		g.want("it changes", "e2e")
+	})
+	t.Run("one that is always the same, and another at random", func(t *testing.T) {
+		g := newGame(t)
+		for i := range 3 {
+			a := g.begins("e2e")
+			b := g.begins("e2e", a) // it uses the server of the other one, and does not say it
+			g.opens(a, 18099, 41000+i)
+			g.opens(b, 51000+i)
+			g.ends(a, well)
+			g.ends(b, well)
+			g.want("two at once", "e2e", 18099)
+		}
+		g.ends(g.opens(g.begins("e2e"), 45000), well)
+		g.want("once without seeing it", "e2e", 18099)
+		g.ends(g.opens(g.begins("e2e"), 18099, 46000), well)
+		g.ends(g.opens(g.begins("e2e"), 47000), well)
+		g.want("not in a row", "e2e", 18099)
+		g.ends(g.opens(g.begins("e2e"), 48000), well)
+		g.want("twice in a row", "e2e")
+	})
 	t.Run("it moves for good", func(t *testing.T) {
 		g := newGame(t)
 		g.ends(g.opens(g.begins("e2e"), 3000), well)
@@ -113,7 +136,7 @@ func TestPortsLearnt(t *testing.T) {
 	})
 	t.Run("without its command, nothing", func(t *testing.T) {
 		g := newGame(t)
-		g.ends(&run{project: "web", looked: true, open: []int{3000}}, well)
+		g.ends(&run{project: "web", looks: enough, open: []int{3000}}, well)
 		if len(g.s.Ports) != 0 {
 			t.Errorf("%+v", g.s.Ports[0])
 		}
@@ -143,9 +166,13 @@ func TestPortsInUse(t *testing.T) {
 				g.ends(g.begins(other), badly)
 				g.ends(g.begins(other), badly)
 				g.want("it fails before opening it", other, 18099)
-				blind := g.begins(other)
-				blind.looked = false
-				g.ends(blind, well)
+				for looks := range enough { // with only the first look, it may open it later
+					for range forgotten {
+						blind := g.begins(other)
+						blind.looks = looks
+						g.ends(blind, well)
+					}
+				}
 				back := g.begins(other)
 				back.half = true
 				g.ends(back, well)
@@ -192,6 +219,14 @@ func TestPortsInUse(t *testing.T) {
 		g.ends(g.begins("e2e", a), busy)
 		g.want("later", "e2e", 3000)
 	})
+	t.Run("after a restart it is not known who was around", func(t *testing.T) {
+		g := newGame(t)
+		r := g.begins("e2e")
+		r.half = true
+		if g.ends(r, busy); len(g.s.muted("web", "e2e", g.now)) != 0 {
+			t.Error("it no longer counts")
+		}
+	})
 	t.Run("those around had nothing open", func(t *testing.T) {
 		g := newGame(t)
 		g.ends(g.begins("e2e", g.begins("smoke")), busy)
@@ -212,9 +247,58 @@ func TestPortsInThePlan(t *testing.T) {
 	if d.portsChange(); !slices.Equal(p.Ports, []int{3000}) {
 		t.Errorf("in the queue: %v", p.Ports)
 	}
+	d.saveKnown()
 	if got := readKnown().ports("web", "e2e", time.Now()); !slices.Equal(got, []int{3000}) {
 		t.Errorf("after a restart: %v", got)
 	}
+}
+
+// How a run went is for the run that says it, even if the same number has started again meanwhile.
+func TestToldOnce(t *testing.T) {
+	d := &Daemon{knowledge: blank(t), plan: &plan.Plan{}}
+	d.local = &plan.Machine{Self: true}
+	d.plan.Add(d.local)
+	first := &run{project: "web", command: "e2e", looks: enough}
+	d.knowledge.sees(first, []int{3000}, time.Now())
+	k := plan.Key{ID: 7}
+	d.runs = map[plan.Key]*run{k: first}
+	x := &Ran{ID: 7, OK: true}
+	if r := d.told(x); r != first {
+		t.Errorf("%+v", r)
+	}
+	if r := d.told(x); r != nil {
+		t.Errorf("twice: %+v", r)
+	}
+	again := &run{project: "web", command: "e2e"}
+	d.runs[k] = again
+	if d.ran(first, x); len(d.knowledge.portsOf("web", "e2e").Last) != 1 || again.told {
+		t.Errorf("%+v", again)
+	}
+	if d.told(nil) != nil || d.told(&Ran{ID: 8}) != nil {
+		t.Error("one that was not here")
+	}
+}
+
+// 0016, R-6: the processes of a run are the ones it launched, also if they detach, and never the ones
+// that have its numbers later. Those of a guest are not its executor.
+func TestProcessesOfARun(t *testing.T) {
+	list := []proc.Proc{{PID: 10, PPID: 1, PGID: 10, StartedAt: 100}, {PID: 11, PPID: 10, PGID: 11, StartedAt: 101}, {PID: 12, PPID: 11, PGID: 11, StartedAt: 102}, {PID: 20, PPID: 1, PGID: 20, StartedAt: 50}}
+	r, g := &run{seen: map[int]int64{}}, &run{seen: map[int]int64{}}
+	is := func(what string, got []int, want ...int) {
+		t.Helper()
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, and not %v", what, got, want)
+		}
+	}
+	is("its own", r.processes(list, 10, false), 10, 11, 12)
+	is("of a guest", g.processes(list, 10, true), 11, 12)
+	is("while it copies the code", (&run{seen: map[int]int64{}}).processes(list[:1], 10, true))
+	list[1].Zombie, list[2].PPID = true, 1
+	is("one that detaches", r.processes(list, 10, false), 10, 12)
+	list[2].StartedAt, list[2].PGID = 900, 12
+	is("a number that is now of another one", r.processes(list, 10, false), 10)
+	list[0].StartedAt = 901
+	is("its own number too", r.processes(list, 10, false))
 }
 
 // 0016, CA-16: a clash with something trun does not know keeps nobody apart.

@@ -26,17 +26,17 @@ func TestListening(t *testing.T) {
 	}
 	defer c.Close()
 	me := os.Getpid()
-	r := Listening([]int{me, os.Getppid()})
+	r, ok := Listening([]int{me, os.Getppid()})
 	got := r[me]
 	slices.Sort(got)
 	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("%v, and not %v", got, want)
+	if !ok || !slices.Equal(got, want) {
+		t.Errorf("%v (%v), and not %v", got, ok, want)
 	}
 	if other := r[os.Getppid()]; slices.ContainsFunc(want, func(n int) bool { return slices.Contains(other, n) }) {
 		t.Errorf("of the parent: %v", other)
 	}
-	if r := Listening(nil); len(r) != 0 {
-		t.Errorf("of nobody: %v", r)
+	if r, ok := Listening(nil); !ok || len(r) != 0 {
+		t.Errorf("of nobody: %v (%v)", r, ok)
 	}
 }
