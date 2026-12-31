@@ -112,7 +112,7 @@ func (e *execution) runAway(c *Connection, ch <-chan response, m daemon.Msg, wai
 	_ = c.Send(daemon.Msg{T: "phase", Phase: "copying", CmdFinal: p.cmd, Log: path})
 	var stdout, bad io.Writer = os.Stdout, os.Stderr
 	firstRun := e.isHeld(m.FirstRun)
-	if firstRun || e.holdsHere() {
+	if firstRun || e.holdsHere() && !e.usage.Types {
 		stdout, bad = e.hold(p)
 	}
 

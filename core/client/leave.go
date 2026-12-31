@@ -303,17 +303,7 @@ func usesFromHere(names, command []string) string {
 // perOutputs decides which files come back, and whether because of them the job cannot leave.
 func (e *execution) perOutputs(ctx context.Context, stays string) staying {
 	declaredOnes := e.class.Outputs != nil
-	if declaredOnes {
-		base := e.cwd
-		if e.projConfig != nil {
-			base = resolvedDir(e.projConfig.Root)
-		}
-		for _, s := range e.class.Outputs {
-			if rel, err := filepath.Rel(e.root, filepath.Join(base, s)); err == nil && filepath.IsLocal(rel) && rel != "." {
-				e.outputs = append(e.outputs, filepath.ToSlash(rel))
-			}
-		}
-	}
+	e.outputs = append(e.outputs, e.declared()...)
 	if f := profile.Written(e.argv, e.cwd, e.root); f != "" && !covers(e.outputs, f) && (!declaredOnes || len(e.class.Outputs) > 0) { // with [], nothing that it leaves matters
 		return staying{why: "what it writes to " + f + " would not come back", how: e.declare(e.toToml(append(slices.Clone(e.outputs), f)))}
 	}
@@ -459,11 +449,12 @@ func (e *execution) request() daemon.Request {
 	return daemon.Request{Project: known.ID(), Folder: e.root, Mode: mode, Max: n, Cores: e.requested(), Most: e.most(), Runner: e.class.Runner,
 		OwnMode: e.projConfig != nil && e.projConfig.Project.Concurrency != nil, Alone: e.o.Alone, Use: e.use, Toml: e.toml(),
 		Loose: known.Loose(), Forbid: e.class.LocalFallback == "forbid", Requires: e.requires, OwnWait: e.o.MaxWait >= 0,
-		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00"))}
+		Fingerprint: mirror.Fingerprint(strings.Join(slices.Concat([]string{rel}, e.vars, e.argv), "\x00")),
+		Command:     mirror.Fingerprint(strings.Join(append([]string{rel}, profile.Command(e.argv)...), "\x00"))}
 }
 
-// uses looks at what the command shares with others of its project, here and on another machine
-// (0006, R-2 to R-5).
+// uses looks at what the command shares with others of its project, here and on another machine, and
+// with others of its folder (0016, R-1 to R-3).
 func (e *execution) uses() {
 	d := profile.Declares{Task: e.taskUses, Vars: e.cfg.Copy.StayHere}
 	if e.projConfig != nil {
@@ -474,7 +465,38 @@ func (e *execution) uses() {
 	e.away = profile.Uses(e.argv, e.given(), away, e.cwd, d)
 	e.use = &daemon.Use{Here: e.usage.Resources, Away: e.away.Resources, Says: e.usage.From == profile.Declared, Open: e.away.Open,
 		Names: profile.NamesOf(slices.Concat(away, e.vars), d.Vars), Kind: e.usage.Runner(), Types: e.usage.Types,
-		Writes: e.usage.Writes || len(e.class.Outputs) > 0 || len(profile.Reports(e.argv, e.cwd, e.root)) > 0}
+		Writes: e.usage.Writes, Folder: e.written(), Unknown: e.usage.Unknown, Environs: profile.Environs(e.argv, e.cwd, e.root), Installs: e.usage.Installs}
+}
+
+// written is what the command writes in its folder, from the root of the project: what trun knows of
+// it, the reports it names and what it declares.
+func (e *execution) written() (r []string) {
+	for _, f := range e.usage.Folder {
+		if rel, err := filepath.Rel(e.root, f); err == nil && filepath.IsAbs(f) {
+			f = filepath.ToSlash(rel)
+		}
+		r = append(r, f)
+	}
+	for _, f := range slices.Concat(profile.Reports(e.argv, e.cwd, e.root), e.declared()) {
+		if !slices.ContainsFunc(r, func(x string) bool { return strings.TrimSuffix(x, "/") == strings.TrimSuffix(f, "/") }) {
+			r = append(r, f)
+		}
+	}
+	return r
+}
+
+// declared are the `outputs` of the project, from its root.
+func (e *execution) declared() (r []string) {
+	base := e.cwd
+	if e.projConfig != nil {
+		base = resolvedDir(e.projConfig.Root)
+	}
+	for _, s := range e.class.Outputs {
+		if rel, err := filepath.Rel(e.root, filepath.Join(base, s)); err == nil && filepath.IsLocal(rel) && rel != "." {
+			r = append(r, filepath.ToSlash(rel))
+		}
+	}
+	return r
 }
 
 // list names a few files and counts the rest.

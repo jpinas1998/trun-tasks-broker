@@ -458,7 +458,7 @@ func (e *execution) dryRun() int {
 	if r.Away {
 		u = e.away
 	}
-	uses := e.shares(u)
+	uses := e.shares(u, r.Ports)
 	limit := "those of that machine"
 	if r.Limit != nil {
 		limit = r.Limit.TextLine
@@ -486,22 +486,30 @@ func (e *execution) dryRun() int {
 		}
 	}
 	e.s.emit("dry_run", fields{"profile": e.class.Name, "runner": e.class.Runner, "machine": mach, "cores": r.Cores, "cores_expected": known, "expected_from": r.From, "step": r.Climbs,
-		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
+		"os_limit": limit, "command_line": cmd, "project": e.ped.Project, "uses": append([]string{}, u.Resources...), "uses_from": u.From, "writes": e.use.Writes, "folder": append([]string{}, e.use.Folder...), "ports": append([]int{}, r.Ports...), "reason": r.Reason, "admitted": r.Machine != "", "stays": e.staying.why, "declare": e.staying.how}, false,
 		"simulation: %s\n       profile   %s · %s\n       machine   %s\n       cores     %d%s%s\n       limit     %s\n       command   %s\n       project   %s\n       uses      %s\n       reason    %s%s",
 		when, e.class.Name, e.class.Runner, mach, r.Cores, expected, step, limit, e.censor.Redact(cmd), e.ped.Project, uses, r.Reason, extra)
 	return 0
 }
 
-// shares says what a command uses and where that comes from (0006, R-18).
-func (e *execution) shares(u profile.Usage) string {
+// shares says what a command uses and where that comes from (0006, R-18), what it does in its folder
+// and the ports it opens (0016, R-12).
+func (e *execution) shares(u profile.Usage, ports []int) string {
 	s := "nothing in common with others of the project"
 	if slices.Contains(u.Resources, profile.Common) {
 		s = "what is common in the project"
 	} else if len(u.Resources) > 0 {
 		s = strings.Join(u.Resources, ", ")
 	}
-	if s += " (" + u.From + ")"; e.use.Writes {
-		s += ", and it writes in its folder"
+	s += " (" + u.From + ")"
+	switch {
+	case e.use.Writes:
+		s += ", and it needs its folder for itself"
+	case len(e.use.Folder) > 0:
+		s += ", and it writes " + strings.Join(e.use.Folder, ", ")
+	}
+	for i, n := range ports {
+		s += fmt.Sprintf("%s %d", map[bool]string{true: ", and it opens port", false: ","}[i == 0], n)
 	}
 	return s
 }

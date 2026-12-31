@@ -24,7 +24,7 @@ import (
 
 // around is what a run had around it.
 type around struct {
-	with   []daemon.Met // of its project, without the ones that only check types
+	with   []daemon.Met // of its project, without the ones that only check types; for one of those, only what may have changed its folder
 	others bool         // of other projects
 	signs  []string     // of a clash, in its output
 	muted  []string     // the ones that do not count for this command
@@ -46,6 +46,11 @@ func (a *around) unproven() bool {
 	return a != nil && slices.ContainsFunc(a.with, func(m daemon.Met) bool { return !m.Proven })
 }
 
+// inFolder says whether something trun does not know ran in the same folder (0016, R-5).
+func (a *around) inFolder() bool {
+	return a != nil && slices.ContainsFunc(a.with, func(m daemon.Met) bool { return m.Here })
+}
+
 // names are the ones it overlapped with.
 func (a *around) names() string {
 	var r []string
@@ -60,7 +65,7 @@ func (a *around) names() string {
 
 // mayRepeatAlone says whether this job, as it is, can be run twice where it is (R-11).
 func (e *execution) mayRepeatAlone() bool {
-	return (e.usage.Repeatable || e.class.Repeat) && !e.usage.Types && !e.o.Alone
+	return (e.usage.Repeatable || e.class.Repeat) && !e.o.Alone
 }
 
 // holdsHere: until it is known which run counts, an agent does not see two outputs (R-12). With
@@ -114,8 +119,18 @@ func Around(key string, id int) json.RawMessage {
 
 // look finds out what a run that got to the end had around it.
 func (e *execution) look(p *round) {
-	if p.state != "ok" && p.state != "failed" || e.usage.Types || p.met != nil {
+	if p.state != "ok" && p.state != "failed" || p.met != nil || e.usage.Types && p.away { // there, its copy is only for it
 		return
+	}
+	var signs []string
+	if f, err := os.Open(logPath(p.admission.ID)); err == nil {
+		signs = outcome.Signs(f)
+		f.Close()
+	}
+	busy := slices.Contains(signs, outcome.PortInUse)
+	if p.help == nil && !e.usage.Types { // one that another machine helped with did not run whole
+		_, _ = Ask(daemon.Msg{T: "mark", Learned: &daemon.Learned{Peer: p.admission.Key, Project: e.ped.Project, Fingerprint: e.ped.Fingerprint, Runner: e.class.Runner,
+			Ran: &daemon.Ran{ID: p.admission.ID, OK: p.state == "ok", Busy: busy}}})
 	}
 	o := p.ended.Around // the other machine says it with the result
 	if !p.away {
@@ -127,16 +142,14 @@ func (e *execution) look(p *round) {
 	}
 	p.met = &around{others: ran.Others, muted: ran.Muted}
 	for _, m := range ran.With {
-		if !m.Types {
+		if !m.Types && (m.Here || !e.usage.Types) {
 			p.met.with = append(p.met.with, m)
 		}
 	}
-	if len(p.met.with) == 0 && e.crowded == nil {
-		return
-	}
-	if f, err := os.Open(logPath(p.admission.ID)); err == nil {
-		p.met.signs = outcome.Signs(f)
-		f.Close()
+	if len(p.met.with) > 0 || e.crowded != nil {
+		p.met.signs = signs
+	} else if busy && ran.Others && !slices.Contains(ran.Muted, outcome.PortInUse) { // a port is of the machine, whatever the project (0016, R-8)
+		e.remark("Its output speaks of %s, and it overlapped with jobs of other projects. To check it: %s.", outcome.PortInUse, "trun "+e.censor.Redact(e.original))
 	}
 }
 
@@ -146,7 +159,11 @@ func (e *execution) suspicion(p *round) string {
 		return ""
 	}
 	why := ""
-	if s := p.met.sign(); s != "" {
+	if p.state == "failed" && p.met.inFolder() && e.mayRepeatAlone() { // it may have read a file half written (0016, R-5)
+		why = "it failed, and trun does not know what one of them does in their folder"
+	} else if e.usage.Types {
+		return ""
+	} else if s := p.met.sign(); s != "" {
 		why = "its output speaks of " + s
 	} else if p.state == "failed" && p.met.unproven() {
 		why = "it failed, and it is not known whether they can run at once"
@@ -170,7 +187,11 @@ func (e *execution) repeatAlone(p *round, why string) bool {
 		e.alone = history.Unchecked
 		return false
 	}
-	e.crowded, e.ped.Alone, e.ped.Again, e.ped.Same, e.aloneUntil = p, true, true, m.Cores, time.Now().Add(plan.AloneWait)
+	e.crowded, e.ped.Alone, e.ped.Again, e.ped.Same, e.aloneUntil = p, !e.usage.Types, true, m.Cores, time.Now().Add(plan.AloneWait)
+	if e.usage.Types { // it only reads its folder: the rest of its project goes on
+		u := *e.use
+		u.Writes, e.ped.Use = true, &u
+	}
 	if p.away {
 		e.hostBefore, e.ped.Host = e.ped.Host, m.Key
 	} else if e.hereBefore = e.ped.Here; e.ped.Here == "" {
@@ -188,7 +209,7 @@ func (e *execution) notAlone() (v *round) {
 	if v = e.crowded; v == nil {
 		return nil
 	}
-	e.crowded, e.ped.Alone, e.ped.Again = nil, e.o.Alone, false
+	e.crowded, e.ped.Alone, e.ped.Again, e.ped.Use = nil, e.o.Alone, false, e.use
 	if v.away {
 		e.ped.Host = e.hostBefore
 	} else {
@@ -262,7 +283,10 @@ func (e *execution) settle(v, q *round, equal bool) {
 		return
 	case len(gone) > 0:
 		x.How, x.Sign, e.alone = daemon.Clashed, gone[0], history.Clash
-		e.remark("Repeated alone: it clashed with %s (%s): %s. From now on they do not run at once on %s.", who, gone[0], digest, v.admission.Machine)
+		e.remark("Repeated alone: it clashed with %s (%s): %s.%s", who, gone[0], digest, e.apart(v, " From now on they do not run at once on "+v.admission.Machine+"."))
+	case better && v.met.inFolder():
+		x.How, e.alone = daemon.Flaky, history.Flaky
+		e.remark("Repeated alone because it overlapped with %s: %s. It may have read a file half written.", who, digest)
 	case better:
 		x.How, e.alone = daemon.Flaky, history.Flaky
 		e.remark("Repeated alone because it overlapped with %s: %s. Nothing says that it was because of them: it may be a flaky test.", who, digest)
@@ -273,12 +297,24 @@ func (e *execution) settle(v, q *round, equal bool) {
 		e.alone = history.SameAlone
 		e.remark("Repeated alone because it overlapped with %s: %s, and it is not known whether it is for the same reason.", who, digest)
 	}
-	e.note(daemon.Learned{Peer: v.admission.Key, Together: x})
+	if !e.usage.Types { // a check says nothing of who can run with whom
+		e.note(daemon.Learned{Peer: v.admission.Key, Together: x})
+	}
+}
+
+// apart says that a clash keeps the two apart, if it does: with something trun does not know it does
+// not, and a port is learnt (0016, R-4 and R-8).
+func (e *execution) apart(p *round, says string) string {
+	o := daemon.Overlap{Unknown: e.usage.Unknown}
+	if !slices.ContainsFunc(p.met.with, o.KeptApart) {
+		return ""
+	}
+	return says
 }
 
 // wentWell counts in favour of the ones it overlapped with.
 func (e *execution) wentWell(p *round) {
-	if p.state == "ok" && p.help == nil && p.met != nil && len(p.met.with) > 0 {
+	if p.state == "ok" && p.help == nil && !e.usage.Types && p.met != nil && len(p.met.with) > 0 {
 		e.note(daemon.Learned{Peer: p.admission.Key, Together: &daemon.Together{ID: p.admission.ID, How: daemon.WentWell}})
 	}
 }
