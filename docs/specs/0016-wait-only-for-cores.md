@@ -426,9 +426,9 @@ None.
 
 ## Resultado
 
-Written and reviewed, but not installed. It cannot be closed yet: CA-7 has not been run on a real Mac, whose ports are
-read in another way, and CA-14 asks for two days of use. The harness does not recognise the tests in Go either (told in
-0002). The figures, in `docs/results/0016-wait-only-for-cores.md`.
+Written, reviewed and tried on both systems, but not installed. To close it, two days of use are missing (CA-14). The
+harness does not recognise the tests in Go either (told in 0002). In `docs/results/0016-wait-only-for-cores.md`, the
+figures.
 
 ## Registro del ciclo
 
@@ -445,6 +445,7 @@ read in another way, and CA-14 asks for two days of use. The harness does not re
 | 2026-12-31 | puerta | `harness gate feature` green, with `TMPDIR` on the disk because `/tmp` was full. After the first review it was red because of the time: the whole output of a job was read at its end, and one of 199 MB took 39 s instead of 10. Now the lines that cannot speak of a port are dropped first, and it takes 10 again |
 | 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong. In the texts: they told an agent to do without `--local` for a test that reads the git history. Corrected, with D-31 to D-33 |
 | 2026-12-31 | revisión | Round 2, with 3 reviewers: nothing serious. In the ports: a command that had changed forgot the new one if it was not seen once. In the texts: the example of `[uses]` made all the scripts wait again. Corrected, with D-35 and D-36 |
-| 2026-12-31 | pruebas | CA-15 passes, with other sessions working: 731 jobs in 30 minutes with no failure, 74 % on average and 5 s at most above 90 % |
+| 2026-12-31 | pruebas | CA-15 passes: 731 jobs in 30 minutes with no failure, 74 % of CPU on average and 5 s at most above 90 % |
 | 2026-12-31 | revisión | Round 3 and last, with 2 reviewers: nothing serious. A run that took the next port because of its neighbour still made its command lose its own, and trun promised to keep apart two that `[uses]` lets run at once if the other one declared it. Corrected, with their sequences as tests |
 | 2026-12-31 | puerta | `harness gate feature` green. The one before was red in two tests: with the disk busy, trund took 5 s to start and the client waits 3 (RF-11) |
+| 2026-12-31 | pruebas | CA-7 passes on a real Mac too, with nothing installed there |

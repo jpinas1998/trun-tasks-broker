@@ -1,6 +1,6 @@
 # Results of 0016 · a job waits only for cores
 
-Measured for CA-14 and CA-15 of `docs/specs/0016-wait-only-for-cores.md`. The Ubuntu is a mini PC of 16
+Measured for CA-7, CA-14 and CA-15 of `docs/specs/0016-wait-only-for-cores.md`. The Ubuntu is a mini PC of 16
 threads with a budget of 12 cores.
 
 ## The wait in the simulator (RNF-25)
@@ -12,6 +12,12 @@ the jobs repeated alone, so the proportion is what matters.
 |---|---|---|---|
 | The ones kept in the repository | 79.1 h, 95 % within 425 s | 39.0 h, 95 % within 181 s | −51 % |
 | 4,859 of both machines, from 29 to 31/12 | 65.3 h | 24.1 h | −63 % |
+
+## The ports on a Mac (CA-7)
+
+On 2026-12-31, on a MacBook Air M2 with macOS 27.3.1, where the ports are read with `lsof` and not from `/proc`. The
+tests of ports of `core/proc`, `core/daemon` and `e2e`, compiled on the Ubuntu and run in a temporary folder, all pass,
+also with the real binary. The rest of the tests were not run there.
 
 ## The CPU with scripts next to the suites (CA-15)
 
