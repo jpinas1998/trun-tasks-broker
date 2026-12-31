@@ -87,7 +87,7 @@ func memory(mb int64) string {
 // causes in the words of a person.
 var causes = map[plan.Cause]string{
 	plan.CauseResource: "another job uses the same",
-	plan.CauseFolder:   "another job uses its folder",
+	plan.CauseFolder:   "another job needs its folder, or writes the same in it",
 	plan.CauseCores:    "not enough free cores",
 	plan.CauseCPU:      "the CPU is busy",
 	plan.CauseMemory:   "little memory is left",

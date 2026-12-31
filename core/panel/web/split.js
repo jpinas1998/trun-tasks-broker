@@ -6,7 +6,7 @@ const DAYS = 7, PAGE = 20, MOST = 500; // what the server gives at once
 
 const CAUSES = { // how it is named, and how it goes on after "because"
   resource: ['Another job uses the same', 'another job uses the same'],
-  folder: ['Another job uses its folder', 'another job uses their folder'],
+  folder: ['Another job needs its folder, or writes the same in it', 'another job needed their folder, or wrote the same in it'],
   cores: ['Not enough free cores', 'there were not enough free cores'],
   cpu: ['The CPU is busy', 'the CPU was busy'],
   memory: ['Little memory is left', 'little memory was left'],

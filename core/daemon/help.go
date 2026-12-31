@@ -75,7 +75,7 @@ func (d *Daemon) help(c *connection, s *bufio.Scanner, m Msg) {
 	}
 	if len(t.plan.Uses) > 0 { // where it runs, which is what this machine did not know
 		d.mu.Unlock()
-		c.send(Msg{T: "none", Reason: "it uses what is common to other jobs"})
+		c.send(Msg{T: "none", Reason: "it shares something with other jobs of its project"})
 		return
 	}
 	h := &helping{}

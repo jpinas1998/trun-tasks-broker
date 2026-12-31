@@ -14,7 +14,7 @@ type Cause string
 
 const (
 	CauseResource Cause = "resource" // another job uses the same, or there is a limit per project
-	CauseFolder   Cause = "folder"   // another job uses its folder, or its copy on that machine
+	CauseFolder   Cause = "folder"   // another job needs its whole folder, writes the same in it or uses its copy on that machine
 	CauseCores    Cause = "cores"    // none left
 	CauseCPU      Cause = "cpu"      // above the limit
 	CauseMemory   Cause = "memory"   // little left (0006, R-13)
