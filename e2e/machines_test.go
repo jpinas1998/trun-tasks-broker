@@ -563,7 +563,7 @@ func TestJobsOfAProject(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b", "c")
 	b := c.eq["b"]
-	waits := map[string]string{"waits.sh": "while [ ! -f go ]; do sleep 0.1; done\n", ".trun.toml": "[project]\nname = \"shop\"\n"}
+	waits := map[string]string{"waits.sh": "while [ ! -f go ]; do sleep 0.1; done\n", ".trun.toml": "[project]\nname = \"shop\"\n[uses]\nscript = [\"common\"]\n"}
 	for _, e := range []*pc{a, b} {
 		e.git(e.project("shop", waits), "worktree", "add", "-q", filepath.Join(e.dir, "shop-two"))
 		e.project("other", map[string]string{"waits.sh": waits["waits.sh"]})
@@ -597,7 +597,7 @@ func TestJobsOfAProject(t *testing.T) {
 		}
 		return r.out
 	}
-	// The two of a wait for each other: they are the same script of the same project.
+	// The two of a wait for each other: the project says that its scripts use something in common.
 	a.until("the three of the project", 15*time.Second, func() bool { see(); return len(now.Running) == 2 && len(now.Queue) == 1 })
 	raw := see()
 	var where []string

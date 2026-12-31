@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,4 +201,43 @@ func TestBrowserTaken(t *testing.T) {
 	light()
 	busy()
 	fresh()
+}
+
+// 0016, R-12 and CA-13: Now says what a job shares with the one it waits for.
+func TestBrowserWaits(t *testing.T) {
+	t.Parallel()
+	ch := openChrome(t)
+	e, q := overlapping(t), t.TempDir()
+	files := map[string]string{"manage.py": ""}
+	for _, p := range []string{"python", "playwright", "make", "vitest", "npm"} {
+		e.program(p, "exec sh ./"+p+`.sh "$@"`)
+		files[p+".sh"] = stays(q)
+	}
+	e.clones(files, "one", "two")
+	p := ch.opens(e.panel(), "/", 400, false)
+	for _, c := range []struct {
+		says          string
+		first, second []string
+	}{
+		{"both use the database of shop", []string{"one", "python", "manage.py", "test"}, []string{"two", "python", "manage.py", "test"}},
+		{"both use the browser of shop", []string{"one", "playwright", "test"}, []string{"two", "playwright", "test"}},
+		{"both write coverage/", []string{"one", "vitest", "run", "--coverage"}, []string{"one", "vitest", "run", "--coverage"}},
+		{"the same command is already running in this folder", []string{"one", "make", "test"}, []string{"one", "make", "test"}},
+		{"one of the two needs their folder for itself", []string{"one", "make", "test"}, []string{"one", "npm", "ci"}},
+	} {
+		os.Remove(q + "/in")
+		os.Remove(q + "/go")
+		a := e.starts(e.en(c.first[0], append([]string{"--cores", "1"}, c.first[1:]...)...))
+		e.runs("the first one", q+"/in")
+		b := e.starts(e.en(c.second[0], append([]string{"--cores", "1"}, c.second[1:]...)...))
+		p.says("Waiting for one@main: " + c.says)
+		p.reviews(c.says)
+		e.launches(c.second[0], append([]string{"--dry-run", "--cores", "1"}, c.second[1:]...)...).es(t, "--dry-run", 0, c.says)
+		if o := e.trun("status").out; !strings.Contains(o, c.says) {
+			t.Errorf("status does not say %q:\n%s", c.says, o)
+		}
+		e.write(q+"/go", "")
+		a.ends(t).es(t, "the first one", 0)
+		b.ends(t).es(t, "the second one", 0)
+	}
 }

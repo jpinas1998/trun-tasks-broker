@@ -62,6 +62,12 @@ func near(t *testing.T, what string, is, want, margin float64) {
 	}
 }
 
+// oneByOne makes the scripts of a folder wait for each other, as its project may declare (0016, R-3).
+func (b *bench) oneByOne(dir string) {
+	b.t.Helper()
+	b.write(filepath.Join(b.dir, dir, ".trun.toml"), "[uses]\nscript = [\"common\"]\n")
+}
+
 // holds launches a job that ends when it is told to, and waits until it runs.
 func (b *bench) holds(dir string, args ...string) (end func()) {
 	b.t.Helper()
@@ -89,6 +95,7 @@ func (b *bench) kills() {
 func TestStatsLeft(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
+	a.oneByOne("p")
 	end := a.holds("p", "--local", "--cores", "1")
 	gone := a.en("p", "--local", "--cores", "1", "sh", "-c", "sleep 0")
 	gone.Start()
@@ -150,10 +157,11 @@ func TestStatsRestart(t *testing.T) {
 func TestStatsQueueRestart(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 2\n")
+	b.oneByOne("p")
 	end := b.holds("p", "--cores", "1")
 	var cs []*exec.Cmd
 	for i := range 3 {
-		x := b.en("p", "--cores", "1", "sh", "-c", fmt.Sprintf("echo %d $TRUN_JOB >> %s/ids", i+2, b.dir))
+		x := b.en("p", "--cores", "1", "sh", "-c", fmt.Sprintf("sleep 0; echo %d $TRUN_JOB >> %s/ids", i+2, b.dir))
 		x.Start()
 		b.queued(i + 1)
 		cs = append(cs, x)
@@ -171,7 +179,7 @@ func TestStatsQueueRestart(t *testing.T) {
 		x.Wait()
 	}
 	d := time.Since(t0).Seconds()
-	ids := strings.Fields(strings.ReplaceAll(reads(filepath.Join(b.dir, "ids")), " ", "=")) // two of them run at once
+	ids := strings.Fields(strings.ReplaceAll(reads(filepath.Join(b.dir, "ids")), " ", "=")) // in any order
 	if slices.Sort(ids); !slices.Equal(ids, []string{"2=2", "3=3", "4=4"}) {
 		t.Errorf("their numbers: %v", ids)
 	}
@@ -186,7 +194,7 @@ func TestStatsQueueRestart(t *testing.T) {
 		sum += c.S
 	}
 	near(t, "the causes add up", sum, p.WaitS, 0.1)
-	if share(p.Causes, "stopped").S == 0 || share(p.Causes, "folder").S < 5 {
+	if share(p.Causes, "stopped").S == 0 || share(p.Causes, "resource").S < 5 {
 		t.Errorf("%+v", p.Causes)
 	}
 	if r := b.row("p"); r.Runs != 4 || r.FailuresPct != 0 {
@@ -195,7 +203,7 @@ func TestStatsQueueRestart(t *testing.T) {
 
 	// It does not come back: somebody has the lock.
 	end = b.holds("p", "--cores", "1")
-	x := b.en("p", "--cores", "1", "sh", "-c", "echo $TRUN_JOB > "+b.dir+"/alone")
+	x := b.en("p", "--cores", "1", "sh", "-c", "sleep 0; echo $TRUN_JOB > "+b.dir+"/alone")
 	x.Start()
 	b.queued(1)
 	time.Sleep(time.Second)
@@ -221,6 +229,7 @@ func TestStatsQueueRestart(t *testing.T) {
 func TestStatsCauses(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
+	a.oneByOne("p")
 	same := a.holds("p", "--local", "--cores", "1") // #1
 	other := a.holds("q", "--local", "--cores", "1")
 	x := a.en("p", "--local", "--reason", "one", "--cores", "1", "sleep", "0")

@@ -391,3 +391,53 @@ func TestRemoteClash(t *testing.T) {
 	h.ends(t)
 	r.ends(t)
 }
+
+// CA-6 (0016): what fails while something unknown changes its folder is repeated alone, also a check,
+// which does not wait for the other folders.
+func TestClashInItsFolder(t *testing.T) {
+	t.Parallel()
+	e, q := overlapping(t), t.TempDir()
+	hold := "echo in >> " + q + "/$1; while [ ! -e " + q + "/go-$1 ]; do sleep 0.05; done\n"
+	reads := func(fails, passes string) string {
+		return "echo x >> " + q + "/runs\n[ -e types ] || { " + fails + "; exit 1; }\n" + passes
+	}
+	e.clones(map[string]string{"types": "", "make.sh": "rm types; " + hold + "echo > types\n", "x.sh": hold,
+		"tsc.sh": reads("echo 'error TS2304'", "echo fine\n"), "pytest.sh": reads("echo '1 failed in 0.01s'", passes)}, "one", "two")
+	e.program("make", `exec sh ./make.sh "$@"`)
+	far := e.starts(e.en("two", "--cores", "1", "sh", "x.sh", "far"))
+	e.runs("the script of the other folder", q+"/far")
+	for i, c := range []struct {
+		command []string
+		out     string
+	}{{[]string{"tsc", "--noEmit"}, "fine\n"}, {[]string{"pytest"}, "1 passed in 0.01s\n"}} {
+		near := fmt.Sprintf("near%d", i)
+		os.Remove(q + "/runs")
+		m := e.starts(e.en("one", "--cores", "1", "make", near))
+		e.runs("the script of its folder", q+"/"+near)
+		if c.command[0] == "pytest" { // it runs alone in its project: the other folder has to end too
+			e.write(q+"/go-far", "")
+			far.ends(t).es(t, "the script of the other folder", 0)
+		}
+		l := e.starts(e.en("one", append([]string{"--cores", "1"}, c.command...)...))
+		e.until("it waits to be repeated", 20*time.Second, func() bool { return len(e.state().Queue) == 1 && times(q+"/runs") == 1 })
+		e.write(q+"/go-"+near, "")
+		r := l.ends(t)
+		r.es(t, c.command[0], 0, "trun does not know what one of them does in their folder", "Repeated alone", "(make)", "!(sh)", "!TS2304")
+		if r.out != c.out || times(q+"/runs") != 2 {
+			t.Errorf("%v: it ran %d times: %q", c.command, times(q+"/runs"), r.out)
+		}
+		m.ends(t).es(t, "the script", 0)
+	}
+	os.Remove(filepath.Join(e.dir, "one", "types"))
+	os.Remove(q + "/runs")
+	os.Remove(q + "/go-far")
+	os.Remove(q + "/far")
+	far = e.starts(e.en("two", "--cores", "1", "sh", "x.sh", "far"))
+	e.runs("the script of the other folder", q+"/far")
+	e.launches("one", "--cores", "1", "tsc", "--noEmit").es(t, "with nothing in its folder it is not repeated", 1, "!epeated alone", "error TS2304")
+	if times(q+"/runs") != 1 {
+		t.Errorf("it ran %d times", times(q+"/runs"))
+	}
+	e.write(q+"/go-far", "")
+	far.ends(t)
+}

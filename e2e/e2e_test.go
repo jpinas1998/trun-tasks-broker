@@ -27,6 +27,10 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
+	if p := os.Getenv("E2E_LISTEN"); p != "" { // it is the server of ports_test.go
+		listen(p)
+		return
+	}
 	// On a machine without Go: scripts/test-on.sh compiles here and takes it there ready made.
 	if d := os.Getenv("TRUN_E2E_BIN"); d != "" {
 		binary = filepath.Join(d, "trun")
@@ -249,7 +253,7 @@ func TestCA01Transparent(t *testing.T) {
 
 func TestCA03SameRepo(t *testing.T) {
 	t.Parallel()
-	b := newOne(t, "budget = 4\n")
+	b := newOne(t, "budget = 6\n")
 	git := func(a ...string) {
 		c := exec.Command("git", append([]string{"-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"}, a...)...)
 		c.Dir = b.dir
@@ -257,35 +261,38 @@ func TestCA03SameRepo(t *testing.T) {
 			t.Fatalf("%s", o)
 		}
 	}
+	// Long enough for the last one to start meanwhile even if the disk makes everyone wait for half a second.
+	mark := func(n string) string {
+		return fmt.Sprintf("echo %s+ >> %s/order; sleep 2; echo %s- >> %s/order", n, b.dir, n, b.dir)
+	}
+	b.onPath("python", mark("$3"))
+	b.onPath("vitest", mark("$2"))
 	b.trun("true") // the daemon already running: starting it does not count as waiting
 	git("init", "-q", "api")
 	git("-C", "api", "commit", "-q", "--allow-empty", "-m", "x")
 	git("-C", "api", "worktree", "add", "-q", "../api-2")
 	git("init", "-q", "other")
-	mark := func(n string) string {
-		// Long enough for c to start meanwhile even if the disk makes everyone wait for half a second.
-		return fmt.Sprintf("echo %s+ >> %s/order; sleep 2; echo %s- >> %s/order", n, b.dir, n, b.dir)
-	}
 	var cs []*exec.Cmd
-	for _, x := range [][2]string{{"api", "a"}, {"api-2", "b"}, {"other", "c"}} {
-		c := b.en(x[0], "--cores", "1", "sh", "-c", mark(x[1]))
+	for _, x := range [][]string{{"api", "python", "manage.py", "test", "a"}, {"api-2", "python", "manage.py", "test", "b"}, {"api-2", "vitest", "run", "c"},
+		{"api", "sh", "-c", mark("d")}, {"api-2", "sh", "-c", mark("e")}, {"other", "sh", "-c", mark("f")}} {
+		c := b.en(x[0], append([]string{"--cores", "1"}, x[1:]...)...)
 		c.Start()
 		cs = append(cs, c)
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 	}
 	for _, c := range cs {
 		c.Wait()
 	}
 	o, _ := os.ReadFile(filepath.Join(b.dir, "order"))
 	s := strings.Join(strings.Fields(string(o)), " ")
-	// Who arrives first depends on the load of the machine; what is required is that a and b
-	// (same repo) do not overlap and that c (another repo) starts without waiting for either.
+	// Who arrives first depends on the load of the machine; what is required is that a and b, the two
+	// Django of a repo, do not overlap, and that the rest start without waiting for either.
 	pos := func(x string) int { return strings.Index(s, x) }
 	if pos("a-") > pos("b+") && pos("b-") > pos("a+") {
-		t.Errorf("two jobs of the same repo at once: %s", s)
+		t.Errorf("two Django of the same repo at once: %s", s)
 	}
-	if len(strings.Fields(s)) != 6 || pos("c+") > min(pos("a-"), pos("b-")) {
-		t.Errorf("the other repo waited: %s", s)
+	if len(strings.Fields(s)) != 12 || max(pos("c+"), pos("d+"), pos("e+"), pos("f+")) > min(pos("a-"), pos("b-")) {
+		t.Errorf("one that uses nothing in common waited: %s", s)
 	}
 }
 
@@ -414,6 +421,7 @@ func TestDaemonRestart(t *testing.T) {
 func TestRestartDoesNotOvertake(t *testing.T) {
 	t.Parallel()
 	b := newOne(t, "budget = 4\n")
+	b.oneByOne("a")
 	marks := filepath.Join(b.dir, "marks")
 	script := func(n string, s int) string {
 		return fmt.Sprintf("echo enters %s >> %s; sleep %d; echo leaves %s >> %s", n, marks, s, n, marks)

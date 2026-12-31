@@ -9,7 +9,7 @@ import (
 
 // The tests and the checks of Go (docs/specs/0014), with a made-up go.
 
-// CA-1 of 0014: they get in nobody's way, unless they use a database or trun does not know what they leave.
+// CA-1 of 0014: they get in nobody's way, unless they use a database.
 func TestGoAtOnce(t *testing.T) {
 	t.Parallel()
 	e, q := overlapping(t), t.TempDir()
@@ -18,8 +18,8 @@ func TestGoAtOnce(t *testing.T) {
 	for _, c := range []together{
 		{what: "two worktrees", jobs: [][]string{{"one", "--cores", "2", "go", "test", "./..."}, {"two", "--cores", "2", "go", "test", "./..."}}, in: 2},
 		{what: "the same folder", jobs: [][]string{{"one", "--cores", "2", "go", "test", "./api"}, {"one", "--cores", "2", "go", "vet", "./..."}, {"one", "--cores", "2", "go", "test", "./web"}}, in: 3},
-		{what: "with a database", jobs: [][]string{{"one", "node", "x.js"}, {"two", "--cores", "2", "DATABASE_URL=postgres://x", "go", "test", "./..."}}, in: 1, reason: "both use what is common in shop"},
-		{what: "one that leaves a file", jobs: [][]string{{"one", "node", "x.js"}, {"two", "--cores", "2", "go", "test", "-c", "./api"}}, in: 1, reason: "both use what is common in shop"},
+		{what: "with a database", jobs: [][]string{{"one", "--cores", "2", "DATABASE_URL=postgres://x", "go", "test", "./..."}, {"two", "--cores", "2", "DATABASE_URL=postgres://x", "go", "test", "./..."}}, in: 1, reason: "both use the database of shop"},
+		{what: "one that leaves a file", jobs: [][]string{{"one", "node", "x.js"}, {"one", "--cores", "2", "go", "test", "-c", "./api"}}, in: 2},
 	} {
 		c.check(e, q)
 	}

@@ -12,28 +12,56 @@ import (
 	"trun/core/system"
 )
 
-// Who waits for whom (docs/specs/0006, R-1 to R-6, R-13 and R-17), with the real binary.
+// Who waits for whom (docs/specs/0006, R-5, R-6, R-13 and R-17, and 0016, R-1 to R-3), with the real
+// binary.
 
 // stays is a script that notes down that it starts, and stays until go is there.
 func stays(q string) string {
 	return "echo in >> " + q + "/in; while [ ! -e " + q + "/go ]; do sleep 0.05; done\n" + passes
 }
 
-// CA-1, CA-2, CA-5 and CA-19 (0006).
+// CA-1, CA-2, CA-5 and CA-19 (0006), and CA-1 to CA-4 and CA-13 (0016).
 func TestAtOnce(t *testing.T) {
 	t.Parallel()
 	e, q := overlapping(t), t.TempDir()
-	e.program("python", `exec sh ./django.sh "$@"`)
-	e.clones(map[string]string{"vitest.sh": stays(q), "django.sh": stays(q), "manage.py": ""}, "one", "two", "three")
+	files := map[string]string{"manage.py": ""}
+	for _, p := range []string{"python", "make", "npm", "playwright", "flutter"} {
+		e.program(p, "exec sh ./"+p+`.sh "$@"`)
+	}
+	for _, p := range []string{"python", "make", "npm", "playwright", "flutter", "vitest", "vite", "tsc", "pytest", "node"} {
+		files[p+".sh"] = stays(q)
+	}
+	e.clones(files, "one", "two", "three", "linked")
+	e.write(filepath.Join(e.dir, "one", "node_modules/x"), "")
+	if err := os.Symlink(filepath.Join(e.dir, "one", "node_modules"), filepath.Join(e.dir, "linked", "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	make := func(folder, target string) []string { return []string{folder, "make", target} }
 	for _, c := range []together{
 		{what: "three Vitest", jobs: [][]string{{"one", "vitest", "run"}, {"two", "vitest", "run"}, {"three", "vitest", "run"}}, in: 3},
 		{what: "two Django and a Vitest", jobs: [][]string{{"one", "python", "manage.py", "test"}, {"two", "vitest", "run"}, {"three", "python", "manage.py", "test"}}, in: 2,
-			reason: "both use what is common in shop"},
-		{what: "two that write in their folder", jobs: [][]string{{"one", "vitest", "run", "--coverage"}, {"one", "vitest", "run", "--coverage"}}, in: 1,
-			reason: "one of the two writes in their folder"},
+			reason: "both use the database of shop"},
+		{what: "two scripts and a build", jobs: [][]string{make("one", "test"), make("two", "test"), {"three", "vite", "build"}}, in: 3},
+		{what: "a script, a Django and a Playwright", jobs: [][]string{make("one", "test"), {"two", "python", "manage.py", "migrate"}, {"three", "playwright", "test"}}, in: 3},
+		{what: "a migration and a pytest with a database", jobs: [][]string{{"one", "python", "manage.py", "migrate"}, {"two", "DATABASE_URL=postgres://x", "pytest"}}, in: 1,
+			reason: "both use the database of shop"},
+		{what: "two Playwright", jobs: [][]string{{"one", "playwright", "test"}, {"two", "playwright", "test"}}, in: 1, reason: "both use the browser of shop"},
+		{what: "two on a device", jobs: [][]string{{"one", "flutter", "test", "-d", "x"}, {"two", "flutter", "test", "-d", "x"}}, in: 1, reason: "both use the device of shop"},
+		{what: "two installations", jobs: [][]string{{"one", "npm", "ci"}, {"two", "npm", "ci"}}, in: 1, reason: "both use the dependencies of shop"},
+		{what: "an installation and who links to it", jobs: [][]string{{"one", "npm", "ci"}, make("linked", "test")}, in: 1, reason: "one of the two installs the dependencies they share"},
+		{what: "and the other way round", jobs: [][]string{make("linked", "test"), {"one", "npm", "ci"}}, in: 1, reason: "one of the two installs the dependencies they share"},
+		{what: "one folder", jobs: [][]string{make("one", "test"), {"one", "pytest"}, {"one", "tsc", "--noEmit"}, {"one", "python", "-m", "unittest"}, make("one", "lint")}, in: 5},
+		{what: "the same script twice in it", jobs: [][]string{make("one", "test"), make("one", "test")}, in: 1, reason: "the same command is already running in this folder"},
+		{what: "two that leave the same", jobs: [][]string{{"one", "vitest", "run", "--coverage"}, {"one", "vitest", "run", "--coverage"}}, in: 1,
+			reason: "both write coverage/"},
+		{what: "a build of that folder", jobs: [][]string{make("one", "test"), {"one", "vite", "build"}}, in: 1, reason: "one of the two needs their folder for itself"},
 		{what: "what config.toml says of a project", jobs: [][]string{{"one", "python", "manage.py", "test"}, {"two", "python", "manage.py", "test"}}, in: 2, before: func() {
 			f := filepath.Join(e.home, "config.toml")
 			e.write(f, reads(f)+"\n[project.\"acme/shop\".uses]\ndjango = []\n")
+		}},
+		{what: "a project whose scripts use anything", jobs: [][]string{{"one", "python", "manage.py", "test"}, make("two", "test")}, in: 1, reason: "both use what is common in shop", before: func() {
+			f := filepath.Join(e.home, "config.toml")
+			e.write(f, strings.Replace(reads(f), "django = []\n", "script = [\"common\"]\n", 1))
 		}},
 		{what: "what the repository says goes first", jobs: [][]string{{"one", "python", "manage.py", "test"}, {"two", "python", "manage.py", "test"}}, in: 1, reason: "both use db", before: func() {
 			for _, d := range []string{"one", "two"} {
@@ -140,7 +168,7 @@ func TestRemoteTurn(t *testing.T) {
 	}
 }
 
-// CA-4 (0006): a variable of the machine where it runs makes a test use what is common there.
+// CA-4 (0006): a variable of the machine where it runs makes a test use its database there.
 func TestRemoteUses(t *testing.T) {
 	t.Parallel()
 	c, a := sharing(t, "a", "b")
@@ -157,7 +185,7 @@ func TestRemoteUses(t *testing.T) {
 	two := a.starts(a.en("two", "--host", "b", "--cores", "1", "pytest"))
 	a.until("the second one waits", 10*time.Second, func() bool {
 		s := a.state()
-		return len(s.Queue) == 1 && strings.Contains(s.Queue[0].Reason, "both use what is common in shop")
+		return len(s.Queue) == 1 && strings.Contains(s.Queue[0].Reason, "both use the database of shop")
 	})
 	a.write(q+"/go", "")
 	one.ends(t).es(t, "the first one", 0, "b over local Wi-Fi")
