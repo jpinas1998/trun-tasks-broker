@@ -144,7 +144,7 @@ func (d *Daemon) launched() []Launched {
 	one := func(t *job) Launched {
 		x := t.reg
 		return Launched{From: d.local.Key, ID: x.ID, Project: x.Project, Loose: x.Loose, Repo: x.Repo, Worktree: x.Worktree, Runner: x.Runner, CommandLine: x.Digest().CmdOriginal,
-			Origin: x.Origin, State: x.State, Peer: x.Key, Cores: x.CoresGranted, Takes: x.Taken, QueuedAt: x.QueuedAt, StartedAt: x.StartedAt}
+			Origin: x.Origin, State: x.State, Peer: x.Key, Cores: x.CoresGranted, Takes: x.Taken, QueuedAt: x.QueuedAt, StartedAt: x.StartedAt, Help: x.Help}
 	}
 	for _, t := range d.jobs {
 		if t.plan.Granted > 0 && !t.plan.Reserving {

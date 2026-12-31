@@ -126,3 +126,15 @@ func TestHelpedTeachesNothing(t *testing.T) {
 		t.Error("where the runner has passed")
 	}
 }
+
+// 0015, R-18: the times of the machine that helped go with those of the job.
+func TestShift(t *testing.T) {
+	now := time.Now()
+	x := Job{StartedAt: now, Help: &Help{Began: now.Add(time.Second)}}
+	x.Shift(time.Minute)
+	if !x.StartedAt.Equal(now.Add(time.Minute)) || !x.Help.Began.Equal(now.Add(61*time.Second)) || !x.QueuedAt.IsZero() || !x.Help.End.IsZero() {
+		t.Errorf("%+v, %+v", x, x.Help)
+	}
+	x.Help = nil
+	x.Shift(time.Minute)
+}

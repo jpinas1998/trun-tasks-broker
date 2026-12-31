@@ -50,7 +50,7 @@ const facts = ps => h('div', { class: 'facts' }, ps.map(([a, b]) => h('div', { c
 
 // how the figures are to be read: since when, what is missing and whether they are compared.
 function reading(s) {
-  const n = s.now, late = s.machines.filter(m => m.missing_days?.length), jobs = count(n.jobs, 'job', 'jobs').replace(/^\d+/, thousands(n.jobs));
+  const n = s.now, late = s.machines.filter(m => m.missing_days?.length), jobs = count(n.jobs, 'job', 'jobs');
   const since = Date.now() - new Date(s.measured_since) < s.days * 864e5 ? `Measured since ${date(s.measured_since)}` : `Last ${s.days} days`;
   const p = n.jobs ? ` Half of them start ${n.wait_p50_s < 1 ? 'at once' : `in ${lasts(n.wait_p50_s * 1000)}`}, 95 % within ${lasts(n.wait_p95_s * 1000)}, and the one that waited the most took ${lasts(n.wait_max_s * 1000)}.` : '';
   const compared = late.length ? ` The data of ${list(late.map(m => `${m.name} for ${list(m.missing_days.map(day))}`))} has not arrived: neither its cores nor the totals are compared with the days before.`
@@ -121,7 +121,7 @@ export function waits() {
     },
     view() {
       const x = s.x;
-      const total = x && (x.total ? `${count(x.total, 'job', 'jobs').replace(/^\d+/, thousands(x.total))}, ${lasts(x.s * 1000)} in ${DAYS} days.` : `None in the last ${DAYS} days.`);
+      const total = x && (x.total ? `${count(x.total, 'job', 'jobs')}, ${lasts(x.s * 1000)} in ${DAYS} days.` : `None in the last ${DAYS} days.`);
       return [
         headline(title, total),
         !cause && room && h('p', { class: 'note' }, stop(roomText(room))),

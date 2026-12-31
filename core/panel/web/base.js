@@ -154,7 +154,7 @@ export function announce(t) {
 export const decimal = (x, d = 1) => x.toFixed(d);
 export const thousands = n => n.toLocaleString('en');
 const two = n => String(n).padStart(2, '0');
-export const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export const count = (n, one, many) => `${thousands(n)} ${n === 1 ? one : many}`;
 export function lasts(ms) {
   ms = Math.max(0, ms);
   const s = ms / 1000;

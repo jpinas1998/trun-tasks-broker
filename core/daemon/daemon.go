@@ -619,7 +619,9 @@ func (m Msg) Record(r *history.Job) {
 	if x.Machine == "" {
 		return // it left the queue
 	}
-	r.Help = x.Help // nil if in the end it ran nothing
+	if x.Help != nil || m.State == "ok" || m.State == "failed" { // nil if in the end it ran nothing; if it was stopped, it is not known
+		r.Help = x.Help
+	}
 	r.SyncMS, r.DepsMS, r.LocalFallback, r.SnapshotID, r.RelaunchedFrom, r.RepeatedFrom, r.Journey = x.SyncMS, x.DepsMS, x.LocalFallback, x.SnapshotID, x.RelaunchedFrom, x.RepeatedFrom, x.Journey
 	if x.Key != "" && x.Key != r.Key { // what the other machine says counts, not the last execution
 		r.Key, r.Machine, r.Network, r.OSLimit, r.CmdFinal = x.Key, x.Machine, x.Network, x.OSLimit, x.CmdFinal

@@ -1,5 +1,5 @@
 // A job: how it ended, what fails, the output, the journey and the command (R-8 and R-9).
-import { h, live, api, post, button, headline, section, square, color, who, whatItDoes, lasts, elapsed, hour, date, isToday, upper, stop, nameOf, machine, copy, attempt, wentWrong, repaint, go, count, withCommands, cancel, cancelling, focusOn } from '/base.js';
+import { h, live, api, post, button, headline, section, square, color, who, whatItDoes, lasts, elapsed, hour, date, isToday, upper, stop, nameOf, machine, copy, list, thousands, attempt, wentWrong, repaint, go, count, withCommands, cancel, cancelling, focusOn } from '/base.js';
 import { Output } from '/output.js';
 
 const empty = t => !t || t.startsWith('0001');
@@ -26,6 +26,14 @@ export function waits(reason, from) {
 // withCores is what a job was granted and, if it is less, what it is expected to use (0009, R-8).
 export const withCores = (n, taken, about = 'about') => count(n, 'core', 'cores') + (taken < n ? `, ${about} ${taken}` : '');
 
+// Another machine may run some of the files of a test suite (0015, R-18). bothOf names the two.
+export const helperOf = t => t.help && nameOf(t.help.key, t.help.machine);
+export const bothOf = (t, n) => list([n, helperOf(t)].filter(Boolean));
+const helping = t => t.live && empty(t.help.t_end);
+const ran = n => n.passed + n.failed;
+// between says that the result is the sum of what the two ran: it is not if the suite was repeated whole.
+const between = ({ help: x, tests: r }) => x && r && ran(x.tests) > 0 && x.main.passed + x.tests.passed === r.passed && x.main.failed + x.tests.failed === r.failed;
+
 // ending says in a few words how it finished, for the lists.
 export function ending(t) {
   const r = t.tests;
@@ -35,12 +43,12 @@ export function ending(t) {
   if (t.state === 'cut_off') return 'Cut off';
   if (t.state === 'abandoned') return 'Left the queue';
   if (r && r.passed + r.failed === 0) return 'No tests';
-  if (r?.failed) return `${r.failed} of ${r.passed + r.failed} ${r.failed === 1 ? 'fails' : 'fail'}`;
+  if (r?.failed) return `${thousands(r.failed)} of ${thousands(r.passed + r.failed)} ${r.failed === 1 ? 'fails' : 'fail'}`;
   if (t.state !== 'ok') return `Code ${t.exit_code ?? '?'}`;
-  return r ? `${r.passed} ${r.passed === 1 ? 'passes' : 'pass'}` : 'Fine';
+  return r ? count(r.passed, 'passes', 'pass') : 'Fine';
 }
 
-const skips = n => `${n} ${n === 1 ? 'is' : 'are'} skipped`;
+const skips = n => count(n, 'is', 'are') + ' skipped';
 
 // deadline says when it was stopped: "after 10 minutes".
 function deadline(s) {
@@ -66,7 +74,7 @@ function ended(t) {
     case 'cut_off': return [`The connection with ${t.relaunched_from || where} was cut off.`, t.repeatable ? 'Twice, and it could not go on on another machine.' : 'It is not known whether it finished, and a script is not repeated by itself.'];
   }
   if (r && r.passed + r.failed === 0) return ['No test was run.', r.skipped ? `${skips(r.skipped)}. Check the filter or the path.` : 'Check the filter or the path.'];
-  if (r?.failed) return [`${tests(r.failed)} ${r.failed === 1 ? 'fails' : 'fail'}.`, `${r.passed === 0 ? 'None passes' : `${r.passed} ${r.passed === 1 ? 'passes' : 'pass'}`}${r.skipped ? ` and ${skips(r.skipped)}` : ''}.`];
+  if (r?.failed) return [`${tests(r.failed)} ${r.failed === 1 ? 'fails' : 'fail'}.`, `${r.passed === 0 ? 'None passes' : count(r.passed, 'passes', 'pass')}${r.skipped ? ` and ${skips(r.skipped)}` : ''}.`];
   const pass = r && `${tests(r.passed)} ${r.passed === 1 ? 'passes' : 'pass'}`;
   if (t.state !== 'ok') return [`It failed with code ${t.exit_code ?? '?'}.`, r ? `${pass}, but the command did not end well.` : ''];
   if (r) return [`${pass}.`, r.skipped ? `${skips(r.skipped)}.` : ''];
@@ -81,7 +89,8 @@ function alive(t, v) {
   const state = v?.state || t.state;
   if (state === 'copying') return [`Copying the code to ${n}.`, ''];
   if (state === 'installing') return [`Installing dependencies on ${n}.`, 'It is only needed when they change.'];
-  return [`Running for ${elapsed(Date.now() - new Date(v?.started_at || t.t_start))} on ${n}.`, ''];
+  const both = v?.helper ? list([n, nameOf(v.helper)]) : n;
+  return [`Running for ${elapsed(Date.now() - new Date(v?.started_at || t.t_start))} on ${both}.`, v?.helper ? 'They share out its files.' : ''];
 }
 const sentences = (t, v) => t.live ? alive(t, v) : ended(t);
 
@@ -96,36 +105,53 @@ function asked(t) {
 // "done" by anybody.
 function howItWent(t) {
   const at = `${isToday(t.t_end) ? '' : `on ${date(t.t_end)} `}at ${hour(t.t_end)}.`;
-  if (t.state !== 'ok' && t.state !== 'failed') return `. It was running on ${t.machine || 'that machine'} and was ${t.state === 'cut_off' ? 'cut off' : 'stopped'} ${at}`;
-  return `${t.machine_key && t.machine_key === t.from ? ', which did it' : ` and ${t.machine || 'that machine'} did it`} in ${took(lasted(t))}. It finished ${at}`;
+  if (t.state !== 'ok' && t.state !== 'failed') return `. It was running on ${bothOf(t, t.machine || 'that machine')} and was ${t.state === 'cut_off' ? 'cut off' : 'stopped'} ${at}`;
+  const h = helperOf(t), did = t.machine_key && t.machine_key === t.from ? `, which did it${h ? ` with ${h}` : ''}` : `${h ? ',' : ''} and ${bothOf(t, t.machine || 'that machine')} did it`;
+  return `${did} in ${took(lasted(t))}. It finished ${at}`;
 }
 
 function journey(t, v) {
   const rs = t.journey || [], several = new Set(rs.map(e => e.peer).filter(Boolean)).size > 1;
   const noStop = n => typeof n === 'string' && !/[.!?…] /.test(n) ? n.replace(/\.$/, '') : n; // a single sentence goes without it
-  const one = (what, ms, note, key) => h('li', { key }, h('span', null, h('span', null, what), h('span', null, ms != null && ms >= 0 ? lasts(ms) : '')), note && h('span', null, noStop(note)));
+  const one = (what, ms, note, key, says) => h('li', { key }, h('span', null, h('span', null, what), h('span', null, says || (ms != null && ms >= 0 ? lasts(ms) : ''))), note && h('span', null, noStop(note)));
   const granted = t.cores_granted && `With ${withCores(t.cores_granted, t.cores_taken, 'expected to use about')}`;
+  const x = t.help, helped = x && !empty(x.t_start) && (helping(t)
+    ? one(`${helperOf(t)} joined`, null, `With ${count(x.cores, 'core', 'cores')}, because it had room that nobody wanted`, 'help', `${elapsed(new Date(x.t_start) - new Date(t.t_start))} later`)
+    : one(`${helperOf(t)} helped`, new Date(x.t_end) - new Date(x.t_start), `With ${count(x.cores, 'core', 'cores')}`, 'help'));
   if (!rs.length) { // running: it has not told it yet
     const from = v?.started_at || t.t_start, began = !empty(from);
     return [one('Queued', (began ? new Date(from) : Date.now()) - new Date(t.t_queued), !began && stop(waits(t.reason, t.from))),
-      t.machine && one(`Given to ${t.machine}`, null, granted)];
+      t.machine && one(`Given to ${t.machine}`, null, granted), helped];
   }
   const on = e => several && e.peer ? ` on ${e.peer}` : '';
   const said = e => e.text && rs.some(x => x !== e && x.text?.includes(e.text)); // it is not said twice
-  return [...rs.map((e, i) => {
+  const last = rs.findLastIndex(e => e.phase === 'run');
+  return [...rs.flatMap((e, i) => i === last ? [stage(e, i), helped] : [stage(e, i)]), agent(t) && !empty(t.t_start) && one(`Returned to ${agent(t)}`, null, t.tests?.failed ? 'With the failures' : '', 'end')];
+  function stage(e, i) {
     const note = e.text && stop(upper(e.text));
     switch (e.phase) {
       case 'wait': return one('Queued', e.ms, e.text && stop(waits(e.text, t.from)), i);
       case 'given': return one(`Given to ${e.peer}`, null, !said(e) && note, i);
       case 'copy': return one(e.text ? `The code could not be copied to ${e.peer}` : 'Code copied' + (several ? ` to ${e.peer}` : ''), e.ms, note || 'Your branch is not touched.', i);
       case 'dependencies': return one('Dependencies' + on(e), e.ms, 'Installed: they had changed.', i);
-      case 'run': return one('Run' + on(e), e.ms, i === rs.findLastIndex(x => x.phase === 'run') && granted ? granted : /^exit [1-9]/.test(e.text) && `It exited with code ${e.text.slice(5)}.`, i);
+      case 'run': return one('Run' + on(e), e.ms, i === last && granted ? granted : /^exit [1-9]/.test(e.text) && `It exited with code ${e.text.slice(5)}.`, i);
       case 'cut': return one(`The connection with ${e.peer} was cut off`, e.ms, '', i);
       case 'missing': return one(`It could not on ${e.peer}`, e.ms, note, i);
     }
     return h('li', { key: i, class: 'remark' }, h('p', null, withCommands(stop(e.text))));
-  }), agent(t) && !empty(t.t_start) && one(`Returned to ${agent(t)}`, null, t.tests?.failed ? 'With the failures' : '', 'end')];
+  }
 }
+
+// whoRan is how many tests each machine ran. Until the job ends it is not known.
+function whoRan(t) {
+  const both = [[t.machine || nameOf(t.machine_key), t.cores_granted, ran(t.help.main)], [helperOf(t), t.help.cores, ran(t.help.tests)]], max = Math.max(1, ...both.map(x => x[2]));
+  return section('who', 'Who ran the tests', h('ul', { class: 'workers' }, both.map(([name, cores, n]) => h('li', { key: name }, h('div', null, h('span', null, name, ' ', h('span', { class: 'faint' }, count(cores, 'core', 'cores'))), h('span', null, thousands(n))),
+    h('div', { class: 'length', 'aria-hidden': 'true', style: { width: n / max * 100 + '%' } })))));
+}
+
+// partial says that the output does not tell the whole of a job that two machines ran.
+const partial = t => !t.live ? `Each ${t.runner} only counts its own part. The total is the one at the top.`
+  : `It is what ${t.machine} writes. ${helping(t) ? `What ${helperOf(t)} writes` : `If ${helperOf(t)} ran any test, what it wrote`} is added at the end.`;
 
 // fellBack begins with the machine that could not, if it says so: its name takes no capital.
 const named = (s, end) => live.snapshot.peers.some(m => s.startsWith(m.name + end));
@@ -251,9 +277,10 @@ export function job(key, id) {
             })), left > 0 && h('p', { class: 'note' }, `And ${left} more, in the output.`)]),
             tail.length > 0 && section('ending', 'How it ended', h('pre', { class: 'output', tabindex: '0', 'aria-label': 'End of the output' }, tail.join('\n'))),
             t.live && t.state === 'queued' && !out.present && section('output', 'Output', h('p', { class: 'note' }, 'It will come out here as soon as it starts.')),
-            !t.no_output && out.present !== null && (running || !t.live || out.present) && section('output', (out.live || running) && !s.offline ? ['Output ', h('span', { class: 'alive' }, square(color(t), 'small beats'), 'live')] : 'Output', out.view(), out.present && out.finder()),
+            !t.no_output && out.present !== null && (running || !t.live || out.present) && section('output', (out.live || running) && !s.offline ? ['Output ', h('span', { class: 'alive' }, square(color(t), 'small beats'), 'live')] : 'Output', [out.view(), out.present && (t.live ? t.help : between(t)) && h('p', { class: 'note', key: 'partial' }, partial(t))], out.present && out.finder()),
             WITHOUT[t.no_output] && !(t.live && t.no_output !== 'offline') && section('output', 'Output', h('p', { class: 'note' }, WITHOUT[t.no_output](t)))),
           h('aside', { class: 'small stack' },
+            done && between(t) && whoRan(t),
             section('journey', 'Journey', h('ol', { class: 'list journey' }, journey(t, v))),
             section('command', 'Command', h('div', { class: 'command' }, h('div', null, h('p', { class: 'faint' }, agent(t) ? 'What the agent asked for' : 'What was asked for'), h('code', { class: 'mono' }, commands[0])),
               commands[1] && commands[1] !== commands[0] && h('div', null, h('p', { class: 'faint' }, running ? 'What is being run' : 'What was run'), h('code', { class: 'mono' }, commands[1])))))),

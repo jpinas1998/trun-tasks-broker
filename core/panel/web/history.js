@@ -1,6 +1,6 @@
 // History: how today is going, the timeline, the finished ones and what spends the most (R-10).
 import { h, live, api, button, headline, section, selector, square, stroke, color, who, whatItDoes, pathOf, lasts, decimal, hour, when, since, nameOf, count, repaint, wentWrong, elapsed } from '/base.js';
-import { ending } from '/job.js';
+import { ending, bothOf } from '/job.js';
 import { launch } from '/now.js';
 import { split } from '/split.js';
 
@@ -31,6 +31,7 @@ export function share(bs, from, until) {
 
 function describe(b, until) {
   const what = `${whatItDoes(b)} in ${who(b)}`, t = b.ended_at ? lasts(b.ended_at - b.started_at) : elapsed(until - b.started_at);
+  if (b.helps) return `${what}, helping ${b.helps}, ${t}`;
   if (b.state === 'cut_off' && b.ended_at) return `${what}, cut off at ${hour(b.ended_at)}${b.after ? ` and went on on ${b.after}` : ''}`;
   if (!b.ended_at) return `${what}, running, ${t}`;
   return `${what}, ${t}, ${{ ok: 'fine', cancelled: 'cancelled', timeout: 'ran out of time' }[b.state] || (b.bad ? 'with failures' : 'fine')}`;
@@ -82,7 +83,7 @@ export function history() {
       line();
       return;
     }
-    const c = f.jobs.map(t => `${k(t)}${t.state}${t.peer}`).join();
+    const c = f.jobs.map(t => `${k(t)}${t.state}${t.peer}${t.helper}`).join();
     if (c !== running) line();
     running = c;
   }
@@ -111,7 +112,7 @@ export function history() {
         bars.map(b => {
           const t = describe(b, until), id = k(b) + b.started_at;
           return h('a', { key: id, href: pathOf(b), title: t, 'aria-label': t, tabindex: id === s.focus[key] ? '0' : '-1', onfocus: () => { if (s.focus[key] !== id) { s.focus[key] = id; repaint(); } },
-            class: 'bar' + (b.bad && b.state !== 'cut_off' ? ' bad' : '') + (b.state === 'cut_off' ? ' cut' : ''),
+            class: 'bar' + (b.helps ? ' helps' : '') + (b.bad && b.state !== 'cut_off' ? ' bad' : '') + (b.state === 'cut_off' && !b.helps ? ' cut' : ''),
             style: { left: `min(${Math.min(b.left, 100 - b.width)}%, calc(100% - 4px))`, width: b.width + '%', top: lift + b.row * LAYER + 'px', '--c': color(b) } }, b.bad && b.state !== 'cut_off' && b.width > 1.2 && stroke('bad', 11));
         })));
   }
@@ -127,13 +128,14 @@ export function history() {
       live.snapshot.peers.map(m => lane(m.key, m.name, (x.peers[m.key] || []).filter(b => (b.ended_at || until) >= from), from, until)),
       h('div', { class: 'hours', 'aria-hidden': 'true' }, [0, 1, 2, 3].map(i => h('span', null, hour(from + min * i / 4))), h('span', null, 'now'))),
     ps.size > 0 && h('div', { class: 'legend' }, [...ps].sort((a, b) => a[0] === '' ? 1 : b[0] === '' ? -1 : a[1].repo.localeCompare(b[1].repo)).map(([p, b]) => h('span', { key: p || '-' }, square(color(b), 'small'), p ? b.repo : 'no project')),
-      h('span', { key: 'bad' }, square('', 'failure'), 'with failures')),
+      h('span', { key: 'bad' }, square('', 'failure'), 'with failures'),
+      Object.values(x.peers).flat().some(b => b.helps && (b.ended_at || until) >= from) && h('span', { key: 'helps' }, square('', 'helps'), 'helping another machine')),
     down.length > 0 && h('div', { class: 'notes' }, down.map(m => h('p', { class: 'note', key: m.key }, `What was launched from ${m.name} since ${since(m.since)} is missing.`)))];
   }
 
   const row = t => h('li', { class: 'row', key: k(t) },
     h('span', { class: 'what', title: t.cmd_original }, square(color(t)), h('span', null, h('a', { href: pathOf(t) }, who(t)), ' ', h('span', { class: 'faint' }, whatItDoes(t)))),
-    h('span', { class: 'where' }, `${nameOf(t.machine_key || t.from, t.machine)}${t.relaunched_from ? ', relaunched' : ''}${t.repeated_from ? ', repeated' : ''}`),
+    h('span', { class: 'where' }, `${bothOf(t, nameOf(t.machine_key || t.from, t.machine))}${t.relaunched_from ? ', relaunched' : ''}${t.repeated_from ? ', repeated' : ''}`),
     h('span', { class: 'result' + (t.bad ? ' bad' : '') }, ending(t)), h('span', { class: 'hour' }, when(t.t_end)));
 
   function table(fs) {

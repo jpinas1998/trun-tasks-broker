@@ -217,6 +217,7 @@ func (d *Daemon) heartbeatArrives(key string, b json.RawMessage) {
 			if !t.StartedAt.IsZero() {
 				t.StartedAt = t.StartedAt.Add(l.skew)
 			}
+			t.Help.Shift(l.skew)
 		}
 	}
 	d.mu.Lock()

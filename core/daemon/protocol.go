@@ -384,10 +384,12 @@ type Launched struct {
 	Takes       plan.Tenths `json:"cores_taken,omitempty"`
 	Helper      string      `json:"helper,omitempty"` // and the one that runs some of its files meanwhile (0015, R-18)
 	HelperCores int         `json:"helper_cores,omitempty"`
-	Position    int         `json:"position,omitempty"`
-	Reason      string      `json:"reason,omitempty"` // why it waits
-	QueuedAt    time.Time   `json:"queued_at"`
-	StartedAt   time.Time   `json:"started_at,omitzero"`
+
+	Help      *history.Help `json:"help,omitempty"` // the same with when it joined, and also once it has ended
+	Position  int           `json:"position,omitempty"`
+	Reason    string        `json:"reason,omitempty"` // why it waits
+	QueuedAt  time.Time     `json:"queued_at"`
+	StartedAt time.Time     `json:"started_at,omitzero"`
 
 	Measures *history.Measures `json:"measures,omitempty"` // what it has waited, while it is in the queue (0005)
 }

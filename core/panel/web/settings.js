@@ -1,5 +1,5 @@
 // Settings: they hold for all the machines and are saved by themselves (R-15, R-16 and R-25).
-import { h, live, api, post, button, headline, attempt, wentWrong, repaint, copy, count, thousands, list, leave, focusOn } from '/base.js';
+import { h, live, api, post, button, headline, attempt, wentWrong, repaint, copy, count, list, leave, focusOn } from '/base.js';
 import { fields } from '/fields.js';
 
 export function settings() {
@@ -57,7 +57,7 @@ export function settings() {
   }, place(ROW[k]));
 
   function isDeleted(x, would) {
-    const what = [x.outputs && count(x.outputs, 'output', 'outputs').replace(/^\d+/, n => thousands(Number(n))), x.copies && count(x.copies, 'copy of your code', 'copies of your code')].filter(Boolean);
+    const what = [x.outputs && count(x.outputs, 'output', 'outputs'), x.copies && count(x.copies, 'copy of your code', 'copies of your code')].filter(Boolean);
     const where = x.peers > 1 ? ` on ${x.peers} machines` : '';
     const without = x.without?.length ? ` ${list(x.without)} ${x.without.length === 1 ? 'is' : 'are'} offline: ${x.without.length === 1 ? 'it' : 'they'} will do it on coming back.` : '';
     if (!what.length) return (would ? 'Nothing would be deleted now.' : 'Nothing is deleted now, but from today less time will be kept.') + without;

@@ -220,7 +220,9 @@ func (d *Daemon) helpEnds(t *job, h *helping) {
 		t.help = nil
 	}
 	if d.jobs[t.reg.ID] == t && t.reg.Help != nil {
-		t.reg.Help.End = time.Now()
+		x := *t.reg.Help // another one: whoever is telling of the job may still be reading that one
+		x.End = time.Now()
+		t.reg.Help = &x
 		d.save(t)
 	}
 	d.reg.Printf("#%d: the help ends", -k.ID)

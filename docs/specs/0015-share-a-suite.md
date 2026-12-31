@@ -148,7 +148,13 @@ What trun adds to pytest, and switching it off:
   `.trun.toml` (the project), or `trun --whole …` (that time). `share = true` there says that it does not matter that the
   hooks of the project that sum up see only a part of the tests (R-1); all the rest of R-1 still holds.
 - **R-18** `trun status`, `trun top`, the panel and the history show it as a single job on two machines, with the cores
-  of each one. Cancelling it ends both.
+  of each one. Cancelling it ends both. In the panel, as in its
+  [approved mock-up](https://claude.ai/artifact/SSq9fM8nrQEeHHn4RU7UeJ):
+  - Now: one row, "b, with 8 cores, and a, with 6";
+  - its page: both in the title and in the sentence below; in the journey, when the second one joined or for how long it
+    helped, and with how many cores; next to the output, that each pytest only counts its part; and, once it ends, how many
+    tests each one ran, which is not known before;
+  - History: both in the row; in the timeline, a thinner bar on the machine that helped, which leads to the same job.
 - **R-19** If those hooks are all that kept a suite of more than a minute from being shared, trun says so at the end, with
   their names and the line that allows it.
 
@@ -195,6 +201,9 @@ What trun adds to pytest, and switching it off:
 - **CA-21** Given a conftest with `pytest_sessionfinish`, when the suite runs, then it runs whole and trun says why; with
   `share = true` it is shared; and with `share = true` and a `pytest_runtest_protocol` it runs whole.
 
+- **CA-22** Given a suite that two machines run, when it is looked at in the panel of any of them, then Now, its page and
+  History show it as R-18 says, while it runs and once it ends, in light and dark and from 390 px wide.
+
 ## Diseño
 
 - `core/share` (new, no I/O and no clock of its own): whose each file is, what is left, when a helper is worth asking for,
@@ -238,6 +247,7 @@ What trun adds to pytest, and switching it off:
 | CA-19 | `core/history/suites_test.go` |
 | CA-20 | `e2e/suite_test.go`, with a real pytest and several machines played on one |
 | CA-21 | `core/runners/pytest` (`TestOwnHooks`), and `e2e/suite_test.go` |
+| CA-22 | `e2e/browser_suite_test.go`, in a real Chrome |
 
 ## Impacto
 
@@ -340,13 +350,14 @@ None: D-5 was the one left, and it is accepted.
   what asks whether that runner has ever passed on a machine.
 - **What changed on the way.** The list is in a package of its own and not in `core/process`, because the main run may be
   on another machine. The output of the helper is added to the log of the job after its own, under a line that says whose it is.
-- **What is left.** The panel: the helper is seen as a job of its machine, and not yet in the row and the page of the
-  job (R-18), until its mock-up is approved.
+- **The panel.** What trund tells of a live job carries the same `help` as the history, with when it joined; from it come
+  the thin bars of the timeline (`core/panel/api.go`) and the texts of `now.js`, `job.js` and `history.js`. How many tests each
+  one ran is only shown if they add up to the result: not if the suite was repeated whole.
 
 ## Resultado
 
-In 0.3.0, on both machines. Not closed: the panel is left (R-18), CA-15 is not met in its three runs, and the harness does not
-recognise the tests in Go (told in 0002).
+In 0.3.0, on both machines, but for the panel (R-18), which came later. Not closed: CA-15 is not met in its three runs, and the
+harness does not recognise the tests in Go (told in 0002).
 
 CA-15, with a real suite of 15,569 tests and other jobs running on both machines. All the runs were green, with the same tests:
 
@@ -374,3 +385,7 @@ minute before the main run, with nothing left to ask for. The 1,120 s of all the
 | 2026-12-30 | ronda 3, segunda vuelta | The first reviewer again, on the corrections, with pytest 7.4, 8.3, 9.0 and 9.2: seven of the eight right. A conftest could still see what trun adds to `PYTHONPATH`: now it is taken out on loading the plugin, before any conftest, and put back only for the workers |
 | 2026-12-31 | desarrollo | Measured with a real suite (CA-15), which was not shared because of two hooks of its conftest that do nothing without a variable of theirs, and nothing said so: R-19, CA-21, D-16 and `share = true` come from there |
 | 2026-12-31 | puerta | Green on the Mac. One run before it went over its time in a group of the e2e, with a long job of another machine running there at the same time |
+| 2026-12-31 | aprobación | The mock-up of the panel (R-18), with four screens and told that the tests of each machine are not known until the end: "ok" |
+| 2026-12-31 | desarrollo | The panel as in the mock-up, with CA-22 in a real Chrome. On writing its test: after a suite repeated whole, what each machine ran does not add up to the result, and it is not shown |
+| 2026-12-31 | ronda 4 | A reviewer without context, on the panel: 1 serious (from a thousand jobs on, History wrote the figure twice), 5 medium and 4 minor. All corrected. The medium ones: an open History did not notice the helper, a job stopped halfway lost it, one repeated after a cut kept the earlier one, its times were not put right with another clock, and the test did not look at the other machine while it runs |
+| 2026-12-31 | puerta | Green on the Mac with the panel, after the corrections of round 4 |

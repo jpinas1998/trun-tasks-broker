@@ -85,7 +85,7 @@ export function where(t) {
   const n = nameOf(t.peer);
   if (t.state === 'copying') return `Copying the code to ${n}`;
   if (t.state === 'installing') return `Installing dependencies on ${n}`;
-  return t.cores ? `${n}, with ${withCores(t.cores, t.cores_taken)}` : n;
+  return t.cores ? `${n}, with ${withCores(t.cores, t.cores_taken)}${t.helper ? `, and ${nameOf(t.helper)}, with ${t.helper_cores}` : ''}` : n;
 }
 
 const STEPS = [['Sign in with the same Tailscale account', 'On all of them. That way trun knows they are yours and finds them by itself.'], ['Install trun on the others', 'One line in their terminal.'], ['Choose which ones are linked', 'From any of them. The others find out.']];

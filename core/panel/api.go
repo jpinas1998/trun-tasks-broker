@@ -512,6 +512,7 @@ type Bar struct {
 	State     string `json:"state"`
 	Bad       bool   `json:"bad,omitempty"`
 	After     string `json:"after,omitempty"` // the machine where it went on after being cut off here
+	Helps     string `json:"helps,omitempty"` // the machine of the job, on the one that runs some of its files (0015, R-18)
 }
 
 const maxBars = 3000
@@ -531,6 +532,16 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 		keys[m.Name], names[m.Key] = m.Key, m.Name
 	}
 	r1 := map[string][]Bar{}
+	helped := func(h *history.Help, b Bar, machine string) {
+		if h == nil || h.Began.IsZero() || !h.End.IsZero() && h.End.Before(since) {
+			return
+		}
+		b.StartedAt, b.Helps, b.Bad = h.Began.UnixMilli(), machine, false
+		if !h.End.IsZero() {
+			b.End = h.End.UnixMilli()
+		}
+		r1[h.Key] = append(r1[h.Key], b)
+	}
 	for _, t := range ts {
 		b := Bar{From: cmp.Or(t.From, f.Self), ID: t.ID, Project: t.Project, Loose: t.Loose, Repo: t.Repo, Worktree: t.Worktree, Runner: t.Runner}
 		for _, c := range cuttings(t) {
@@ -543,6 +554,7 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 		b.StartedAt, b.End, b.State, b.Bad = t.StartedAt.UnixMilli(), t.End.UnixMilli(), t.State, t.Bad()
 		k := cmp.Or(t.Key, b.From)
 		r1[k] = append(r1[k], b)
+		helped(t.Help, b, cmp.Or(names[k], t.Machine))
 	}
 	for _, l := range f.Jobs {
 		if l.Peer != "" && l.State != "queued" {
@@ -551,6 +563,7 @@ func (p *panel) line(w http.ResponseWriter, r *http.Request) {
 				b.StartedAt = until.UnixMilli()
 			}
 			r1[l.Peer] = append(r1[l.Peer], b)
+			helped(l.Help, b, names[l.Peer])
 		}
 	}
 	reply(w, object{"since": since.UnixMilli(), "until": until.UnixMilli(), "peers": r1})

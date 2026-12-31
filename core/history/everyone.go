@@ -32,7 +32,19 @@ func (t Job) Digest() Job {
 
 // Shift moves its times: the clock of the machine that tells it does not match the one here.
 func (t *Job) Shift(d time.Duration) {
-	for _, x := range []*time.Time{&t.QueuedAt, &t.StartedAt, &t.End} {
+	shift(d, &t.QueuedAt, &t.StartedAt, &t.End)
+	t.Help.Shift(d)
+}
+
+// Shift does the same with those of the machine that helped, if there was one.
+func (h *Help) Shift(d time.Duration) {
+	if h != nil {
+		shift(d, &h.Began, &h.End)
+	}
+}
+
+func shift(d time.Duration, ts ...*time.Time) {
+	for _, x := range ts {
 		if !x.IsZero() {
 			*x = x.Add(d)
 		}

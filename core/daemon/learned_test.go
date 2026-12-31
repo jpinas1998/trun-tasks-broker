@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"trun/core/history"
 	"trun/core/plan"
 )
 
@@ -110,5 +111,16 @@ func TestKnows(t *testing.T) {
 	}
 	if !s.trial(&Request{Project: "p", Runner: "x", Fingerprint: time.Duration(maxPast + 49).String()}).Past {
 		t.Error("it has to forget the old ones, not the new ones")
+	}
+}
+
+// 0015, R-18: who helped is what the client says at the end, but if the job was stopped it does not know.
+func TestRecordHelp(t *testing.T) {
+	for state, still := range map[string]bool{"ok": false, "failed": false, "cancelled": true, "timeout": true} {
+		r := history.Job{Help: &history.Help{Key: "b"}}
+		Msg{State: state, Job: &history.Job{Machine: "a"}}.Record(&r)
+		if (r.Help != nil) != still {
+			t.Errorf("%s: %+v", state, r.Help)
+		}
 	}
 }

@@ -152,8 +152,12 @@ func TestExpectedAgain(t *testing.T) {
 	run()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	x.reg.Help = &history.Help{Key: "b"}
 	if d.again(x, p); x.plan.Expected != plan.TenthsOf(1.2) {
 		t.Errorf("it is expected to use %s", x.plan.Expected)
+	}
+	if x.reg.Help != nil { // 0015, R-18
+		t.Error("the machine that helped the first time is said to help now")
 	}
 
 	// 0011, R-1 and R-5: how many it is worth giving too, and what it uses with those.
