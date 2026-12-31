@@ -223,11 +223,14 @@ Agents:
   itself.
 - `core/plan/share.go`: `clash` compares the ports and the environments before the project, and `Folder` when the
   folder is the same, and says what is shared. The rest of the planner does not change.
-- `Use` and `RunningJob` carry `folder`; a machine with an earlier version does not see it and goes on with `writes`.
+- `Use` carries `folder`, and whether trun does not know the command; a machine with an earlier version does not see
+  them and goes on with `writes`. `RunningJob` does not need them: on another machine a copy is for one job at a time.
   `guests.go`: a variable of that machine makes the job use `database`.
 - `core/client`: the reports and the `outputs` become things of the folder; `alone.go`: R-5. `Met` says if the other
   one was in the same folder and trun did not know it.
-- `core/simulate`: each job of the history says what it shares with the new names, worked out again by `make`.
+- `core/panel/web/job.js`: next to the job it waits for, Now says why (R-12).
+- `core/simulate`: each job of the history says what it shares with the new names (D-27), and `make` works them out
+  for the next one that is taken.
 - Texts of R-11: `core/install/instructions.go`, `core/commands/help.go`, `core/hook/hook.go`.
 
 ## Plan de pruebas
@@ -236,8 +239,8 @@ Agents:
 |---|---|
 | CA-1 | `core/plan/share_test.go` and `e2e/share_test.go` |
 | CA-2 | `core/profile/uses_test.go`, `core/plan/share_test.go` and `e2e/share_test.go` |
-| CA-3 | `core/profile/uses_test.go` and `core/plan/share_test.go` |
-| CA-4 | `core/profile/uses_test.go` |
+| CA-3 | `core/profile/uses_test.go`, `core/plan/share_test.go` and `e2e/share_test.go` |
+| CA-4 | `core/profile/uses_test.go` and `e2e/share_test.go` |
 | CA-5 | `core/plan/share_test.go` |
 | CA-6 | `e2e/clash_test.go` |
 | CA-7 | `core/proc/ports_test.go`, `core/daemon/ports_test.go` and `e2e/ports_test.go`, on Linux and on macOS |
@@ -246,7 +249,7 @@ Agents:
 | CA-10 | `core/profile/known_test.go` and `core/hook/hook_test.go` |
 | CA-11 | `core/simulate/rule_test.go` |
 | CA-12 | `core/plan/share_test.go` |
-| CA-13 | `core/install/instructions_test.go`, `core/hook/hook_test.go`, `core/plan/share_test.go` and `e2e/share_test.go`; the panel, `e2e/browser_test.go` |
+| CA-13 | `core/install/instructions_test.go`, `core/hook/hook_test.go`, `core/plan/share_test.go` and `e2e/share_test.go`; the panel, `e2e/browser_split_test.go` |
 | CA-15 | manual: `python3 e2e/ca02.py` for 30 minutes, as in 0006 |
 | CA-16 | `core/daemon/overlaps_test.go` |
 | CA-14 | manual: `trun stats --days 2` two days after installing it, saved in `docs/results/` |
@@ -358,10 +361,33 @@ None.
 - **D-26** (ronda 3) Do two of different rows of R-1 run at once, such as a Playwright and a migration? → Yes.
   - Por qué: nearly always each one uses something else, and whoever has a Playwright against a real database can declare it.
   - Otras opciones: B) that `browser` also waits for `database`.
+- **D-27** (al programar) Is the history of the simulator taken again? → No: the one there is stays, with the new names worked out from what each of its jobs already said.
+  - Por qué: `trun.db` no longer has those days. With one of 29 to 31/12 the new rule does better still, but CA-20 of 0006 and CA-9 of 0011 were measured with this one, and are not loosened. Where both ways could be compared, the wait differs by 3.5 %.
+  - Otras opciones: B) the new one, and measure those two again; C) both, which doubles the file.
+- **D-28** (al programar) Are two `flutter test` of different packages of one worktree kept apart? → No: what they write is compared with its folder (R-2).
+  - Por qué: each one makes the `build/unit_test_assets` of its own package.
+  - Otras opciones: B) compare only the name, which would make a monorepo wait for nothing.
+- **D-29** (al programar) What does it say when one of the two needs the folder whole? → "one of the two needs their folder for itself".
+  - Por qué: "writes in their folder" is now also true of two that run at once.
+  - Otras opciones: B) leave it as it was.
+- **D-30** (al programar) Does looking at the ports have a limit? → Yes: `lsof` is stopped after 5 s, and nothing is learnt that time (R-6).
+  - Por qué: with a network disk that does not answer it hangs, and trun cannot stop anyone for that.
+  - Otras opciones: B) none, as on Linux, where only `/proc` is read.
 
 ## Solución
 
-_Pendiente: written while developing._
+- **What a command shares.** `core/profile/known.go` has it all in one place: `what` says of each part of a command its
+  kind, what it shares in its project, what it writes and whether it needs its folder whole, and the table `checkers`
+  is that of R-9. `Uses` adds the parts up. `Environs` finds where the dependencies of a folder really are, and
+  `Command` is what identifies a command for its ports.
+- **Who waits for whom.** `clash` (`core/plan/share.go`), in this order: ports and environments, whatever the
+  project; what they use of the project; and the folder.
+- **Ports.** `core/proc` says which ones some processes listen on. `core/daemon/ports.go` looks at the jobs that run
+  here, keeps who overlapped with whom and learns when the client says how the run ended (`Ran`), which for a job of
+  another machine arrives by the channel. What it learns is in `~/.trun/projects.json`, and "Try again" forgets it.
+- **Repeating alone.** A check that failed next to something unknown of its folder goes back to the queue needing its
+  folder, and not alone in its project (`core/client/alone.go`).
+- **What is seen.** `--dry-run` gains `folder` and `ports`; the panel says the reason next to who it waits for.
 
 ## Resultado
 
@@ -378,3 +404,4 @@ _Pendiente: written on closing._
 | 2026-12-31 | ronda 2 | 2 serious, 5 important and 3 minor, almost all of the ports. Accepted all 10; in the fifth, with the exit through `[uses]` instead of counting the variables |
 | 2026-12-31 | ronda 3 | 0 serious, 4 important and 2 minor. Accepted all 6; in the fourth, no pair is kept apart instead of one per command |
 | 2026-12-31 | aprobación | "it is time that trun knows those commands, support all of that… and all the improvements you tell me", and later "trun has to be independent of the projects that use it". The report was shown before the code |
+| 2026-12-31 | desarrollo | D-27 to D-30. In the simulator the wait goes from 79.1 to 39.0 h (−51 %; its 95th percentile, from 425 to 181 s); with the 4,859 jobs of 29 to 31/12, from 65.3 to 24.1 h (−63 %) |
