@@ -1,6 +1,7 @@
 """CA-02 and RNF-01: with 4 suites at once, the CPU does not go over 90 % for more than 5 s in a row and its average stays under 80 %.
 
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --vitest <project with vitest> --minutes 30
+    python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --vitest <project with vitest> --scripts 4 --minutes 30
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --waiting 16 --minutes 5
     python3 e2e/ca02.py --trun dist/trun --pytest <venv>/bin/pytest --long 3 --minutes 5
 
@@ -10,7 +11,8 @@ from /proc/stat on Linux. The formal criterion is 30 minutes. With --waiting, th
 2 workers that wait more than half of the time: enough of them reach the most a machine grants, twice its
 budget (0009, CA-10). If they do not, it is not met. With --long, they are that many copies of a suite of 100
 s of CPU, which before measuring runs alone until it gets as many cores as a machine gives, 8 at the most
-(0011, CA-13). The other programs of the machine count too: close them.
+(0011, CA-13). With --scripts, next to the suites and in their folders there are that many scripts that trun does
+not know, with 4 processes each (0016, CA-15). The other programs of the machine count too: close them.
 """
 
 import argparse
@@ -32,6 +34,12 @@ def test_heavy(i):
     while time.time() < end:
         sum(k * k for k in range(2000))
     time.sleep(WAIT)
+"""
+BURN_SH = """for i in 1 2 3 4; do
+  python3 -c 'import time; end = time.time() + 5
+while time.time() < end: sum(k * k for k in range(2000))' &
+done
+wait
 """
 BURN_TS = """import { it, expect } from 'vitest'
 it('heavy', () => { const f = Date.now() + 3000; let x = 0; while (Date.now() < f) x += Math.sqrt(x + 1); expect(x).toBeGreaterThan(0) })
@@ -70,6 +78,7 @@ def main():
     p.add_argument('--vitest')
     p.add_argument('--waiting', type=int, default=0)
     p.add_argument('--long', type=int, default=0)
+    p.add_argument('--scripts', type=int, default=0)
     p.add_argument('--minutes', type=float, default=30)
     a = p.parse_args()
     if not a.waiting and not a.long and not a.vitest:
@@ -110,6 +119,10 @@ def main():
         for k in range(6):
             (d / f'q{k}.test.ts').write_text(BURN_TS)
         suites.append((d, [trun, '--quiet', str(d / 'node_modules/.bin/vitest'), 'run']))
+    for i in range(a.scripts):
+        d = suites[i % len(suites)][0]
+        (d / f'burn{i}.sh').write_text(BURN_SH)
+        suites.append((d, [trun, '--quiet', 'sh', f'burn{i}.sh']))
     end, codes, lock = time.time() + seconds, [], threading.Lock()
 
     def loop(d, command):

@@ -36,8 +36,8 @@ Guide for AI agents and for anyone new. It is an index: one-line rules and point
   and vitest, from the internet. Whoever touches `core/{remote,recipe,store}` runs it.
 - `TRUN_TEST_CLONE=copy` copies instead of cloning (Linux, which cannot); `=no`, as if the disk could not (0012).
 - `python3 e2e/ca02.py …`: CPU with 4 suites at once (RNF-01), with `--waiting N` that wait more than half of the time
-  (0009, CA-10) or with `--long N` that have all the cores a machine gives (0011, CA-13); the formal criterion is 30
-  minutes.
+  (0009, CA-10) with `--long N` that have all the cores a machine gives (0011, CA-13) or with `--scripts N` next to them (0016,
+  CA-15); the formal criterion is 30 minutes.
 - `scripts/test-on.sh user@machine [pattern] [package…]`: the same tests on a real Linux. The ones of shared suites leave
   a pytest of their own in the cache of the person (`TRUN_PYTEST_VERSION`, another version; `TRUN_PYTEST`, that Python).
 - Never test against `~/.trun`, `~/.claude` or `~/.codex`: use `TRUN_HOME`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and

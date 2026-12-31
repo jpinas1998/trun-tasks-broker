@@ -258,7 +258,7 @@ Agents:
 | CA-11 | `core/simulate/rule_test.go` |
 | CA-12 | `core/plan/share_test.go` |
 | CA-13 | `core/install/instructions_test.go`, `core/hook/hook_test.go`, `core/plan/share_test.go` and `e2e/share_test.go`; the panel, `e2e/browser_split_test.go` |
-| CA-15 | manual: `python3 e2e/ca02.py` for 30 minutes, as in 0006 |
+| CA-15 | manual: `python3 e2e/ca02.py … --scripts 4` for 30 minutes; the figures, in `docs/results/` |
 | CA-16 | `core/daemon/ports_test.go` |
 | CA-14 | manual: `trun stats --days 2` two days after installing it, saved in `docs/results/` |
 
@@ -425,5 +425,5 @@ _Pendiente: written on closing._
 | 2026-12-31 | ronda 3 | 0 serious, 4 important and 2 minor. Accepted all 6; in the fourth, no pair is kept apart instead of one per command |
 | 2026-12-31 | aprobación | "it is time that trun knows those commands, support all of that… and all the improvements you tell me", and later "trun has to be independent of the projects that use it". The report was shown before the code |
 | 2026-12-31 | desarrollo | D-27 to D-30. In the simulator the wait goes from 79.1 to 39.0 h (−51 %; its 95th percentile, from 425 to 181 s); with the 4,859 jobs of 29 to 31/12, from 65.3 to 24.1 h (−63 %) |
-| 2026-12-31 | puerta | `harness gate feature` green. The first time it was red because `/tmp` was full: with `TMPDIR` on the disk it passes |
+| 2026-12-31 | puerta | `harness gate feature` green. The first time it was red because `/tmp` was full: with `TMPDIR` on the disk it passes. After the review it was red because of the time: the whole output of every job was read at its end to see if it speaks of a port, and one of 199 MB took 39 s instead of 10. Now the lines that cannot say it are dropped first, and it takes 10 again |
 | 2026-12-31 | revisión | Round 1, with 4 reviewers. In the ports: one that failed the first time, and one at random, made trun learn wrong; a look that failed counted. In the texts: they told an agent to do without `--local` for a test that reads the git history. All of it corrected, with D-31 to D-33 |
