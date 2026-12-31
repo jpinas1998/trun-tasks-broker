@@ -55,3 +55,16 @@ func TestSharedIsOne(t *testing.T) {
 		t.Errorf("--here:\n%s", s)
 	}
 }
+
+// 0016, R-12: why it waits is read whole, whatever the width of the terminal.
+func TestWhyItWaits(t *testing.T) {
+	const long = "waits for mini/12 (playwright) of storefront on mini: both use browser"
+	q := daemon.InQueue{Position: 1, Reason: long}
+	e := &daemon.State{Queue: []daemon.InQueue{q}}
+	if s := paint(e, 100); !strings.Contains(s, "\n       "+long+"\n") {
+		t.Errorf("it fits:\n%s", s)
+	}
+	if s := paint(e, 70); !strings.Contains(s, "\n       waits for mini/12 (playwright) of storefront on mini:\n         both use browser\n") {
+		t.Errorf("in two rows:\n%s", s)
+	}
+}
