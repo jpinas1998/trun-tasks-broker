@@ -497,15 +497,28 @@ func beforeDashes(a []string) []string {
 	return a
 }
 
+// waitWithW are the ones that wait with `-w`, which for the rest is something else, and their letters with a
+// value: what goes after one is not an option. A `*`: they do not take several letters in one word.
+var waitWithW = map[string]string{"tsc": "*", "vue-tsc": "*", "pyright": "ptv", "ruff": "o"}
+
 func watches(a []string) bool {
-	short := slices.Contains([]string{"tsc", "vue-tsc", "pyright", "ruff"}, base(a[0])) // for the rest, -w is something else
+	valued, short := waitWithW[base(a[0])]
 	for _, x := range beforeDashes(a)[1:] {
 		switch x {
 		case "--watch", "--watchAll", "--watch=true", "--watchAll=true":
 			return true
 		}
-		if _, among := together("-w", x); short && (x == "-w" || among) {
+		if x == "-w" && short {
 			return true
+		}
+		if short && valued != "*" && len(x) > 2 && x[0] == '-' && x[1] != '-' {
+			letters := x[1:]
+			if i := strings.IndexAny(letters, valued); i >= 0 {
+				letters = letters[:i]
+			}
+			if strings.Contains(letters, "w") {
+				return true
+			}
 		}
 	}
 	return false

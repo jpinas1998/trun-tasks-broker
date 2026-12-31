@@ -13,6 +13,16 @@ import (
 func rules() []Rule { return Rules(config.Default(), nil) }
 
 // CA-08: rewriting of flags. N = 4 granted cores.
+// 0016, R-9: `-w` among other letters, but not in the value of one nor in a long option with one hyphen.
+func TestWatches(t *testing.T) {
+	for c, want := range map[string]bool{"tsc -w": true, "tsc -allowJs": false, "tsc -newLine lf": false, "ruff check -qw .": true, "ruff check -onew.json .": false,
+		"ruff check -qonew.json .": false, "pyright -w": true, "pyright -pweb": false, "eslint -w": false, "vitest --watch": true} {
+		if got := watches(strings.Fields(c)); got != want {
+			t.Errorf("%s: %v", c, got)
+		}
+	}
+}
+
 func TestAdjust(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{

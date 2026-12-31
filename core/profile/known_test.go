@@ -34,6 +34,7 @@ func TestKnownChecks(t *testing.T) {
 		{"ruff check --watch .", waits},
 		{"ruff check -w .", waits},
 		{"ruff check -qw .", waits},
+		{"ruff check -oreview.txt .", leaves},
 		{"ruff rule E501", script},
 		{"ruff clean", script},
 		{"ruff format --check .", checks},
