@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"trun/core/plan"
 )
 
 // games are played at once, and each one only the first time: they take most of the time of these
@@ -15,7 +17,7 @@ var games = sync.OnceValue(func() map[rules]func() played {
 		panic(err)
 	}
 	r := map[rules]func() played{}
-	for _, x := range []rules{{mode: "repo"}, {mode: "resource"}, {mode: "resource", byUse: true}, {"resource", true, true, true}, {mode: "worktree"}, {mode: "worktree", byUse: true}} {
+	for _, x := range []rules{{mode: "repo"}, {mode: "resource"}, {mode: "resource", byUse: true}, byDefault, {mode: "worktree"}, {mode: "worktree", byUse: true}} {
 		one := sync.OnceValue(func() played { return run(h, x) })
 		r[x] = one
 		go one()
@@ -47,6 +49,48 @@ func TestReservingWhatIsUsed(t *testing.T) {
 		}
 		nobodyPays(t, was, is)
 	}
+}
+
+// 0016, CA-11: with what trun does not know waiting only for cores, the wait goes down by a quarter or
+// more, the longest one does not grow, and no project pays for it.
+func TestOnlyForCores(t *testing.T) {
+	h, _, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, is := run(earlier(h), byDefault), games()[byDefault]()
+	if says(t, was, is); is.WaitS > 0.75*was.WaitS {
+		t.Errorf("it goes from %.0f to %.0f s", was.WaitS, is.WaitS)
+	}
+	if a, b := slices.Max(was.waits), slices.Max(is.waits); b > a {
+		t.Errorf("the longest wait goes from %.0f to %.0f s", a, b)
+	}
+	nobodyPays(t, was, is)
+}
+
+// earlier is the history with what 0006 made of each command (R-2 and R-4): all that is not a test
+// or a check it knew uses what is common, and has its folder for itself.
+func earlier(h History) History {
+	h.Jobs = slices.Clone(h.Jobs)
+	for i := range h.Jobs {
+		x := &h.Jobs[i]
+		common, whole := true, true
+		switch x.Runner {
+		case "vitest", "jest", "pytest", "dart", "tsc", "vue-tsc", "eslint":
+			common, whole = false, false
+		case "flutter":
+			common, whole = x.Whole, x.Whole || len(x.Writes) > 0
+		case "django", "playwright":
+			whole = false
+		case "go":
+			common = x.Unknown || x.Whole || len(x.Uses) > 0
+			whole = common
+		}
+		if x.Uses, x.Writes, x.Whole, x.Unknown = nil, nil, whole, false; common {
+			x.Uses = []string{plan.Common}
+		}
+	}
+	return h
 }
 
 func says(t *testing.T, was, is played) {

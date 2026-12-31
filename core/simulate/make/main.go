@@ -158,7 +158,7 @@ func anonymous(ts []history.Job, machines int) ([]simulate.Job, error) {
 			speed[m] = ratio[m][len(ratio[m])/2]
 		}
 	}
-	projects, folders, commands := numbers{}, numbers{}, numbers{}
+	projects, folders, commands, written := numbers{}, numbers{}, numbers{}, numbers{}
 	var r []simulate.Job
 	var first time.Time
 	for i := range ts {
@@ -176,7 +176,7 @@ func anonymous(ts []history.Job, machines int) ([]simulate.Job, error) {
 		if j.From < 0 {
 			return nil, fmt.Errorf("job %d was launched by a machine that ran nothing", t.ID)
 		}
-		j.Runner, j.Shares, j.Writes = uses(t)
+		uses(&j, t, written)
 		by := spent(t, self)
 		if len(by) == 0 {
 			j.LeftMS = max(1, t.End.Sub(t.QueuedAt).Milliseconds())
@@ -210,24 +210,25 @@ func kind(runner string) string {
 	return "other" // its name could say whose it is
 }
 
-// uses is the table of 0006, R-2 and R-4, by runner. If the runner says nothing, what trun makes of
-// the command now, which is how it sees what goes through fvm (0008).
-func uses(t *history.Job) (runner string, shares, writes bool) {
-	switch runner = kind(t.Runner); runner {
-	case "flutter":
-		return runner, false, true
-	case "vitest", "jest", "pytest", "dart", "tsc", "vue-tsc", "eslint":
-		return runner, false, false
-	case "django", "playwright":
-		return runner, true, false
-	}
-	if argv, simple := shell.Split(t.CmdOriginal); simple && !strings.HasSuffix(t.CmdOriginal, "…") {
-		vars, argv := profile.Assignments(argv)
-		if u := profile.Uses(argv, vars, nil, t.Cwd, profile.Declares{}); len(u.Runners) > 0 && !slices.Contains(u.Resources, profile.Common) {
-			return kind(u.Runners[0]), false, u.Writes
+// uses notes down what trun makes of the command now (0016, R-1 and R-2), or what its runner says if the
+// command is not whole.
+func uses(j *simulate.Job, t *history.Job, written numbers) {
+	argv, simple := shell.Split(t.CmdOriginal)
+	if j.Runner = kind(t.Runner); !simple || strings.HasSuffix(t.CmdOriginal, "…") {
+		argv = map[string][]string{"django": {"manage.py", "test"}, "playwright": {"playwright", "test"}, "flutter": {"flutter", "test"}, "script": {"sh"}, "python": {"python"}, "other": {"sh"}}[j.Runner]
+		if argv == nil {
+			argv = []string{t.Runner, "run"}
 		}
 	}
-	return runner, true, true
+	vars, argv := profile.Assignments(argv)
+	u := profile.Uses(argv, vars, nil, t.Cwd, profile.Declares{})
+	if len(u.Runners) > 0 && !u.Unknown {
+		j.Runner = kind(u.Runners[0])
+	}
+	j.Uses, j.Whole, j.Unknown = u.Resources, u.Writes, u.Unknown
+	for _, x := range u.Folder {
+		j.Writes = append(j.Writes, written.of(strings.TrimSuffix(x, "/")))
+	}
 }
 
 // most is how many cores it could use up, if it is a test that trun can give more to (0011, R-1).

@@ -23,25 +23,27 @@ type History struct {
 }
 
 type Job struct {
-	AtMS      int64   `json:"at_ms"` // since the first one
-	From      int     `json:"from,omitempty"`
-	Project   int     `json:"project,omitempty"`
-	Folder    int     `json:"folder,omitempty"`
-	Command   int     `json:"command,omitempty"`
-	Runner    string  `json:"runner"`
-	Shares    bool    `json:"shares,omitempty"` // it uses what is common in its project (0006, R-2)
-	Writes    bool    `json:"writes,omitempty"` // in its folder (0006, R-4)
-	Cores     int     `json:"cores"`
-	Leaves    bool    `json:"leaves,omitempty"`    // it could go to another machine
-	MS        []int64 `json:"ms,omitempty"`        // how long it takes on each machine
-	Estimated []bool  `json:"estimated,omitempty"` // on the ones where it did not run
-	LeftMS    int64   `json:"left_ms,omitempty"`   // it never started: how long it waited
-	Used      float64 `json:"used,omitempty"`      // cores, on average, if it was measured and got all it asked for (0009)
-	Most      int     `json:"most,omitempty"`      // the ones it could use up, of a test that trun can give more to (0011)
+	AtMS      int64    `json:"at_ms"` // since the first one
+	From      int      `json:"from,omitempty"`
+	Project   int      `json:"project,omitempty"`
+	Folder    int      `json:"folder,omitempty"`
+	Command   int      `json:"command,omitempty"`
+	Runner    string   `json:"runner"`
+	Uses      []string `json:"uses,omitempty"`    // of its project (0016, R-1)
+	Writes    []int    `json:"writes,omitempty"`  // in its folder: what, by number (0016, R-2)
+	Whole     bool     `json:"whole,omitempty"`   // it needs its folder for itself
+	Unknown   bool     `json:"unknown,omitempty"` // trun does not know what it does
+	Cores     int      `json:"cores"`
+	Leaves    bool     `json:"leaves,omitempty"`    // it could go to another machine
+	MS        []int64  `json:"ms,omitempty"`        // how long it takes on each machine
+	Estimated []bool   `json:"estimated,omitempty"` // on the ones where it did not run
+	LeftMS    int64    `json:"left_ms,omitempty"`   // it never started: how long it waited
+	Used      float64  `json:"used,omitempty"`      // cores, on average, if it was measured and got all it asked for (0009)
+	Most      int      `json:"most,omitempty"`      // the ones it could use up, of a test that trun can give more to (0011)
 }
 
 // Runners are the only names a job may have.
-var Runners = []string{"dart", "django", "eslint", "flutter", "go", "jest", "make", "node", "npm", "playwright", "pytest", "python", "ruff", "script", "tsc", "vite", "vitest", "vue-tsc", "other"}
+var Runners = []string{"dart", "django", "eslint", "flutter", "go", "jest", "make", "node", "npm", "playwright", "pytest", "python", "ruff", "script", "tsc", "unittest", "vite", "vitest", "vue-tsc", "other"}
 
 // Result of a simulation.
 type Result struct {
@@ -129,7 +131,7 @@ const (
 
 // Run plays the whole history, with a planner on each machine that asks the others for room, as
 // trund does. The CPU holds nothing back: how busy it was is not in the history.
-func Run(h History) Result { return run(h, rules{"resource", true, true, true}).Result }
+func Run(h History) Result { return run(h, byDefault).Result }
 
 // rules are the settings a history is played with.
 type rules struct {
@@ -138,6 +140,8 @@ type rules struct {
 	climb bool   // a test that uses up its cores gets more (0011, R-9)
 	share bool   // a second machine helps with a long suite (0015, R-17)
 }
+
+var byDefault = rules{"resource", true, true, true}
 
 // played is what each job waited and ran, in the order of the history.
 type played struct {
@@ -242,9 +246,9 @@ func run(h History, by rules) played {
 		case arrives:
 			x := h.Jobs[e.job]
 			t := &plan.Job{ID: e.job + 1, Project: "p" + strconv.Itoa(x.Project), Folder: "f" + strconv.Itoa(x.Folder), Fingerprint: strconv.Itoa(x.Command),
-				Mode: by.mode, Max: 1, Writes: x.Writes, Requested: x.Cores, Runner: x.Runner, QueuedAt: now}
-			if x.Shares {
-				t.Uses, t.UsesHere = []string{plan.Common}, []string{plan.Common}
+				Mode: by.mode, Max: 1, Uses: x.Uses, UsesHere: x.Uses, Writes: x.Whole, Unknown: x.Unknown, Requested: x.Cores, Runner: x.Runner, QueuedAt: now}
+			for _, n := range x.Writes {
+				t.Leaves = append(t.Leaves, strconv.Itoa(n))
 			}
 			t.Expected = past.expect(x, min(x.Cores, h.Cores[x.From]))
 			t.Steps = past.steps(x, plans[x.From], now)
@@ -357,7 +361,7 @@ const (
 
 // splits says whether a second machine may help with it (0015, R-1), as far as the history knows.
 func (j Job) splits() bool {
-	return j.Runner == "pytest" && j.Cores > 1 && j.Leaves && !j.Shares && !j.Writes
+	return j.Runner == "pytest" && j.Cores > 1 && j.Leaves && !j.Whole && len(j.Uses)+len(j.Writes) == 0
 }
 
 // suite is one that is running and may be helped.
